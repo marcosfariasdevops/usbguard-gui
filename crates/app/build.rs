@@ -2,14 +2,15 @@ use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
 const QML_MODULE: &str = "dev.marcosfarias.usbguardgui";
 
-/// Where Qt keeps its headers: QT_INCLUDE_DIR, else what qmake says (Debian and Ubuntu use a per-architecture directory).
+/// Where Qt keeps its headers: `QT_INCLUDE_DIR`, else what qmake says (Debian and Ubuntu use a per-architecture directory).
 fn qt_include_dir() -> std::path::PathBuf {
     if let Ok(dir) = std::env::var("QT_INCLUDE_DIR") {
         return dir.into();
     }
-    let qmakes = std::env::var("QMAKE")
-        .map(|qmake| vec![qmake])
-        .unwrap_or_else(|_| vec!["qmake6".into(), "qmake".into()]);
+    let qmakes = std::env::var("QMAKE").map_or_else(
+        |_| vec!["qmake6".into(), "qmake".into()],
+        |qmake| vec![qmake],
+    );
     for qmake in qmakes {
         if let Ok(out) = std::process::Command::new(qmake)
             .args(["-query", "QT_INSTALL_HEADERS"])
