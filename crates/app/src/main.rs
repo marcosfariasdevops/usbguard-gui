@@ -5,6 +5,7 @@ mod connection;
 mod identity;
 mod localization;
 mod logging;
+mod rules;
 
 const MAIN_QML: &str = "qrc:/qt/qml/dev/marcosfarias/usbguardgui/qml/Main.qml";
 

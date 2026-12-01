@@ -23,6 +23,8 @@ use usbguard_gui_core::connection::{Command, State, Update, run_with};
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Request, Row, UsbIds, diff, rows};
 
+use crate::rules;
+
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
@@ -348,6 +350,7 @@ impl ffi::DaemonConnection {
 impl cxx_qt::Initialize for ffi::DaemonConnection {
     fn initialize(mut self: Pin<&mut Self>) {
         let (commands, receiver) = unbounded();
+        rules::connect(commands.clone());
         self.as_mut().rust_mut().commands = Some(commands);
         let gui = self.qt_thread();
         let spawned = thread::Builder::new()
@@ -360,9 +363,11 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                     // why: a failed queue means the object is gone, and nobody is left to tell
                     match update {
                         Update::State(state) => {
-                            let new = match &state {
-                                State::Connected { devices } => rows(devices, &ids),
-                                _ => Vec::new(),
+                            let new = if let State::Connected { devices } = &state {
+                                rows(devices, &ids)
+                            } else {
+                                rules::cleared();
+                                Vec::new()
                             };
                             gui.queue(move |object| object.apply(&state, &new)).ok();
                         }
@@ -370,6 +375,8 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                             let new = rows(&devices, &ids);
                             gui.queue(move |object| object.replace(&new)).ok();
                         }
+                        Update::Rules(result) => rules::listed(&result, &ids),
+                        Update::Removed { removal, outcome } => rules::removed(removal, outcome),
                         Update::Finished { request, outcome } => {
                             gui.queue(move |object| object.finish(&request, &outcome))
                                 .ok();

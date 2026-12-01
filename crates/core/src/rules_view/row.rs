@@ -45,6 +45,8 @@ pub struct Row {
     pub id: RuleId,
     /// The rule as the daemon wrote it, to show on demand.
     pub text: String,
+    /// The same, untouched: what a [`super::Removal`] must name. Never shown.
+    pub raw: String,
     /// `None` for a rule that could not be read.
     pub target: Option<Target>,
     /// The device name the rule names; empty when it names none.
@@ -74,6 +76,7 @@ impl Row {
         let mut row = Self {
             id: line.id,
             text: sanitize(&line.text, TEXT_LIMIT),
+            raw: line.text.clone(),
             target: None,
             name: String::new(),
             vendor: String::new(),

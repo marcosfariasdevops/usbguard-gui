@@ -132,6 +132,10 @@ mod describing {
         let r = row("allow id 046d:c31c name \"a\\xe2\\x80\\xaeb\\x1b[31m<b>x</b>\"");
         assert_eq!(r.name, "ab[31m<b>x</b>");
         assert!(!r.text.contains('\u{202e}'));
+        assert!(
+            r.raw.contains("\\xe2\\x80\\xae"),
+            "the raw text is the daemon's, untouched"
+        );
         let long = format!("allow name \"{}\"", "n".repeat(3000));
         assert_eq!(row(&long).text.chars().count(), TEXT_LIMIT);
         assert_eq!(row(&long).name.chars().count(), 64);

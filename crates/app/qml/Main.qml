@@ -29,6 +29,10 @@ Kirigami.ApplicationWindow {
         id: connection
     }
 
+    RulesModel {
+        id: rules
+    }
+
     AppIdentity {
         id: identity
     }
@@ -96,7 +100,10 @@ Kirigami.ApplicationWindow {
     Component {
         id: rulesPage
 
-        RulesPage {}
+        RulesPage {
+            connection: connection
+            rules: rules
+        }
     }
 
     Component {
