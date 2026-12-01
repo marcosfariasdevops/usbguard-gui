@@ -2,7 +2,7 @@
 //! and itself.
 
 use std::cell::RefCell;
-use std::future::pending;
+use std::future::{Future, pending, ready};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -13,11 +13,19 @@ use futures_util::task::LocalSpawnExt;
 use super::*;
 use crate::daemon::{DeviceHandle, FakeDaemon, PluggedDevice};
 
+#[derive(PartialEq)]
+enum Fault {
+    None,
+    /// There is no system bus to connect to.
+    BusDown,
+    /// Asking the bus whether the service runs never gets an answer.
+    Hangs,
+}
+
 struct Bus {
     installed: bool,
     running: bool,
-    up: bool,
-    hangs: bool,
+    fault: Fault,
     incompatible: Option<String>,
     subscribers: Vec<UnboundedSender<Event>>,
 }
@@ -40,8 +48,7 @@ impl TestBus {
             bus: Arc::new(Mutex::new(Bus {
                 installed,
                 running,
-                up: true,
-                hangs: false,
+                fault: Fault::None,
                 incompatible: None,
                 subscribers: Vec::new(),
             })),
@@ -78,7 +85,7 @@ impl Connector for TestBus {
     type Daemon = FakeDaemon;
 
     async fn availability(&self) -> Result<Availability, Error> {
-        if self.bus().hangs {
+        if self.bus().fault == Fault::Hangs {
             pending::<()>().await;
         }
         let bus = self.bus();
@@ -91,25 +98,25 @@ impl Connector for TestBus {
         })
     }
 
-    async fn connect(&self) -> Result<FakeDaemon, Error> {
+    fn connect(&self) -> impl Future<Output = Result<FakeDaemon, Error>> {
         let bus = self.bus();
-        if !bus.running {
-            return Err(Error::NotRunning);
-        }
-        match &bus.incompatible {
-            Some(why) => Err(Error::Incompatible(why.clone())),
-            None => Ok(self.fake.clone()),
-        }
+        ready(if !bus.running {
+            Err(Error::NotRunning)
+        } else if let Some(why) = &bus.incompatible {
+            Err(Error::Incompatible(why.clone()))
+        } else {
+            Ok(self.fake.clone())
+        })
     }
 
-    async fn owner_events(&self) -> Result<Events, Error> {
+    fn owner_events(&self) -> impl Future<Output = Result<Events, Error>> {
         let mut bus = self.bus();
-        if !bus.up {
-            return Err(Error::Other("no system bus".to_owned()));
+        if bus.fault == Fault::BusDown {
+            return ready(Err(Error::Other("no system bus".to_owned())));
         }
         let (tx, rx) = unbounded();
         bus.subscribers.push(tx);
-        Ok(Box::pin(rx))
+        ready(Ok(Box::pin(rx)))
     }
 }
 
@@ -161,6 +168,24 @@ fn devices(state: &State) -> &[Device] {
 fn keyboard(bus: &TestBus) -> DeviceHandle {
     bus.fake
         .plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"))
+}
+
+#[test]
+fn every_state_has_a_distinct_key() {
+    let states = [
+        State::Connecting,
+        State::Connected { devices: vec![] },
+        State::NotRunning,
+        State::NotInstalled,
+        State::Incompatible("why".to_owned()),
+        State::Error("why".to_owned()),
+    ];
+    let mut keys: Vec<_> = states.iter().map(State::key).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), states.len());
+    assert_eq!(states[4].detail(), "why");
+    assert_eq!(states[2].detail(), "");
 }
 
 #[test]
@@ -232,10 +257,10 @@ fn an_incompatible_service_is_reported_until_retry_finds_it_fixed() {
 #[test]
 fn a_missing_system_bus_is_an_error_that_retry_recovers_from() {
     let bus = TestBus::new(true, true);
-    bus.bus().up = false;
+    bus.bus().fault = Fault::BusDown;
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Error("no system bus".to_owned())]);
-    h.bus.bus().up = true;
+    h.bus.bus().fault = Fault::None;
     h.retry();
     let states = h.states();
     assert!(matches!(states.last(), Some(State::Connected { .. })));
@@ -244,14 +269,14 @@ fn a_missing_system_bus_is_an_error_that_retry_recovers_from() {
 #[test]
 fn a_call_that_never_answers_leaves_the_loop_free_to_react() {
     let bus = TestBus::new(true, true);
-    bus.bus().hangs = true;
+    bus.bus().fault = Fault::Hangs;
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Connecting]);
 
     h.bus.stop();
     assert_eq!(h.states(), [State::NotRunning]);
 
-    h.bus.bus().hangs = false;
+    h.bus.bus().fault = Fault::None;
     h.bus.start();
     assert!(matches!(h.states()[1], State::Connected { .. }));
 }

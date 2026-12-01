@@ -32,13 +32,35 @@ pub enum State {
     NotRunning,
     /// `usbguard-dbus` is not installed (nothing owns or can activate `org.usbguard1`).
     NotInstalled,
-    /// The service answers, but not as USBGuard 1.1.2 or newer does; the text says what is missing.
+    /// The service answers, but not as `USBGuard` 1.1.2 or newer does; the text says what is missing.
     Incompatible(String),
     /// Anything else: no system bus, a refused call, a polkit denial. The text is the system's own.
     Error(String),
 }
 
 impl State {
+    /// A stable name for the QML to switch on: no UI text, see ADR 0006.
+    #[must_use]
+    pub const fn key(&self) -> &'static str {
+        match self {
+            Self::Connecting => "connecting",
+            Self::Connected { .. } => "connected",
+            Self::NotRunning => "notRunning",
+            Self::NotInstalled => "notInstalled",
+            Self::Incompatible(_) => "incompatible",
+            Self::Error(_) => "error",
+        }
+    }
+
+    /// The system's own words for what went wrong, for the states that have any.
+    #[must_use]
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::Incompatible(why) | Self::Error(why) => why,
+            _ => "",
+        }
+    }
+
     fn from_error(error: Error) -> Self {
         match error {
             Error::NotRunning => Self::NotRunning,
