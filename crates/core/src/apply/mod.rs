@@ -1,0 +1,524 @@
+//! Moving the live policy from one rule set to another, safely.
+//!
+//! The daemon has no "replace the rules" call, only `appendRule` and `removeRule`, and each one
+//! saves the rule file and is its own polkit prompt (ADR 0004). A crash or a refused prompt half
+//! way would leave a mixed policy on disk, and an empty one with `ImplicitPolicyTarget=block` locks
+//! the user out at the next boot. So a change goes through four steps:
+//!
+//! 1. read the live rules (the snapshot, "old") and write a [journal](Journal) of old and target;
+//! 2. append the target's new rules, then remove the old ones that are not in the target;
+//! 3. for each present device whose outcome changes, `applyDevicePolicy(permanent=false)`, so it
+//!    takes effect now (the daemon does not re-evaluate connected devices when rules change);
+//! 4. delete the journal.
+//!
+//! [`plan`] is the dry run: it reads, and tells the caller how many prompts the change costs
+//! and which lock-outs the [guard](crate::guard) sees. [`apply`] does it. A journal left behind
+//! (the app died, a prompt was refused, the daemon went away) is found with [`pending`] on the
+//! next start and settled with [`resolve`]: put the old set back, or finish the target.
+//!
+//! # Order
+//!
+//! The daemon has no "insert first" ([`Position`] has no such variant): a rule goes after a given
+//! rule or at the end. Reordering is therefore remove + append, and appended rules come last, so
+//! the target's rules end up in the right order only if what is left of the old set comes before
+//! them. The plan keeps the longest common prefix of the live rules and the target as they are,
+//! appends the rest of the target after everything live, and then removes the live rules between
+//! the prefix and the appended ones. During the change the policy is "old, then new": the first
+//! match decides, so every device the old set decides is still decided by it, and one it does not
+//! decide falls through to the new rules. There is never a moment with fewer allow rules than
+//! either set, and the final order is exactly the target's. (A live tail that already ends with the
+//! start of the target, as after an interrupted change, is kept too: only the missing rules are
+//! appended.)
+//!
+//! # Interruptions
+//!
+//! A write that fails with [`NotAuthorized`](crate::daemon::Error::NotAuthorized) or
+//! [`Refused`](crate::daemon::Error::Refused) did not happen. If it was the first, the policy is
+//! untouched and the journal is deleted ([`Left::Unchanged`]). Any other failure, or a later one,
+//! keeps the journal ([`Left::Interrupted`]) and [`pending`] says what is live: the old set, the
+//! target or a mix. [`resolve`] then makes it exactly one of the two, with only the writes still
+//! missing. Restoring the old set makes any temporary rule (`appendRule` with `temporary`) permanent.
+//!
+//! The lock-out guard runs on the set the change moves to, before any write; a change that would
+//! leave no input device is refused ([`ApplyError::Lockout`]) unless [`Options::allow_lockout`].
+
+mod journal;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+
+use crate::daemon::{
+    Daemon, Device, DeviceHandle, DeviceTarget, Error, Parameter, ParameterName, PolicyRule,
+    Position, Result,
+};
+use crate::guard::{self, Lockout, Subject, Verdict};
+use crate::rule::{Rule, Target};
+
+pub use journal::{FILE_NAME, Journal, Store};
+
+/// What the caller knows that the daemon does not, and what it has already confirmed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Input devices that are not USB (built-in keyboards, Bluetooth), for the guard.
+    pub other_inputs: usize,
+    /// The user saw the lock-out and wants the change anyway.
+    pub allow_lockout: bool,
+}
+
+/// A present device the change authorizes or blocks right away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceChange {
+    pub device: DeviceHandle,
+    pub target: DeviceTarget,
+}
+
+/// Which way to settle a journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolution {
+    /// Make the live policy the old set again.
+    RestoreOld,
+    /// Make the live policy the target and update the devices.
+    FinishTarget,
+}
+
+/// What a change would do, from reads only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// Rules to append, in order, after the last rule.
+    pub append: Vec<Rule>,
+    /// Live rules to remove, after the appends.
+    pub remove: Vec<PolicyRule>,
+    /// Devices to authorize or block now: allows first.
+    pub devices: Vec<DeviceChange>,
+    /// Devices whose outcome depends on a condition (`if`) that cannot be evaluated here: left as
+    /// they are.
+    pub undetermined: Vec<DeviceHandle>,
+    /// What the new set does at the next enumeration (re-plug, resume, boot).
+    pub lockout: Option<Lockout>,
+    /// What blocking `devices` does right now.
+    pub lockout_now: Option<Lockout>,
+}
+
+impl Plan {
+    /// How many polkit prompts the change costs: every write is its own `auth_admin` prompt.
+    #[must_use]
+    pub const fn prompts(&self) -> usize {
+        self.append.len() + self.remove.len() + self.devices.len()
+    }
+
+    /// Whether there is nothing to write.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.prompts() == 0
+    }
+
+    /// The lock-out that stops the change unless the caller overrides it. A plan with nothing to
+    /// write has none: it changes nothing.
+    #[must_use]
+    pub fn lockout_to_confirm(&self) -> Option<&Lockout> {
+        if self.is_empty() {
+            return None;
+        }
+        self.lockout.as_ref().or(self.lockout_now.as_ref())
+    }
+}
+
+/// What a change did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// Writes issued, each one a polkit prompt (a refused one counts: the user was asked).
+    pub prompts: usize,
+    pub appended: usize,
+    pub removed: usize,
+    /// Devices authorized or blocked now.
+    pub devices_updated: usize,
+    /// Devices that were unplugged before their turn.
+    pub devices_gone: Vec<DeviceHandle>,
+}
+
+impl Outcome {
+    const fn changed(&self) -> bool {
+        self.appended + self.removed + self.devices_updated > 0
+    }
+}
+
+/// What a failed change left behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    /// Nothing changed and the journal is gone.
+    Unchanged,
+    /// The journal is kept: call [`pending`] and [`resolve`] (now, or at the next start).
+    Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApplyError {
+    /// The change would leave no input device and the caller did not override it. Nothing changed.
+    Lockout(Lockout),
+    /// An earlier change left a journal: settle it with [`resolve`] first. Nothing changed.
+    Pending,
+    /// The journal could not be read, written or deleted (the message names the file).
+    Journal(String),
+    /// A call to the daemon failed.
+    Daemon {
+        cause: Error,
+        left: Left,
+        /// Writes issued before it failed.
+        prompts: usize,
+    },
+}
+
+impl fmt::Display for ApplyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lockout(_) => f.write_str("the change would leave no working input device"),
+            Self::Pending => f.write_str("an earlier rule change was left unfinished"),
+            Self::Journal(why) => write!(f, "the change journal failed: {why}"),
+            Self::Daemon { cause, left, .. } => match left {
+                Left::Unchanged => write!(f, "{cause}; the policy is unchanged"),
+                Left::Interrupted => write!(f, "{cause}; the change was left unfinished"),
+            },
+        }
+    }
+}
+
+impl std::error::Error for ApplyError {}
+
+/// How the live rules compare with a journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Live {
+    /// Exactly the journal's old set.
+    Old,
+    /// Exactly the journal's target.
+    Target,
+    /// Neither.
+    Mixed,
+}
+
+/// A journal left behind and what is live now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pending {
+    pub journal: Journal,
+    pub live: Live,
+}
+
+struct Snapshot {
+    live: Vec<PolicyRule>,
+    devices: Vec<Device>,
+    implicit: DeviceTarget,
+}
+
+async fn snapshot<D: Daemon>(daemon: &D) -> Result<Snapshot> {
+    let live = daemon.list_rules(None).await?;
+    let mut devices = daemon.list_devices(&Rule::new(Target::Match)).await?;
+    devices.sort_by_key(|d| d.handle);
+    let implicit = match daemon
+        .get_parameter(ParameterName::ImplicitPolicyTarget)
+        .await?
+    {
+        Parameter::ImplicitPolicyTarget(target) => target,
+        Parameter::InsertedDevicePolicy(_) => {
+            return Err(Error::Incompatible(
+                "ImplicitPolicyTarget came back as another parameter".to_owned(),
+            ));
+        }
+    };
+    Ok(Snapshot {
+        live,
+        devices,
+        implicit,
+    })
+}
+
+fn unchanged(cause: Error) -> ApplyError {
+    ApplyError::Daemon {
+        cause,
+        left: Left::Unchanged,
+        prompts: 0,
+    }
+}
+
+/// What the rules decide for a device, or `None` when a condition makes it unknowable offline.
+fn decision(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Option<DeviceTarget> {
+    let subject = Subject::from_rule(&device.rule);
+    for rule in rules {
+        if matches!(rule.target(), Target::Match | Target::Device) {
+            continue;
+        }
+        match guard::applies(rule, &subject) {
+            Verdict::No => {}
+            Verdict::Yes => return DeviceTarget::from_target(rule.target()),
+            Verdict::Maybe => return None,
+        }
+    }
+    Some(implicit)
+}
+
+/// The rules to remove and append to turn `live` into `to`, appends first (see the module
+/// documentation for why the order holds).
+fn steps(live: &[PolicyRule], to: &[Rule]) -> (Vec<PolicyRule>, Vec<Rule>) {
+    let prefix = live
+        .iter()
+        .zip(to)
+        .take_while(|(l, t)| l.rule == **t)
+        .count();
+    let (tail, wanted) = (&live[prefix..], &to[prefix..]);
+    let kept = (0..=tail.len().min(wanted.len()))
+        .rev()
+        .find(|&j| {
+            tail[tail.len() - j..]
+                .iter()
+                .map(|l| &l.rule)
+                .eq(wanted[..j].iter())
+        })
+        .unwrap_or(0);
+    (tail[..tail.len() - kept].to_vec(), wanted[kept..].to_vec())
+}
+
+fn compute(
+    snapshot: &Snapshot,
+    journal: &Journal,
+    resolution: Resolution,
+    options: Options,
+) -> Plan {
+    let to = match resolution {
+        Resolution::FinishTarget => &journal.target,
+        Resolution::RestoreOld => &journal.old,
+    };
+    let (remove, append) = steps(&snapshot.live, to);
+    let (mut devices, mut undetermined) = (Vec::new(), Vec::new());
+    for device in &snapshot.devices {
+        let before = decision(device, &journal.old, snapshot.implicit);
+        let after = decision(device, &journal.target, snapshot.implicit);
+        let (Some(before), Some(after)) = (before, after) else {
+            undetermined.push(device.handle);
+            continue;
+        };
+        let wanted = if resolution == Resolution::FinishTarget {
+            after
+        } else {
+            before
+        };
+        if before != after && device.target != wanted {
+            devices.push(DeviceChange {
+                device: device.handle,
+                target: wanted,
+            });
+        }
+    }
+    // why: authorize before blocking, so a replacement works before the device it replaces stops
+    devices.sort_by_key(|c| c.target != DeviceTarget::Allow);
+    let blocked: Vec<DeviceHandle> = devices
+        .iter()
+        .filter(|c| c.target != DeviceTarget::Allow)
+        .map(|c| c.device)
+        .collect();
+    Plan {
+        append,
+        remove,
+        lockout: guard::after_rules(
+            &snapshot.devices,
+            to,
+            snapshot.implicit,
+            options.other_inputs,
+        ),
+        lockout_now: if blocked.is_empty() {
+            None
+        } else {
+            guard::after_blocking(&snapshot.devices, &blocked, options.other_inputs)
+        },
+        devices,
+        undetermined,
+    }
+}
+
+/// The dry run of [`apply`]: what moving the live policy to `target` would write, with no write.
+///
+/// # Errors
+/// What the reads fail with.
+pub async fn plan<D: Daemon>(daemon: &D, target: &[Rule], options: Options) -> Result<Plan> {
+    Ok(journal_and_plan(daemon, target, options).await?.1)
+}
+
+async fn journal_and_plan<D: Daemon>(
+    daemon: &D,
+    target: &[Rule],
+    options: Options,
+) -> Result<(Journal, Plan)> {
+    let snapshot = snapshot(daemon).await?;
+    let journal = Journal {
+        old: snapshot.live.iter().map(|r| r.rule.clone()).collect(),
+        target: target.to_vec(),
+    };
+    let plan = compute(&snapshot, &journal, Resolution::FinishTarget, options);
+    Ok((journal, plan))
+}
+
+/// Moves the live policy to `target`, in the steps of the module documentation.
+///
+/// # Errors
+/// [`ApplyError::Pending`] while a journal is left from an earlier change;
+/// [`ApplyError::Lockout`] (before any write) unless [`Options::allow_lockout`];
+/// [`ApplyError::Journal`]; [`ApplyError::Daemon`], whose [`Left`] says whether to reconcile.
+pub async fn apply<D: Daemon>(
+    daemon: &D,
+    store: &Store,
+    target: &[Rule],
+    options: Options,
+) -> std::result::Result<Outcome, ApplyError> {
+    if store.read().map_err(ApplyError::Journal)?.is_some() {
+        return Err(ApplyError::Pending);
+    }
+    let (journal, plan) = journal_and_plan(daemon, target, options)
+        .await
+        .map_err(unchanged)?;
+    if let Some(lockout) = plan.lockout_to_confirm()
+        && !options.allow_lockout
+    {
+        return Err(ApplyError::Lockout(lockout.clone()));
+    }
+    if plan.is_empty() {
+        return Ok(Outcome::default());
+    }
+    store.write(&journal).map_err(ApplyError::Journal)?;
+    run(daemon, store, &plan, true).await
+}
+
+/// The journal left by an interrupted change and what is live now, or `None` when there is none.
+///
+/// # Errors
+/// [`ApplyError::Journal`] for an unreadable journal; [`ApplyError::Daemon`] when the live rules
+/// cannot be read (ask again once the daemon is back).
+pub async fn pending<D: Daemon>(
+    daemon: &D,
+    store: &Store,
+) -> std::result::Result<Option<Pending>, ApplyError> {
+    let Some(journal) = store.read().map_err(ApplyError::Journal)? else {
+        return Ok(None);
+    };
+    let live = daemon
+        .list_rules(None)
+        .await
+        .map_err(|cause| ApplyError::Daemon {
+            cause,
+            left: Left::Interrupted,
+            prompts: 0,
+        })?;
+    let live_is = |set: &[Rule]| live.iter().map(|r| &r.rule).eq(set.iter());
+    let state = if live_is(&journal.old) {
+        Live::Old
+    } else if live_is(&journal.target) {
+        Live::Target
+    } else {
+        Live::Mixed
+    };
+    Ok(Some(Pending {
+        journal,
+        live: state,
+    }))
+}
+
+/// The dry run of [`resolve`].
+///
+/// # Errors
+/// What the reads fail with.
+pub async fn plan_resolution<D: Daemon>(
+    daemon: &D,
+    journal: &Journal,
+    resolution: Resolution,
+    options: Options,
+) -> Result<Plan> {
+    Ok(compute(
+        &snapshot(daemon).await?,
+        journal,
+        resolution,
+        options,
+    ))
+}
+
+/// Settles a leftover journal: makes the live policy exactly the old set or exactly the target,
+/// writing only what is missing, then deletes the journal. The guard runs on the set chosen.
+/// A failure keeps the journal.
+///
+/// # Errors
+/// As [`apply`], without [`ApplyError::Pending`].
+pub async fn resolve<D: Daemon>(
+    daemon: &D,
+    store: &Store,
+    journal: &Journal,
+    resolution: Resolution,
+    options: Options,
+) -> std::result::Result<Outcome, ApplyError> {
+    let plan = plan_resolution(daemon, journal, resolution, options)
+        .await
+        .map_err(|cause| ApplyError::Daemon {
+            cause,
+            left: Left::Interrupted,
+            prompts: 0,
+        })?;
+    if let Some(lockout) = plan.lockout_to_confirm()
+        && !options.allow_lockout
+    {
+        return Err(ApplyError::Lockout(lockout.clone()));
+    }
+    run(daemon, store, &plan, false).await
+}
+
+/// Steps 2 to 4. `discard`: a failure that changed nothing deletes the journal.
+async fn run<D: Daemon>(
+    daemon: &D,
+    store: &Store,
+    plan: &Plan,
+    discard: bool,
+) -> std::result::Result<Outcome, ApplyError> {
+    let mut outcome = Outcome::default();
+    match write_all(daemon, plan, &mut outcome).await {
+        Ok(()) => {
+            store.remove().map_err(ApplyError::Journal)?;
+            Ok(outcome)
+        }
+        Err(cause) => {
+            // why: these two mean the daemon did not take the write; any other failure may have
+            // happened on the daemon's side before the answer was lost
+            let refused = matches!(cause, Error::NotAuthorized | Error::Refused(_));
+            let left = if discard && refused && !outcome.changed() {
+                store.remove().map_err(ApplyError::Journal)?;
+                Left::Unchanged
+            } else {
+                Left::Interrupted
+            };
+            Err(ApplyError::Daemon {
+                cause,
+                left,
+                prompts: outcome.prompts,
+            })
+        }
+    }
+}
+
+async fn write_all<D: Daemon>(daemon: &D, plan: &Plan, outcome: &mut Outcome) -> Result<()> {
+    for rule in &plan.append {
+        outcome.prompts += 1;
+        daemon.append_rule(rule, Position::Last, false).await?;
+        outcome.appended += 1;
+    }
+    for rule in &plan.remove {
+        outcome.prompts += 1;
+        daemon.remove_rule(rule.id).await?;
+        outcome.removed += 1;
+    }
+    for change in &plan.devices {
+        outcome.prompts += 1;
+        match daemon
+            .apply_device_policy(change.device, change.target, false)
+            .await
+        {
+            Ok(_) => outcome.devices_updated += 1,
+            // why: the only refusal for a temporary change is a device that is no longer there
+            Err(Error::Refused(_)) => outcome.devices_gone.push(change.device),
+            Err(other) => return Err(other),
+        }
+    }
+    Ok(())
+}
