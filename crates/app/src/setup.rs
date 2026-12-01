@@ -159,7 +159,7 @@ mod ffi {
         fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool);
 
         /// A command to copy, by name: `setup`, `diagnose`, `version`, `allowReads`, or
-        /// `install-fedora`, `install-debian`, `install-arch`, `install-suse`. Empty for another name.
+        /// `install-fedora`, `install-debian`, `install-arch`. Empty for another name.
         #[qinvokable]
         fn command(self: &PolicySetup, key: &QString) -> QString;
     }

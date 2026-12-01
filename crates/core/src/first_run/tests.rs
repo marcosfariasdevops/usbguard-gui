@@ -445,7 +445,8 @@ mod command_texts {
 
     #[test]
     fn the_setup_keeps_an_existing_policy_and_writes_a_private_file() {
-        assert!(SETUP.starts_with("sudo sh -c 'test -s /etc/usbguard/rules.conf ||"));
+        // only a rule line counts as a policy: an empty or comments-only file is replaced
+        assert!(SETUP.starts_with("sudo sh -c 'grep -qE \"^[[:space:]]*[^[:space:]#]\" /etc/usbguard/rules.conf 2>/dev/null ||"));
         assert!(SETUP.contains(RULES_FILE));
         // a new file is created with mode 0600
         assert!(SETUP.contains("umask 077"));

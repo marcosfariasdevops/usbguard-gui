@@ -12,9 +12,9 @@ pub const RULES_FILE: &str = "/etc/usbguard/rules.conf";
 
 /// Installs the rules `USBGuard` generates from the devices connected now (`usbguard generate-policy`
 /// needs no running daemon, only root), as `rules.conf` with mode 0600, and only when the file has
-/// no rules yet: an existing policy is never overwritten. Then enables and starts the services.
+/// no rule line yet (blank lines and comments do not count): an existing policy is never overwritten. Then enables and starts the services.
 /// The start runs only if the first step succeeded.
-pub const SETUP: &str = "sudo sh -c 'test -s /etc/usbguard/rules.conf || (umask 077 && usbguard generate-policy > /etc/usbguard/rules.conf.new && mv /etc/usbguard/rules.conf.new /etc/usbguard/rules.conf)' && \\
+pub const SETUP: &str = "sudo sh -c 'grep -qE \"^[[:space:]]*[^[:space:]#]\" /etc/usbguard/rules.conf 2>/dev/null || (umask 077 && usbguard generate-policy > /etc/usbguard/rules.conf.new && mv /etc/usbguard/rules.conf.new /etc/usbguard/rules.conf)' && \\
 sudo systemctl enable --now usbguard usbguard-dbus";
 
 /// What to read when the services do not start.
@@ -42,12 +42,14 @@ polkit.addRule(function(action, subject) {
 EOF";
 
 /// The install command of each distribution family, which the app cannot tell (inside the Flatpak
-/// it sees the runtime's `os-release`, not the host's). Installing starts nothing.
-pub const INSTALL: [(&str, &str); 4] = [
+/// it sees the runtime's `os-release`, not the host's). Installing on Fedora or Arch starts nothing;
+/// Debian's package writes `rules.conf` from `usbguard generate-policy` when it has none and starts
+/// both services. Debian and Arch ship the D-Bus service inside
+/// the `usbguard` package; Fedora splits it out as `usbguard-dbus`.
+pub const INSTALL: [(&str, &str); 3] = [
     ("fedora", "sudo dnf install usbguard usbguard-dbus"),
-    ("debian", "sudo apt install usbguard usbguard-dbus"),
+    ("debian", "sudo apt install usbguard"),
     ("arch", "sudo pacman -S usbguard"),
-    ("suse", "sudo zypper install usbguard usbguard-dbus"),
 ];
 
 /// A command by the name the UI asks for, or `None`.

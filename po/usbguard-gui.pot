@@ -710,9 +710,11 @@ msgctxt "@info"
 msgid ""
 "This app needs the USBGuard service and its D-Bus service (usbguard-dbus), "
 "version 1.1.2 or newer. Install them with your distribution's package "
-"manager, in a terminal on this computer. Installing starts nothing: when it "
-"is done, press Retry, and this page will help you set up the policy before "
-"USBGuard is started."
+"manager, in a terminal on this computer, then press Retry. On Fedora and "
+"Arch Linux installing starts nothing, and this app helps you set up the "
+"policy before USBGuard is started. On Debian and Ubuntu installing writes a "
+"policy from the devices connected at that moment and starts USBGuard right "
+"away."
 msgstr ""
 
 #: crates/app/qml/NotInstalledPage.qml
@@ -728,11 +730,6 @@ msgstr ""
 #: crates/app/qml/NotInstalledPage.qml
 msgctxt "@label distribution"
 msgid "Arch Linux"
-msgstr ""
-
-#: crates/app/qml/NotInstalledPage.qml
-msgctxt "@label distribution"
-msgid "openSUSE"
 msgstr ""
 
 #: crates/app/qml/NotRunningPage.qml

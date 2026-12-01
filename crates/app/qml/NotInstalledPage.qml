@@ -9,7 +9,7 @@ GuidePage {
     title: i18nc("@title", "Install USBGuard")
     iconName: "system-software-install"
     heading: i18nc("@info", "USBGuard is not installed")
-    explanation: i18nc("@info", "This app needs the USBGuard service and its D-Bus service (usbguard-dbus), version 1.1.2 or newer. Install them with your distribution's package manager, in a terminal on this computer. Installing starts nothing: when it is done, press Retry, and this page will help you set up the policy before USBGuard is started.")
+    explanation: i18nc("@info", "This app needs the USBGuard service and its D-Bus service (usbguard-dbus), version 1.1.2 or newer. Install them with your distribution's package manager, in a terminal on this computer, then press Retry. On Fedora and Arch Linux installing starts nothing, and this app helps you set up the policy before USBGuard is started. On Debian and Ubuntu installing writes a policy from the devices connected at that moment and starts USBGuard right away.")
 
     CommandBox {
         label: i18nc("@label distribution", "Fedora")
@@ -24,10 +24,5 @@ GuidePage {
     CommandBox {
         label: i18nc("@label distribution", "Arch Linux")
         command: setup.command("install-arch")
-    }
-
-    CommandBox {
-        label: i18nc("@label distribution", "openSUSE")
-        command: setup.command("install-suse")
     }
 }
