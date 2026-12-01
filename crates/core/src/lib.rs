@@ -7,6 +7,7 @@ pub mod devices;
 pub mod guard;
 pub mod policy;
 pub mod rule;
+pub mod rules_view;
 
 /// The app's identity, shared by the window, the desktop file and the settings.
 pub mod about {

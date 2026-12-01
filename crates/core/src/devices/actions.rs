@@ -148,13 +148,7 @@ async fn block<D: Daemon>(
     if !confirmed
         && let Some(lockout) = guard::after_blocking(devices, &[device.handle], other_inputs)
     {
-        let ids = UsbIds::default();
-        let names = lockout
-            .devices
-            .iter()
-            .filter_map(|at| devices.iter().find(|d| d.handle == at.device))
-            .map(|d| sanitize(Row::new(d, &ids).label(), LIMIT))
-            .collect();
+        let names = lockout_names(devices, &lockout);
         return Outcome::NeedsConfirmation { lockout, names };
     }
     settle(
@@ -163,6 +157,18 @@ async fn block<D: Daemon>(
             .await,
         false,
     )
+}
+
+/// The names the device list shows for the input devices `lockout` says would stop working.
+#[must_use]
+pub fn lockout_names(devices: &[Device], lockout: &Lockout) -> Vec<String> {
+    let ids = UsbIds::default();
+    lockout
+        .devices
+        .iter()
+        .filter_map(|at| devices.iter().find(|d| d.handle == at.device))
+        .map(|d| sanitize(Row::new(d, &ids).label(), LIMIT))
+        .collect()
 }
 
 /// What Allow always does to the policy. Policy is first match wins, so the new rule has to come

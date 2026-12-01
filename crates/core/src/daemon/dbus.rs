@@ -21,7 +21,7 @@ use zbus::{Connection, DBusError, DynamicType, Message, Proxy};
 
 use super::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, MatchedRule, Parameter,
-    ParameterName, PolicyRule, Position, Presence, Result, RuleId,
+    ParameterName, PolicyRule, Position, Presence, Result, RuleId, RuleLine,
 };
 use crate::connection::Connector;
 use crate::rule::{Rule, parse_rule};
@@ -366,6 +366,20 @@ impl Daemon for DBusDaemon {
             MatchedRule::Rule(id) if permanent => Some(id),
             _ => None,
         })
+    }
+
+    async fn list_rule_lines(&self, label: Option<&str>) -> Result<Vec<RuleLine>> {
+        let reply: Vec<(u32, String)> = self
+            .read(POLICY, "listRules", &(label.unwrap_or_default(),))
+            .await?;
+        Ok(reply
+            .into_iter()
+            .map(|(id, text)| RuleLine {
+                id: RuleId(id),
+                rule: parse_rule(&text),
+                text,
+            })
+            .collect())
     }
 
     async fn list_rules(&self, label: Option<&str>) -> Result<Vec<PolicyRule>> {

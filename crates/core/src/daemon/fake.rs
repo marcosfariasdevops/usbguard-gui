@@ -20,8 +20,9 @@ use futures_channel::mpsc::{UnboundedSender, unbounded};
 use super::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, InsertedDevicePolicy,
     MatchedRule, Parameter, ParameterName, PolicyRule, Position, Presence, Result, RuleId,
+    RuleLine,
 };
-use crate::rule::{Attribute, DeviceId, InterfaceType, Multi, Rule, SetOp, Target};
+use crate::rule::{Attribute, DeviceId, InterfaceType, Multi, Rule, SetOp, Target, parse_rule};
 
 /// A call a test can make fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +99,9 @@ struct State {
     next_rule: u32,
     rules: Vec<PolicyRule>,
     rule_file: Vec<Rule>,
+    /// Lines of the rule file that this client cannot parse, listed after the rules.
+    foreign: Vec<(RuleId, String)>,
+    foreign_file: Vec<String>,
     saves: usize,
     devices: Vec<Plugged>,
     inserted: InsertedDevicePolicy,
@@ -132,6 +136,8 @@ impl FakeDaemon {
                 next_rule: 1,
                 rules: Vec::new(),
                 rule_file: Vec::new(),
+                foreign: Vec::new(),
+                foreign_file: Vec::new(),
                 saves: 0,
                 devices: Vec::new(),
                 inserted: InsertedDevicePolicy::ApplyPolicy,
@@ -156,6 +162,25 @@ impl FakeDaemon {
         {
             let mut state = self.lock();
             state.rule_file = rules;
+            state.reload_rules();
+        }
+        self
+    }
+
+    /// Adds a line to the rule file that the rule parser rejects, as an administrator's newer
+    /// syntax would be: the daemon lists it after the rules, with its text as written.
+    ///
+    /// # Panics
+    /// When `text` is a rule this crate can parse: use [`Self::with_rule_file`].
+    #[must_use]
+    pub fn with_unparsed_rule(self, text: &str) -> Self {
+        assert!(
+            parse_rule(text).is_err(),
+            "{text:?} is a rule: use with_rule_file"
+        );
+        {
+            let mut state = self.lock();
+            state.foreign_file.push(text.to_owned());
             state.reload_rules();
         }
         self
@@ -308,11 +333,41 @@ impl State {
                 PolicyRule { id, rule }
             })
             .collect();
+        self.foreign = self
+            .foreign_file
+            .clone()
+            .into_iter()
+            .map(|text| {
+                let id = RuleId(self.next_rule);
+                self.next_rule += 1;
+                (id, text)
+            })
+            .collect();
     }
 
     fn save(&mut self) {
         self.rule_file = self.rules.iter().map(|r| r.rule.clone()).collect();
         self.saves += 1;
+    }
+
+    /// The rules, or only those that carry `label`.
+    fn with_label(&self, label: Option<&str>) -> Vec<PolicyRule> {
+        let label = label.filter(|l| !l.is_empty());
+        self.rules
+            .iter()
+            .filter(|r| {
+                label.is_none_or(|wanted| {
+                    matches!(
+                        r.rule.attributes().iter().find_map(|a| match a {
+                            Attribute::Label(m) => Some(m),
+                            _ => None,
+                        }),
+                        Some(m) if m.values().iter().any(|v| v == wanted)
+                    )
+                })
+            })
+            .cloned()
+            .collect()
     }
 
     fn new_rule_id(&mut self) -> RuleId {
@@ -573,25 +628,33 @@ impl Daemon for FakeDaemon {
         &self,
         label: Option<&str>,
     ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
+        ready((|| Ok(self.enter(Call::ListRules)?.with_label(label)))())
+    }
+
+    fn list_rule_lines(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<RuleLine>>> + Send {
         ready((|| {
             let state = self.enter(Call::ListRules)?;
-            let label = label.filter(|l| !l.is_empty());
-            Ok(state
-                .rules
-                .iter()
-                .filter(|r| {
-                    label.is_none_or(|wanted| {
-                        matches!(
-                            r.rule.attributes().iter().find_map(|a| match a {
-                                Attribute::Label(m) => Some(m),
-                                _ => None,
-                            }),
-                            Some(m) if m.values().iter().any(|v| v == wanted)
-                        )
-                    })
+            let mut lines: Vec<RuleLine> = state
+                .with_label(label)
+                .into_iter()
+                .map(|r| RuleLine {
+                    id: r.id,
+                    text: r.rule.to_string(),
+                    rule: Ok(r.rule),
                 })
-                .cloned()
-                .collect())
+                .collect();
+            // a label filter only matches rules that name it, which an unparsed line cannot be known to
+            if label.is_none_or(str::is_empty) {
+                lines.extend(state.foreign.iter().map(|(id, text)| RuleLine {
+                    id: *id,
+                    text: text.clone(),
+                    rule: parse_rule(text),
+                }));
+            }
+            Ok(lines)
         })())
     }
 
@@ -628,6 +691,12 @@ impl Daemon for FakeDaemon {
     fn remove_rule(&self, id: RuleId) -> impl Future<Output = Result<()>> + Send {
         ready((|| {
             let mut state = self.enter(Call::RemoveRule)?;
+            if let Some(at) = state.foreign.iter().position(|(f, _)| *f == id) {
+                state.foreign.remove(at);
+                state.foreign_file.remove(at);
+                state.saves += 1;
+                return Ok(());
+            }
             let Some(at) = state.rules.iter().position(|r| r.id == id) else {
                 return refused("Policy remove: rule id: id doesn't exist");
             };
