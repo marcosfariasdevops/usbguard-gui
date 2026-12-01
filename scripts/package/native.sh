@@ -38,7 +38,9 @@ Section: admin
 Priority: optional
 Description: $SUMMARY
 EOF
-    dpkg-deb --root-owner-group --build "$work/root" "$out/${NAME}_$(printf '%s' "$version" | sed 's/-/~/')_$arch.deb"
+    # why: Debian and Ubuntu builds share dist/ and a release's assets, so the file name carries the distro
+    distro=$(. /etc/os-release && echo "$ID$VERSION_ID")
+    dpkg-deb --root-owner-group --build "$work/root" "$out/${NAME}_$(printf '%s' "$version" | sed 's/-/~/')_${distro}_$arch.deb"
     ;;
   rpm)
     mkdir -p "$work/top"

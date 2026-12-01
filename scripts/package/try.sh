@@ -4,17 +4,20 @@
 # install fails, the app exits early, or it reports a missing QML module or library (an undeclared dependency).
 # sh scripts/package/try.sh <dir>
 set -eu
-dir=$1
+# why: apt reads a relative dist/x.deb as a package name with a /release, so the directory goes absolute
+dir=$(cd "$1" && pwd)
 cd "$(dirname "$0")/../.."
 . packaging/package.env
 app=$NAME
 case $(sh scripts/package/family.sh) in
   deb)
     apt-get update -qq
+    distro=$(. /etc/os-release && echo "$ID$VERSION_ID")
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-      "$(ls "$dir/$app"_*_"$(dpkg --print-architecture)".deb | tail -n 1)" >/dev/null ;;
+      "$(ls "$dir/$app"_*_"$distro"_"$(dpkg --print-architecture)".deb | tail -n 1)" >/dev/null ;;
   rpm) dnf install -y -q --setopt=install_weak_deps=False "$(ls "$dir/$app"-*."$(uname -m)".rpm | tail -n 1)" ;;
-  arch) pacman -Syu --noconfirm >/dev/null && pacman -U --noconfirm "$(ls "$dir/$app"-*-"$(uname -m)".pkg.tar.* | tail -n 1)" ;;
+  # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
+  arch) pacman -Syu --noconfirm --disable-download-timeout >/dev/null && pacman -U --noconfirm --disable-download-timeout "$(ls "$dir/$app"-*-"$(uname -m)".pkg.tar.* | tail -n 1)" ;;
 esac
 log=$(mktemp)
 code=0
