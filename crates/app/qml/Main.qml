@@ -88,7 +88,9 @@ Kirigami.ApplicationWindow {
     Component {
         id: devicesPage
 
-        DevicesPage {}
+        DevicesPage {
+            connection: connection
+        }
     }
 
     Component {

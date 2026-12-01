@@ -50,6 +50,245 @@ msgctxt "@title"
 msgid "Devices"
 msgstr ""
 
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Keyboard"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Mouse"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Input device"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Storage"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Hub"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Bluetooth adapter"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Audio"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Camera"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Printer"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Network or modem"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Smart card reader"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label kind of USB device"
+msgid "Other device"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label device state"
+msgid "Allowed"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label device state"
+msgid "Blocked"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@label device state"
+msgid "Rejected"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@item device without a name"
+msgid "Unnamed device"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"Blocking “%1” leaves no keyboard or mouse that is known to keep working. You "
+"may not be able to allow anything again from this computer."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"Blocking “%1” may leave no keyboard or mouse working, depending on "
+"conditions in the rules. You may not be able to allow anything again from "
+"this computer."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info the lines that follow are device names"
+msgid "These would stop working:"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"The rule for “%1” was added, but it was not allowed to work now: the "
+"password prompt was refused or cancelled. It is still blocked."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid "“%1” was not changed: the password prompt was refused or cancelled."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid "“%1” was not changed: the USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid "“%1” is no longer connected, so nothing was changed."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"“%1” is allowed now, but an earlier rule still blocks it when it is plugged "
+"in again. Review the rules."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name, %2 the system's error message"
+msgid "“%1” was not changed: %2"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info"
+msgid "Waiting for the password prompt…"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:window"
+msgid "Block a keyboard or mouse?"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:window"
+msgid "Block the only keyboard or mouse?"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@action:button"
+msgid "Block Anyway"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:window"
+msgid "Allow Always"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@action:button"
+msgid "Allow Always"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"“%1” has no serial number, so the rule allows any device of this model, in "
+"any port."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name, %2 a port"
+msgid "The rule allows “%1” only in port %2."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid "The rule allows “%1” in any port."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@option:check"
+msgid "Only in this port"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info"
+msgid ""
+"Two password prompts follow: one to add the rule and one to allow the device "
+"now."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info"
+msgid "No USB devices are connected"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is the kind of device, %2 more kinds"
+msgid "%1, also %2"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt ""
+"@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state"
+msgid "%1, %2, port %3, %4"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 vendor and product from the USB ID database, %2 the USB ID"
+msgid "%1 (%2)"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is the kind of device, %2 the port"
+msgid "%1 · port %2"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info next to the Allow Always button"
+msgid "Allow Always: any device of this model"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@action:button"
+msgid "Allow"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@action:button"
+msgid "Block"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@action:button"
+msgid "Allow Always…"
+msgstr ""
+
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
 msgid "USBGuard"

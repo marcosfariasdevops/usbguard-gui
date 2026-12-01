@@ -33,12 +33,17 @@ fn main() {
 
     // why: cc_builder is unsafe because the closure gets cxx-qt's whole cc::Build; this one only adds an include path
     unsafe {
-        CxxQtBuilder::new_qml_module(QmlModule::new(QML_MODULE).qml_files([
-            "qml/Main.qml",
-            "qml/ConnectionBanner.qml",
-            "qml/DevicesPage.qml",
-            "qml/RulesPage.qml",
-        ]))
+        CxxQtBuilder::new_qml_module(
+            QmlModule::new(QML_MODULE)
+                // why: the generated type information names QAbstractListModel as the base of DaemonConnection, which qmllint finds only in this module
+                .depend("QtQml.Models")
+                .qml_files([
+                    "qml/Main.qml",
+                    "qml/ConnectionBanner.qml",
+                    "qml/DevicesPage.qml",
+                    "qml/RulesPage.qml",
+                ]),
+        )
         .file("src/connection.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")

@@ -455,3 +455,33 @@ fn a_device_that_is_gone_is_reported() {
         Outcome::Gone
     );
 }
+
+#[test]
+fn outcomes_and_rows_have_stable_keys() {
+    let denied = Outcome::Failed {
+        error: Error::NotAuthorized,
+        policy_changed: false,
+    };
+    assert_eq!(denied.key(), "denied");
+    assert_eq!(denied.detail(), "not authorized");
+    assert_eq!(Outcome::Done.detail(), "");
+    let keys = [
+        Outcome::Done,
+        Outcome::Gone,
+        Outcome::Busy,
+        Outcome::Shadowed,
+        denied,
+    ];
+    let mut names: Vec<_> = keys.iter().map(Outcome::key).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), keys.len());
+
+    let daemon = FakeDaemon::new();
+    let _ = daemon.plug(stick("stick"));
+    let row = &rows(&listed(&daemon), &UsbIds::default())[0];
+    assert_eq!(
+        (row.state_key(), row.scope_key()),
+        ("blocked", "anyOfModel")
+    );
+}

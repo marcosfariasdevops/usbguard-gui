@@ -10,7 +10,7 @@ use super::usb_ids::UsbIds;
 use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, PolicyRule, Position, RuleId,
 };
-use crate::guard::{self, Lockout, Subject, Verdict};
+use crate::guard::{self, Certainty, Lockout, Subject, Verdict};
 use crate::policy::{Options, ViaPort, rule_for};
 use crate::rule::{AttributeKind, Target};
 
@@ -63,6 +63,39 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// A stable name for the QML to switch on: no UI text.
+    #[must_use]
+    pub const fn key(&self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::NeedsConfirmation { lockout, .. } => match lockout.certainty {
+                Certainty::Certain => "confirmCertain",
+                Certainty::Possible => "confirmPossible",
+            },
+            Self::Gone => "gone",
+            Self::Busy => "busy",
+            Self::Shadowed => "shadowed",
+            Self::Failed {
+                error: Error::NotAuthorized,
+                ..
+            } => "denied",
+            Self::Failed {
+                error: Error::NotRunning,
+                ..
+            } => "notRunning",
+            Self::Failed { .. } => "error",
+        }
+    }
+
+    /// The system's own words for what went wrong, for the outcomes that have any.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Failed { error, .. } => error.to_string(),
+            _ => String::new(),
+        }
+    }
+
     const fn failed(error: Error) -> Self {
         Self::Failed {
             error,
