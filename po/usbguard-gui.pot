@@ -970,6 +970,16 @@ msgstr ""
 
 #: crates/app/qml/Notifications.qml
 msgid ""
+"%1 device was allowed while it was on. It is blocked in a minute unless you "
+"choose Allow Always for it."
+msgid_plural ""
+"%1 devices were allowed while it was on. They are blocked in a minute, "
+"except those you choose Allow Always for."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/Notifications.qml
+msgid ""
 "%1 device was allowed while it was on. It stays allowed until you block it."
 msgid_plural ""
 "%1 devices were allowed while it was on. They stay allowed until you block "
@@ -993,6 +1003,35 @@ msgstr ""
 msgctxt "@title notification"
 msgid "Device allowed while Paused"
 msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Device allowed while Paused stays allowed"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@info"
+msgid ""
+"It was not blocked because it is the only keyboard or mouse that works. If "
+"you did not plug it in yourself, unplug it."
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Device allowed while Paused was not blocked"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@info %1 is the system's error message"
+msgid "It stays allowed: %1"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Device allowed while Paused is blocked"
+msgid_plural "Devices allowed while Paused are blocked"
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/app/qml/Notifications.qml
 msgctxt "@title notification"

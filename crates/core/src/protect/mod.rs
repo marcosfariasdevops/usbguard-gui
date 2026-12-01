@@ -4,12 +4,13 @@
 //! ending Paused, or Locked switched on behind the screen lock, would sit on a prompt nobody
 //! answers. The helper, `usbguard-gui-helper`, is a small service on the system bus that runs as
 //! root and sets one of the daemon's two parameters for the caller, but only to a value that
-//! [`protective`] accepts, and only for a caller its own polkit action ([`ACTION`], yes for the
+//! [`protective`] accepts, or blocks a connected device that the policy would not let in now
+//! ([`blockable`], ADR 0011), and only for a caller its own polkit action ([`ACTION`], yes for the
 //! active session) allows. Loosening still goes to the daemon and its prompt.
 //!
-//! [`protect`] is the whole rule, over the [`Daemon`] and [`Authority`] seams so the tests run it
-//! against the fake daemon; [`Service`] puts it on D-Bus; [`installed`] and [`set`] are the app's
-//! side.
+//! [`protect`] and [`block`] are the whole rule, over the [`Daemon`] and [`Authority`] seams so the
+//! tests run it against the fake daemon; [`Service`] puts it on D-Bus; [`installed`], [`set`] and
+//! [`block_device`] are the app's side.
 
 #[cfg(test)]
 mod tests;
@@ -21,8 +22,11 @@ use zbus::proxy::MethodFlags;
 use zbus::{Connection, fdo, interface};
 
 use crate::daemon::{
-    Daemon, DeviceTarget, Error, InsertedDevicePolicy, Parameter, ParameterName, Result, call_on,
+    Daemon, Device, DeviceHandle, DeviceTarget, Error, InsertedDevicePolicy, Parameter,
+    ParameterName, Result, call_on,
 };
+use crate::guard::{Fate, fate};
+use crate::rule::{Rule, Target};
 
 /// The helper's well-known name on the system bus, activatable.
 pub const BUS_NAME: &str = "dev.marcosfarias.UsbguardGui.Helper1";
@@ -53,6 +57,16 @@ pub const fn protective(change: Parameter, implicit: DeviceTarget) -> bool {
         }
         Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Keep) => false,
     }
+}
+
+/// Whether blocking `device` only brings it in line with the policy: Paused is not on
+/// (`implicit` is not `allow`) and the rules, evaluated as the daemon would for a device plugged in
+/// now, are certain to block or reject it. A device a rule allows, or may allow under a condition
+/// that cannot be evaluated here, is not blockable, so the helper cannot take away a keyboard the
+/// policy lets in.
+#[must_use]
+pub fn blockable(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> bool {
+    implicit != DeviceTarget::Allow && fate(device, rules, implicit) == Fate::Lost
 }
 
 /// Who may ask the helper: polkit, asked about [`ACTION`] for the caller's bus name.
@@ -114,8 +128,62 @@ pub async fn protect<R: Reach, A: Authority>(
     daemon.set_parameter(change).await
 }
 
-/// The helper's interface on the bus: one method, `SetParameter(name, value) -> previous`, with
-/// the daemon's own names and values.
+/// Blocks `device` for `sender`, for as long as it stays connected (no rule is written), when
+/// [`blockable`] says the policy would not let it in and polkit allows the caller. A device that is
+/// blocked already is left as it is.
+///
+/// # Errors
+/// [`Error::Refused`] for a device that is not connected or not blockable, checked first so a
+/// refusal costs no authorization; [`Error::NotAuthorized`] when polkit says no; the daemon's own
+/// errors, also when a rule cannot be read (then nothing can be said about the device).
+pub async fn block<R: Reach, A: Authority>(
+    reach: &R,
+    authority: &A,
+    sender: &str,
+    device: DeviceHandle,
+) -> Result<()> {
+    let daemon = reach.daemon().await?;
+    let Some(found) = daemon
+        .list_devices(&Rule::new(Target::Match))
+        .await?
+        .into_iter()
+        .find(|d| d.handle == device)
+    else {
+        return Err(Error::Refused(format!("no device {device} is connected")));
+    };
+    if found.target != DeviceTarget::Allow {
+        return Ok(());
+    }
+    let Parameter::ImplicitPolicyTarget(implicit) = daemon
+        .get_parameter(ParameterName::ImplicitPolicyTarget)
+        .await?
+    else {
+        return Err(Error::Incompatible(
+            "ImplicitPolicyTarget read as another parameter".to_owned(),
+        ));
+    };
+    let rules: Vec<Rule> = daemon
+        .list_rules(None)
+        .await?
+        .into_iter()
+        .map(|r| r.rule)
+        .collect();
+    if !blockable(&found, &rules, implicit) {
+        return Err(Error::Refused(format!(
+            "device {device} is one the policy may let in"
+        )));
+    }
+    if !authority.allows(sender).await? {
+        return Err(Error::NotAuthorized);
+    }
+    daemon
+        .apply_device_policy(device, DeviceTarget::Block, false)
+        .await
+        .map(|_| ())
+}
+
+/// The helper's interface on the bus: `SetParameter(name, value) -> previous`, with the daemon's
+/// own names and values, and `BlockDevice(id)`, with the daemon's device id.
 pub struct Service<R, A> {
     reach: R,
     authority: A,
@@ -168,6 +236,15 @@ where
         (self.activity)(false);
         result.map(|old| old.value().to_owned()).map_err(to_fdo)
     }
+
+    /// Blocks a connected device that the policy would not let in, until it is unplugged.
+    async fn block_device(&self, #[zbus(header)] header: Header<'_>, id: u32) -> fdo::Result<()> {
+        (self.activity)(true);
+        let sender = header.sender().map_or_default(ToString::to_string);
+        let result = block(&self.reach, &self.authority, &sender, DeviceHandle(id)).await;
+        (self.activity)(false);
+        result.map_err(to_fdo)
+    }
 }
 
 /// polkit on the system bus, asked without letting it prompt.
@@ -215,6 +292,9 @@ impl Authority for Polkit {
 pub trait Tightener {
     /// Sets a protective value without a prompt and returns the value it had.
     fn set(&self, change: Parameter) -> impl Future<Output = Result<Parameter>>;
+
+    /// Blocks a connected device the policy would not let in, without a prompt.
+    fn block(&self, device: DeviceHandle) -> impl Future<Output = Result<()>>;
 }
 
 /// The helper on the system bus, as [`set`] reaches it.
@@ -233,6 +313,10 @@ impl HelperClient {
 impl Tightener for HelperClient {
     fn set(&self, change: Parameter) -> impl Future<Output = Result<Parameter>> {
         set(&self.conn, change)
+    }
+
+    fn block(&self, device: DeviceHandle) -> impl Future<Output = Result<()>> {
+        block_device(&self.conn, device)
     }
 }
 
@@ -288,4 +372,23 @@ pub async fn set(conn: &Connection, change: Parameter) -> Result<Parameter> {
     .await?;
     Parameter::parse(change.name(), &old)
         .ok_or_else(|| Error::Incompatible(format!("the helper returned {old:?}")))
+}
+
+/// Asks the helper on `conn` to block `device`, starting it if needed. Never prompts.
+///
+/// # Errors
+/// [`Error::Refused`] for a device that is gone or that the policy may let in;
+/// [`Error::NotAuthorized`] when polkit does not allow this session; [`Error::NotRunning`] when the
+/// helper is not installed or the daemon is not running.
+pub async fn block_device(conn: &Connection, device: DeviceHandle) -> Result<()> {
+    call_on(
+        conn,
+        BUS_NAME,
+        OBJECT_PATH,
+        INTERFACE,
+        "BlockDevice",
+        MethodFlags::empty(),
+        &(device.0,),
+    )
+    .await
 }

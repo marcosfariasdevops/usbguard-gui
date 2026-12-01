@@ -27,7 +27,7 @@ pub(crate) struct Bus {
     running: bool,
     fault: Fault,
     incompatible: Option<String>,
-    other_inputs: usize,
+    pub(crate) other_inputs: usize,
     /// The helper of ADR 0007: `None` when it is not installed, else whether polkit allows the caller.
     pub(crate) helper: Option<bool>,
     subscribers: Vec<UnboundedSender<Event>>,
@@ -108,6 +108,40 @@ impl crate::protect::Tightener for FakeHelper {
             return Err(Error::Refused("would loosen protection".to_owned()));
         }
         self.fake.set_parameter(change).await
+    }
+
+    async fn block(&self, device: crate::daemon::DeviceHandle) -> Result<(), Error> {
+        if !self.allowed {
+            return Err(Error::NotAuthorized);
+        }
+        let rules: Vec<crate::rule::Rule> = self
+            .fake
+            .list_rules(None)
+            .await?
+            .into_iter()
+            .map(|r| r.rule)
+            .collect();
+        let Parameter::ImplicitPolicyTarget(implicit) = self
+            .fake
+            .get_parameter(ParameterName::ImplicitPolicyTarget)
+            .await?
+        else {
+            unreachable!("asked for ImplicitPolicyTarget");
+        };
+        let found = self
+            .fake
+            .list_devices(&crate::rule::Rule::new(crate::rule::Target::Match))
+            .await?
+            .into_iter()
+            .find(|d| d.handle == device)
+            .ok_or_else(|| Error::Refused("gone".to_owned()))?;
+        if !crate::protect::blockable(&found, &rules, implicit) {
+            return Err(Error::Refused("the policy may let it in".to_owned()));
+        }
+        self.fake
+            .apply_device_policy(device, crate::daemon::DeviceTarget::Block, false)
+            .await
+            .map(|_| ())
     }
 }
 

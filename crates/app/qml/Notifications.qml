@@ -94,15 +94,16 @@ QtObject {
     }
 
     // Paused is over: say so, and list the devices it let in, each with Block and Allow Always.
-    // `late`: it was found at start, so nobody was there when it should have ended.
-    function pausedEnded(late, handles) {
+    // `late`: it was found at start, so nobody was there when it should have ended. `blockAt`: when
+    // the ones no rule allows are blocked, in seconds since the epoch, or 0 when they are not.
+    function pausedEnded(late, handles, blockAt) {
         const devices = JSON.parse(handles).map(handle => ({
                     handle: handle,
                     device: JSON.parse(notes.connection.describe(handle))
                 })).filter(d => d.device.label !== undefined && d.device.state === "allowed");
         notes.desktop.notify("paused-ended", JSON.stringify({
             title: i18nc("@title notification", "Paused has ended"),
-            body: (late ? i18nc("@info", "Paused was still on when the app started, past the time it should have ended, so it was ended now.") : i18nc("@info", "Devices that no rule matches are blocked again.")) + (devices.length > 0 ? "\n\n" + i18np("%1 device was allowed while it was on. It stays allowed until you block it.", "%1 devices were allowed while it was on. They stay allowed until you block them.", devices.length) : ""),
+            body: (late ? i18nc("@info", "Paused was still on when the app started, past the time it should have ended, so it was ended now.") : i18nc("@info", "Devices that no rule matches are blocked again.")) + (devices.length === 0 ? "" : "\n\n" + (blockAt > 0 ? i18np("%1 device was allowed while it was on. It is blocked in a minute unless you choose Allow Always for it.", "%1 devices were allowed while it was on. They are blocked in a minute, except those you choose Allow Always for.", devices.length) : i18np("%1 device was allowed while it was on. It stays allowed until you block it.", "%1 devices were allowed while it was on. They stay allowed until you block them.", devices.length))),
             icon: "security-high",
             urgent: late
         }));
@@ -113,6 +114,56 @@ QtObject {
                 icon: d.device.kind === "keyboard" ? "input-keyboard" : "drive-removable-media-usb",
                 actions: notes.buttons(["block", "always"]),
                 urgent: d.device.input
+            }));
+        }
+    }
+
+    // The grace period after Paused is over: say which devices it let in are now blocked, and which
+    // could not be. `results` is a JSON array of {handle, result, detail}.
+    function letInBlocked(results) {
+        const blocked = [];
+        for (const r of JSON.parse(results)) {
+            const device = JSON.parse(notes.connection.describe(r.handle));
+            const name = device.label === undefined ? "" : notes.describe(device);
+            switch (r.result) {
+            case "blocked":
+                notes.desktop.closeNotification("device-" + r.handle);
+                if (name.length > 0) {
+                    blocked.push(name);
+                }
+                break;
+            case "lastInput":
+                if (name.length > 0) {
+                    notes.desktop.notify("device-" + r.handle, JSON.stringify({
+                        title: i18nc("@title notification", "Device allowed while Paused stays allowed"),
+                        body: name + "\n\n" + i18nc("@info", "It was not blocked because it is the only keyboard or mouse that works. If you did not plug it in yourself, unplug it."),
+                        icon: device.kind === "keyboard" ? "input-keyboard" : "input-mouse",
+                        actions: notes.buttons(["block", "always"]),
+                        urgent: true
+                    }));
+                }
+                break;
+            case "failed":
+                if (name.length > 0) {
+                    notes.desktop.notify("device-" + r.handle, JSON.stringify({
+                        title: i18nc("@title notification", "Device allowed while Paused was not blocked"),
+                        body: name + "\n\n" + i18nc("@info %1 is the system's error message", "It stays allowed: %1", r.detail),
+                        icon: "dialog-error",
+                        actions: notes.buttons(["block", "always"]),
+                        urgent: true
+                    }));
+                }
+                break;
+            default:
+                // gone, blocked already, or allowed by a rule now: nothing to say
+                break;
+            }
+        }
+        if (blocked.length > 0) {
+            notes.desktop.notify("let-in-blocked", JSON.stringify({
+                title: i18ncp("@title notification", "Device allowed while Paused is blocked", "Devices allowed while Paused are blocked", blocked.length),
+                body: blocked.join("\n"),
+                icon: "security-high"
             }));
         }
     }
@@ -162,8 +213,12 @@ QtObject {
             notes.letIn(handle);
         }
 
-        function onPausedEnded(late, handles) {
-            notes.pausedEnded(late, handles);
+        function onPausedEnded(late, handles, blockAt) {
+            notes.pausedEnded(late, handles, blockAt);
+        }
+
+        function onLetInBlocked(results) {
+            notes.letInBlocked(results);
         }
 
         function onActionFinished(handle, result, detail, names, policyChanged) {

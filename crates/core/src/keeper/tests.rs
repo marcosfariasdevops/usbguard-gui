@@ -174,7 +174,7 @@ fn set_paused(bus: &TestBus) {
 
 fn ended(notices: &[Notice]) -> Option<(bool, Vec<DeviceHandle>)> {
     notices.iter().find_map(|n| match n {
-        Notice::PausedEnded { late, let_in } => Some((*late, let_in.clone())),
+        Notice::PausedEnded { late, let_in, .. } => Some((*late, let_in.clone())),
         _ => None,
     })
 }
@@ -441,5 +441,155 @@ fn a_locked_baseline_is_kept_when_paused_ends() {
             inserted: InsertedDevicePolicy::Reject,
             implicit: DeviceTarget::Block
         }
+    );
+}
+
+fn stick() -> PluggedDevice {
+    let mut stick = PluggedDevice::new(0x2222, 0x0002, "Stick");
+    stick.interfaces = vec![crate::rule::InterfaceType::Protocol(8, 6, 0x50)];
+    stick
+}
+
+fn target(rig: &Rig, handle: DeviceHandle) -> Option<DeviceTarget> {
+    futures_executor::block_on(
+        rig.bus
+            .fake
+            .list_devices(&crate::rule::Rule::new(crate::rule::Target::Match)),
+    )
+    .unwrap()
+    .into_iter()
+    .find(|d| d.handle == handle)
+    .map(|d| d.target)
+}
+
+/// Paused for five minutes, with `plug` plugged in meanwhile, up to the moment it ends.
+fn let_in_then_end(rig: &mut Rig, plug: PluggedDevice) -> DeviceHandle {
+    rig.pause(5);
+    let handle = rig.bus.fake.plug(plug);
+    rig.settle();
+    rig.wait(300);
+    handle
+}
+
+/// The `block_at` of the one `PausedEnded` in `notices`.
+fn block_at(notices: &[Notice]) -> Option<u64> {
+    notices
+        .iter()
+        .find_map(|n| match n {
+            Notice::PausedEnded { block_at, .. } => Some(*block_at),
+            _ => None,
+        })
+        .expect("Paused ended")
+}
+
+#[test]
+fn devices_let_in_while_paused_are_blocked_after_the_grace_period() {
+    let dir = Dir::new("grace");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let stick = let_in_then_end(&mut rig, stick());
+    let end = rig.clock.get();
+    assert_eq!(
+        block_at(&rig.notices()),
+        Some(end + GRACE_SECONDS),
+        "the user is told when"
+    );
+    rig.wait(GRACE_SECONDS - 1);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+    assert_eq!(rig.notices(), NONE);
+    rig.wait(1);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Block));
+    assert_eq!(
+        rig.notices(),
+        [Notice::LetInBlocked(vec![(stick, LetIn::Blocked)])]
+    );
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(rig.notices(), NONE, "once");
+}
+
+#[test]
+fn a_device_allowed_always_in_the_grace_period_stays() {
+    let dir = Dir::new("grace-always");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let stick = let_in_then_end(&mut rig, stick());
+    futures_executor::block_on(
+        rig.bus
+            .fake
+            .apply_device_policy(stick, DeviceTarget::Allow, true),
+    )
+    .unwrap();
+    rig.settle();
+    rig.notices();
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+    assert_eq!(
+        rig.notices(),
+        [Notice::LetInBlocked(vec![(stick, LetIn::Settled)])]
+    );
+}
+
+#[test]
+fn the_last_keyboard_is_kept_and_the_user_is_told() {
+    let dir = Dir::new("grace-last");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let keyboard = let_in_then_end(&mut rig, PluggedDevice::new(0x3333, 0x0003, "Keyboard"));
+    rig.notices();
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, keyboard), Some(DeviceTarget::Allow));
+    assert_eq!(
+        rig.notices(),
+        [Notice::LetInBlocked(vec![(keyboard, LetIn::LastInput)])]
+    );
+}
+
+#[test]
+fn a_keyboard_is_blocked_when_another_input_remains() {
+    let dir = Dir::new("grace-keyboard");
+    let bus = bus(Some(true));
+    bus.bus().other_inputs = 1;
+    let mut rig = Rig::start(&bus, &dir);
+    let keyboard = let_in_then_end(&mut rig, PluggedDevice::new(0x3333, 0x0003, "Keyboard"));
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, keyboard), Some(DeviceTarget::Block));
+}
+
+#[test]
+fn paused_again_in_the_grace_period_blocks_nothing() {
+    let dir = Dir::new("grace-again");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let stick = let_in_then_end(&mut rig, stick());
+    rig.pause(5);
+    rig.notices();
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+    assert!(
+        !rig.notices()
+            .iter()
+            .any(|n| matches!(n, Notice::LetInBlocked(_)))
+    );
+}
+
+#[test]
+fn without_the_helper_nothing_is_promised_or_blocked() {
+    let dir = Dir::new("grace-nohelper");
+    let mut rig = Rig::start(&bus(None), &dir);
+    rig.pause(5);
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.notices();
+    // Paused ended some other way, with the daemon's own prompt
+    futures_executor::block_on(
+        rig.bus
+            .fake
+            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Block)),
+    )
+    .unwrap();
+    rig.settle();
+    assert_eq!(block_at(&rig.notices()), None);
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+    assert!(
+        !rig.notices()
+            .iter()
+            .any(|n| matches!(n, Notice::LetInBlocked(_)))
     );
 }

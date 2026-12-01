@@ -36,6 +36,7 @@ use crate::daemon::{
     Parameter, ParameterName, Presence, RuleLine,
 };
 use crate::devices::{Outcome, Request, apply_event, perform, second_keyboard};
+use crate::keeper::{BlockOutcome, LetIn, block_let_in};
 use crate::protect::Tightener;
 use crate::protection::{self, Values};
 use crate::rule::{Rule, Target};
@@ -147,6 +148,8 @@ pub enum Update {
     /// A device was plugged in and no rule matched it, so `ImplicitPolicyTarget` allowed it: what
     /// Paused lets in (#13). It is in the list by now.
     LetIn { device: Device },
+    /// A [`Command::BlockLetIn`] ended.
+    LetInBlocked(BlockOutcome),
 }
 
 /// What the UI can ask of [`run`].
@@ -162,6 +165,9 @@ pub enum Command {
     Remove(Removal),
     /// Change the protection state. Answered by one [`Update::Protected`], always.
     Protect(protection::Request),
+    /// Block, through the helper, the devices Paused let in (#61). Answered by one
+    /// [`Update::LetInBlocked`], always.
+    BlockLetIn(Vec<DeviceHandle>),
 }
 
 /// The bus, as [`run`] needs it. [`SystemBus`](crate::daemon::SystemBus) is the real one.
@@ -200,12 +206,14 @@ enum Job {
     Device(Request),
     Remove(Removal),
     Protect(protection::Request),
+    BlockLetIn(Vec<DeviceHandle>),
 }
 
 enum Done {
     Device(Outcome),
     Remove(RemoveOutcome),
     Protect(protection::Outcome),
+    BlockLetIn(Vec<(DeviceHandle, LetIn)>),
 }
 
 /// A running request.
@@ -267,6 +275,9 @@ impl<D: Daemon + 'static, H: Tightener + 'static> Session<D, H> {
                             other_inputs,
                         )
                         .await,
+                    ),
+                    Job::BlockLetIn(handles) => Done::BlockLetIn(
+                        block_let_in(helper.as_deref(), &devices, &handles, other_inputs).await,
                     ),
                 }
             }),
@@ -390,6 +401,9 @@ pub async fn run_from<C: Connector>(
                 Some(Command::Protect(request)) => {
                     not_connected(&mut report, Job::Protect(request));
                 }
+                Some(Command::BlockLetIn(handles)) => {
+                    not_connected(&mut report, Job::BlockLetIn(handles));
+                }
                 Some(Command::Refresh) => {}
             }
         }
@@ -413,6 +427,12 @@ fn not_connected(report: &mut impl FnMut(Update), job: Job) {
             request,
             outcome: protection::Outcome::Failed(Error::NotRunning),
         },
+        Job::BlockLetIn(handles) => Update::LetInBlocked(BlockOutcome::Done(
+            handles
+                .into_iter()
+                .map(|handle| (handle, LetIn::Failed(Error::NotRunning)))
+                .collect(),
+        )),
     });
 }
 
@@ -531,6 +551,7 @@ fn act<D: Daemon + 'static, H: Tightener + 'static>(
                 request,
                 outcome: protection::Outcome::Busy,
             },
+            Job::BlockLetIn(_) => Update::LetInBlocked(BlockOutcome::Busy),
         }),
         Some(session) => session.start(job, other_inputs),
     }
@@ -580,6 +601,9 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
                     }
                     (Job::Protect(request), Done::Protect(outcome)) => {
                         report(Update::Protected { request, outcome });
+                    }
+                    (Job::BlockLetIn(_), Done::BlockLetIn(results)) => {
+                        report(Update::LetInBlocked(BlockOutcome::Done(results)));
                     }
                     // a job makes its own kind of result
                     _ => {}
@@ -680,6 +704,9 @@ async fn next<D: Daemon + 'static, H: Tightener + 'static>(
                 }
                 Either::Right((Some(Command::Protect(request)), _)) => {
                     return Ok(Wake::Act(Job::Protect(request)));
+                }
+                Either::Right((Some(Command::BlockLetIn(handles)), _)) => {
+                    return Ok(Wake::Act(Job::BlockLetIn(handles)));
                 }
                 Either::Right((Some(Command::Refresh), _)) => return Ok(Wake::Refresh),
                 Either::Right((None, _)) => return Err(true),

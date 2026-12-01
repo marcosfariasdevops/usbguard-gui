@@ -246,12 +246,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // While Paused, once a second: the countdown, and the deadline checked against the clock, so it
-    // still ends on time after the computer slept.
+    // While Paused, and in the grace period after it, once a second: the countdown, and the deadlines
+    // checked against the clock, so they still hold after the computer slept.
     Timer {
         interval: 1000
         repeat: true
-        running: connection.state === "connected" && connection.pausedUntil > 0
+        running: connection.state === "connected" && (connection.pausedUntil > 0 || connection.blockLetInAt > 0)
         onTriggered: {
             root.clock = Date.now() / 1000;
             connection.tick();

@@ -1,5 +1,6 @@
-//! `usbguard-gui-helper`: sets `USBGuard`'s two parameters to protective values for the active
-//! session without a password prompt (ADR 0007). The rule and the D-Bus interface are in
+//! `usbguard-gui-helper`: sets `USBGuard`'s two parameters to protective values, and blocks a
+//! connected device the policy would not let in, for the active session without a password prompt
+//! (ADR 0007, ADR 0011). The rule and the D-Bus interface are in
 //! `usbguard_gui_core::protect`; this file only puts them on the system bus.
 //!
 //! The system bus starts it as root on the first call (through systemd where there is one) and it
