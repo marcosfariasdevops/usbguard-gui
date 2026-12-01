@@ -134,11 +134,6 @@ pub enum Command {
     Remove(Removal),
 }
 
-/// Input devices `USBGuard` cannot see (built-in keyboards, Bluetooth) that the lock-out guard counts
-/// as still working. Zero until the bridge reads `/sys/class/input` (#11): the guard then warns
-/// whenever blocking leaves no USB input device, which errs towards asking.
-pub(crate) const OTHER_INPUTS: usize = 0;
-
 /// The bus, as [`run`] needs it. [`SystemBus`](crate::daemon::SystemBus) is the real one.
 pub trait Connector {
     type Daemon: Daemon + 'static;
@@ -152,6 +147,11 @@ pub trait Connector {
     /// `DaemonStarted` and `DaemonStopped` as the name `org.usbguard1` changes owner. Works while no
     /// daemon runs; other events on the stream are ignored.
     fn owner_events(&self) -> impl Future<Output = Result<Events, Error>> + Send;
+
+    /// How many working input devices outside `USBGuard`'s view (built-in keyboards and touchpads,
+    /// Bluetooth input) the lock-out guard may count on; see [`crate::inputs`]. Read from the
+    /// system each time it is asked, never from the GUI thread.
+    fn other_inputs(&self) -> usize;
 }
 
 enum Trigger {
@@ -199,7 +199,7 @@ enum Step {
 }
 
 impl<D: Daemon + 'static> Session<D> {
-    fn start(&mut self, job: Job) {
+    fn start(&mut self, job: Job, other_inputs: usize) {
         let daemon = Rc::clone(&self.daemon);
         let devices = self.devices.clone();
         let asked = job.clone();
@@ -208,10 +208,10 @@ impl<D: Daemon + 'static> Session<D> {
             future: Box::pin(async move {
                 match asked {
                     Job::Device(request) => {
-                        Done::Device(perform(&*daemon, &devices, &request, OTHER_INPUTS).await)
+                        Done::Device(perform(&*daemon, &devices, &request, other_inputs).await)
                     }
                     Job::Remove(removal) => Done::Remove(
-                        perform_removal(&*daemon, &devices, &removal, OTHER_INPUTS).await,
+                        perform_removal(&*daemon, &devices, &removal, other_inputs).await,
                     ),
                 }
             }),
@@ -349,7 +349,7 @@ async fn watch<C: Connector>(
             None => match next(owner, commands, session.as_mut()).await {
                 Ok(Wake::Trigger(trigger)) => trigger,
                 Ok(Wake::Act(job)) => {
-                    act(session.as_mut(), job, report);
+                    act(session.as_mut(), job, connector.other_inputs(), report);
                     continue;
                 }
                 Ok(Wake::Refresh) => {
@@ -416,6 +416,7 @@ async fn watch<C: Connector>(
 fn act<D: Daemon + 'static>(
     session: Option<&mut Session<D>>,
     job: Job,
+    other_inputs: usize,
     report: &mut impl FnMut(Update),
 ) {
     match session {
@@ -430,7 +431,7 @@ fn act<D: Daemon + 'static>(
                 outcome: RemoveOutcome::Busy,
             },
         }),
-        Some(session) => session.start(job),
+        Some(session) => session.start(job, other_inputs),
     }
 }
 

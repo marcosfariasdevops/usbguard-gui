@@ -512,6 +512,10 @@ impl Connector for SystemBus {
     async fn owner_events(&self) -> Result<Events> {
         owner_events(&self.connection().await?).await
     }
+
+    fn other_inputs(&self) -> usize {
+        crate::inputs::count(std::path::Path::new("/sys"))
+    }
 }
 
 fn owner_event(message: &Message) -> Event {

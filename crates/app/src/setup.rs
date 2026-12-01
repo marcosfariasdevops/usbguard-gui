@@ -18,6 +18,7 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use usbguard_gui_core::apply::{Resolution, Store};
+use usbguard_gui_core::connection::Connector;
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::first_run::{self, Candidate, Failure, Interrupted, Review, commands};
@@ -278,7 +279,8 @@ impl ffi::PolicySetup {
         let started = spawn("usbguard-setup-load", move || {
             let ids = UsbIds::load();
             let result = futures_executor::block_on(async {
-                let daemon = first_run::open(&SystemBus::new()).await?;
+                let bus = SystemBus::new();
+                let daemon = first_run::open(&bus).await?;
                 first_run::load(&daemon, &ids).await
             });
             gui.queue(move |object| object.got_candidates(result)).ok();
@@ -363,8 +365,9 @@ impl ffi::PolicySetup {
         spawn("usbguard-setup-review", move || {
             let ids = UsbIds::load();
             let result = futures_executor::block_on(async {
-                let daemon = first_run::open(&SystemBus::new()).await?;
-                first_run::review(&daemon, &ids, &checked).await
+                let bus = SystemBus::new();
+                let daemon = first_run::open(&bus).await?;
+                first_run::review(&daemon, &ids, bus.other_inputs(), &checked).await
             });
             gui.queue(move |object| object.got_review(seq, result)).ok();
         });
@@ -407,8 +410,9 @@ impl ffi::PolicySetup {
             let ids = UsbIds::load();
             let result = futures_executor::block_on(async {
                 let store = store()?;
-                let daemon = first_run::open(&SystemBus::new()).await?;
-                first_run::generate(&daemon, &store, &ids, &checked).await
+                let bus = SystemBus::new();
+                let daemon = first_run::open(&bus).await?;
+                first_run::generate(&daemon, &store, &ids, bus.other_inputs(), &checked).await
             });
             gui.queue(move |object| object.got_generated(result)).ok();
         });
@@ -467,8 +471,9 @@ impl ffi::PolicySetup {
             let ids = UsbIds::load();
             let result = futures_executor::block_on(async {
                 let store = store()?;
-                let daemon = first_run::open(&SystemBus::new()).await?;
-                first_run::interrupted(&daemon, &store, &ids).await
+                let bus = SystemBus::new();
+                let daemon = first_run::open(&bus).await?;
+                first_run::interrupted(&daemon, &store, &ids, bus.other_inputs()).await
             });
             gui.queue(move |object| object.got_pending(result)).ok();
         });
@@ -527,8 +532,17 @@ impl ffi::PolicySetup {
             let ids = UsbIds::load();
             let result = futures_executor::block_on(async {
                 let store = store()?;
-                let daemon = first_run::open(&SystemBus::new()).await?;
-                first_run::settle(&daemon, &store, &ids, resolution, confirmed).await
+                let bus = SystemBus::new();
+                let daemon = first_run::open(&bus).await?;
+                first_run::settle(
+                    &daemon,
+                    &store,
+                    &ids,
+                    bus.other_inputs(),
+                    resolution,
+                    confirmed,
+                )
+                .await
             });
             gui.queue(move |object| object.got_settled(result)).ok();
         });

@@ -158,7 +158,7 @@ fn load_offers_choices_only_for_an_empty_policy() {
 fn a_review_counts_the_prompts_and_sees_a_lockout() {
     let w = world();
     let checked = [w.keyboard, w.camera];
-    let review = block_on(review(&w.fake, &ids(), &checked)).unwrap();
+    let review = block_on(review(&w.fake, &ids(), 0, &checked)).unwrap();
     assert_eq!(review.rules.len(), 3);
     // three rules and three devices to allow now
     assert_eq!(review.prompts, 6);
@@ -166,10 +166,14 @@ fn a_review_counts_the_prompts_and_sees_a_lockout() {
     assert_eq!(w.fake.save_count(), 0);
 
     // only the external mouse as input, and it is not checked
-    let none = block_on(super::review(&w.fake, &ids(), &[w.camera])).unwrap();
+    let none = block_on(super::review(&w.fake, &ids(), 0, &[w.camera])).unwrap();
     let names = none.lockout.expect("no keyboard or mouse would work");
     assert!(names.contains(&"Built-in Keyboard".to_owned()));
     assert_eq!(w.fake.save_count(), 0);
+
+    // a built-in keyboard the daemon never sees keeps the machine usable
+    let kept = block_on(super::review(&w.fake, &ids(), 1, &[w.camera])).unwrap();
+    assert_eq!(kept.lockout, None);
 }
 
 #[test]
@@ -180,6 +184,7 @@ fn generating_writes_the_rules_over_the_daemon_and_allows_the_present_devices() 
         &w.fake,
         &dir.store(),
         &ids(),
+        0,
         &[w.keyboard, w.camera],
     ))
     .unwrap();
@@ -210,7 +215,7 @@ fn a_policy_that_has_rules_is_never_replaced() {
     let rules = vec![parse_rule("allow id 046d:c31c").unwrap()];
     let fake = FakeDaemon::new().with_rule_file(rules.clone());
     let dir = TempDir::new();
-    let result = block_on(generate(&fake, &dir.store(), &ids(), &[DeviceHandle(1)]));
+    let result = block_on(generate(&fake, &dir.store(), &ids(), 0, &[DeviceHandle(1)]));
     assert_eq!(result, Err(Failure::NotEmpty));
     assert_eq!(fake.rule_file(), rules);
     assert_eq!(fake.save_count(), 0);
@@ -220,7 +225,7 @@ fn a_policy_that_has_rules_is_never_replaced() {
 fn a_lockout_stops_the_change_before_any_write() {
     let w = world();
     let dir = TempDir::new();
-    let result = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.camera]));
+    let result = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.camera]));
     let Err(Failure::Lockout(names)) = result else {
         panic!("expected a lock-out, got {result:?}");
     };
@@ -238,7 +243,7 @@ fn nothing_chosen_and_no_root_hub_writes_nothing() {
     let _ = fake.plug(PluggedDevice::new(1, 1, "Keyboard"));
     let dir = TempDir::new();
     assert_eq!(
-        block_on(generate(&fake, &dir.store(), &ids(), &[])),
+        block_on(generate(&fake, &dir.store(), &ids(), 0, &[])),
         Err(Failure::NothingChosen)
     );
 }
@@ -248,14 +253,14 @@ fn a_refused_first_prompt_changes_nothing() {
     let w = world();
     let dir = TempDir::new();
     w.fake.fail_next(Call::AppendRule, Fault::PolkitDenied);
-    let result = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard]));
+    let result = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard]));
     let failure = result.unwrap_err();
     assert_eq!(failure.key(), "denied");
     assert!(!failure.unfinished());
     assert_eq!(w.fake.rule_file().len(), 0);
     assert_eq!(dir.store().read(), Ok(None));
     assert_eq!(
-        block_on(interrupted(&w.fake, &dir.store(), &ids())),
+        block_on(interrupted(&w.fake, &dir.store(), &ids(), 0)),
         Ok(None)
     );
 }
@@ -277,13 +282,14 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &w.fake,
         &dir.store(),
         &ids(),
+        0,
         &[w.keyboard, w.camera],
     ))
     .unwrap_err();
     assert_eq!(failure.key(), "denied");
     assert!(failure.unfinished());
 
-    let left = block_on(interrupted(&w.fake, &dir.store(), &ids()))
+    let left = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0))
         .unwrap()
         .expect("a journal");
     assert_eq!((left.old, left.target), (0, 3));
@@ -300,6 +306,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &w.fake,
         &dir.store(),
         &ids(),
+        0,
         Resolution::RestoreOld,
         false,
     ));
@@ -310,6 +317,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &w.fake,
         &dir.store(),
         &ids(),
+        0,
         Resolution::FinishTarget,
         false,
     ))
@@ -317,7 +325,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
     assert_eq!(target_of(&w.fake, w.keyboard), DeviceTarget::Allow);
     assert_eq!(dir.store().read(), Ok(None));
     assert_eq!(
-        block_on(interrupted(&w.fake, &dir.store(), &ids())),
+        block_on(interrupted(&w.fake, &dir.store(), &ids(), 0)),
         Ok(None)
     );
 }
@@ -328,11 +336,12 @@ fn restoring_the_old_empty_policy_after_confirming_removes_the_rules() {
     let dir = TempDir::new();
     w.fake
         .fail_next(Call::ApplyDevicePolicy, Fault::PolkitDenied);
-    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard]));
+    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard]));
     block_on(settle(
         &w.fake,
         &dir.store(),
         &ids(),
+        0,
         Resolution::RestoreOld,
         true,
     ))
@@ -347,10 +356,10 @@ fn a_journal_left_while_generating_stops_a_second_generate() {
     let dir = TempDir::new();
     w.fake
         .fail_next(Call::ApplyDevicePolicy, Fault::PolkitDenied);
-    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard]));
+    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard]));
     // the rules are live now, so the policy is no longer empty
     assert_eq!(
-        block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard])),
+        block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard])),
         Err(Failure::NotEmpty)
     );
 }
@@ -361,7 +370,7 @@ fn a_malformed_journal_is_reported_with_its_file() {
     let dir = TempDir::new();
     std::fs::create_dir_all(&dir.0).unwrap();
     std::fs::write(dir.0.join(apply::FILE_NAME), "garbage").unwrap();
-    let failure = block_on(interrupted(&w.fake, &dir.store(), &ids())).unwrap_err();
+    let failure = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0)).unwrap_err();
     assert_eq!(failure.key(), "journal");
     assert!(failure.detail().contains(apply::FILE_NAME));
 }
@@ -387,6 +396,10 @@ impl Connector for Bus {
     fn owner_events(&self) -> impl Future<Output = Result<Events, Error>> + Send {
         let events: Events = Box::pin(futures_util::stream::pending());
         ready(Ok(events))
+    }
+
+    fn other_inputs(&self) -> usize {
+        0
     }
 }
 

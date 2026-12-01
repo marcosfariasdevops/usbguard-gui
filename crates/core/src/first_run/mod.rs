@@ -35,7 +35,7 @@ pub mod commands;
 mod tests;
 
 use crate::apply::{self, ApplyError, Journal, Left, Live, Resolution, Store};
-use crate::connection::{Connector, OTHER_INPUTS};
+use crate::connection::Connector;
 use crate::daemon::{
     Availability, Daemon, Device, DeviceHandle, DeviceTarget, Error, Parameter, ParameterName,
 };
@@ -233,9 +233,9 @@ fn names_of(handles: &[DeviceHandle], devices: &[Device], ids: &UsbIds) -> Vec<S
         .collect()
 }
 
-const fn options(allow_lockout: bool) -> apply::Options {
+const fn options(other_inputs: usize, allow_lockout: bool) -> apply::Options {
     apply::Options {
-        other_inputs: OTHER_INPUTS,
+        other_inputs,
         allow_lockout,
     }
 }
@@ -260,10 +260,11 @@ fn input_lockout(
     devices: &[Device],
     rules: &[Rule],
     implicit: DeviceTarget,
+    other_inputs: usize,
 ) -> Option<Vec<DeviceHandle>> {
     let inputs: Vec<&Device> = devices.iter().filter(|d| guard::is_input(d)).collect();
     if inputs.is_empty()
-        || options(false).other_inputs > 0
+        || other_inputs > 0
         || inputs
             .iter()
             .any(|d| guard::fate(d, rules, implicit) == Fate::Stays)
@@ -335,11 +336,17 @@ pub struct Review {
 pub async fn review<D: Daemon>(
     daemon: &D,
     ids: &UsbIds,
+    other_inputs: usize,
     checked: &[DeviceHandle],
 ) -> Result<Review, Failure> {
     let (devices, target) = prepare(daemon, checked).await?;
-    let plan = apply::plan(daemon, &target, options(false)).await?;
-    let lockout = input_lockout(&devices, &target, implicit_target(daemon).await?);
+    let plan = apply::plan(daemon, &target, options(other_inputs, false)).await?;
+    let lockout = input_lockout(
+        &devices,
+        &target,
+        implicit_target(daemon).await?,
+        other_inputs,
+    );
     Ok(Review {
         rules: target
             .iter()
@@ -361,16 +368,22 @@ pub async fn generate<D: Daemon>(
     daemon: &D,
     store: &Store,
     ids: &UsbIds,
+    other_inputs: usize,
     checked: &[DeviceHandle],
 ) -> Result<apply::Outcome, Failure> {
     let (devices, target) = prepare(daemon, checked).await?;
     if target.is_empty() {
         return Err(Failure::NothingChosen);
     }
-    if let Some(handles) = input_lockout(&devices, &target, implicit_target(daemon).await?) {
+    if let Some(handles) = input_lockout(
+        &devices,
+        &target,
+        implicit_target(daemon).await?,
+        other_inputs,
+    ) {
         return Err(Failure::Lockout(names_of(&handles, &devices, ids)));
     }
-    apply::apply(daemon, store, &target, options(false))
+    apply::apply(daemon, store, &target, options(other_inputs, false))
         .await
         .map_err(|e| Failure::from_apply(e, &devices, ids))
 }
@@ -414,8 +427,10 @@ async fn choice<D: Daemon>(
     resolution: Resolution,
     devices: &[Device],
     ids: &UsbIds,
+    other_inputs: usize,
 ) -> Result<Choice, Failure> {
-    let plan = apply::plan_resolution(daemon, journal, resolution, options(false)).await?;
+    let plan =
+        apply::plan_resolution(daemon, journal, resolution, options(other_inputs, false)).await?;
     Ok(Choice {
         prompts: plan.prompts(),
         lockout: plan.lockout_to_confirm().map(|l| names(l, devices, ids)),
@@ -430,6 +445,7 @@ pub async fn interrupted<D: Daemon>(
     daemon: &D,
     store: &Store,
     ids: &UsbIds,
+    other_inputs: usize,
 ) -> Result<Option<Interrupted>, Failure> {
     let Some(pending) = apply::pending(daemon, store)
         .await
@@ -443,8 +459,24 @@ pub async fn interrupted<D: Daemon>(
         old: journal.old.len(),
         target: journal.target.len(),
         live: pending.live,
-        restore: choice(daemon, journal, Resolution::RestoreOld, &devices, ids).await?,
-        finish: choice(daemon, journal, Resolution::FinishTarget, &devices, ids).await?,
+        restore: choice(
+            daemon,
+            journal,
+            Resolution::RestoreOld,
+            &devices,
+            ids,
+            other_inputs,
+        )
+        .await?,
+        finish: choice(
+            daemon,
+            journal,
+            Resolution::FinishTarget,
+            &devices,
+            ids,
+            other_inputs,
+        )
+        .await?,
     }))
 }
 
@@ -456,6 +488,7 @@ pub async fn settle<D: Daemon>(
     daemon: &D,
     store: &Store,
     ids: &UsbIds,
+    other_inputs: usize,
     resolution: Resolution,
     confirmed: bool,
 ) -> Result<apply::Outcome, Failure> {
@@ -463,7 +496,13 @@ pub async fn settle<D: Daemon>(
         return Ok(apply::Outcome::default());
     };
     let devices = devices_of(daemon).await?;
-    apply::resolve(daemon, store, &journal, resolution, options(confirmed))
-        .await
-        .map_err(|e| Failure::from_apply(e, &devices, ids))
+    apply::resolve(
+        daemon,
+        store,
+        &journal,
+        resolution,
+        options(other_inputs, confirmed),
+    )
+    .await
+    .map_err(|e| Failure::from_apply(e, &devices, ids))
 }
