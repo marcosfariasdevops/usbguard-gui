@@ -1,4 +1,4 @@
-# 0005: Translate with ki18n, extract with xgettext
+# 0006: Translate with ki18n, extract with xgettext
 
 Status: accepted, 2026-12-01.
 

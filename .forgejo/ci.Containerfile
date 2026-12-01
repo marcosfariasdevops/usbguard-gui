@@ -9,5 +9,5 @@ RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gc
       qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel kf6-qqc2-desktop-style mesa-dri-drivers \
  && dnf clean all
 # standard:end rust-kirigami
-# why: ki18n (headers, to link KLocalization) and gettext (xgettext, scripts/i18n/extract.sh) for the translatable strings, see ADR 0005
+# why: ki18n (headers, to link KLocalization) and gettext (xgettext, scripts/i18n/extract.sh) for the translatable strings, see ADR 0006
 RUN dnf install -y --setopt=install_weak_deps=False kf6-ki18n-devel gettext && dnf clean all

@@ -11,7 +11,7 @@ Shell for what the build tool does not do: the dev box, checks, CI and git hooks
 | `scripts/hooks` | Git hooks (`core.hooksPath`) | `commit-msg`, `pre-commit` |
 <!-- standard:end table -->
 
-Translations ([ADR 0005](../docs/adr/0005-translations-with-ki18n.md)):
+Translations ([ADR 0006](../docs/adr/0006-translations-with-ki18n.md)):
 
 | Folder | What | Scripts |
 | --- | --- | --- |

@@ -51,7 +51,7 @@ jobs:
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/check/rust.sh
       # standard:end rust-steps
-      # why: the translatable strings, see ADR 0005
+      # why: the translatable strings, see ADR 0006
       - name: i18n
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/check/i18n.sh

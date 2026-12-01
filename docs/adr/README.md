@@ -8,4 +8,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0002](0002-stack.md) | Rust, CXX-Qt and Kirigami | Accepted |
 | [0003](0003-packaging-and-releases.md) | Native packages per distro, a Flatpak, and releases from tags | Accepted |
 | [0004](0004-usbguard-over-dbus.md) | Talk to USBGuard over D-Bus only, writes through polkit | Accepted |
-| [0005](0005-translations-with-ki18n.md) | Translate with ki18n, extract with xgettext | Accepted |
+| [0006](0006-translations-with-ki18n.md) | Translate with ki18n, extract with xgettext | Accepted |

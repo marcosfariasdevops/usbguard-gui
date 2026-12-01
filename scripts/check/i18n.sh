@@ -2,7 +2,7 @@
 # Fails on a user-visible string in the QML that does not go through ki18n, and while po/<name>.pot is not what
 # scripts/i18n/extract.sh extracts from the QML now. A string is "user-visible" when it is the value of one of the
 # properties below; the value must be a KI18n.i18n*() call (or an expression without a string literal). qsTr is
-# refused too: the app translates with ki18n (ADR 0005). A property whose value spans several lines is not read.
+# refused too: the app translates with ki18n (ADR 0006). A property whose value spans several lines is not read.
 # Prints one line per miss and exits 1 if there is any. Run it in the dev box: sh scripts/dev/box sh scripts/check/i18n.sh
 set -eu
 cd "$(dirname "$0")/../.."
