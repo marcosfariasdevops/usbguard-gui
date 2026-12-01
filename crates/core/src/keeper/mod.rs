@@ -95,6 +95,13 @@ pub enum BlockOutcome {
     Done(Vec<(DeviceHandle, LetIn)>),
 }
 
+/// What [`Update::Protection`] says beside the state.
+#[derive(Clone, Copy)]
+struct Reported {
+    baseline: Values,
+    helper: bool,
+}
+
 /// Devices to block when the grace period is over.
 struct Pending {
     at: u64,
@@ -108,7 +115,8 @@ pub struct Keeper {
     file: File<State>,
     commands: UnboundedSender<Command>,
     protection: Option<Protection>,
-    baseline: Option<Values>,
+    /// What the loop last said beside the state: the baseline and whether the helper is installed.
+    reported: Option<Reported>,
     /// Whether a state has been seen since the app started.
     seen: bool,
     /// A Paused the user asked for and the loop has not answered: its ticket and length.
@@ -120,8 +128,6 @@ pub struct Keeper {
     /// Not before this second.
     retry_after: u64,
     let_in: Vec<DeviceHandle>,
-    /// Whether the helper of ADR 0007 is installed, as the loop last said.
-    helper: bool,
     pending: Option<Pending>,
 }
 
@@ -132,14 +138,13 @@ impl Keeper {
             file,
             commands,
             protection: None,
-            baseline: None,
+            reported: None,
             seen: false,
             chosen: None,
             ending: false,
             ended_late: false,
             retry_after: 0,
             let_in: Vec::new(),
-            helper: false,
             pending: None,
         }
     }
@@ -149,6 +154,10 @@ impl Keeper {
     #[must_use]
     pub fn stored_baseline(&self) -> Option<Values> {
         self.file.value().hold.as_ref().and_then(values_of)
+    }
+
+    fn baseline(&self) -> Values {
+        self.reported.map_or(Values::DEFAULT, |r| r.baseline)
     }
 
     /// The hold now.
@@ -224,10 +233,14 @@ impl Keeper {
                 now: values,
                 baseline,
                 helper,
-            } => {
-                self.helper = *helper;
-                self.protection_changed(*values, *baseline, now)
-            }
+            } => self.protection_changed(
+                *values,
+                Reported {
+                    baseline: *baseline,
+                    helper: *helper,
+                },
+                now,
+            ),
             Update::LetInBlocked(outcome) => self.blocked(outcome, now),
             Update::Protected { request, outcome } => self.finished(request, outcome, now),
             Update::LetIn { device } if self.protection == Some(Protection::Paused) => {
@@ -294,11 +307,11 @@ impl Keeper {
         }
     }
 
-    fn protection_changed(&mut self, values: Values, baseline: Values, now: u64) -> Vec<Notice> {
+    fn protection_changed(&mut self, values: Values, reported: Reported, now: u64) -> Vec<Notice> {
         let before = self.protection;
         let starting = !std::mem::replace(&mut self.seen, true);
-        self.baseline = Some(baseline);
-        let protection = Protection::of(values, baseline);
+        self.reported = Some(reported);
+        let protection = Protection::of(values, reported.baseline);
         self.protection = Some(protection);
         let mut notices = Vec::new();
         if protection == Protection::Paused {
@@ -306,7 +319,7 @@ impl Keeper {
             self.pending = None;
         } else if before == Some(Protection::Paused) {
             let let_in = std::mem::take(&mut self.let_in);
-            let block_at = (self.helper && !let_in.is_empty()).then_some(now + GRACE_SECONDS);
+            let block_at = (reported.helper && !let_in.is_empty()).then_some(now + GRACE_SECONDS);
             if let Some(at) = block_at {
                 self.pending = Some(Pending {
                     at,
@@ -349,7 +362,7 @@ impl Keeper {
             Some((ticket, minutes)) if ticket == request.ticket => {
                 self.chosen = None;
                 if matches!(outcome, protection::Outcome::Done) {
-                    let baseline = self.baseline.unwrap_or(Values::DEFAULT);
+                    let baseline = self.baseline();
                     return self.keep(Some(hold_for(baseline, Some(now + minutes * 60), false)));
                 }
                 Vec::new()
@@ -374,7 +387,7 @@ impl Keeper {
             // the loop is still making the Paused the user chose, and its length is theirs
             Due::Adopt { .. } if self.chosen.is_some() => Vec::new(),
             Due::Adopt { paused_until } => {
-                let baseline = self.baseline.unwrap_or(Values::DEFAULT);
+                let baseline = self.baseline();
                 self.keep(Some(hold_for(baseline, Some(paused_until), false)))
             }
             Due::Forget => self.keep(None),

@@ -471,11 +471,15 @@ fn let_in_then_end(rig: &mut Rig, plug: PluggedDevice) -> DeviceHandle {
     handle
 }
 
-fn block_at(notices: &[Notice]) -> Option<Option<u64>> {
-    notices.iter().find_map(|n| match n {
-        Notice::PausedEnded { block_at, .. } => Some(*block_at),
-        _ => None,
-    })
+/// The `block_at` of the one `PausedEnded` in `notices`.
+fn block_at(notices: &[Notice]) -> Option<u64> {
+    notices
+        .iter()
+        .find_map(|n| match n {
+            Notice::PausedEnded { block_at, .. } => Some(*block_at),
+            _ => None,
+        })
+        .expect("Paused ended")
 }
 
 #[test]
@@ -486,7 +490,7 @@ fn devices_let_in_while_paused_are_blocked_after_the_grace_period() {
     let end = rig.clock.get();
     assert_eq!(
         block_at(&rig.notices()),
-        Some(Some(end + GRACE_SECONDS)),
+        Some(end + GRACE_SECONDS),
         "the user is told when"
     );
     rig.wait(GRACE_SECONDS - 1);
@@ -580,7 +584,7 @@ fn without_the_helper_nothing_is_promised_or_blocked() {
     )
     .unwrap();
     rig.settle();
-    assert_eq!(block_at(&rig.notices()), Some(None));
+    assert_eq!(block_at(&rig.notices()), None);
     rig.wait(GRACE_SECONDS);
     assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
     assert!(

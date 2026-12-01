@@ -23,7 +23,7 @@ use usbguard_gui_core::connection::{Command, State, Update, run_from};
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::desktop::{describe_row, device_entries};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Request, Row, UsbIds, diff, rows};
-use usbguard_gui_core::keeper::{self, Keeper, Notice};
+use usbguard_gui_core::keeper::{self, Keeper, LetIn, Notice};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::store::{File, State as Stored, state_path};
 
@@ -75,6 +75,7 @@ mod ffi {
         /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
         /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
         /// `pausedUntil` is when Paused ends on its own, in seconds since the epoch, or 0 (#13);
+        /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
         /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         #[qobject]
         #[qml_element]
@@ -87,6 +88,7 @@ mod ffi {
         #[qproperty(QString, protection)]
         #[qproperty(bool, helper)]
         #[qproperty(i64, paused_until)]
+        #[qproperty(i64, block_let_in_at)]
         #[qproperty(QString, device_menu)]
         type DaemonConnection = super::DaemonConnectionRust;
 
@@ -172,9 +174,21 @@ mod ffi {
 
         /// Paused has ended, by its deadline, by hand or elsewhere. `late`: it was found at start, past
         /// its deadline, so nobody was there when it should have ended. `devices` is a JSON array of
-        /// the devices let in meanwhile that this run saw.
+        /// the devices let in meanwhile that this run saw. `blockAt`: when the ones the policy would
+        /// not let in are blocked, in seconds since the epoch, or 0 when they are not.
         #[qsignal]
-        fn paused_ended(self: Pin<&mut DaemonConnection>, late: bool, devices: &QString);
+        fn paused_ended(
+            self: Pin<&mut DaemonConnection>,
+            late: bool,
+            devices: &QString,
+            block_at: i64,
+        );
+
+        /// The grace period after Paused is over: `devices` is a JSON array of `{handle, result,
+        /// detail}`, `result` one of `blocked`, `settled` (gone, blocked already, or allowed by a rule
+        /// now), `lastInput` (kept: it is the last keyboard or mouse) and `failed`.
+        #[qsignal]
+        fn let_in_blocked(self: Pin<&mut DaemonConnection>, devices: &QString);
 
         /// A device was plugged in while Paused and no rule matched it, so it was allowed.
         #[qsignal]
@@ -242,6 +256,7 @@ pub struct DaemonConnectionRust {
     protection: QString,
     helper: bool,
     paused_until: i64,
+    block_let_in_at: i64,
     device_menu: QString,
     rows: Vec<Row>,
     next_ticket: u64,
@@ -260,6 +275,7 @@ impl Default for DaemonConnectionRust {
             protection: QString::default(),
             helper: false,
             paused_until: 0,
+            block_let_in_at: 0,
             device_menu: QString::from("[]"),
             rows: Vec::new(),
             next_ticket: 0,
@@ -434,6 +450,14 @@ impl ffi::DaemonConnection {
             .and_then(|until| i64::try_from(until).ok())
             .unwrap_or(0);
         self.as_mut().set_paused_until(deadline);
+        let block_at = self
+            .rust()
+            .keeper
+            .as_ref()
+            .and_then(Keeper::block_at)
+            .and_then(|at| i64::try_from(at).ok())
+            .unwrap_or(0);
+        self.as_mut().set_block_let_in_at(block_at);
         for notice in notices {
             match notice {
                 Notice::Deadline(_) => {}
@@ -442,15 +466,40 @@ impl ffi::DaemonConnection {
                     self.as_mut()
                         .device_let_in(i32::try_from(handle.0).unwrap_or(i32::MAX));
                 }
-                Notice::PausedEnded { late, let_in } => {
+                Notice::PausedEnded {
+                    late,
+                    let_in,
+                    block_at,
+                } => {
                     log::info!("Paused ended{}", if late { " (found late)" } else { "" });
                     let ids = let_in
                         .iter()
                         .map(|handle| handle.0.to_string())
                         .collect::<Vec<_>>()
                         .join(",");
-                    self.as_mut()
-                        .paused_ended(late, &QString::from(format!("[{ids}]").as_str()));
+                    self.as_mut().paused_ended(
+                        late,
+                        &QString::from(format!("[{ids}]").as_str()),
+                        block_at.and_then(|at| i64::try_from(at).ok()).unwrap_or(0),
+                    );
+                }
+                Notice::LetInBlocked(results) => {
+                    let devices: Vec<serde_json::Value> = results
+                        .iter()
+                        .map(|(handle, result)| {
+                            let (key, detail) = match result {
+                                LetIn::Blocked => ("blocked", String::new()),
+                                LetIn::Settled => ("settled", String::new()),
+                                LetIn::LastInput => ("lastInput", String::new()),
+                                LetIn::Failed(error) => ("failed", error.to_string()),
+                            };
+                            log::info!("device {handle} let in while Paused: {key} {detail}");
+                            serde_json::json!({"handle": handle.0, "result": key, "detail": detail})
+                        })
+                        .collect();
+                    self.as_mut().let_in_blocked(&QString::from(
+                        serde_json::Value::Array(devices).to_string().as_str(),
+                    ));
                 }
                 Notice::EndFailed(outcome) => {
                     log::warn!("Paused could not be ended: {}", outcome.key());
@@ -632,6 +681,7 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                             | Update::Protection { .. }
                             | Update::Protected { .. }
                             | Update::LetIn { .. }
+                            | Update::LetInBlocked(_)
                     ) {
                         let heard = update.clone();
                         // why: a failed queue means the object is gone, and nobody is left to tell
@@ -676,7 +726,7 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                                 .ok();
                         }
                         // the keeper hears it above
-                        Update::LetIn { .. } => {}
+                        Update::LetIn { .. } | Update::LetInBlocked(_) => {}
                         Update::Blocked {
                             device,
                             second_keyboard,
