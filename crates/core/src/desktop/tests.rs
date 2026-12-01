@@ -7,7 +7,7 @@ use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedVariant, connection};
 
 use super::notify::{Signal, actions, escape, portal_payload};
-use super::screen::portal_locked;
+use super::screen::{native_rule, portal_locked};
 use super::tray::{ITEM_PATH, MENU_PATH, Tray};
 use super::*;
 use crate::daemon::call_on;
@@ -266,6 +266,19 @@ fn the_portal_monitor_says_when_the_screen_is_locked() {
     let locked = HashMap::from([("screensaver-active".to_owned(), zbus::Variant::from(true))]);
     assert_eq!(portal_locked(&locked), Some(true));
     assert_eq!(portal_locked(&HashMap::new()), None);
+}
+
+#[test]
+fn only_the_screen_savers_own_signal_says_the_screen_locked() {
+    let rule = native_rule().unwrap();
+    assert_eq!(
+        rule.sender().map(ToString::to_string).as_deref(),
+        Some("org.freedesktop.ScreenSaver")
+    );
+    assert_eq!(
+        rule.interface().map(ToString::to_string).as_deref(),
+        Some("org.freedesktop.ScreenSaver")
+    );
 }
 
 #[test]
