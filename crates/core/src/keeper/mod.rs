@@ -262,7 +262,7 @@ impl Keeper {
             return Vec::new();
         }
         let mut state = self.file.value().clone();
-        state.hold = hold.clone();
+        state.hold.clone_from(&hold);
         if let Err(problem) = self.file.save(state) {
             log::warn!("hold not saved: {}: {}", problem.key(), problem.detail());
         }
