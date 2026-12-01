@@ -10,14 +10,14 @@ The tray icon (#12), the notification for a blocked device (#14), autostart and 
 - The QML writes every word the tray and the notifications show and passes it as JSON (`Look`, `MenuItem`, `Note`), so translation stays in QML ([ADR 0006](0006-translations-with-ki18n.md)) and `core` holds no UI text. The bridge (`crates/app/src/desktop.rs`) only converts and forwards.
 - A click on the icon shows or hides the window; everything else is in its menu (a popup anchored to the icon is not possible on Wayland): Open, Protected and Locked, the devices, Quit. The state shows as the icon's shape (`security-high`, `object-locked`, `security-low`, `security-medium`, `dialog-error`) and as text in the title and tooltip, never by colour alone.
 - While a tray shows the icon, closing the window hides it and the app keeps running; without a tray, closing quits as before. Quit asks first and says that USBGuard keeps protecting but notifications stop.
-- The protection state is derived in `core::protection` from the two parameters against the values found when the daemon was first reached since it started (its configuration, unless something changed them before the app connected); a change made elsewhere is followed through `PropertyParameterChanged`. A failure to turn protection back on leaves the icon in an error state until a later change succeeds, never Protected.
+- The protection state is derived in `core::protection` from the two parameters against the values found when the daemon was first reached since it started (its configuration, unless something changed them before the app connected), or against the values a stored hold goes back to ([ADR 0010](0010-paused-ends-on-its-own.md)); a change made elsewhere is followed through `PropertyParameterChanged`. A failure to turn protection back on leaves the icon in an error state until a later change succeeds, never Protected.
 - Device text in a notification is plain: core cleans and cuts it as for the list, and a server that reads markup in the body gets it escaped. While the screen is locked a notification has no buttons.
 
 ## Consequences
 - One D-Bus stack and one runtime model for the whole app; no tokio, no second `zbus`, no C++ beyond localization.
 - The tray and its menu are ours to keep to the specification; Plasma's and the AppIndicator extension's hosts read the same interfaces.
 - On a desktop without a `StatusNotifierWatcher` (GNOME without the extension) there is no icon and the window stays the main surface, as before.
-- A state found at start that is already Locked or Paused counts as Protected until the state is stored (#13, #39).
+- A Locked or Paused found at start is judged against the stored hold, as [ADR 0010](0010-paused-ends-on-its-own.md) says; with no hold, those values are the baseline and read as Custom when they let unknown devices in, as Protected otherwise.
 
 ## Alternatives
 - `ksni`: a second `zbus` major version and tokio for one feature.
