@@ -11,6 +11,12 @@ cxx = "1.0"
 cxx-qt = "0.10"
 cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
 cxx-qt-build = "0.10"
+zbus = "6"
+zbus_xml = "5"
+serde = "1"
+futures-util = "0.3"
+futures-channel = "0.3"
+futures-executor = "0.3"
 
 # why: the full standard clippy set plus pedantic; scripts/check/rust.sh turns every warning into an error
 [workspace.lints.clippy]
