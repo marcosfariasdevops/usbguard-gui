@@ -78,12 +78,30 @@ async fn read_only_behaviour<D: Daemon>(d: &D) {
         0
     );
 
+    let lines = d.list_rule_lines(None).await.unwrap();
+    assert_eq!(lines.len(), rules.len(), "every rule is also a line");
+    for (line, rule) in lines.iter().zip(&rules) {
+        assert_eq!(line.id, rule.id);
+        assert_eq!(line.rule.as_ref(), Ok(&rule.rule));
+    }
+
     d.get_parameter(ParameterName::InsertedDevicePolicy)
         .await
         .unwrap();
     d.get_parameter(ParameterName::ImplicitPolicyTarget)
         .await
         .unwrap();
+}
+
+/// A rule this client cannot read is listed as text, in both implementations, and can be removed.
+async fn unparsed_behaviour<D: Daemon>(d: &D) {
+    let lines = d.list_rule_lines(None).await.unwrap();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].rule.is_ok());
+    assert_eq!(lines[1].text, "allow frobnicate 3");
+    assert!(lines[1].rule.is_err());
+    d.remove_rule(lines[1].id).await.unwrap();
+    assert_eq!(d.list_rule_lines(None).await.unwrap().len(), 1);
 }
 
 /// Changes the policy; only for implementations that are ours to change.
@@ -237,6 +255,25 @@ fn dbus_client_follows_the_behaviour_tests() {
         read_only_behaviour(&client).await;
         write_behaviour(&client).await;
         device_behaviour(&client).await;
+    });
+}
+
+#[test]
+fn a_rule_that_cannot_be_parsed_is_a_line_not_an_error() {
+    block_on(async {
+        let build = || {
+            FakeDaemon::new()
+                .with_rule_file(vec![rule("block id dead:beef")])
+                .with_unparsed_rule("allow frobnicate 3")
+        };
+        unparsed_behaviour(&build()).await;
+        let fake = build();
+        let client = peer::connect(&fake).await.unwrap();
+        assert!(
+            matches!(client.list_rules(None).await, Err(Error::Incompatible(_))),
+            "list_rules stays strict: it hands out rules, not text"
+        );
+        unparsed_behaviour(&client).await;
     });
 }
 

@@ -44,7 +44,7 @@ use futures_util::Stream;
 pub use dbus::{Availability, DBusDaemon, SystemBus};
 pub use fake::{Call, Failure, FakeDaemon, PluggedDevice};
 
-use crate::rule::{Rule, Target};
+use crate::rule::{ParseError, Rule, Target};
 
 /// The daemon's number for a connected device. Valid until the daemon restarts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -131,6 +131,16 @@ pub struct Device {
 pub struct PolicyRule {
     pub id: RuleId,
     pub rule: Rule,
+}
+
+/// A rule as the daemon listed it: its id, its text as the daemon sent it and the model of it, or
+/// why the model could not read it. A rule this client cannot parse is still a rule of the policy
+/// that the user can see and delete.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleLine {
+    pub id: RuleId,
+    pub text: String,
+    pub rule: std::result::Result<Rule, ParseError>,
 }
 
 /// Where [`Daemon::append_rule`] puts a rule. (The interface also has a "first" position, parent
@@ -399,6 +409,16 @@ pub trait Daemon {
         &self,
         label: Option<&str>,
     ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send;
+
+    /// [`Self::list_rules`], but a rule that cannot be parsed is kept as text instead of failing the
+    /// listing.
+    ///
+    /// # Errors
+    /// The usual call errors.
+    fn list_rule_lines(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<RuleLine>>> + Send;
 
     /// Adds `rule` at `position` and returns its id. `temporary` keeps it out of the rule file.
     ///

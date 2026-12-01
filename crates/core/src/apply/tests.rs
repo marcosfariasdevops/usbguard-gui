@@ -8,6 +8,7 @@ use futures_executor::block_on;
 use super::*;
 use crate::daemon::{
     Call, Daemon, Events, Failure, FakeDaemon, ParameterName, PluggedDevice, Position, RuleId,
+    RuleLine,
 };
 use crate::rule::{InterfaceType, parse_rule};
 
@@ -143,6 +144,13 @@ impl Daemon for Flaky {
         label: Option<&str>,
     ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
         self.inner.list_rules(label)
+    }
+
+    fn list_rule_lines(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<RuleLine>>> + Send {
+        self.inner.list_rule_lines(label)
     }
 
     fn append_rule(

@@ -99,11 +99,8 @@ struct Policy(FakeDaemon);
 impl Policy {
     #[zbus(name = "listRules")]
     async fn list_rules(&self, label: String) -> fdo::Result<Vec<(u32, String)>> {
-        let rules = self.0.list_rules(Some(&label)).await.map_err(error)?;
-        Ok(rules
-            .into_iter()
-            .map(|r| (r.id.0, r.rule.to_string()))
-            .collect())
+        let rules = self.0.list_rule_lines(Some(&label)).await.map_err(error)?;
+        Ok(rules.into_iter().map(|r| (r.id.0, r.text)).collect())
     }
 
     #[zbus(name = "appendRule")]
