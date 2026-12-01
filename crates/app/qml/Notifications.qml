@@ -168,6 +168,26 @@ QtObject {
         }
     }
 
+    // The screen unlocked and the Locked it brought is over: list what was blocked meanwhile, and
+    // show each device again, now with its buttons.
+    function unlocked(handles) {
+        const devices = JSON.parse(handles).map(handle => ({
+                    handle: handle,
+                    device: JSON.parse(notes.connection.describe(handle))
+                })).filter(d => d.device.label !== undefined && d.device.state === "blocked");
+        if (devices.length === 0) {
+            return;
+        }
+        notes.desktop.notify("unlocked", JSON.stringify({
+            title: i18ncp("@title notification", "%1 device was blocked while the screen was locked", "%1 devices were blocked while the screen was locked", devices.length),
+            body: devices.map(d => notes.describe(d.device)).join("\n"),
+            icon: "object-locked"
+        }));
+        for (const d of devices) {
+            notes.blocked(d.handle, false);
+        }
+    }
+
     function failed(handle, result, detail) {
         const name = notes.acting[handle];
         delete notes.acting[handle];
@@ -215,6 +235,10 @@ QtObject {
 
         function onPausedEnded(late, handles, blockAt) {
             notes.pausedEnded(late, handles, blockAt);
+        }
+
+        function onUnlocked(handles) {
+            notes.unlocked(handles);
         }
 
         function onLetInBlocked(results) {

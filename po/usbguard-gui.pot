@@ -1035,6 +1035,13 @@ msgstr[1] ""
 
 #: crates/app/qml/Notifications.qml
 msgctxt "@title notification"
+msgid "%1 device was blocked while the screen was locked"
+msgid_plural "%1 devices were blocked while the screen was locked"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
 msgid "Device not changed"
 msgstr ""
 
@@ -1338,6 +1345,34 @@ msgctxt "@info"
 msgid ""
 "The tray icon and the notifications about blocked devices only work while "
 "the app runs. Opening the app from the menu always shows the window."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@title:group"
+msgid "Screen lock:"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@option:check"
+msgid "Locked while the screen is locked"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info"
+msgid ""
+"Every USB device plugged in while the screen is locked is blocked, and "
+"Paused ends. When you unlock, protection goes back to Protected and the "
+"devices blocked meanwhile are listed. A state you chose yourself is left as "
+"it is."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"These are the only keyboard or mouse that work:\n"
+"%1\n"
+"If one reconnects while the screen is locked, as some do after suspend, it "
+"is blocked at the lock screen and you cannot type your password to unlock."
 msgstr ""
 
 #: crates/app/qml/Tray.qml

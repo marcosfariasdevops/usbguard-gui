@@ -13,6 +13,10 @@ Kirigami.ScrollablePage {
     id: page
 
     required property AppSettings settings
+    required property DaemonConnection connection
+    // The input devices Locked would block as they are next plugged in, one per line; empty when
+    // another keyboard or mouse would keep working.
+    property string lockOutNames: ""
 
     title: i18nc("@title", "Settings")
 
@@ -55,6 +59,57 @@ Kirigami.ScrollablePage {
             wrapMode: Text.Wrap
             font: Kirigami.Theme.smallFont
             text: i18nc("@info", "The tray icon and the notifications about blocked devices only work while the app runs. Opening the app from the menu always shows the window.")
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            visible: page.connection.helper
+        }
+
+        // Offered only with the helper: the switch happens behind the lock screen, where nobody can
+        // answer a password prompt.
+        QQC2.Switch {
+            Kirigami.FormData.label: i18nc("@title:group", "Screen lock:")
+            visible: page.connection.helper
+            text: i18nc("@option:check", "Locked while the screen is locked")
+            checked: page.settings.lockOnScreenLock
+            onToggled: {
+                page.settings.change("lockOnScreenLock", checked);
+                page.lockOutNames = "";
+                if (checked) {
+                    page.connection.checkLockOut();
+                }
+            }
+        }
+
+        QQC2.Label {
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            visible: page.connection.helper
+            wrapMode: Text.Wrap
+            font: Kirigami.Theme.smallFont
+            text: i18nc("@info", "Every USB device plugged in while the screen is locked is blocked, and Paused ends. When you unlock, protection goes back to Protected and the devices blocked meanwhile are listed. A state you chose yourself is left as it is.")
+        }
+
+        Kirigami.InlineMessage {
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            Layout.fillWidth: true
+            visible: page.connection.helper && page.settings.lockOnScreenLock && page.lockOutNames.length > 0
+            type: Kirigami.MessageType.Warning
+            text: i18nc("@info %1 is a list of device names, one per line", "These are the only keyboard or mouse that work:\n%1\nIf one reconnects while the screen is locked, as some do after suspend, it is blocked at the lock screen and you cannot type your password to unlock.", page.lockOutNames)
+        }
+    }
+
+    Connections {
+        target: page.connection
+
+        function onLockOutChecked(names) {
+            page.lockOutNames = names;
+        }
+    }
+
+    Component.onCompleted: {
+        if (page.settings.lockOnScreenLock) {
+            page.connection.checkLockOut();
         }
     }
 }
