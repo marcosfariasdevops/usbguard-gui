@@ -95,7 +95,7 @@ pub fn device_entries(rows: &[crate::devices::Row]) -> String {
 }
 
 /// One device as the QML names it in a notification: JSON `{label, vendor, port, kind, scope,
-/// state}`, with the list's cleaned strings and never its serial.
+/// state, input}`, with the list's cleaned strings and never its serial.
 #[must_use]
 pub fn describe_row(row: &crate::devices::Row) -> String {
     serde_json::json!({
@@ -105,6 +105,7 @@ pub fn describe_row(row: &crate::devices::Row) -> String {
         "kind": row.kinds.first().map_or("other", |kind| kind.key()),
         "scope": row.scope_key(),
         "state": row.state_key(),
+        "input": row.input,
     })
     .to_string()
 }

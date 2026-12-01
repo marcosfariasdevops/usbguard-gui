@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
@@ -32,6 +33,30 @@ Kirigami.ApplicationWindow {
     // The input devices Locked would stop when they are next plugged in, one per line.
     property string lockedNames: ""
 
+    // The time as of the last tick, in seconds since the epoch; it moves once a second while Paused.
+    property double clock: Date.now() / 1000
+
+    // Seconds until Paused ends on its own, 0 when it is not running or has run out.
+    readonly property int pausedSeconds: connection.protection === "paused" && connection.pausedUntil > 0 ? Math.max(0, Math.ceil(connection.pausedUntil - root.clock)) : 0
+
+    // How long Paused has left, in words; empty unless it is Paused with a deadline. It changes once a minute.
+    readonly property string pausedLeft: {
+        if (connection.protection !== "paused" || connection.pausedUntil <= 0) {
+            return "";
+        }
+        if (root.pausedSeconds <= 0) {
+            return i18nc("@info", "Paused is ending now.");
+        }
+        const minutes = Math.ceil(root.pausedSeconds / 60);
+        return i18ncp("@info %1 is a number of minutes", "Paused ends on its own in %1 minute.", "Paused ends on its own in %1 minutes.", minutes);
+    }
+
+    // True while the app waits for Paused to end before it quits.
+    property bool quitAfterEnding: false
+
+    // Why Paused could not be ended as the app quits, when it could not.
+    property string quitFailure: ""
+
     // Shows the window and brings it to the front.
     function raiseWindow() {
         root.show_();
@@ -58,9 +83,28 @@ Kirigami.ApplicationWindow {
         return i18nc("@info the lines that follow are device names", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:") + "\n" + root.lockedNames;
     }
 
+    function quitText() {
+        if (connection.protection === "paused") {
+            return i18nc("@info", "Paused ends when you quit: devices that no rule matches are blocked again. You will get no notifications about blocked devices until you start the app again.");
+        }
+        return i18nc("@info", "USBGuard keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
+    }
+
     function askQuit() {
         root.raiseWindow();
         quitDialog.open();
+    }
+
+    // Quit, after ending Paused first when it is on: the app is what ends it, and without the app
+    // it lasts until the app is next started (ADR 0010).
+    function quitNow() {
+        if (connection.protection === "paused") {
+            root.quitAfterEnding = true;
+            connection.endPaused();
+        } else {
+            root.quitting = true;
+            Qt.quit();
+        }
     }
 
     // A device action asked for from a notification or the tray, on the Devices page.
@@ -202,9 +246,32 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // While Paused, once a second: the countdown, and the deadline checked against the clock, so it
+    // still ends on time after the computer slept.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: connection.state === "connected" && connection.pausedUntil > 0
+        onTriggered: {
+            root.clock = Date.now() / 1000;
+            connection.tick();
+        }
+    }
+
+    Connections {
+        target: Qt.application
+
+        // the last chance for a Paused that is still on, as when the session ends
+        function onAboutToQuit() {
+            connection.endPausedOnExit();
+        }
+    }
+
     Tray {
         connection: connection
         desktop: desktop
+        pausedLeft: root.pausedLeft
+        onPauseFor: minutes => connection.pause(minutes)
         onOpen: root.toggleWindow()
         onQuit: root.askQuit()
         onShowDevice: handle => root.deviceAction(handle, "")
@@ -221,6 +288,18 @@ Kirigami.ApplicationWindow {
         target: connection
 
         function onProtectFinished(wanted, result, detail, names) {
+            if (root.quitAfterEnding && wanted === "protected") {
+                root.quitAfterEnding = false;
+                if (result === "done") {
+                    root.quitting = true;
+                    Qt.quit();
+                } else if (result !== "busy") {
+                    root.quitFailure = result === "noHelper" ? i18nc("@info", "the USBGuard GUI helper that turns protection back on without a password is missing or not allowed") : detail;
+                    root.raiseWindow();
+                    quitFailedDialog.open();
+                }
+                return;
+            }
             switch (result) {
             case "confirm":
                 root.lockedNames = names;
@@ -265,18 +344,80 @@ Kirigami.ApplicationWindow {
         id: quitDialog
 
         title: i18nc("@title:window", "Quit USBGuard?")
-        subtitle: i18nc("@info", "USBGuard keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.")
+        subtitle: root.quitText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
                 text: i18nc("@action:button", "Quit")
                 icon.name: "application-exit"
                 onTriggered: {
+                    quitDialog.close();
+                    root.quitNow();
+                }
+            }
+        ]
+    }
+
+    KirigamiDialogs.PromptDialog {
+        id: quitFailedDialog
+
+        title: i18nc("@title:window", "Paused could not be ended")
+        dialogType: KirigamiDialogs.PromptDialog.Warning
+        subtitle: i18nc("@info %1 is the reason", "Paused could not be ended: %1. If you quit now, devices that no rule matches stay allowed until you start the app again, which then ends Paused.", root.quitFailure)
+        standardButtons: KirigamiDialogs.PromptDialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Quit Anyway")
+                icon.name: "application-exit"
+                onTriggered: {
+                    quitFailedDialog.close();
                     root.quitting = true;
                     Qt.quit();
                 }
             }
         ]
+    }
+
+    KirigamiDialogs.PromptDialog {
+        id: pauseDialog
+
+        title: i18nc("@title:window", "Pause USBGuard")
+        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, and when you quit the app.")
+        standardButtons: KirigamiDialogs.PromptDialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Pause")
+                icon.name: "security-low"
+                onTriggered: {
+                    pauseDialog.close();
+                    connection.pause(five.checked ? 5 : hour.checked ? 60 : 15);
+                }
+            }
+        ]
+
+        ColumnLayout {
+            QQC2.RadioButton {
+                id: five
+
+                text: i18nc("@option:radio", "For 5 minutes")
+            }
+
+            QQC2.RadioButton {
+                id: quarter
+
+                checked: true
+                text: i18nc("@option:radio", "For 15 minutes")
+            }
+
+            QQC2.RadioButton {
+                id: hour
+
+                text: i18nc("@option:radio", "For 1 hour")
+            }
+        }
+
+        // 15 minutes is the default every time
+        onClosed: quarter.checked = true
     }
 
     AppIdentity {
@@ -294,6 +435,7 @@ Kirigami.ApplicationWindow {
         ProtectionBanner {
             Layout.fillWidth: true
             connection: connection
+            pausedLeft: root.pausedLeft
         }
     }
 
@@ -346,6 +488,18 @@ Kirigami.ApplicationWindow {
                 onTriggered: {
                     connection.protect("locked", false, false);
                     checked = Qt.binding(() => connection.protection === "locked");
+                }
+            },
+            Kirigami.Action {
+                text: i18nc("@action:inmenu protection state", "Paused…")
+                icon.name: "security-low"
+                checkable: true
+                checked: connection.protection === "paused"
+                // Paused ends on its own through the helper; without it, it is not offered (ADR 0007)
+                enabled: connection.state === "connected" && connection.helper && connection.protection !== "paused" && connection.protection !== "custom"
+                onTriggered: {
+                    pauseDialog.open();
+                    checked = Qt.binding(() => connection.protection === "paused");
                 }
             },
             Kirigami.Action {

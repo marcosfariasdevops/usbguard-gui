@@ -111,6 +111,12 @@ impl Keeper {
         self.hold().and_then(|hold| hold.paused_until)
     }
 
+    /// Whether the daemon is Paused as far as the last state seen says.
+    #[must_use]
+    pub fn paused(&self) -> bool {
+        self.protection == Some(Protection::Paused)
+    }
+
     /// Why the state file is not used, if it is not.
     #[must_use]
     pub const fn problem(&self) -> Option<&crate::store::Problem> {
