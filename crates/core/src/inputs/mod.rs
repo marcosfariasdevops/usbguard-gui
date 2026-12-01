@@ -11,6 +11,9 @@
 //! `Power Button`, `Video Bus`, `Lid Switch` and `PC Speaker` have keys, switches or sounds but no
 //! letters and no pointer buttons.
 //!
+//! The Flatpak reads this tree with no extra permission (tried on the KDE 6.11 runtime), as it reads
+//! `/sys/bus/usb/devices` ([ADR 0005](../../../../docs/adr/0005-flatpak-sandbox.md)).
+//!
 //! The guard takes one number, so [`count`] returns the devices that are a keyboard, a pointer or both,
 //! each once.
 
