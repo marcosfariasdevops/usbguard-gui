@@ -1,0 +1,711 @@
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use futures_executor::block_on;
+
+use super::*;
+use crate::daemon::{
+    Call, Daemon, Events, Failure, FakeDaemon, ParameterName, PluggedDevice, Position, RuleId,
+};
+use crate::rule::{InterfaceType, parse_rule};
+
+fn rule(text: &str) -> Rule {
+    parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn rules(texts: &[&str]) -> Vec<Rule> {
+    texts.iter().map(|t| rule(t)).collect()
+}
+
+const KEYBOARD: &str = "allow id 046d:c31c";
+const OLD: [&str; 3] = [KEYBOARD, "allow id dead:beef", "block id 0781:5567"];
+const TARGET: [&str; 3] = [KEYBOARD, "allow id 046d:c077", "allow id 0781:5567"];
+
+/// A directory that goes away with the test.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        Self(std::env::temp_dir().join(format!(
+            "usbguard-gui-apply-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+
+    fn store(&self) -> Store {
+        Store::at(&self.0)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A daemon with the old rules, a keyboard the old set allows, a mouse it does not know (blocked)
+/// and a flash drive it blocks.
+fn world() -> FakeDaemon {
+    let fake = FakeDaemon::new().with_rule_file(rules(&OLD));
+    let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+    let mut mouse = PluggedDevice::new(0x046d, 0xc077, "Mouse");
+    mouse.interfaces = vec![InterfaceType::Protocol(3, 1, 2)];
+    let _ = fake.plug(mouse);
+    let mut flash = PluggedDevice::new(0x0781, 0x5567, "Flash");
+    flash.interfaces = vec![InterfaceType::Protocol(8, 6, 80)];
+    let _ = fake.plug(flash);
+    fake
+}
+
+fn live(fake: &FakeDaemon) -> Vec<Rule> {
+    block_on(fake.list_rules(None))
+        .expect("the fake is running")
+        .into_iter()
+        .map(|r| r.rule)
+        .collect()
+}
+
+/// Each device's state by vendor id, in plug order.
+fn states(fake: &FakeDaemon) -> Vec<(u16, DeviceTarget)> {
+    let mut devices = block_on(fake.list_devices(&Rule::new(Target::Match))).expect("running");
+    devices.sort_by_key(|d| d.handle);
+    devices
+        .iter()
+        .map(|d| {
+            let product = d
+                .rule
+                .to_string()
+                .split("id ")
+                .nth(1)
+                .and_then(|s| s.split(':').nth(1))
+                .and_then(|s| u16::from_str_radix(&s[..4], 16).ok())
+                .expect("a device rule has an id");
+            (product, d.target)
+        })
+        .collect()
+}
+
+const ALLOW: DeviceTarget = DeviceTarget::Allow;
+const BLOCK: DeviceTarget = DeviceTarget::Block;
+
+/// A daemon that makes the n-th write fail and records the writes made.
+struct Flaky {
+    inner: FakeDaemon,
+    fail_at: Option<(usize, Failure)>,
+    log: Mutex<Vec<&'static str>>,
+}
+
+impl Flaky {
+    fn new(inner: &FakeDaemon, fail_at: Option<(usize, Failure)>) -> Self {
+        Self {
+            inner: inner.clone(),
+            fail_at,
+            log: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn arm(&self, call: Call, name: &'static str) {
+        let mut log = self.log.lock().expect("not poisoned");
+        if let Some((at, failure)) = self.fail_at
+            && at == log.len()
+        {
+            self.inner.fail_next(call, failure);
+        }
+        log.push(name);
+    }
+
+    fn writes(&self) -> Vec<&'static str> {
+        self.log.lock().expect("not poisoned").clone()
+    }
+}
+
+impl Daemon for Flaky {
+    fn list_devices(&self, query: &Rule) -> impl Future<Output = Result<Vec<Device>>> + Send {
+        self.inner.list_devices(query)
+    }
+
+    fn apply_device_policy(
+        &self,
+        device: DeviceHandle,
+        target: DeviceTarget,
+        permanent: bool,
+    ) -> impl Future<Output = Result<Option<RuleId>>> + Send {
+        self.arm(Call::ApplyDevicePolicy, "device");
+        self.inner.apply_device_policy(device, target, permanent)
+    }
+
+    fn list_rules(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
+        self.inner.list_rules(label)
+    }
+
+    fn append_rule(
+        &self,
+        rule: &Rule,
+        position: Position,
+        temporary: bool,
+    ) -> impl Future<Output = Result<RuleId>> + Send {
+        self.arm(Call::AppendRule, "append");
+        self.inner.append_rule(rule, position, temporary)
+    }
+
+    fn remove_rule(&self, id: RuleId) -> impl Future<Output = Result<()>> + Send {
+        self.arm(Call::RemoveRule, "remove");
+        self.inner.remove_rule(id)
+    }
+
+    fn get_parameter(&self, name: ParameterName) -> impl Future<Output = Result<Parameter>> + Send {
+        self.inner.get_parameter(name)
+    }
+
+    fn set_parameter(&self, value: Parameter) -> impl Future<Output = Result<Parameter>> + Send {
+        self.inner.set_parameter(value)
+    }
+
+    fn events(&self) -> impl Future<Output = Result<Events>> + Send {
+        self.inner.events()
+    }
+}
+
+fn policy(id: u32, text: &str) -> PolicyRule {
+    PolicyRule {
+        id: RuleId(id),
+        rule: rule(text),
+    }
+}
+
+mod ordering {
+    use super::*;
+
+    fn steps_of(live: &[&str], to: &[&str]) -> (Vec<u32>, Vec<String>) {
+        let live: Vec<PolicyRule> = live
+            .iter()
+            .enumerate()
+            .map(|(i, t)| policy(u32::try_from(i).expect("small") + 1, t))
+            .collect();
+        let (remove, append) = steps(&live, &rules(to));
+        (
+            remove.iter().map(|r| r.id.0).collect(),
+            append.iter().map(ToString::to_string).collect(),
+        )
+    }
+
+    #[test]
+    fn keeps_the_common_prefix_and_replaces_the_rest() {
+        let (remove, append) = steps_of(
+            &[
+                "allow id 1111:1111",
+                "allow id 2222:2222",
+                "block id 3333:3333",
+            ],
+            &["allow id 1111:1111", "allow id 4444:4444"],
+        );
+        assert_eq!(remove, [2, 3]);
+        assert_eq!(append, ["allow id 4444:4444"]);
+    }
+
+    #[test]
+    fn reordering_is_remove_and_append() {
+        let (remove, append) = steps_of(
+            &["allow id 1111:1111", "allow id 2222:2222"],
+            &["allow id 2222:2222", "allow id 1111:1111"],
+        );
+        assert_eq!(remove, [1]);
+        assert_eq!(append, ["allow id 1111:1111"]);
+    }
+
+    #[test]
+    fn an_empty_target_removes_everything() {
+        let (remove, append) = steps_of(&["allow id 1111:1111", "allow id 2222:2222"], &[]);
+        assert_eq!(remove, [1, 2]);
+        assert_eq!(append, Vec::<String>::new());
+    }
+
+    #[test]
+    fn equal_sets_need_nothing() {
+        let (remove, append) = steps_of(&["allow id 1111:1111"], &["allow id 1111:1111"]);
+        assert_eq!((remove, append), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn a_live_tail_that_starts_the_target_is_kept() {
+        let (remove, append) = steps_of(
+            &["allow id 9999:9999", "allow id 1111:1111"],
+            &["allow id 1111:1111", "allow id 2222:2222"],
+        );
+        assert_eq!(remove, [1]);
+        assert_eq!(append, ["allow id 2222:2222"]);
+    }
+
+    #[test]
+    fn appends_come_before_removes_and_the_result_is_the_target() {
+        let fake = world();
+        let flaky = Flaky::new(&fake, None);
+        let dir = TempDir::new();
+        block_on(apply(
+            &flaky,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ))
+        .expect("applies");
+        assert_eq!(
+            flaky.writes(),
+            ["append", "append", "remove", "remove", "device", "device"]
+        );
+        assert_eq!(live(&fake), rules(&TARGET));
+        assert_eq!(fake.rule_file(), rules(&TARGET));
+    }
+}
+
+mod happy_path {
+    use super::*;
+
+    #[test]
+    fn the_plan_counts_the_prompts_before_anything_is_written() {
+        let fake = world();
+        let saves = fake.save_count();
+        let plan = block_on(plan(&fake, &rules(&TARGET), Options::default())).expect("plans");
+        assert_eq!(plan.append, rules(&TARGET[1..]));
+        assert_eq!(plan.remove.len(), 2);
+        assert_eq!(plan.devices.len(), 2);
+        assert_eq!(plan.prompts(), 6);
+        assert_eq!(fake.save_count(), saves, "a plan writes nothing");
+        assert_eq!(live(&fake), rules(&OLD));
+    }
+
+    #[test]
+    fn connected_devices_follow_the_new_policy_without_a_replug() {
+        let fake = world();
+        assert_eq!(
+            states(&fake),
+            [(0xc31c, ALLOW), (0xc077, BLOCK), (0x5567, BLOCK)]
+        );
+        let dir = TempDir::new();
+        let outcome = block_on(apply(
+            &fake,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ))
+        .expect("applies");
+        assert_eq!(
+            outcome,
+            Outcome {
+                prompts: 6,
+                appended: 2,
+                removed: 2,
+                devices_updated: 2,
+                devices_gone: Vec::new(),
+            }
+        );
+        assert_eq!(
+            states(&fake),
+            [(0xc31c, ALLOW), (0xc077, ALLOW), (0x5567, ALLOW)]
+        );
+        assert_eq!(dir.store().read(), Ok(None), "the journal is deleted");
+    }
+
+    #[test]
+    fn a_device_whose_outcome_does_not_change_is_left_alone() {
+        let fake = world();
+        let flaky = Flaky::new(&fake, None);
+        let dir = TempDir::new();
+        let target = rules(&[KEYBOARD, "allow id 046d:c077", "block id 0781:5567"]);
+        block_on(apply(&flaky, &dir.store(), &target, Options::default())).expect("applies");
+        assert_eq!(
+            flaky.writes(),
+            ["append", "append", "remove", "remove", "device"]
+        );
+        assert_eq!(
+            states(&fake),
+            [(0xc31c, ALLOW), (0xc077, ALLOW), (0x5567, BLOCK)]
+        );
+    }
+
+    #[test]
+    fn nothing_to_do_writes_nothing_and_leaves_no_journal() {
+        let fake = world();
+        let dir = TempDir::new();
+        let outcome = block_on(apply(&fake, &dir.store(), &rules(&OLD), Options::default()))
+            .expect("applies");
+        assert_eq!(outcome, Outcome::default());
+        assert_eq!(fake.save_count(), 0);
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    #[test]
+    fn a_blocked_device_is_blocked_now() {
+        let fake = world();
+        let dir = TempDir::new();
+        // the flash drive stays blocked; the keyboard rule is replaced by a block, the mouse allowed
+        let target = rules(&["block id 046d:c31c", "allow id 046d:c077"]);
+        let options = Options {
+            allow_lockout: true,
+            ..Options::default()
+        };
+        block_on(apply(&fake, &dir.store(), &target, options)).expect("applies");
+        assert_eq!(
+            states(&fake),
+            [(0xc31c, BLOCK), (0xc077, ALLOW), (0x5567, BLOCK)]
+        );
+    }
+}
+
+mod guard {
+    use super::*;
+
+    const LOCKING: [&str; 1] = ["block id 046d:c31c"];
+
+    fn only_a_keyboard() -> FakeDaemon {
+        let fake = FakeDaemon::new().with_rule_file(rules(&[KEYBOARD]));
+        let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+        fake
+    }
+
+    #[test]
+    fn a_change_that_leaves_no_input_device_is_refused_before_any_write() {
+        let fake = only_a_keyboard();
+        let dir = TempDir::new();
+        let err = block_on(apply(
+            &fake,
+            &dir.store(),
+            &rules(&LOCKING),
+            Options::default(),
+        ))
+        .expect_err("refused");
+        let ApplyError::Lockout(lockout) = err else {
+            panic!("expected a lock-out, got {err:?}");
+        };
+        assert_eq!(lockout.devices.len(), 1);
+        assert_eq!(fake.save_count(), 0);
+        assert_eq!(live(&fake), rules(&[KEYBOARD]));
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    #[test]
+    fn the_dry_run_shows_the_lockout_and_the_override_goes_through() {
+        let fake = only_a_keyboard();
+        let dir = TempDir::new();
+        let plan = block_on(plan(&fake, &rules(&LOCKING), Options::default())).expect("plans");
+        assert!(plan.lockout_to_confirm().is_some());
+        assert!(
+            plan.lockout_now.is_some(),
+            "blocking the keyboard now is seen too"
+        );
+        let options = Options {
+            allow_lockout: true,
+            ..Options::default()
+        };
+        block_on(apply(&fake, &dir.store(), &rules(&LOCKING), options)).expect("applies");
+        assert_eq!(live(&fake), rules(&LOCKING));
+    }
+
+    #[test]
+    fn another_input_device_makes_the_change_safe() {
+        let fake = only_a_keyboard();
+        let dir = TempDir::new();
+        let options = Options {
+            other_inputs: 1,
+            ..Options::default()
+        };
+        block_on(apply(&fake, &dir.store(), &rules(&LOCKING), options)).expect("applies");
+    }
+}
+
+mod journal {
+    use super::*;
+
+    #[test]
+    fn a_journal_survives_a_round_trip_through_the_file() {
+        let dir = TempDir::new();
+        let journal = Journal {
+            old: rules(&OLD),
+            target: Vec::new(),
+        };
+        dir.store().write(&journal).expect("writes");
+        assert_eq!(dir.store().read(), Ok(Some(journal)));
+        dir.store().remove().expect("removes");
+        dir.store().remove().expect("removing twice is fine");
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_journal_is_an_error_not_an_empty_policy() {
+        let dir = TempDir::new();
+        std::fs::create_dir_all(&dir.0).expect("creates");
+        for text in [
+            "",
+            "allow id 1:1\n",
+            "# usbguard-gui rule change journal, version 1\n[old]\nallow id 1:1\n",
+        ] {
+            std::fs::write(dir.store().path(), text).expect("writes");
+            assert!(dir.store().read().is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_state_directory_follows_the_xdg_rules() {
+        let at = |xdg: Option<&str>, home: Option<&str>| {
+            Store::in_state_home(xdg.map(Into::into), home.map(Into::into))
+                .map(|s| s.path().to_owned())
+        };
+        let file = |dir: &str| PathBuf::from(dir).join("usbguard-gui").join(FILE_NAME);
+        assert_eq!(at(Some("/s"), Some("/h")), Some(file("/s")));
+        assert_eq!(at(None, Some("/h")), Some(file("/h/.local/state")));
+        assert_eq!(at(Some("rel"), Some("/h")), Some(file("/h/.local/state")));
+        assert_eq!(at(Some(""), Some("/h")), Some(file("/h/.local/state")));
+        assert_eq!(
+            at(
+                Some("/h/.var/app/dev.marcosfarias.UsbguardGui/.local/state"),
+                None
+            ),
+            Some(file(
+                "/h/.var/app/dev.marcosfarias.UsbguardGui/.local/state"
+            ))
+        );
+        assert_eq!(at(None, None), None);
+    }
+
+    #[test]
+    fn a_journal_that_cannot_be_written_stops_the_change_before_any_write() {
+        let fake = world();
+        let dir = TempDir::new();
+        std::fs::create_dir_all(&dir.0).expect("creates");
+        let blocker = dir.0.join("file");
+        std::fs::write(&blocker, "").expect("writes");
+        let store = Store::at(blocker.join("below a file"));
+        let err =
+            block_on(apply(&fake, &store, &rules(&TARGET), Options::default())).expect_err("fails");
+        assert!(matches!(err, ApplyError::Journal(_)), "{err:?}");
+        assert_eq!(fake.save_count(), 0);
+    }
+
+    #[test]
+    fn a_leftover_journal_blocks_a_new_change_until_it_is_settled() {
+        let fake = world();
+        let dir = TempDir::new();
+        let flaky = Flaky::new(&fake, Some((2, Failure::PolkitDenied)));
+        let _ = block_on(apply(
+            &flaky,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        let err = block_on(apply(&fake, &dir.store(), &rules(&OLD), Options::default()))
+            .expect_err("refused");
+        assert_eq!(err, ApplyError::Pending);
+    }
+}
+
+mod interruptions {
+    use super::*;
+
+    const FAILURES: [Failure; 2] = [Failure::PolkitDenied, Failure::DaemonVanished];
+
+    fn only_old_or_target(fake: &FakeDaemon, expected: &[&str]) {
+        assert_eq!(live(fake), rules(expected), "the live policy");
+        assert_eq!(fake.rule_file(), rules(expected), "the rule file");
+    }
+
+    /// Every write in turn fails, then the leftover is settled either way.
+    #[test]
+    fn whichever_write_fails_the_policy_ends_as_exactly_old_or_new() {
+        let writes = 6;
+        for failure in FAILURES {
+            for at in 0..writes {
+                for resolution in [Resolution::RestoreOld, Resolution::FinishTarget] {
+                    let ctx = format!("{failure:?} at write {at}, {resolution:?}");
+                    let fake = world();
+                    let dir = TempDir::new();
+                    let store = dir.store();
+                    let flaky = Flaky::new(&fake, Some((at, failure)));
+
+                    let err = block_on(apply(&flaky, &store, &rules(&TARGET), Options::default()))
+                        .expect_err(&ctx);
+                    let ApplyError::Daemon {
+                        cause,
+                        left,
+                        prompts,
+                    } = err
+                    else {
+                        panic!("{ctx}: {err:?}");
+                    };
+                    assert_eq!(prompts, at + 1, "{ctx}: the failed write counts");
+                    match failure {
+                        Failure::PolkitDenied => assert_eq!(cause, Error::NotAuthorized, "{ctx}"),
+                        Failure::DaemonVanished => assert_eq!(cause, Error::NotRunning, "{ctx}"),
+                    }
+                    // the daemon comes back (a restart reads the rule file) before the next start
+                    fake.start();
+
+                    let found = block_on(pending(&fake, &store)).expect(&ctx);
+                    let Some(found) = found else {
+                        assert_eq!(left, Left::Unchanged, "{ctx}");
+                        assert_eq!(at, 0, "{ctx}: only a first write that was refused");
+                        only_old_or_target(&fake, &OLD);
+                        continue;
+                    };
+                    assert_eq!(left, Left::Interrupted, "{ctx}");
+
+                    block_on(resolve(
+                        &fake,
+                        &store,
+                        &found.journal,
+                        resolution,
+                        Options::default(),
+                    ))
+                    .expect(&ctx);
+                    let (expected, middle, last) = match resolution {
+                        Resolution::RestoreOld => (OLD, BLOCK, BLOCK),
+                        Resolution::FinishTarget => (TARGET, ALLOW, ALLOW),
+                    };
+                    only_old_or_target(&fake, &expected);
+                    assert_eq!(
+                        states(&fake),
+                        [(0xc31c, ALLOW), (0xc077, middle), (0x5567, last)],
+                        "{ctx}: the devices follow"
+                    );
+                    assert_eq!(store.read(), Ok(None), "{ctx}: the journal is gone");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_first_write_leaves_the_policy_untouched_and_no_journal() {
+        let fake = world();
+        let dir = TempDir::new();
+        let flaky = Flaky::new(&fake, Some((0, Failure::PolkitDenied)));
+        let err = block_on(apply(
+            &flaky,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ))
+        .expect_err("denied");
+        assert_eq!(
+            err,
+            ApplyError::Daemon {
+                cause: Error::NotAuthorized,
+                left: Left::Unchanged,
+                prompts: 1
+            }
+        );
+        assert_eq!(dir.store().read(), Ok(None));
+        only_old_or_target(&fake, &OLD);
+    }
+
+    #[test]
+    fn the_leftover_says_what_is_live() {
+        // after one append the policy is old then new: mixed
+        let fake = world();
+        let dir = TempDir::new();
+        let flaky = Flaky::new(&fake, Some((1, Failure::PolkitDenied)));
+        let _ = block_on(apply(
+            &flaky,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        let found = block_on(pending(&fake, &dir.store()))
+            .expect("reads")
+            .expect("a journal");
+        assert_eq!(found.live, Live::Mixed);
+        assert_eq!(found.journal.old, rules(&OLD));
+        assert_eq!(found.journal.target, rules(&TARGET));
+
+        // after the rules, before the devices: the target
+        let fake = world();
+        let dir = TempDir::new();
+        let flaky = Flaky::new(&fake, Some((4, Failure::PolkitDenied)));
+        let _ = block_on(apply(
+            &flaky,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        let found = block_on(pending(&fake, &dir.store())).expect("reads");
+        assert_eq!(found.map(|p| p.live), Some(Live::Target));
+    }
+
+    #[test]
+    fn a_leftover_that_is_already_the_old_set_resolves_without_a_write() {
+        let fake = world();
+        let dir = TempDir::new();
+        let flaky = Flaky::new(&fake, Some((0, Failure::DaemonVanished)));
+        let _ = block_on(apply(
+            &flaky,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        fake.start();
+        let found = block_on(pending(&fake, &dir.store()))
+            .expect("reads")
+            .expect("kept");
+        assert_eq!(found.live, Live::Old);
+        let saves = fake.save_count();
+        let outcome = block_on(resolve(
+            &fake,
+            &dir.store(),
+            &found.journal,
+            Resolution::RestoreOld,
+            Options::default(),
+        ))
+        .expect("resolves");
+        assert_eq!(outcome, Outcome::default());
+        assert_eq!(fake.save_count(), saves);
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    #[test]
+    fn a_daemon_that_is_down_cannot_be_compared_yet() {
+        let fake = world();
+        let dir = TempDir::new();
+        let flaky = Flaky::new(&fake, Some((2, Failure::DaemonVanished)));
+        let _ = block_on(apply(
+            &flaky,
+            &dir.store(),
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        let err = block_on(pending(&fake, &dir.store())).expect_err("down");
+        assert!(matches!(
+            err,
+            ApplyError::Daemon {
+                cause: Error::NotRunning,
+                ..
+            }
+        ));
+        assert!(dir.store().read().expect("reads").is_some());
+    }
+
+    #[test]
+    fn a_device_unplugged_before_its_turn_is_reported_not_fatal() {
+        let fake = world();
+        let dir = TempDir::new();
+        let plan = block_on(plan(&fake, &rules(&TARGET), Options::default())).expect("plans");
+        let gone = plan.devices[0].device;
+        let store = dir.store();
+        let journal = Journal {
+            old: rules(&OLD),
+            target: rules(&TARGET),
+        };
+        store.write(&journal).expect("writes");
+        fake.unplug(gone);
+        let mut stale = plan;
+        stale.append.clear();
+        stale.remove.clear();
+        let mut outcome = Outcome::default();
+        block_on(write_all(&fake, &stale, &mut outcome)).expect("runs");
+        assert_eq!(outcome.devices_gone, [gone]);
+        assert_eq!(outcome.devices_updated, 1);
+    }
+}
