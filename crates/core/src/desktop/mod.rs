@@ -72,6 +72,46 @@ pub fn parse_note(json: &str) -> Result<Note, String> {
     serde_json::from_str(json).map_err(|e| e.to_string())
 }
 
+/// The connected devices as the QML builds the tray menu from them: a JSON array of
+/// `{handle, label, state}`, in the device list's order.
+#[must_use]
+pub fn device_entries(rows: &[crate::devices::Row]) -> String {
+    let entries: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            serde_json::json!({
+                "handle": row.handle.0,
+                "label": row.label(),
+                "state": row.state_key(),
+            })
+        })
+        .collect();
+    serde_json::Value::Array(entries).to_string()
+}
+
+/// One device as the QML names it in a notification: JSON `{label, vendor, port, kind, scope,
+/// state}`, with the list's cleaned strings and never its serial.
+#[must_use]
+pub fn describe_row(row: &crate::devices::Row) -> String {
+    serde_json::json!({
+        "label": row.label(),
+        "vendor": row.vendor,
+        "port": row.port,
+        "kind": row.kinds.first().map_or("other", |kind| kind.key()),
+        "scope": row.scope_key(),
+        "state": row.state_key(),
+    })
+    .to_string()
+}
+
+/// Reads the look of the tray icon the QML sends as JSON.
+///
+/// # Errors
+/// The JSON parser's message.
+pub fn parse_look(json: &str) -> Result<Look, String> {
+    serde_json::from_str(json).map_err(|e| e.to_string())
+}
+
 /// The handle to the desktop thread. Dropping it ends the thread.
 pub struct Desktop {
     requests: UnboundedSender<Request>,

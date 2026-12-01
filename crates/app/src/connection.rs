@@ -21,7 +21,9 @@ use cxx_qt_lib::{
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use usbguard_gui_core::connection::{Command, State, Update, run_with};
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
+use usbguard_gui_core::desktop::{describe_row, device_entries};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Request, Row, UsbIds, diff, rows};
+use usbguard_gui_core::protection::{self, Protection, Wanted};
 
 use crate::rules;
 
@@ -67,7 +69,10 @@ mod ffi {
         /// Whether USBGuard can be reached, and the devices it lists. `state` is one of `connecting`,
         /// `connected`, `notRunning`, `notInstalled`, `incompatible`, `readsDenied` and `error`; `detail`
         /// is the system's text for `incompatible` and `error`; `policyEmpty` is true while the daemon holds
-        /// no rules; `busy` is true while a device action waits for its password prompt.
+        /// no rules; `busy` is true while a device action waits for its password prompt. `protection` is
+        /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
+        /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
+        /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -76,6 +81,9 @@ mod ffi {
         #[qproperty(i32, device_count)]
         #[qproperty(bool, policy_empty)]
         #[qproperty(bool, busy)]
+        #[qproperty(QString, protection)]
+        #[qproperty(bool, helper)]
+        #[qproperty(QString, device_menu)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -140,9 +148,42 @@ mod ffi {
             policy_changed: bool,
         );
 
+        /// A change of state ended. `wanted` is `protected`, `locked` or `paused`; `result` is
+        /// `done`, `denied`, `notRunning`, `noHelper` (unattended, and a change needed a prompt),
+        /// `busy`, `error`, or `confirm` when Locked would block every input device as it is next
+        /// plugged in (nothing was changed; `names` one per line).
+        #[qsignal]
+        fn protect_finished(
+            self: Pin<&mut DaemonConnection>,
+            wanted: &QString,
+            result: &QString,
+            detail: &QString,
+            names: &QString,
+        );
+
+        /// A device was plugged in and blocked; it is in the list by now (see `describe`).
+        /// `secondKeyboard`: it is a keyboard and another keyboard is connected.
+        #[qsignal]
+        fn device_blocked(self: Pin<&mut DaemonConnection>, handle: i32, second_keyboard: bool);
+
+        /// A device in the list as JSON `{label, vendor, port, kind, scope, state}`, with its strings
+        /// cleaned as the list shows them; `{}` when it is not connected.
+        #[qinvokable]
+        fn describe(self: &DaemonConnection, handle: i32) -> QString;
+
         /// Try to connect now.
         #[qinvokable]
         fn retry(self: &DaemonConnection);
+
+        /// Move to a protection state: `protected`, `locked` or `paused`. `confirmed`: the user has seen
+        /// the lock-out warning. `unattended`: nobody can answer a password prompt.
+        #[qinvokable]
+        fn protect(
+            self: Pin<&mut DaemonConnection>,
+            wanted: &QString,
+            confirmed: bool,
+            unattended: bool,
+        );
 
         /// Allow the device now; no rule is written.
         #[qinvokable]
@@ -167,6 +208,9 @@ pub struct DaemonConnectionRust {
     device_count: i32,
     policy_empty: bool,
     busy: bool,
+    protection: QString,
+    helper: bool,
+    device_menu: QString,
     rows: Vec<Row>,
     next_ticket: u64,
     commands: Option<UnboundedSender<Command>>,
@@ -180,6 +224,9 @@ impl Default for DaemonConnectionRust {
             device_count: 0,
             policy_empty: false,
             busy: false,
+            protection: QString::default(),
+            helper: false,
+            device_menu: QString::from("[]"),
             rows: Vec::new(),
             next_ticket: 0,
             commands: None,
@@ -253,6 +300,27 @@ impl ffi::DaemonConnection {
         self.act(handle, Action::AllowAlways { only_port }, false);
     }
 
+    fn protect(mut self: Pin<&mut Self>, wanted: &QString, confirmed: bool, unattended: bool) {
+        let wanted = match wanted.to_string().as_str() {
+            "protected" => Wanted::Protected,
+            "locked" => Wanted::Locked,
+            "paused" => Wanted::Paused,
+            other => {
+                log::warn!("unknown protection state asked for: {other}");
+                return;
+            }
+        };
+        let ticket = self.rust().next_ticket + 1;
+        self.as_mut().rust_mut().next_ticket = ticket;
+        let request = protection::Request {
+            ticket,
+            wanted,
+            confirmed,
+            unattended,
+        };
+        self.send_command(Command::Protect(request));
+    }
+
     fn send_command(&self, command: Command) -> bool {
         // why: a send fails only when the thread has ended, and then there is nothing to ask
         self.rust()
@@ -293,7 +361,55 @@ impl ffi::DaemonConnection {
         }
         self.as_mut().set_state(QString::from(state.key()));
         self.as_mut().set_detail(QString::from(state.detail()));
+        if !matches!(state, State::Connected { .. }) {
+            self.as_mut().set_protection(QString::default());
+        }
         self.replace(new);
+    }
+
+    fn protection_read(mut self: Pin<&mut Self>, protection: Protection, helper: bool) {
+        log::info!("protection: {}", protection.key());
+        self.as_mut()
+            .set_protection(QString::from(protection.key()));
+        self.set_helper(helper);
+    }
+
+    fn protected(
+        self: Pin<&mut Self>,
+        request: &protection::Request,
+        outcome: &protection::Outcome,
+    ) {
+        log::info!("protection {:?}: {}", request.wanted, outcome.key());
+        let wanted = match request.wanted {
+            Wanted::Protected => "protected",
+            Wanted::Locked => "locked",
+            Wanted::Paused => "paused",
+        };
+        let (detail, names) = match outcome {
+            protection::Outcome::Failed(error) => (error.to_string(), String::new()),
+            protection::Outcome::NeedsConfirmation { names, .. } => {
+                (String::new(), names.join("\n"))
+            }
+            _ => (String::new(), String::new()),
+        };
+        self.protect_finished(
+            &QString::from(wanted),
+            &QString::from(outcome.key()),
+            &QString::from(detail.as_str()),
+            &QString::from(names.as_str()),
+        );
+    }
+
+    fn blocked(self: Pin<&mut Self>, handle: DeviceHandle, second_keyboard: bool) {
+        log::info!("device {handle} was plugged in and blocked");
+        self.device_blocked(i32::try_from(handle.0).unwrap_or(i32::MAX), second_keyboard);
+    }
+
+    fn describe(&self, handle: i32) -> QString {
+        let row = u32::try_from(handle)
+            .ok()
+            .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
+        QString::from(row.map_or_else(|| "{}".to_owned(), describe_row).as_str())
     }
 
     /// Plays the changes from the rows now to `new` into the model, so a view keeps its place.
@@ -324,6 +440,8 @@ impl ffi::DaemonConnection {
             }
         }
         let count = i32::try_from(self.rust().rows.len()).unwrap_or(i32::MAX);
+        let menu = device_entries(&self.rust().rows);
+        self.as_mut().set_device_menu(QString::from(menu.as_str()));
         self.set_device_count(count);
     }
 
@@ -387,6 +505,27 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                         Update::Removed { removal, outcome } => rules::removed(removal, outcome),
                         Update::Finished { request, outcome } => {
                             gui.queue(move |object| object.finish(&request, &outcome))
+                                .ok();
+                        }
+                        Update::Protection {
+                            now,
+                            baseline,
+                            helper,
+                        } => {
+                            let protection = Protection::of(now, baseline);
+                            gui.queue(move |object| object.protection_read(protection, helper))
+                                .ok();
+                        }
+                        Update::Protected { request, outcome } => {
+                            gui.queue(move |object| object.protected(&request, &outcome))
+                                .ok();
+                        }
+                        Update::Blocked {
+                            device,
+                            second_keyboard,
+                        } => {
+                            let handle = device.handle;
+                            gui.queue(move |object| object.blocked(handle, second_keyboard))
                                 .ok();
                         }
                     }

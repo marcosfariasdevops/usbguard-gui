@@ -43,4 +43,6 @@ The state of the computer as a whole, derived from two daemon parameters: `Inser
 | Term | Means | Avoid |
 |---|---|---|
 | **USBGuard** | The software that decides: the service `usbguard-daemon`, which runs without the window. The app is its interface. | Daemon, Backend, Firewall, Server |
-| **Password prompt** | The system's authentication dialog (polkit). Every change to the policy or to a state asks for it, and nothing is cached ([ADR 0004](adr/0004-usbguard-over-dbus.md)). | Sudo, Root, Admin login, Privileges |
+| **Tray icon** | The app's icon in the panel's system tray. Its shape and text show the protection state; its menu opens the window, changes the state, lists the devices and quits the app. | Systray, Applet, Indicator, Widget |
+| **Helper** | `usbguard-gui-helper`, the small service that turns protection back on without a password prompt ([ADR 0007](adr/0007-protect-helper.md)). It can only tighten. | Daemon, Backend, Agent |
+| **Password prompt** | The system's authentication dialog (polkit). Every change to the policy, and Paused, asks for it, and nothing is cached ([ADR 0004](adr/0004-usbguard-over-dbus.md)); turning protection back on goes through the helper and does not ([ADR 0007](adr/0007-protect-helper.md)). | Sudo, Root, Admin login, Privileges |

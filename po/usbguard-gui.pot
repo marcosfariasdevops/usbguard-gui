@@ -78,13 +78,13 @@ msgid "Devices"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Keyboard"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Mouse"
 msgstr ""
@@ -96,7 +96,7 @@ msgid "Input device"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Storage"
 msgstr ""
@@ -165,6 +165,7 @@ msgid "Rejected"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/Tray.qml
 msgctxt "@item device without a name"
 msgid "Unnamed device"
 msgstr ""
@@ -196,17 +197,17 @@ msgid ""
 "password prompt was refused or cancelled. It is still blocked."
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
 msgctxt "@info %1 is a device name"
 msgid "“%1” was not changed: the password prompt was refused or cancelled."
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
 msgctxt "@info %1 is a device name"
 msgid "“%1” was not changed: the USBGuard service is not running."
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
 msgctxt "@info %1 is a device name"
 msgid "“%1” is no longer connected, so nothing was changed."
 msgstr ""
@@ -218,7 +219,7 @@ msgid ""
 "in again. Review the rules."
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
 msgctxt "@info %1 is a device name, %2 the system's error message"
 msgid "“%1” was not changed: %2"
 msgstr ""
@@ -315,17 +316,17 @@ msgctxt "@info next to the Allow Always button"
 msgid "Allow Always: any device of this model"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
 msgctxt "@action:button"
 msgid "Allow"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
 msgctxt "@action:button"
 msgid "Block"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
 msgctxt "@action:button"
 msgid "Allow Always…"
 msgstr ""
@@ -661,11 +662,62 @@ msgid "USBGuard"
 msgstr ""
 
 #: crates/app/qml/Main.qml
+msgctxt "@info the lines that follow are device names"
+msgid ""
+"Locked blocks every USB device as it is plugged in. The keyboards and mice "
+"connected now keep working, but these stop working when they are unplugged, "
+"go through a KVM switch, or reconnect after suspend, and no other keyboard "
+"or mouse is known to work:"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid "Not changed: the password prompt was refused or cancelled."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid "Not changed: the USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Not changed: %1"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@title:window"
+msgid "Lock out the only keyboard or mouse?"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:button"
+msgid "Lock Anyway"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@title:window"
+msgid "Quit USBGuard?"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid ""
+"USBGuard keeps protecting this computer, but you will get no notifications "
+"about blocked devices until you start the app again."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:button"
+msgid "Quit"
+msgstr ""
+
+#: crates/app/qml/Main.qml
 msgctxt "@title"
 msgid "USBGuard"
 msgstr ""
 
-#: crates/app/qml/Main.qml
+#: crates/app/qml/Main.qml crates/app/qml/Tray.qml
 msgctxt "@action:inmenu"
 msgid "Devices"
 msgstr ""
@@ -675,12 +727,22 @@ msgctxt "@action:inmenu"
 msgid "Rules"
 msgstr ""
 
+#: crates/app/qml/Main.qml crates/app/qml/Tray.qml
+msgctxt "@action:inmenu protection state"
+msgid "Protected"
+msgstr ""
+
+#: crates/app/qml/Main.qml crates/app/qml/Tray.qml
+msgctxt "@action:inmenu protection state"
+msgid "Locked"
+msgstr ""
+
 #: crates/app/qml/Main.qml
 msgctxt "@action:inmenu"
 msgid "About USBGuard"
 msgstr ""
 
-#: crates/app/qml/Main.qml
+#: crates/app/qml/Main.qml crates/app/qml/Tray.qml
 msgctxt "@action:inmenu"
 msgid "Quit"
 msgstr ""
@@ -765,6 +827,71 @@ msgctxt "@info"
 msgid ""
 "When it is done, press Retry. If USBGuard does not start, these commands "
 "show why:"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@label kind of USB device"
+msgid "USB device"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@info %1 is a device name, %2 the kind of device, %3 a port"
+msgid "“%1” (%2), in port %3"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt ""
+"@info %1 is a device name, %2 its maker, %3 the kind of device, %4 a port"
+msgid "“%1” by %2 (%3), in port %4"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@info"
+msgid ""
+"It says it is a keyboard, and a keyboard is already connected. A device that "
+"types can take control of this computer: allow it only if you plugged in a "
+"keyboard yourself."
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Second keyboard blocked"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "USB device blocked"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Device not changed"
+msgstr ""
+
+#: crates/app/qml/ProtectionBanner.qml
+msgctxt "@info"
+msgid ""
+"Locked: every USB device plugged in from now on is blocked. Devices already "
+"connected keep working."
+msgstr ""
+
+#: crates/app/qml/ProtectionBanner.qml
+msgctxt "@info"
+msgid ""
+"Paused: devices that no rule matches are allowed when plugged in. Block "
+"rules still apply."
+msgstr ""
+
+#: crates/app/qml/ProtectionBanner.qml
+msgctxt "@info"
+msgid ""
+"Custom: USBGuard runs with settings this app did not make, so it is not "
+"shown as Protected."
+msgstr ""
+
+#: crates/app/qml/ProtectionBanner.qml
+msgctxt "@action:button"
+msgid "Back to Protected"
 msgstr ""
 
 #: crates/app/qml/ReadsDeniedPage.qml
@@ -993,4 +1120,106 @@ msgstr ""
 #: crates/app/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Delete"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Protected"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Locked"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Paused"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Custom"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Protection could not be turned back on"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Not connected"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid "USBGuard decides by the policy; unknown devices are blocked."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Every device plugged in from now on is blocked. Devices already connected "
+"keep working."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Devices no rule matches are allowed when plugged in. Block rules still apply."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid ""
+"USBGuard runs with settings the app did not make. Open the window for "
+"details."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid "The app cannot reach the USBGuard service."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@item:inmenu device state"
+msgid "Allowed"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@item:inmenu device state"
+msgid "Blocked"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@item:inmenu device state"
+msgid "Rejected"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@action:inmenu"
+msgid "Open USBGuard"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@item:inmenu %1 is a device name, %2 its state"
+msgid "%1 (%2)"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@title tray icon, %1 is the protection state"
+msgid "USBGuard: %1"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Protection could not be turned back on without a password: the USBGuard GUI "
+"helper is missing or not allowed."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip %1 is the system's error message"
+msgid "Protection could not be turned back on: %1"
 msgstr ""

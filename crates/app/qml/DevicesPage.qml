@@ -99,6 +99,11 @@ Kirigami.ScrollablePage {
         actingScope = scope;
     }
 
+    // Allow Always for the device begin() named, as from its button.
+    function askAlways() {
+        alwaysDialog.open();
+    }
+
     function show(type, text) {
         message.type = type;
         message.text = text;
