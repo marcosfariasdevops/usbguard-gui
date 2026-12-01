@@ -1,0 +1,33 @@
+# The helper (crates/helper), started by the system bus on its first call; it exits after a minute with no call.
+[Unit]
+Description=USBGuard GUI helper: turns USB protection back on without a password prompt
+Documentation=https://github.com/USBGuard/usbguard
+Requires=dbus.service
+After=dbus.service
+
+[Service]
+Type=dbus
+BusName=dev.marcosfarias.UsbguardGui.Helper1
+ExecStart=/usr/libexec/usbguard-gui-helper
+# why: it needs only the system bus; everything else is taken away
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

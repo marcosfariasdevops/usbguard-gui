@@ -224,7 +224,7 @@ async fn name_has_owner(conn: &Connection) -> Result<bool> {
     .await
 }
 
-async fn call_on<B, R>(
+pub(crate) async fn call_on<B, R>(
     conn: &Connection,
     destination: &str,
     path: &str,

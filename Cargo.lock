@@ -923,6 +923,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "usbguard-gui-helper"
+version = "0.0.0"
+dependencies = [
+ "futures-executor",
+ "usbguard-gui-core",
+ "zbus",
+]
+
+[[package]]
 name = "uuid"
 version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
