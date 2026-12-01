@@ -15,3 +15,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0009](0009-settings-and-state.md) | Settings and state in versioned TOML files, one app per session | Accepted |
 | [0010](0010-paused-ends-on-its-own.md) | Paused is a hold the app keeps and ends, through the helper | Accepted |
 | [0011](0011-block-what-paused-let-in.md) | The helper blocks what Paused let in, once the policy would not | Accepted |
+| [0015](0015-apply-rules-with-one-prompt.md) | Apply a rule change with one password prompt, through the helper | Proposed |
