@@ -9,6 +9,8 @@
 //! [`Desktop::start`] runs it all on its own thread and reports each [`Event`] to a callback,
 //! from that thread or from `zbus`'s; [`Desktop`] takes the app's requests from any thread.
 
+pub mod autostart;
+pub mod instance;
 mod notify;
 mod screen;
 #[cfg(test)]
@@ -40,6 +42,9 @@ pub enum Event {
     NotificationAction { key: String, action: String },
     /// Whether the screen is locked now.
     ScreenLocked(bool),
+    /// Another launch asked this app to show its window, with the activation token it was given
+    /// (empty when none).
+    Raise(String),
 }
 
 /// What the app asks of the desktop.
@@ -118,14 +123,15 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    /// Starts the thread: connects to the session bus, puts up the tray item, follows the
-    /// notifications and the screen lock. `events` is called from that thread and from `zbus`'s.
+    /// Starts the thread: connects to the session bus (or uses `conn`, the one that owns the app
+    /// id, see [`instance::claim`]), puts up the tray item, follows the notifications and the screen
+    /// lock. `events` is called from that thread and from `zbus`'s.
     #[must_use]
-    pub fn start(events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+    pub fn start(conn: Option<Connection>, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
         let (requests, receiver) = unbounded();
         let spawned = thread::Builder::new()
             .name("usbguard-desktop".to_owned())
-            .spawn(move || futures_executor::block_on(run(receiver, events)));
+            .spawn(move || futures_executor::block_on(run(conn, receiver, events)));
         if let Err(error) = spawned {
             log::error!("cannot start the desktop thread: {error}");
         }
@@ -161,20 +167,34 @@ enum Wake {
 }
 
 async fn run(
+    owner: Option<Connection>,
     mut requests: futures_channel::mpsc::UnboundedReceiver<Request>,
     events: impl Fn(Event) + Send + Sync + 'static,
 ) {
-    let conn = match Connection::session().await {
-        Ok(conn) => conn,
-        Err(error) => {
-            log::warn!("no session bus, so no tray or notifications: {error}");
-            // keep taking requests so senders never fail, and do nothing with them
-            while requests.next().await.is_some() {}
-            return;
-        }
+    let conn = match owner {
+        Some(conn) => conn,
+        None => match Connection::session().await {
+            Ok(conn) => conn,
+            Err(error) => {
+                log::warn!("no session bus, so no tray or notifications: {error}");
+                // keep taking requests so senders never fail, and do nothing with them
+                while requests.next().await.is_some() {}
+                return;
+            }
+        },
     };
     let sandboxed = sandboxed();
-    let events = std::sync::Arc::new(events);
+    let events: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(events);
+    let application = instance::Application {
+        report: std::sync::Arc::clone(&events),
+    };
+    if let Err(error) = conn
+        .object_server()
+        .at(instance::OBJECT_PATH, application)
+        .await
+    {
+        log::warn!("a second launch cannot reach this one: {error}");
+    }
     let tray_events = std::sync::Arc::clone(&events);
     let tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
         Ok(tray) => Some(tray),

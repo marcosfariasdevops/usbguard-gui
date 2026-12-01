@@ -11,10 +11,12 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ApplicationWindow {
     id: root
 
-    // The page the drawer shows as current: "devices", "rules" or "about".
+    // The page the drawer shows as current: "devices", "rules", "settings" or "about".
     property string current: "devices"
 
     title: i18nc("@title:window", "USBGuard")
+    // shown in Component.onCompleted, unless the session started the app to sit in the tray
+    visible: false
     width: Kirigami.Units.gridUnit * 50
     height: Kirigami.Units.gridUnit * 34
 
@@ -139,7 +141,7 @@ Kirigami.ApplicationWindow {
             "interrupted": interruptedPage,
             "generate": generatePage
         };
-        pageStack.push(root.current !== "about" && root.guide in pages ? pages[root.guide] : root.shown);
+        pageStack.push(root.current !== "about" && root.current !== "settings" && root.guide in pages ? pages[root.guide] : root.shown);
     }
 
     onGuideChanged: root.place()
@@ -181,6 +183,23 @@ Kirigami.ApplicationWindow {
 
     DesktopShell {
         id: desktop
+
+        onRaiseRequested: root.raiseWindow()
+    }
+
+    AppSettings {
+        id: settings
+    }
+
+    // Started with the session to sit in the tray, but no tray turned up: show the window after all.
+    Timer {
+        interval: 5000
+        running: desktop.autostarted && settings.startMinimized
+        onTriggered: {
+            if (!desktop.trayAvailable) {
+                root.raiseWindow();
+            }
+        }
     }
 
     Tray {
@@ -333,6 +352,16 @@ Kirigami.ApplicationWindow {
                 separator: true
             },
             Kirigami.Action {
+                text: i18nc("@action:inmenu", "Settings")
+                icon.name: "settings-configure"
+                checkable: true
+                checked: root.current === "settings"
+                onTriggered: {
+                    root.show("settings", settingsPage);
+                    checked = Qt.binding(() => root.current === "settings");
+                }
+            },
+            Kirigami.Action {
                 text: i18nc("@action:inmenu", "About USBGuard")
                 icon.name: "help-about"
                 checkable: true
@@ -438,6 +467,14 @@ Kirigami.ApplicationWindow {
     }
 
     Component {
+        id: settingsPage
+
+        SettingsPage {
+            settings: settings
+        }
+    }
+
+    Component {
         id: aboutPage
 
         Kirigami.AboutPage {
@@ -465,5 +502,10 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Component.onCompleted: root.place()
+    Component.onCompleted: {
+        root.place();
+        if (!(desktop.autostarted && settings.startMinimized)) {
+            root.raiseWindow();
+        }
+    }
 }

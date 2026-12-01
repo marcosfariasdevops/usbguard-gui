@@ -7,10 +7,23 @@
 #![allow(clippy::unnecessary_box_returns)]
 
 use core::pin::Pin;
+use std::sync::Mutex;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use usbguard_gui_core::desktop::{self, Desktop, Event};
+use usbguard_gui_core::desktop::{self, Desktop, Event, autostart};
+use zbus::Connection;
+
+/// The session bus connection that owns the app id, from `main` to the object that serves on it.
+static INSTANCE: Mutex<Option<Connection>> = Mutex::new(None);
+
+/// Keeps the connection that owns the app id (see `desktop::instance::claim`) for the desktop thread.
+pub fn keep(conn: Connection) {
+    // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
+    *INSTANCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(conn);
+}
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -22,12 +35,18 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// `trayAvailable`: a tray shows the icon, so closing the window keeps the app running.
-        /// `screenLocked`: the session's screen is locked now.
+        /// `screenLocked`: the session's screen is locked now. `autostarted`: the session started the
+        /// app (`--autostart`), so it may stay in the tray.
         #[qobject]
         #[qml_element]
         #[qproperty(bool, tray_available)]
         #[qproperty(bool, screen_locked)]
+        #[qproperty(bool, autostarted, READ, CONSTANT)]
         type DesktopShell = super::DesktopShellRust;
+
+        /// Another launch asked for the window.
+        #[qsignal]
+        fn raise_requested(self: Pin<&mut DesktopShell>);
 
         /// The tray icon was clicked.
         #[qsignal]
@@ -60,11 +79,22 @@ mod ffi {
     impl cxx_qt::Initialize for DesktopShell {}
 }
 
-#[derive(Default)]
 pub struct DesktopShellRust {
     tray_available: bool,
     screen_locked: bool,
+    autostarted: bool,
     desktop: Option<Desktop>,
+}
+
+impl Default for DesktopShellRust {
+    fn default() -> Self {
+        Self {
+            tray_available: false,
+            screen_locked: false,
+            autostarted: std::env::args().any(|arg| arg == autostart::FLAG),
+            desktop: None,
+        }
+    }
 }
 
 impl ffi::DesktopShell {
@@ -111,6 +141,14 @@ impl ffi::DesktopShell {
                 );
             }
             Event::ScreenLocked(locked) => self.set_screen_locked(locked),
+            Event::Raise(token) => {
+                if !token.is_empty() {
+                    // why: Qt's Wayland platform reads the token from the environment as the window asks to be
+                    // activated, on this (the GUI) thread; nothing else reads or writes this variable
+                    unsafe { std::env::set_var("XDG_ACTIVATION_TOKEN", token) };
+                }
+                self.raise_requested();
+            }
         }
     }
 }
@@ -118,7 +156,12 @@ impl ffi::DesktopShell {
 impl cxx_qt::Initialize for ffi::DesktopShell {
     fn initialize(mut self: Pin<&mut Self>) {
         let gui = self.qt_thread();
-        let desktop = Desktop::start(move |event| {
+        // why: as in keep
+        let owner = INSTANCE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let desktop = Desktop::start(owner, move |event| {
             // why: a failed queue means the object is gone, and nobody is left to tell
             gui.queue(move |object| object.heard(event)).ok();
         });

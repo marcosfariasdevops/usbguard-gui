@@ -53,6 +53,7 @@ fn main() {
                     "qml/ProtectionBanner.qml",
                     "qml/Tray.qml",
                     "qml/Notifications.qml",
+                    "qml/SettingsPage.qml",
                 ]),
         )
         .file("src/connection.rs")
@@ -61,6 +62,7 @@ fn main() {
         .file("src/identity.rs")
         .file("src/localization.rs")
         .file("src/rules.rs")
+        .file("src/settings.rs")
         .cpp_file("src/localization.cpp")
         .qt_module("Gui")
         .qt_module("Qml")

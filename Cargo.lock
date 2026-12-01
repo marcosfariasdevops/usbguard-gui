@@ -938,6 +938,7 @@ dependencies = [
  "futures-executor",
  "log",
  "usbguard-gui-core",
+ "zbus",
 ]
 
 [[package]]
