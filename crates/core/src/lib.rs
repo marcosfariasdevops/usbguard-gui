@@ -3,6 +3,7 @@
 pub mod apply;
 pub mod connection;
 pub mod daemon;
+pub mod desktop;
 pub mod devices;
 pub mod first_run;
 pub mod guard;

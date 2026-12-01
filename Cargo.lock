@@ -917,7 +917,9 @@ dependencies = [
  "futures-channel",
  "futures-executor",
  "futures-util",
+ "log",
  "serde",
+ "serde_json",
  "zbus",
  "zbus_xml",
 ]
