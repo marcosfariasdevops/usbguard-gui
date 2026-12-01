@@ -1,4 +1,4 @@
-# 0010: Find the USB ports in sysfs, name them by place, rescan on the daemon's events
+# 0013: Find the USB ports in sysfs, name them by place, rescan on the daemon's events
 
 Status: accepted, 2026-12-01.
 

@@ -32,10 +32,11 @@ use futures_util::future::{self, Either};
 use futures_util::stream;
 
 use crate::daemon::{
-    Availability, Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, Parameter,
-    ParameterName, Presence, RuleLine,
+    Availability, Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, MatchedRule,
+    Parameter, ParameterName, Presence, RuleLine,
 };
 use crate::devices::{Outcome, Request, apply_event, perform, second_keyboard};
+use crate::keeper::{BlockOutcome, LetIn, block_let_in};
 use crate::protect::Tightener;
 use crate::protection::{self, Values};
 use crate::rule::{Rule, Target};
@@ -144,6 +145,11 @@ pub enum Update {
         device: Device,
         second_keyboard: bool,
     },
+    /// A device was plugged in and no rule matched it, so `ImplicitPolicyTarget` allowed it: what
+    /// Paused lets in (#13). It is in the list by now.
+    LetIn { device: Device },
+    /// A [`Command::BlockLetIn`] ended.
+    LetInBlocked(BlockOutcome),
 }
 
 /// What the UI can ask of [`run`].
@@ -159,6 +165,9 @@ pub enum Command {
     Remove(Removal),
     /// Change the protection state. Answered by one [`Update::Protected`], always.
     Protect(protection::Request),
+    /// Block, through the helper, the devices Paused let in (#61). Answered by one
+    /// [`Update::LetInBlocked`], always.
+    BlockLetIn(Vec<DeviceHandle>),
 }
 
 /// The bus, as [`run`] needs it. [`SystemBus`](crate::daemon::SystemBus) is the real one.
@@ -197,12 +206,14 @@ enum Job {
     Device(Request),
     Remove(Removal),
     Protect(protection::Request),
+    BlockLetIn(Vec<DeviceHandle>),
 }
 
 enum Done {
     Device(Outcome),
     Remove(RemoveOutcome),
     Protect(protection::Outcome),
+    BlockLetIn(Vec<(DeviceHandle, LetIn)>),
 }
 
 /// A running request.
@@ -264,6 +275,9 @@ impl<D: Daemon + 'static, H: Tightener + 'static> Session<D, H> {
                             other_inputs,
                         )
                         .await,
+                    ),
+                    Job::BlockLetIn(handles) => Done::BlockLetIn(
+                        block_let_in(helper.as_deref(), &devices, &handles, other_inputs).await,
                     ),
                 }
             }),
@@ -342,13 +356,33 @@ pub async fn run<C: Connector>(
 /// [`run`] with everything it knows: the device list while connected and the end of each request.
 pub async fn run_with<C: Connector>(
     connector: &C,
+    commands: UnboundedReceiver<Command>,
+    report: impl FnMut(Update),
+) {
+    run_from(connector, commands, None, report).await;
+}
+
+/// [`run_with`], judging the state against `baseline` instead of the values found on connecting
+/// until the daemon restarts: the values a stored hold goes back to, when the app starts while
+/// Paused or Locked.
+pub async fn run_from<C: Connector>(
+    connector: &C,
     mut commands: UnboundedReceiver<Command>,
+    mut baseline: Option<Values>,
     mut report: impl FnMut(Update),
 ) {
     loop {
         match connector.owner_events().await {
             Ok(mut owner) => {
-                if watch(connector, &mut owner, &mut commands, &mut report).await {
+                if watch(
+                    connector,
+                    &mut owner,
+                    &mut commands,
+                    &mut baseline,
+                    &mut report,
+                )
+                .await
+                {
                     return;
                 }
                 report(Update::State(State::Error(
@@ -366,6 +400,9 @@ pub async fn run_with<C: Connector>(
                 Some(Command::Remove(removal)) => not_connected(&mut report, Job::Remove(removal)),
                 Some(Command::Protect(request)) => {
                     not_connected(&mut report, Job::Protect(request));
+                }
+                Some(Command::BlockLetIn(handles)) => {
+                    not_connected(&mut report, Job::BlockLetIn(handles));
                 }
                 Some(Command::Refresh) => {}
             }
@@ -390,6 +427,12 @@ fn not_connected(report: &mut impl FnMut(Update), job: Job) {
             request,
             outcome: protection::Outcome::Failed(Error::NotRunning),
         },
+        Job::BlockLetIn(handles) => Update::LetInBlocked(BlockOutcome::Done(
+            handles
+                .into_iter()
+                .map(|handle| (handle, LetIn::Failed(Error::NotRunning)))
+                .collect(),
+        )),
     });
 }
 
@@ -398,12 +441,11 @@ async fn watch<C: Connector>(
     connector: &C,
     owner: &mut Events,
     commands: &mut UnboundedReceiver<Command>,
+    baseline: &mut Option<Values>,
     report: &mut impl FnMut(Update),
 ) -> bool {
     let mut pending = Some(Trigger::Retry);
     let mut session: Option<Session<C::Daemon, C::Helper>> = None;
-    // the values found when the daemon was first reached since it (re)started
-    let mut baseline: Option<Values> = None;
     loop {
         let trigger = match pending.take() {
             Some(trigger) => trigger,
@@ -432,8 +474,9 @@ async fn watch<C: Connector>(
         if let Some(acting) = session.take().and_then(|s| s.acting) {
             not_connected(report, acting.job);
         }
+        // a daemon that starts again is back to its configuration: the values found then are the baseline
         if matches!(trigger, Trigger::Started | Trigger::Stopped) {
-            baseline = None;
+            *baseline = None;
         }
         match trigger {
             Trigger::Stopped => report(Update::State(State::NotRunning)),
@@ -508,6 +551,7 @@ fn act<D: Daemon + 'static, H: Tightener + 'static>(
                 request,
                 outcome: protection::Outcome::Busy,
             },
+            Job::BlockLetIn(_) => Update::LetInBlocked(BlockOutcome::Busy),
         }),
         Some(session) => session.start(job, other_inputs),
     }
@@ -520,17 +564,23 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
 ) {
     match step {
         Step::Event(event) => {
-            let blocked = newly_blocked(&mut session.fresh, &event);
+            let first = first_policy(&mut session.fresh, &event);
             if apply_event(&mut session.devices, &event) {
                 report(Update::Devices(session.devices.clone()));
             }
-            if let Some(handle) = blocked
-                && let Some(device) = session.devices.iter().find(|d| d.handle == handle)
-            {
-                report(Update::Blocked {
-                    device: device.clone(),
-                    second_keyboard: second_keyboard(&session.devices, handle),
-                });
+            if let Some(first) = first {
+                let handle = first.handle();
+                if let Some(device) = session.devices.iter().find(|d| d.handle == handle) {
+                    report(match first {
+                        First::Blocked(_) => Update::Blocked {
+                            device: device.clone(),
+                            second_keyboard: second_keyboard(&session.devices, handle),
+                        },
+                        First::LetIn(_) => Update::LetIn {
+                            device: device.clone(),
+                        },
+                    });
+                }
             }
             if let Event::ParameterChanged { name, new, .. } = &event
                 && let Some(value) =
@@ -552,6 +602,9 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
                     (Job::Protect(request), Done::Protect(outcome)) => {
                         report(Update::Protected { request, outcome });
                     }
+                    (Job::BlockLetIn(_), Done::BlockLetIn(results)) => {
+                        report(Update::LetInBlocked(BlockOutcome::Done(results)));
+                    }
                     // a job makes its own kind of result
                     _ => {}
                 }
@@ -569,9 +622,25 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
     }
 }
 
+/// What the first policy the daemon applied to a freshly plugged-in device decided.
+enum First {
+    /// It was blocked or rejected.
+    Blocked(DeviceHandle),
+    /// It was allowed although no rule matched: the implicit target let it in.
+    LetIn(DeviceHandle),
+}
+
+impl First {
+    const fn handle(&self) -> DeviceHandle {
+        match self {
+            Self::Blocked(handle) | Self::LetIn(handle) => *handle,
+        }
+    }
+}
+
 /// Follows a device from its insertion to the first policy the daemon applies to it, which is the
-/// one the insertion decided: `Some` when that blocked or rejected it.
-fn newly_blocked(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<DeviceHandle> {
+/// one the insertion decided.
+fn first_policy(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<First> {
     match event {
         Event::DevicePresenceChanged {
             device,
@@ -589,8 +658,19 @@ fn newly_blocked(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<Dev
             fresh.remove(device);
             None
         }
-        Event::DevicePolicyApplied { device, target, .. } => {
-            (fresh.remove(device) && *target != DeviceTarget::Allow).then_some(*device)
+        Event::DevicePolicyApplied {
+            device,
+            target,
+            matched,
+            ..
+        } => {
+            if !fresh.remove(device) {
+                None
+            } else if *target != DeviceTarget::Allow {
+                Some(First::Blocked(*device))
+            } else {
+                (*matched == MatchedRule::Implicit).then_some(First::LetIn(*device))
+            }
         }
         _ => None,
     }
@@ -624,6 +704,9 @@ async fn next<D: Daemon + 'static, H: Tightener + 'static>(
                 }
                 Either::Right((Some(Command::Protect(request)), _)) => {
                     return Ok(Wake::Act(Job::Protect(request)));
+                }
+                Either::Right((Some(Command::BlockLetIn(handles)), _)) => {
+                    return Ok(Wake::Act(Job::BlockLetIn(handles)));
                 }
                 Either::Right((Some(Command::Refresh), _)) => return Ok(Wake::Refresh),
                 Either::Right((None, _)) => return Err(true),
@@ -699,4 +782,4 @@ async fn read_values<D: Daemon>(daemon: &D) -> Result<Values, Error> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

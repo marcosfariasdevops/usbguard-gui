@@ -7,6 +7,7 @@ use zbus::connection;
 use super::*;
 use crate::daemon::FakeDaemon;
 use crate::daemon::{Call, Failure};
+use crate::rule::{Rule, Target};
 
 /// polkit as a test sets it: yes or no for everyone, and the senders it was asked about.
 #[derive(Clone)]
@@ -40,6 +41,31 @@ impl Reach for FakeDaemon {
 
     fn daemon(&self) -> impl Future<Output = Result<Self>> {
         std::future::ready(Ok(self.clone()))
+    }
+
+    fn configured(&self) -> Configured {
+        LOOSEST
+    }
+}
+
+/// A configuration that holds nothing back, for the tests that are not about it.
+const LOOSEST: Configured = Configured {
+    implicit: DeviceTarget::Allow,
+    inserted: InsertedDevicePolicy::Keep,
+};
+
+/// A daemon whose configuration file says `configured`.
+struct Configure(FakeDaemon, Configured);
+
+impl Reach for Configure {
+    type Daemon = FakeDaemon;
+
+    fn daemon(&self) -> impl Future<Output = Result<FakeDaemon>> {
+        std::future::ready(Ok(self.0.clone()))
+    }
+
+    fn configured(&self) -> Configured {
+        self.1
     }
 }
 
@@ -232,4 +258,158 @@ fn the_bus_carries_refusals_as_typed_errors() {
         block_on(set(&denied, inserted(InsertedDevicePolicy::Block))),
         Err(Error::NotAuthorized)
     );
+}
+
+fn stick() -> crate::daemon::PluggedDevice {
+    let mut stick = crate::daemon::PluggedDevice::new(0x2222, 0x0002, "Stick");
+    stick.interfaces = vec![crate::rule::InterfaceType::Protocol(8, 6, 0x50)];
+    stick
+}
+
+fn target_of(daemon: &FakeDaemon, handle: DeviceHandle) -> DeviceTarget {
+    block_on(daemon.list_devices(&Rule::new(Target::Match)))
+        .unwrap()
+        .into_iter()
+        .find(|d| d.handle == handle)
+        .unwrap()
+        .target
+}
+
+/// A daemon that let `stick` in while Paused, then went back to blocking unknown devices.
+fn let_in() -> (FakeDaemon, DeviceHandle) {
+    let daemon = FakeDaemon::new();
+    block_on(daemon.set_parameter(implicit(DeviceTarget::Allow))).unwrap();
+    let handle = daemon.plug(stick());
+    block_on(daemon.set_parameter(implicit(DeviceTarget::Block))).unwrap();
+    assert_eq!(target_of(&daemon, handle), DeviceTarget::Allow);
+    (daemon, handle)
+}
+
+#[test]
+fn a_device_the_policy_would_not_let_in_is_blocked_without_a_prompt() {
+    let (daemon, handle) = let_in();
+    let authority = FakeAuthority::new(true);
+    assert_eq!(block_on(block(&daemon, &authority, ":1.7", handle)), Ok(()));
+    assert_eq!(target_of(&daemon, handle), DeviceTarget::Block);
+    assert_eq!(authority.asked(), vec![":1.7".to_owned()]);
+    assert!(daemon.rule_file().is_empty(), "no rule is written");
+}
+
+#[test]
+fn a_device_a_rule_allows_is_refused_before_polkit_is_asked() {
+    let (daemon, handle) = let_in();
+    block_on(daemon.apply_device_policy(handle, DeviceTarget::Allow, true)).unwrap();
+    let authority = FakeAuthority::new(true);
+    let refused = block_on(block(&daemon, &authority, ":1.7", handle));
+    assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
+    assert_eq!(target_of(&daemon, handle), DeviceTarget::Allow);
+    assert_eq!(authority.asked(), Vec::<String>::new());
+}
+
+#[test]
+fn nothing_is_blocked_while_paused_or_for_a_device_that_is_gone() {
+    let (daemon, handle) = let_in();
+    block_on(daemon.set_parameter(implicit(DeviceTarget::Allow))).unwrap();
+    let authority = FakeAuthority::new(true);
+    let paused = block_on(block(&daemon, &authority, ":1.7", handle));
+    assert!(matches!(paused, Err(Error::Refused(_))), "{paused:?}");
+    daemon.unplug(handle);
+    let gone = block_on(block(&daemon, &authority, ":1.7", handle));
+    assert!(matches!(gone, Err(Error::Refused(_))), "{gone:?}");
+    assert_eq!(authority.asked(), Vec::<String>::new());
+}
+
+#[test]
+fn a_caller_polkit_refuses_blocks_nothing() {
+    let (daemon, handle) = let_in();
+    let authority = FakeAuthority::new(false);
+    assert_eq!(
+        block_on(block(&daemon, &authority, ":1.7", handle)),
+        Err(Error::NotAuthorized)
+    );
+    assert_eq!(target_of(&daemon, handle), DeviceTarget::Allow);
+}
+
+#[test]
+fn the_app_blocks_a_device_through_the_bus() {
+    let (daemon, handle) = let_in();
+    let (conn, activity) = serve(&daemon, FakeAuthority::new(true));
+    assert_eq!(block_on(block_device(&conn, handle)), Ok(()));
+    assert_eq!(target_of(&daemon, handle), DeviceTarget::Block);
+    assert_eq!(*activity.lock().unwrap(), vec![true, false]);
+    let gone = block_on(block_device(&conn, DeviceHandle(9999)));
+    assert!(matches!(gone, Err(Error::Refused(_))), "{gone:?}");
+}
+
+#[test]
+fn a_value_looser_than_the_configured_one_is_refused_before_polkit_is_asked() {
+    use DeviceTarget::{Block, Reject};
+    let authority = FakeAuthority::new(true);
+    let strict = Configure(
+        FakeDaemon::new(),
+        Configured {
+            implicit: Reject,
+            inserted: InsertedDevicePolicy::Reject,
+        },
+    );
+    for change in [
+        implicit(Block),
+        inserted(InsertedDevicePolicy::Block),
+        inserted(InsertedDevicePolicy::ApplyPolicy),
+    ] {
+        let result = block_on(protect(&strict, &authority, ":1.1", change));
+        assert!(
+            matches!(result, Err(Error::Refused(_))),
+            "{change:?}: {result:?}"
+        );
+    }
+    assert_eq!(authority.asked(), Vec::<String>::new());
+    assert_eq!(
+        value(&strict.0, ParameterName::ImplicitPolicyTarget),
+        implicit(Block)
+    );
+}
+
+#[test]
+fn tightening_up_to_the_configured_value_still_goes_through() {
+    use DeviceTarget::{Allow, Block, Reject};
+    let daemon = FakeDaemon::new();
+    block_on(daemon.set_parameter(implicit(Allow))).unwrap();
+    let configured = Configure(
+        daemon,
+        Configured {
+            implicit: Block,
+            inserted: InsertedDevicePolicy::Block,
+        },
+    );
+    let authority = FakeAuthority::new(true);
+    for change in [
+        implicit(Block),
+        implicit(Reject),
+        inserted(InsertedDevicePolicy::Block),
+        inserted(InsertedDevicePolicy::Reject),
+    ] {
+        let result = block_on(protect(&configured, &authority, ":1.1", change));
+        assert!(result.is_ok(), "{change:?}: {result:?}");
+    }
+}
+
+#[test]
+fn an_unreadable_configuration_refuses_every_loosening_but_not_the_strictest_value() {
+    let authority = FakeAuthority::new(true);
+    let unreadable = Configure(FakeDaemon::new(), Configured::STRICTEST);
+    let looser = block_on(protect(
+        &unreadable,
+        &authority,
+        ":1.1",
+        inserted(InsertedDevicePolicy::ApplyPolicy),
+    ));
+    assert!(matches!(looser, Err(Error::Refused(_))), "{looser:?}");
+    let tighter = block_on(protect(
+        &unreadable,
+        &authority,
+        ":1.1",
+        implicit(DeviceTarget::Reject),
+    ));
+    assert!(tighter.is_ok(), "{tighter:?}");
 }

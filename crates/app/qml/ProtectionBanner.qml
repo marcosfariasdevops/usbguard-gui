@@ -10,6 +10,8 @@ Kirigami.InlineMessage {
     id: banner
 
     required property DaemonConnection connection
+    // How long Paused has left, in words, or empty.
+    property string pausedLeft: ""
 
     readonly property string protection: connection.protection
 
@@ -22,7 +24,7 @@ Kirigami.InlineMessage {
         case "locked":
             return i18nc("@info", "Locked: every USB device plugged in from now on is blocked. Devices already connected keep working.");
         case "paused":
-            return i18nc("@info", "Paused: devices that no rule matches are allowed when plugged in. Block rules still apply.");
+            return i18nc("@info", "Paused: devices that no rule matches are allowed when plugged in. Block rules still apply.") + (banner.pausedLeft.length > 0 ? " " + banner.pausedLeft : "");
         default:
             return i18nc("@info", "Custom: USBGuard runs with settings this app did not make, so it is not shown as Protected.");
         }

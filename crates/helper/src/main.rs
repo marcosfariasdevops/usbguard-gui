@@ -1,10 +1,12 @@
-//! `usbguard-gui-helper`: sets `USBGuard`'s two parameters to protective values for the active
-//! session without a password prompt (ADR 0007). The rule and the D-Bus interface are in
+//! `usbguard-gui-helper`: sets `USBGuard`'s two parameters to protective values, and blocks a
+//! connected device the policy would not let in, for the active session without a password prompt
+//! (ADR 0007, ADR 0011). The rule and the D-Bus interface are in
 //! `usbguard_gui_core::protect`; this file only puts them on the system bus.
 //!
 //! The system bus starts it as root on the first call (through systemd where there is one) and it
 //! exits after a minute with no call, so nothing runs while nobody uses it.
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -13,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use usbguard_gui_core::daemon::{DBusDaemon, Result};
-use usbguard_gui_core::protect::{BUS_NAME, OBJECT_PATH, Polkit, Reach, Service};
+use usbguard_gui_core::protect::{
+    BUS_NAME, CONFIG_PATH, Configured, OBJECT_PATH, Polkit, Reach, Service,
+};
 use zbus::{Connection, connection};
 
 /// How long the helper waits for another call before it exits.
@@ -27,6 +31,10 @@ impl Reach for SystemDaemon {
 
     async fn daemon(&self) -> Result<DBusDaemon> {
         DBusDaemon::connect_system().await
+    }
+
+    fn configured(&self) -> Configured {
+        Configured::read(Path::new(CONFIG_PATH))
     }
 }
 

@@ -937,6 +937,7 @@ dependencies = [
  "futures-channel",
  "futures-executor",
  "log",
+ "serde_json",
  "usbguard-gui-core",
  "zbus",
 ]
