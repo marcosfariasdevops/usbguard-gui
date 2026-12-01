@@ -1,11 +1,16 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use usbguard_gui_core::about;
 
+mod connection;
+mod identity;
 mod localization;
+mod logging;
 
 const MAIN_QML: &str = "qrc:/qt/qml/dev/marcosfarias/usbguardgui/qml/Main.qml";
 
 fn main() {
+    logging::init(std::env::args().any(|arg| arg == "--verbose"));
+
     let mut app = QGuiApplication::new();
     if let Some(mut app) = app.as_mut() {
         app.as_mut()
