@@ -1,0 +1,275 @@
+use std::collections::HashMap;
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Mutex};
+
+use futures_executor::block_on;
+use zbus::proxy::MethodFlags;
+use zbus::{Connection, OwnedVariant, connection};
+
+use super::notify::{Signal, actions, escape, portal_payload};
+use super::screen::portal_locked;
+use super::tray::{ITEM_PATH, MENU_PATH, Tray};
+use super::*;
+use crate::daemon::call_on;
+
+fn menu() -> Vec<MenuItem> {
+    parse_menu(
+        r#"[
+            {"key": "open", "label": "Open USBGuard", "icon": "window"},
+            {"separator": true},
+            {"label": "Protection", "children": [
+                {"key": "protected", "label": "Protected", "checked": true},
+                {"key": "locked", "label": "Locked", "checked": false, "enabled": false}
+            ]},
+            {"key": "quit", "label": "Quit"}
+        ]"#,
+    )
+    .unwrap()
+}
+
+/// Serves a tray on a socket pair; returns it, the client end, and what it reported.
+fn serve() -> (Tray, Connection, Arc<Mutex<Vec<Event>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (server_end, client_end) = UnixStream::pair().unwrap();
+    let server = connection::Builder::unix_stream(server_end)
+        .server(zbus::Guid::generate())
+        .p2p();
+    let client = connection::Builder::unix_stream(client_end).p2p();
+    let (server, client) =
+        block_on(async { futures_util::try_join!(server.build(), client.build()) }).unwrap();
+    let heard = Arc::clone(&seen);
+    let tray = block_on(Tray::serve(&server, move |e| heard.lock().unwrap().push(e))).unwrap();
+    (tray, client, seen)
+}
+
+fn call<B, R>(conn: &Connection, path: &str, interface: &str, method: &str, body: &B) -> R
+where
+    B: serde::Serialize + zbus::DynamicType,
+    R: for<'d> zbus::wire::DynamicDeserialize<'d>,
+{
+    block_on(call_on(
+        conn,
+        "x.peer",
+        path,
+        interface,
+        method,
+        MethodFlags::empty(),
+        body,
+    ))
+    .unwrap()
+}
+
+fn property(conn: &Connection, path: &str, interface: &str, name: &str) -> OwnedVariant {
+    call(
+        conn,
+        path,
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        &(interface, name),
+    )
+}
+
+type Layout = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
+type ToolTip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
+
+fn layout(conn: &Connection, parent: i32, depth: i32) -> (u32, Layout) {
+    call(
+        conn,
+        MENU_PATH,
+        "com.canonical.dbusmenu",
+        "GetLayout",
+        &(parent, depth, Vec::<String>::new()),
+    )
+}
+
+fn label(props: &HashMap<String, OwnedVariant>) -> String {
+    props
+        .get("label")
+        .and_then(|v| String::try_from(v.clone()).ok())
+        .unwrap_or_default()
+}
+
+fn child(value: &OwnedVariant) -> Layout {
+    Layout::try_from(value.clone()).unwrap()
+}
+
+#[test]
+fn the_item_shows_the_look_it_is_given() {
+    let (tray, conn, _) = serve();
+    let look = Look {
+        icon: "security-high".to_owned(),
+        title: "USBGuard".to_owned(),
+        tooltip: "Protected".to_owned(),
+        attention: false,
+    };
+    block_on(tray.update(look, menu()));
+    let item = "org.kde.StatusNotifierItem";
+    let icon = String::try_from(property(&conn, ITEM_PATH, item, "IconName")).unwrap();
+    assert_eq!(icon, "security-high");
+    let status = String::try_from(property(&conn, ITEM_PATH, item, "Status")).unwrap();
+    assert_eq!(status, "Active");
+    let tip: ToolTip = property(&conn, ITEM_PATH, item, "ToolTip")
+        .try_into()
+        .unwrap();
+    assert_eq!((tip.2.as_str(), tip.3.as_str()), ("USBGuard", "Protected"));
+    let menu_path =
+        zbus::OwnedObjectPath::try_from(property(&conn, ITEM_PATH, item, "Menu")).unwrap();
+    assert_eq!(menu_path.as_str(), MENU_PATH);
+}
+
+#[test]
+fn the_menu_lays_out_items_submenus_and_radio_marks() {
+    let (tray, conn, _) = serve();
+    block_on(tray.update(Look::default(), menu()));
+    let (revision, (root, _, items)) = layout(&conn, 0, -1);
+    assert_eq!((revision, root), (1, 0));
+    let items: Vec<Layout> = items.iter().map(child).collect();
+    assert_eq!(items.len(), 4);
+    assert_eq!(label(&items[0].1), "Open USBGuard");
+    let separator = String::try_from(items[1].1["type"].clone()).unwrap();
+    assert_eq!(separator, "separator");
+    let submenu: Vec<Layout> = items[2].2.iter().map(child).collect();
+    assert_eq!(label(&submenu[0].1), "Protected");
+    assert_eq!(
+        i32::try_from(submenu[0].1["toggle-state"].clone()).unwrap(),
+        1
+    );
+    assert_eq!(
+        i32::try_from(submenu[1].1["toggle-state"].clone()).unwrap(),
+        0
+    );
+    assert!(!bool::try_from(submenu[1].1["enabled"].clone()).unwrap());
+    // depth 0: the item alone
+    let (_, (_, _, none)) = layout(&conn, items[2].0, 0);
+    assert_eq!(none.len(), 0);
+}
+
+#[test]
+fn a_label_shows_underscores_as_they_are() {
+    let (tray, conn, _) = serve();
+    let items = vec![MenuItem {
+        key: "d".to_owned(),
+        label: "my_stick".to_owned(),
+        enabled: true,
+        ..MenuItem::default()
+    }];
+    block_on(tray.update(Look::default(), items));
+    let (_, (_, _, items)) = layout(&conn, 0, -1);
+    assert_eq!(label(&child(&items[0]).1), "my__stick");
+}
+
+#[test]
+fn clicks_and_chosen_items_are_reported_by_key() {
+    let (tray, conn, seen) = serve();
+    block_on(tray.update(Look::default(), menu()));
+    let (_, (_, _, items)) = layout(&conn, 0, -1);
+    let quit = child(&items[3]).0;
+    let nothing = zbus::Variant::from(0_i32);
+    let () = call(
+        &conn,
+        MENU_PATH,
+        "com.canonical.dbusmenu",
+        "Event",
+        &(quit, "clicked", &nothing, 0_u32),
+    );
+    let () = call(
+        &conn,
+        MENU_PATH,
+        "com.canonical.dbusmenu",
+        "Event",
+        &(quit, "hovered", &nothing, 0_u32),
+    );
+    let () = call(
+        &conn,
+        ITEM_PATH,
+        "org.kde.StatusNotifierItem",
+        "Activate",
+        &(0_i32, 0_i32),
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [Event::Triggered("quit".to_owned()), Event::Activated]
+    );
+}
+
+#[test]
+fn a_new_menu_raises_the_revision_and_the_same_one_does_not() {
+    let (tray, conn, _) = serve();
+    block_on(tray.update(Look::default(), menu()));
+    block_on(tray.update(Look::default(), menu()));
+    assert_eq!(layout(&conn, 0, -1).0, 1);
+    block_on(tray.update(Look::default(), Vec::new()));
+    assert_eq!(layout(&conn, 0, -1).0, 2);
+}
+
+#[test]
+fn device_text_never_becomes_markup() {
+    assert_eq!(
+        escape("<b>Internal</b> & co"),
+        "&lt;b&gt;Internal&lt;/b&gt; &amp; co"
+    );
+}
+
+#[test]
+fn a_note_becomes_actions_and_a_portal_payload() {
+    let note = parse_note(
+        r#"{"title": "Blocked", "body": "Stick", "icon": "drive-removable-media-usb",
+            "actions": [{"key": "allow", "label": "Allow"}, {"key": "block", "label": "Block"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(actions(&note), ["allow", "Allow", "block", "Block"]);
+    let payload = portal_payload(&note);
+    assert_eq!(
+        String::try_from(payload["priority"].clone()).unwrap(),
+        "normal"
+    );
+    assert!(payload.contains_key("buttons"));
+    let quiet = Note {
+        title: "t".to_owned(),
+        ..Note::default()
+    };
+    assert!(!portal_payload(&quiet).contains_key("buttons"));
+}
+
+#[test]
+fn a_notification_button_is_mapped_back_to_its_key_until_it_closes() {
+    let conn = block_on(async {
+        let (a, b) = UnixStream::pair().unwrap();
+        let server = connection::Builder::unix_stream(a)
+            .server(zbus::Guid::generate())
+            .p2p()
+            .build();
+        let client = connection::Builder::unix_stream(b).p2p().build();
+        futures_util::try_join!(server, client)
+    })
+    .unwrap()
+    .1;
+    let mut notifier = block_on(notify::Notifier::new(conn, true));
+    assert_eq!(
+        notifier.invoked(Signal::PortalInvoked {
+            key: "device-3".to_owned(),
+            action: "allow".to_owned()
+        }),
+        Some(("device-3".to_owned(), "allow".to_owned()))
+    );
+    assert_eq!(
+        notifier.invoked(Signal::Invoked {
+            id: 9,
+            action: "x".to_owned()
+        }),
+        None
+    );
+}
+
+#[test]
+fn the_portal_monitor_says_when_the_screen_is_locked() {
+    let locked = HashMap::from([("screensaver-active".to_owned(), zbus::Variant::from(true))]);
+    assert_eq!(portal_locked(&locked), Some(true));
+    assert_eq!(portal_locked(&HashMap::new()), None);
+}
+
+#[test]
+fn a_bad_menu_is_reported_not_shown() {
+    assert!(parse_menu("[{\"key\": 3}]").is_err());
+    assert_eq!(parse_menu("[]"), Ok(Vec::new()));
+}

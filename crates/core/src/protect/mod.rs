@@ -211,6 +211,31 @@ impl Authority for Polkit {
     }
 }
 
+/// What the app changes protection through when nobody may be asked for a password: the helper.
+pub trait Tightener {
+    /// Sets a protective value without a prompt and returns the value it had.
+    fn set(&self, change: Parameter) -> impl Future<Output = Result<Parameter>>;
+}
+
+/// The helper on the system bus, as [`set`] reaches it.
+#[derive(Clone, Debug)]
+pub struct HelperClient {
+    conn: Connection,
+}
+
+impl HelperClient {
+    #[must_use]
+    pub const fn new(conn: Connection) -> Self {
+        Self { conn }
+    }
+}
+
+impl Tightener for HelperClient {
+    fn set(&self, change: Parameter) -> impl Future<Output = Result<Parameter>> {
+        set(&self.conn, change)
+    }
+}
+
 /// Whether the helper is installed: its name has an owner or the system bus can activate it.
 ///
 /// # Errors

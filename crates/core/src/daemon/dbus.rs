@@ -500,6 +500,15 @@ impl SystemBus {
 
 impl Connector for SystemBus {
     type Daemon = DBusDaemon;
+    type Helper = crate::protect::HelperClient;
+
+    async fn helper(&self) -> Option<Self::Helper> {
+        let conn = self.connection().await.ok()?;
+        match crate::protect::installed(&conn).await {
+            Ok(true) => Some(crate::protect::HelperClient::new(conn)),
+            _ => None,
+        }
+    }
 
     async fn availability(&self) -> Result<Availability> {
         DBusDaemon::availability(&self.connection().await?).await

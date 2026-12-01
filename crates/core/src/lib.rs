@@ -3,12 +3,14 @@
 pub mod apply;
 pub mod connection;
 pub mod daemon;
+pub mod desktop;
 pub mod devices;
 pub mod first_run;
 pub mod guard;
 pub mod inputs;
 pub mod policy;
 pub mod protect;
+pub mod protection;
 pub mod rule;
 pub mod rules_view;
 

@@ -383,6 +383,11 @@ struct Bus {
 
 impl Connector for Bus {
     type Daemon = FakeDaemon;
+    type Helper = crate::protect::HelperClient;
+
+    fn helper(&self) -> impl Future<Output = Option<Self::Helper>> + Send {
+        ready(None)
+    }
 
     fn availability(&self) -> impl Future<Output = Result<Availability, Error>> + Send {
         ready(Ok(self.availability))

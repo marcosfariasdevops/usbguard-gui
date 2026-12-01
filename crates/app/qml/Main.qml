@@ -1,5 +1,7 @@
 import QtQuick
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
 // why: i18n* come from the engine's root context (KLocalization::setupLocalizedContext); the KI18n.* form needs ki18n 6.21
@@ -21,6 +23,73 @@ Kirigami.ApplicationWindow {
 
     // Whether the user chose to carry on without making a policy.
     property bool setupSkipped: false
+
+    // True once the user confirmed Quit, so closing the window then ends the app.
+    property bool quitting: false
+
+    // The input devices Locked would stop when they are next plugged in, one per line.
+    property string lockedNames: ""
+
+    // Shows the window and brings it to the front.
+    function raiseWindow() {
+        root.show_();
+        root.raise();
+        root.requestActivate();
+    }
+
+    function show_() {
+        if (root.visibility === Window.Hidden || root.visibility === Window.Minimized) {
+            root.showNormal();
+        }
+    }
+
+    // The window from the tray icon: hide it when it is in front, else bring it there.
+    function toggleWindow() {
+        if (root.visible && root.active) {
+            root.hide();
+        } else {
+            root.raiseWindow();
+        }
+    }
+
+    function lockedText() {
+        return i18nc("@info the lines that follow are device names", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:") + "\n" + root.lockedNames;
+    }
+
+    function askQuit() {
+        root.raiseWindow();
+        quitDialog.open();
+    }
+
+    // A device action asked for from a notification or the tray, on the Devices page.
+    function deviceAction(handle, action) {
+        root.show("devices", devicesPage);
+        const page = pageStack.currentItem as DevicesPage;
+        const device = JSON.parse(connection.describe(handle));
+        if (page === null || device.label === undefined) {
+            root.raiseWindow();
+            return;
+        }
+        page.begin(handle, device.label, device.port, device.scope);
+        if (action === "allow") {
+            connection.allow(handle);
+        } else if (action === "block") {
+            connection.block(handle, false);
+        } else {
+            root.raiseWindow();
+            if (action === "always") {
+                page.askAlways();
+            }
+        }
+    }
+
+    onClosing: close => {
+        // with a tray the app keeps running and notifying; Quit is in the tray menu
+        if (desktop.trayAvailable && !root.quitting) {
+            close.accepted = false;
+            root.hide();
+        }
+    }
 
     // False from connecting until the look for an unfinished change has answered, and the system's text
     // when the record of one cannot be read.
@@ -110,12 +179,103 @@ Kirigami.ApplicationWindow {
         id: rules
     }
 
+    DesktopShell {
+        id: desktop
+    }
+
+    Tray {
+        connection: connection
+        desktop: desktop
+        onOpen: root.toggleWindow()
+        onQuit: root.askQuit()
+        onShowDevice: handle => root.deviceAction(handle, "")
+    }
+
+    Notifications {
+        connection: connection
+        desktop: desktop
+        windowShown: root.visible
+        onAct: (handle, action) => root.deviceAction(handle, action)
+    }
+
+    Connections {
+        target: connection
+
+        function onProtectFinished(wanted, result, detail, names) {
+            switch (result) {
+            case "confirm":
+                root.lockedNames = names;
+                root.raiseWindow();
+                lockedDialog.open();
+                break;
+            case "denied":
+                root.showPassiveNotification(i18nc("@info", "Not changed: the password prompt was refused or cancelled."));
+                break;
+            case "notRunning":
+                root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard service is not running."));
+                break;
+            case "error":
+                root.showPassiveNotification(i18nc("@info %1 is the system's error message", "Not changed: %1", detail));
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    KirigamiDialogs.PromptDialog {
+        id: lockedDialog
+
+        title: i18nc("@title:window", "Lock out the only keyboard or mouse?")
+        dialogType: KirigamiDialogs.PromptDialog.Warning
+        subtitle: root.lockedText()
+        standardButtons: KirigamiDialogs.PromptDialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Lock Anyway")
+                icon.name: "object-locked"
+                onTriggered: {
+                    lockedDialog.close();
+                    connection.protect("locked", true, false);
+                }
+            }
+        ]
+    }
+
+    KirigamiDialogs.PromptDialog {
+        id: quitDialog
+
+        title: i18nc("@title:window", "Quit USBGuard?")
+        subtitle: i18nc("@info", "USBGuard keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.")
+        standardButtons: KirigamiDialogs.PromptDialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Quit")
+                icon.name: "application-exit"
+                onTriggered: {
+                    root.quitting = true;
+                    Qt.quit();
+                }
+            }
+        ]
+    }
+
     AppIdentity {
         id: identity
     }
 
-    header: ConnectionBanner {
-        connection: connection
+    header: ColumnLayout {
+        spacing: 0
+
+        ConnectionBanner {
+            Layout.fillWidth: true
+            connection: connection
+        }
+
+        ProtectionBanner {
+            Layout.fillWidth: true
+            connection: connection
+        }
     }
 
     globalDrawer: Kirigami.GlobalDrawer {
@@ -148,6 +308,31 @@ Kirigami.ApplicationWindow {
                 separator: true
             },
             Kirigami.Action {
+                text: i18nc("@action:inmenu protection state", "Protected")
+                icon.name: "security-high"
+                checkable: true
+                checked: connection.protection === "protected"
+                enabled: connection.state === "connected"
+                onTriggered: {
+                    connection.protect("protected", false, false);
+                    checked = Qt.binding(() => connection.protection === "protected");
+                }
+            },
+            Kirigami.Action {
+                text: i18nc("@action:inmenu protection state", "Locked")
+                icon.name: "object-locked"
+                checkable: true
+                checked: connection.protection === "locked"
+                enabled: connection.state === "connected"
+                onTriggered: {
+                    connection.protect("locked", false, false);
+                    checked = Qt.binding(() => connection.protection === "locked");
+                }
+            },
+            Kirigami.Action {
+                separator: true
+            },
+            Kirigami.Action {
                 text: i18nc("@action:inmenu", "About USBGuard")
                 icon.name: "help-about"
                 checkable: true
@@ -161,7 +346,7 @@ Kirigami.ApplicationWindow {
                 text: i18nc("@action:inmenu", "Quit")
                 icon.name: "application-exit"
                 shortcut: StandardKey.Quit
-                onTriggered: Qt.quit()
+                onTriggered: root.askQuit()
             }
         ]
     }

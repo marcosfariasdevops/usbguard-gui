@@ -11,3 +11,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0005](0005-flatpak-sandbox.md) | What the Flatpak can reach, and the permissions it asks for | Accepted, partly superseded |
 | [0006](0006-translations-with-ki18n.md) | Translate with ki18n, extract with xgettext | Accepted |
 | [0007](0007-protect-helper.md) | Turn protection back on through a helper, loosen through the daemon | Accepted |
+| [0008](0008-desktop-integration.md) | Tray, notifications and screen lock in Rust over zbus, with the text from QML | Accepted |

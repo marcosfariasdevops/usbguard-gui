@@ -95,3 +95,19 @@ impl Kind {
         kinds
     }
 }
+
+fn is_keyboard(device: &crate::daemon::Device) -> bool {
+    let subject = crate::guard::Subject::from_rule(&device.rule);
+    Kind::of_interfaces(subject.interfaces()).contains(&Kind::Keyboard)
+}
+
+/// Whether the device `handle` is a keyboard while another connected device is one too: a stick
+/// that types arrives as a second keyboard.
+#[must_use]
+pub fn second_keyboard(
+    devices: &[crate::daemon::Device],
+    handle: crate::daemon::DeviceHandle,
+) -> bool {
+    devices.iter().any(|d| d.handle == handle && is_keyboard(d))
+        && devices.iter().any(|d| d.handle != handle && is_keyboard(d))
+}

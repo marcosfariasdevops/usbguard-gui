@@ -1,0 +1,213 @@
+//! The protection states of the glossary (Protected, Locked, Paused, Custom), derived from the
+//! daemon's two parameters, and the parameter changes that move from one to another.
+//!
+//! A state is never stored by the daemon: it restarts with its configured values. The app calls
+//! the values it found when it connected the *baseline*, and Protected means "the baseline", as long
+//! as the baseline lets no unknown device in. Leaving Locked or Paused goes back to the baseline,
+//! not to hard-coded values.
+
+#[cfg(test)]
+mod tests;
+
+use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, Parameter};
+use crate::devices::lockout_names;
+use crate::guard::{self, Lockout};
+use crate::protect::{Tightener, protective};
+
+/// The daemon's `InsertedDevicePolicy` and `ImplicitPolicyTarget` at one moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Values {
+    pub inserted: InsertedDevicePolicy,
+    pub implicit: DeviceTarget,
+}
+
+impl Values {
+    /// `USBGuard`'s defaults: the policy decides, unknown devices are blocked.
+    pub const DEFAULT: Self = Self {
+        inserted: InsertedDevicePolicy::ApplyPolicy,
+        implicit: DeviceTarget::Block,
+    };
+
+    /// These values with one parameter changed.
+    #[must_use]
+    pub const fn with(self, change: Parameter) -> Self {
+        match change {
+            Parameter::InsertedDevicePolicy(inserted) => Self { inserted, ..self },
+            Parameter::ImplicitPolicyTarget(implicit) => Self { implicit, ..self },
+        }
+    }
+}
+
+/// The state of the computer as a whole (glossary: protection states).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Protection {
+    /// The baseline, which blocks a device no rule matches.
+    Protected,
+    /// `InsertedDevicePolicy=block` on top of the baseline: every device plugged in is blocked.
+    Locked,
+    /// `ImplicitPolicyTarget=allow` on top of the baseline: a device no rule matches is allowed.
+    Paused,
+    /// Anything else, including a baseline that allows unknown devices.
+    Custom,
+}
+
+impl Protection {
+    /// A stable name for the QML: no UI text (ADR 0006).
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Protected => "protected",
+            Self::Locked => "locked",
+            Self::Paused => "paused",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// The state `now` is in, against the `baseline`.
+    #[must_use]
+    pub fn of(now: Values, baseline: Values) -> Self {
+        let guarded = baseline.implicit != DeviceTarget::Allow;
+        if !guarded {
+            Self::Custom
+        } else if now == baseline {
+            Self::Protected
+        } else if now.inserted == baseline.inserted && now.implicit == DeviceTarget::Allow {
+            Self::Paused
+        } else if now.implicit == baseline.implicit && now.inserted == InsertedDevicePolicy::Block {
+            Self::Locked
+        } else {
+            Self::Custom
+        }
+    }
+}
+
+/// A state the user can ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Wanted {
+    Protected,
+    Locked,
+    Paused,
+}
+
+impl Wanted {
+    /// The values this state has over `baseline`.
+    #[must_use]
+    pub const fn values(self, baseline: Values) -> Values {
+        match self {
+            Self::Protected => baseline,
+            Self::Locked => Values {
+                inserted: InsertedDevicePolicy::Block,
+                ..baseline
+            },
+            Self::Paused => Values {
+                implicit: DeviceTarget::Allow,
+                ..baseline
+            },
+        }
+    }
+}
+
+/// The parameter changes that take the daemon from `now` to `wanted`, in the order to make them:
+/// `ImplicitPolicyTarget` first when it tightens, so leaving Locked never happens while unknown
+/// devices are allowed (and the helper of ADR 0007 can make both); last when it loosens.
+#[must_use]
+pub fn steps(now: Values, baseline: Values, wanted: Wanted) -> Vec<Parameter> {
+    let target = wanted.values(baseline);
+    let implicit = (now.implicit != target.implicit)
+        .then_some(Parameter::ImplicitPolicyTarget(target.implicit));
+    let inserted = (now.inserted != target.inserted)
+        .then_some(Parameter::InsertedDevicePolicy(target.inserted));
+    if target.implicit == DeviceTarget::Allow {
+        inserted.into_iter().chain(implicit).collect()
+    } else {
+        implicit.into_iter().chain(inserted).collect()
+    }
+}
+
+/// One request to change the state. `ticket` is the caller's own number for it, echoed back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub ticket: u64,
+    pub wanted: Wanted,
+    /// The user has seen the lock-out warning for Locked and wants it anyway.
+    pub confirmed: bool,
+    /// Nobody can answer a password prompt (a timer, the screen lock): only the helper may be used.
+    pub unattended: bool,
+}
+
+/// How a [`Request`] ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Done,
+    /// Nothing was changed: Locked would block every input device the next time it is enumerated.
+    /// Ask and send the request again with `confirmed`. `names` as the device list names them.
+    NeedsConfirmation {
+        lockout: Lockout,
+        names: Vec<String>,
+    },
+    /// Nothing was changed: the request is unattended and a change needs a prompt, or the helper
+    /// that makes it without one is not installed or refused.
+    NoHelper,
+    /// A call failed; the changes before it stay made.
+    Failed(Error),
+    /// Another request is still running.
+    Busy,
+}
+
+impl Outcome {
+    /// A stable name for the QML.
+    #[must_use]
+    pub const fn key(&self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::NeedsConfirmation { .. } => "confirm",
+            Self::NoHelper => "noHelper",
+            Self::Failed(Error::NotAuthorized) => "denied",
+            Self::Failed(Error::NotRunning) => "notRunning",
+            Self::Failed(_) => "error",
+            Self::Busy => "busy",
+        }
+    }
+}
+
+/// Moves the daemon from `now` to `request.wanted`: each change that is protective goes through
+/// `helper` (no prompt), the others to the daemon (a prompt), except unattended, where they stop
+/// the request. When the helper fails an attended change, the daemon gets it.
+pub async fn perform<D: Daemon, T: Tightener>(
+    daemon: &D,
+    helper: Option<&T>,
+    devices: &[Device],
+    now: Values,
+    baseline: Values,
+    request: &Request,
+    other_inputs: usize,
+) -> Outcome {
+    if request.wanted == Wanted::Locked
+        && !request.confirmed
+        && now.inserted != InsertedDevicePolicy::Block
+    {
+        // Locked blocks every device as it appears, as a rule set that allows nothing would
+        if let Some(lockout) = guard::after_rules(devices, &[], DeviceTarget::Block, other_inputs) {
+            let names = lockout_names(devices, &lockout);
+            return Outcome::NeedsConfirmation { lockout, names };
+        }
+    }
+    let mut current = now;
+    for step in steps(now, baseline, request.wanted) {
+        let tighten = protective(step, current.implicit);
+        let through_helper = match helper {
+            Some(helper) if tighten => helper.set(step).await,
+            _ => Err(Error::NotAuthorized),
+        };
+        let result = match through_helper {
+            Ok(old) => Ok(old),
+            Err(_) if request.unattended => return Outcome::NoHelper,
+            Err(_) => daemon.set_parameter(step).await,
+        };
+        match result {
+            Ok(_) => current = current.with(step),
+            Err(error) => return Outcome::Failed(error),
+        }
+    }
+    Outcome::Done
+}

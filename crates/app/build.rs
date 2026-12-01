@@ -50,9 +50,13 @@ fn main() {
                     "qml/ReadsDeniedPage.qml",
                     "qml/GeneratePolicyPage.qml",
                     "qml/InterruptedChangePage.qml",
+                    "qml/ProtectionBanner.qml",
+                    "qml/Tray.qml",
+                    "qml/Notifications.qml",
                 ]),
         )
         .file("src/connection.rs")
+        .file("src/desktop.rs")
         .file("src/setup.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")
