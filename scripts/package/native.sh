@@ -16,7 +16,7 @@ runtime=$(sh scripts/package/deps.sh runtime "$format")
 recommends=$(sh scripts/package/deps.sh recommends "$format")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-comma() { printf '%s\n' "$@" | sed '/^$/d' | paste -sd, - | sed 's/,/, /g'; }
+comma() { printf '%s\n' "$1" | sed '/^$/d' | paste -sd, - | sed 's/,/, /g'; }
 
 case $format in
   deb)
@@ -32,8 +32,8 @@ Version: $(printf '%s' "$version" | sed 's/-/~/')
 Architecture: $arch
 Maintainer: $MAINTAINER
 Installed-Size: $(du -sk "$stage" | cut -f1)
-Depends: $libs, $(comma $runtime)
-Recommends: $(comma $recommends)
+Depends: $libs, $(comma "$runtime")
+Recommends: $(comma "$recommends")
 Section: admin
 Priority: optional
 Description: $SUMMARY
@@ -51,7 +51,7 @@ EOF
       echo "Release: 1%{?dist}"
       echo "Summary: $SUMMARY"
       echo "License: $LICENSE"
-      for p in $runtime; do echo "Requires: $p"; done
+      printf '%s\n' "$runtime" | while read -r p; do echo "Requires: $p"; done
       for p in $recommends; do echo "Recommends: $p"; done
       printf '\n%%description\n%s\n\n%%install\ncp -a %s/. %%{buildroot}/\n\n%%files\n' "$SUMMARY" "$stage"
       (cd "$stage" && find . -type f -o -type l | sed 's|^\.||' | sort)
@@ -75,7 +75,7 @@ pkgrel=1
 pkgdesc="$SUMMARY"
 arch=($(uname -m))
 license=('$LICENSE')
-depends=($(echo $libs $runtime))
+depends=($({ printf '%s\n' $libs; printf '%s\n' "$runtime"; } | sed "/^$/d; s/.*/'&'/" | tr '\n' ' '))
 optdepends=($(echo $recommends))
 options=(!debug)
 package() { cp -a "$stage/." "\$pkgdir/"; }
