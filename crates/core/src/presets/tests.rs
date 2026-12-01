@@ -186,18 +186,6 @@ fn delete_removes_the_file_and_a_second_delete_finds_nothing() {
 }
 
 #[test]
-fn set_rules_replaces_the_rules_and_keeps_the_name() {
-    let dir = Dir::new("set-rules");
-    let mut presets = dir.open();
-    let id = presets.create("Home", KEYBOARD).unwrap();
-    presets.set_rules(&id, STICK).unwrap();
-    let again = dir.open();
-    assert_eq!(again.get(&id).unwrap().name(), "Home");
-    assert_eq!(again.get(&id).unwrap().rule_count(), 1);
-    assert!(again.get(&id).unwrap().text().contains("Stick"));
-}
-
-#[test]
 fn presets_are_listed_by_name_without_regard_to_case() {
     let dir = Dir::new("order");
     let mut presets = dir.open();

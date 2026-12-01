@@ -313,19 +313,6 @@ impl Presets {
         Ok(())
     }
 
-    /// Replaces the rules of a preset with the text of a rule file.
-    ///
-    /// # Errors
-    /// [`Error::NotFound`] or [`Error::Unwritable`].
-    pub fn set_rules(&mut self, id: &str, rules: &str) -> Result<(), Error> {
-        let mut preset = self.get(id).cloned().ok_or(Error::NotFound)?;
-        preset.rules = rule::Document::parse(rules);
-        self.write(&preset)?;
-        self.remove_entry(id);
-        self.insert(preset);
-        Ok(())
-    }
-
     /// Copies a preset under another name and returns the copy's id.
     ///
     /// # Errors

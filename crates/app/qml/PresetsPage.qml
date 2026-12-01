@@ -9,7 +9,7 @@ import dev.marcosfarias.usbguardgui
 // qmllint disable unqualified
 
 // The user's presets: named, complete rule sets kept as files in the data directory. Here they are made (empty, from
-// the text of rules, or from the devices that are allowed now), renamed, copied, edited as text and deleted. A preset
+// the text of rules, or from the devices that are allowed now), renamed, copied and deleted. A preset
 // file that cannot be used is listed with the reason and left as it is. Applying a preset is not here yet.
 Kirigami.ScrollablePage {
     id: page
@@ -17,7 +17,7 @@ Kirigami.ScrollablePage {
     required property DaemonConnection connection
     required property PresetLibrary library
 
-    // What the open dialog does: "new", "generate", "rename", "duplicate" or "rules"; and to which preset.
+    // What the open dialog does: "new", "generate", "rename", or "duplicate"; and to which preset.
     property string mode: ""
     property string targetId: ""
     property string targetName: ""
@@ -26,10 +26,9 @@ Kirigami.ScrollablePage {
 
     title: i18nc("@title", "Presets")
 
-    readonly property bool namesTheTarget: page.mode !== "rules"
-    readonly property bool takesRules: page.mode === "new" || page.mode === "rules"
-    readonly property string nameKey: page.namesTheTarget ? page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "") : ""
-    readonly property bool canSave: page.namesTheTarget ? page.nameKey.length === 0 : true
+    readonly property bool takesRules: page.mode === "new"
+    readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
+    readonly property bool canSave: page.nameKey.length === 0
 
     function openDialog(mode, id, name) {
         page.mode = mode;
@@ -49,22 +48,15 @@ Kirigami.ScrollablePage {
         case "duplicate":
             nameField.text = i18nc("@item %1 is the name of a preset", "%1 copy", name);
             break;
-        case "rules":
-            rulesField.text = page.library.rulesText(id);
-            break;
         }
         editor.open();
-        if (page.namesTheTarget) {
-            nameField.forceActiveFocus();
-            nameField.selectAll();
-        } else {
-            rulesField.forceActiveFocus();
-        }
+        nameField.forceActiveFocus();
+        nameField.selectAll();
     }
 
     function save() {
         const name = nameField.text.trim();
-        page.actingName = page.mode === "rules" ? page.targetName : name;
+        page.actingName = name;
         message.visible = false;
         editor.close();
         switch (page.mode) {
@@ -80,9 +72,6 @@ Kirigami.ScrollablePage {
         case "duplicate":
             page.library.duplicate(page.targetId, name);
             break;
-        case "rules":
-            page.library.setRules(page.targetId, rulesField.text);
-            break;
         }
     }
 
@@ -94,8 +83,6 @@ Kirigami.ScrollablePage {
             return i18nc("@title:window", "Rename Preset");
         case "duplicate":
             return i18nc("@title:window", "Duplicate Preset");
-        case "rules":
-            return i18nc("@title:window %1 is the name of a preset", "Rules of “%1”", page.targetName);
         default:
             return i18nc("@title:window", "New Preset");
         }
@@ -109,8 +96,6 @@ Kirigami.ScrollablePage {
             return i18nc("@action:button", "Rename");
         case "duplicate":
             return i18nc("@action:button", "Duplicate");
-        case "rules":
-            return i18nc("@action:button", "Save");
         default:
             return i18nc("@action:button", "Create");
         }
@@ -418,11 +403,6 @@ Kirigami.ScrollablePage {
                     visible: !row.damaged
                     alignment: Qt.AlignRight
                     actions: [
-                        Kirigami.Action {
-                            text: i18nc("@action:button", "Edit Rules…")
-                            icon.name: "document-edit"
-                            onTriggered: page.openDialog("rules", row.presetId, row.name)
-                        },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Rename…")
                             icon.name: "edit-rename"

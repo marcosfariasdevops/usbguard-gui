@@ -1081,11 +1081,6 @@ msgid "Duplicate Preset"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
-msgctxt "@title:window %1 is the name of a preset"
-msgid "Rules of “%1”"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
 msgctxt "@title:window"
 msgid "New Preset"
 msgstr ""
@@ -1103,11 +1098,6 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "Duplicate"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@action:button"
-msgid "Save"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -1288,11 +1278,6 @@ msgstr ""
 msgctxt ""
 "@info accessible name of a preset file that cannot be used: %1 its path"
 msgid "Unusable preset file %1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@action:button"
-msgid "Edit Rules…"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml

@@ -77,7 +77,7 @@ mod ffi {
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetLibrary>);
 
-        /// A change ended. `action` is `create`, `generate`, `rename`, `duplicate`, `rules` or
+        /// A change ended. `action` is `create`, `generate`, `rename`, `duplicate` or
         /// `remove`; `key` is empty when it was made, else `emptyName`, `invalidName`, `nameTaken`,
         /// `notFound`, `unwritable`, `denied`, `notRunning` or `error` (`detail` has the system's
         /// words); `id` is the preset it made or changed.
@@ -105,16 +105,8 @@ mod ffi {
         #[qinvokable]
         fn duplicate(self: Pin<&mut PresetLibrary>, id: &QString, name: &QString);
 
-        /// Replaces the rules of a preset with the text of a rule file.
-        #[qinvokable]
-        fn set_rules(self: Pin<&mut PresetLibrary>, id: &QString, rules: &QString);
-
         #[qinvokable]
         fn remove_preset(self: Pin<&mut PresetLibrary>, id: &QString);
-
-        /// The rules of a preset as text, one rule per line; empty for an unknown id.
-        #[qinvokable]
-        fn rules_text(self: &PresetLibrary, id: &QString) -> QString;
 
         /// Why a name cannot be used, as `emptyName`, `invalidName` or `nameTaken`, or empty when it
         /// can. `except` is the preset being renamed, which may keep its own name.
@@ -295,28 +287,10 @@ impl ffi::PresetLibrary {
         self.done("duplicate", result);
     }
 
-    fn set_rules(mut self: Pin<&mut Self>, id: &QString, rules: &QString) {
-        let id = id.to_string();
-        let result = self
-            .as_mut()
-            .rust_mut()
-            .presets
-            .set_rules(&id, &rules.to_string())
-            .map(|()| id);
-        self.done("rules", result);
-    }
-
     fn remove_preset(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
         let result = self.as_mut().rust_mut().presets.delete(&id).map(|()| id);
         self.done("remove", result);
-    }
-
-    fn rules_text(&self, id: &QString) -> QString {
-        self.rust()
-            .presets
-            .get(&id.to_string())
-            .map_or_default(|p| QString::from(p.text().as_str()))
     }
 
     fn name_problem(&self, name: &QString, except: &QString) -> QString {
