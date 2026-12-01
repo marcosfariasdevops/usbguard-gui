@@ -327,6 +327,9 @@ Kirigami.ApplicationWindow {
             case "notRunning":
                 root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard service is not running."));
                 break;
+            case "noState":
+                root.showPassiveNotification(i18nc("@info", "Not paused: the app cannot keep a record of when Paused ends. Settings says why."));
+                break;
             case "error":
                 root.showPassiveNotification(i18nc("@info %1 is the system's error message", "Not changed: %1", detail));
                 break;
@@ -397,7 +400,7 @@ Kirigami.ApplicationWindow {
         id: pauseDialog
 
         title: i18nc("@title:window", "Pause USBGuard")
-        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, and when you quit the app.")
+        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, when the screen locks, and when you quit the app.")
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -511,7 +514,8 @@ Kirigami.ApplicationWindow {
                 checkable: true
                 checked: connection.protection === "paused"
                 // Paused ends on its own through the helper; without it, it is not offered (ADR 0007)
-                enabled: connection.state === "connected" && connection.helper && connection.protection !== "paused" && connection.protection !== "custom"
+                // and only while the state file can keep its deadline (ADR 0010)
+                enabled: connection.state === "connected" && connection.helper && connection.stateProblem.length === 0 && connection.protection !== "paused" && connection.protection !== "custom"
                 onTriggered: {
                     pauseDialog.open();
                     checked = Qt.binding(() => connection.protection === "paused");

@@ -10,7 +10,10 @@ mod hold;
 #[cfg(test)]
 mod tests;
 
-pub use hold::{Due, PAUSE_CHOICES, PAUSE_DEFAULT, due, hold_for, values_of};
+pub use hold::{
+    Due, PAUSE_CHOICES, PAUSE_DEFAULT, PAUSE_LONGEST, baseline_after_restart, due, held_values,
+    hold_for, values_of,
+};
 
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, Parameter};
 use crate::devices::lockout_names;

@@ -77,7 +77,7 @@ impl Rig {
             File::open(Some(dir.file())),
             commands.clone(),
         )));
-        let baseline = keeper.borrow().stored_baseline();
+        let hold = keeper.borrow().hold().cloned();
         let notices = Rc::new(RefCell::new(Vec::new()));
         let clock = Rc::new(Cell::new(START));
         let (k, n, c, owned) = (
@@ -88,7 +88,7 @@ impl Rig {
         );
         pool.spawner()
             .spawn_local(async move {
-                run_from(&owned, receiver, baseline, |update| {
+                run_from(&owned, receiver, hold, |update| {
                     n.borrow_mut().extend(k.borrow_mut().hear(&update, c.get()));
                 })
                 .await;
@@ -113,7 +113,11 @@ impl Rig {
     /// The user chooses Paused for `minutes`.
     fn pause(&mut self, minutes: u64) {
         self.next_ticket += 1;
-        let command = self.keeper.borrow_mut().pause(self.next_ticket, minutes);
+        let command = self
+            .keeper
+            .borrow_mut()
+            .pause(self.next_ticket, minutes)
+            .unwrap();
         self.commands.unbounded_send(command).unwrap();
         self.settle();
     }
@@ -715,4 +719,121 @@ fn a_screen_lock_left_behind_ends_at_start_when_the_screen_is_unlocked() {
     rig.screen(false, true);
     assert_eq!(rig.values(), Values::DEFAULT);
     assert_eq!(dir.stored(), None);
+}
+
+/// `org.usbguard1` gets a new owner. The fake keeps its values, as the daemon does when only
+/// usbguard-dbus restarted.
+fn new_bridge(rig: &mut Rig) {
+    rig.bus.stop();
+    rig.bus.start();
+    rig.settle();
+}
+
+#[test]
+fn a_new_bridge_keeps_paused_and_its_deadline() {
+    let dir = Dir::new("bridge-paused");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.pause(5);
+    new_bridge(&mut rig);
+    assert_eq!(rig.values(), paused_values());
+    assert_eq!(rig.keeper.borrow().deadline(), Some(START + 300));
+    assert!(rig.keeper.borrow().paused(), "still read as Paused");
+    rig.notices();
+    rig.wait(300);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(ended(&rig.notices()), Some((false, Vec::new())));
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn a_new_bridge_keeps_the_screen_lock_hold() {
+    let dir = Dir::new("bridge-screen");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.screen(true, true);
+    assert_eq!(rig.values(), locked_values());
+    new_bridge(&mut rig);
+    assert!(dir.stored().is_some_and(|h| h.screen_lock));
+    rig.screen(false, true);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn a_daemon_back_to_its_configuration_forgets_the_hold() {
+    let dir = Dir::new("daemon-restart");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.pause(5);
+    rig.bus.stop();
+    rig.bus.fake.start();
+    futures_executor::block_on(
+        rig.bus
+            .fake
+            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Block)),
+    )
+    .unwrap();
+    rig.bus.start();
+    rig.settle();
+    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.keeper.borrow().deadline(), None);
+    rig.notices();
+    rig.wait(300);
+    assert_eq!(rig.notices(), NONE);
+    assert_eq!(rig.values(), Values::DEFAULT);
+}
+
+#[test]
+fn the_screen_lock_ends_paused_with_the_helper_even_with_the_setting_off() {
+    let dir = Dir::new("screen-ends-paused");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.pause(60);
+    rig.notices();
+    rig.screen(true, false);
+    assert_eq!(rig.values(), Values::DEFAULT, "Protected, not Locked");
+    assert_eq!(ended(&rig.notices()), Some((false, Vec::new())));
+    assert_eq!(dir.stored(), None);
+    rig.screen(false, false);
+    assert_eq!(rig.values(), Values::DEFAULT);
+}
+
+#[test]
+fn without_the_helper_the_screen_lock_leaves_paused_alone() {
+    let dir = Dir::new("screen-paused-nohelper");
+    let bus = bus(None);
+    let mut rig = Rig::start(&bus, &dir);
+    set_paused(&bus);
+    rig.settle();
+    rig.notices();
+    rig.screen(true, false);
+    rig.screen(true, true);
+    assert_eq!(rig.values(), paused_values());
+    assert_eq!(rig.notices(), NONE);
+    assert!(dir.stored().is_some(), "the hold stays");
+}
+
+#[test]
+fn paused_is_refused_before_any_prompt_while_the_hold_cannot_be_stored() {
+    let dir = Dir::new("refused");
+    fs::write(dir.file(), "version = 99\n").unwrap();
+    let (commands, mut receiver) = unbounded();
+    let mut keeper = Keeper::new(File::open(Some(dir.file())), commands.clone());
+    assert_eq!(keeper.pause(1, 5), Err(crate::store::Problem::Newer(99)));
+    let mut homeless = Keeper::new(File::open(None), commands);
+    assert!(matches!(
+        homeless.pause(2, 5),
+        Err(crate::store::Problem::Unwritable(_))
+    ));
+    assert!(receiver.try_recv().is_err(), "nothing was sent to the loop");
+}
+
+#[test]
+fn a_clock_set_back_leaves_no_more_than_the_longest_paused() {
+    let dir = Dir::new("clock-back");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.pause(60);
+    let back = START - 60 * 60;
+    rig.clock.set(back);
+    rig.wait(0);
+    let longest = back + crate::protection::PAUSE_LONGEST * 60;
+    assert_eq!(rig.keeper.borrow().deadline(), Some(longest));
+    assert_eq!(dir.stored().and_then(|h| h.paused_until), Some(longest));
 }

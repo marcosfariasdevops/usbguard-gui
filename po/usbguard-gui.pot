@@ -715,6 +715,13 @@ msgid "Not changed: the USBGuard service is not running."
 msgstr ""
 
 #: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid ""
+"Not paused: the app cannot keep a record of when Paused ends. Settings says "
+"why."
+msgstr ""
+
+#: crates/app/qml/Main.qml
 msgctxt "@info %1 is the system's error message"
 msgid "Not changed: %1"
 msgstr ""
@@ -765,8 +772,8 @@ msgstr ""
 msgctxt "@info"
 msgid ""
 "While Paused, a USB device that no rule matches is allowed when it is "
-"plugged in. Block rules still apply. Paused ends on its own, and when you "
-"quit the app."
+"plugged in. Block rules still apply. Paused ends on its own, when the screen "
+"locks, and when you quit the app."
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -1055,6 +1062,13 @@ msgstr ""
 #: crates/app/qml/ProtectionBanner.qml
 msgctxt "@info"
 msgid ""
+"Paused does not end when the screen locks: the USBGuard GUI helper is "
+"missing."
+msgstr ""
+
+#: crates/app/qml/ProtectionBanner.qml
+msgctxt "@info"
+msgid ""
 "Paused: devices that no rule matches are allowed when plugged in. Block "
 "rules still apply."
 msgstr ""
@@ -1323,6 +1337,29 @@ msgid ""
 "The settings in %1 cannot be read (%2). The file is left as it is and the "
 "defaults are used; changes made here last until the app quits. Fix or remove "
 "the file to save settings again."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path"
+msgid ""
+"The state in %1 was saved by a newer version of the app. It is left as it "
+"is, and Paused is not offered: the app could not keep a record of when "
+"Paused ends."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"The app's state cannot be saved: %1. Paused is not offered: the app could "
+"not keep a record of when Paused ends."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path, %2 the system's error message"
+msgid ""
+"The state in %1 cannot be read (%2). The file is left as it is, and Paused "
+"is not offered: the app could not keep a record of when Paused ends. Fix or "
+"remove the file, then start the app again."
 msgstr ""
 
 #: crates/app/qml/SettingsPage.qml

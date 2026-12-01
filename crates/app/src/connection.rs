@@ -77,6 +77,9 @@ mod ffi {
         /// `pausedUntil` is when Paused ends on its own, in seconds since the epoch, or 0 (#13);
         /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
         /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
+        /// `stateProblem` is empty, or `unreadable`, `newer` or `unwritable` when the state file
+        /// cannot keep Paused (`stateProblemDetail` says why, `statePath` where); Paused is not
+        /// offered then (ADR 0009, ADR 0010).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -90,6 +93,9 @@ mod ffi {
         #[qproperty(i64, paused_until)]
         #[qproperty(i64, block_let_in_at)]
         #[qproperty(QString, device_menu)]
+        #[qproperty(QString, state_problem)]
+        #[qproperty(QString, state_problem_detail)]
+        #[qproperty(QString, state_path)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -156,7 +162,8 @@ mod ffi {
 
         /// A change of state ended. `wanted` is `protected`, `locked` or `paused`; `result` is
         /// `done`, `denied`, `notRunning`, `noHelper` (unattended, and a change needed a prompt),
-        /// `busy`, `error`, or `confirm` when Locked would block every input device as it is next
+        /// `busy`, `error`, `noState` (Paused was refused before any prompt: the state file cannot
+        /// keep it, see `stateProblem`), or `confirm` when Locked would block every input device as it is next
         /// plugged in (nothing was changed; `names` one per line).
         #[qsignal]
         fn protect_finished(
@@ -278,6 +285,9 @@ pub struct DaemonConnectionRust {
     paused_until: i64,
     block_let_in_at: i64,
     device_menu: QString,
+    state_problem: QString,
+    state_problem_detail: QString,
+    state_path: QString,
     rows: Vec<Row>,
     next_ticket: u64,
     /// The ticket of the lock-out check in flight, if one is.
@@ -299,6 +309,9 @@ impl Default for DaemonConnectionRust {
             paused_until: 0,
             block_let_in_at: 0,
             device_menu: QString::from("[]"),
+            state_problem: QString::default(),
+            state_problem_detail: QString::default(),
+            state_path: QString::default(),
             rows: Vec::new(),
             next_ticket: 0,
             lock_check: None,
@@ -410,15 +423,47 @@ impl ffi::DaemonConnection {
         let ticket = self.rust().next_ticket + 1;
         self.as_mut().rust_mut().next_ticket = ticket;
         let minutes = u64::try_from(minutes).unwrap_or(PAUSE_DEFAULT);
-        let command = self
+        let asked = self
             .as_mut()
             .rust_mut()
             .keeper
             .as_mut()
             .map(|keeper| keeper.pause(ticket, minutes));
-        if let Some(command) = command {
-            self.send_command(command);
+        match asked {
+            Some(Ok(command)) => {
+                self.send_command(command);
+            }
+            Some(Err(problem)) => {
+                log::warn!(
+                    "Paused refused: state file: {}: {}",
+                    problem.key(),
+                    problem.detail()
+                );
+                self.as_mut().show_state_problem();
+                self.protect_finished(
+                    &QString::from("paused"),
+                    &QString::from("noState"),
+                    &QString::from(problem.detail().as_str()),
+                    &QString::default(),
+                );
+            }
+            None => {}
         }
+    }
+
+    /// Shows why the state file cannot keep Paused, if it cannot.
+    fn show_state_problem(mut self: Pin<&mut Self>) {
+        let (key, detail, path) = self.rust().keeper.as_ref().map_or_default(|keeper| {
+            let path = keeper.path().map_or_default(|p| p.display().to_string());
+            keeper.problem().map_or_else(
+                || (String::new(), String::new(), path.clone()),
+                |p| (p.key().to_owned(), p.detail(), path.clone()),
+            )
+        });
+        self.as_mut().set_state_problem(QString::from(key.as_str()));
+        self.as_mut()
+            .set_state_problem_detail(QString::from(detail.as_str()));
+        self.set_state_path(QString::from(path.as_str()));
     }
 
     fn tick(mut self: Pin<&mut Self>) {
@@ -490,6 +535,8 @@ impl ffi::DaemonConnection {
     }
 
     fn kept(mut self: Pin<&mut Self>, notices: Vec<Notice>) {
+        // a hold that was just kept, or not, may have changed what the state file can do
+        self.as_mut().show_state_problem();
         let deadline = self
             .rust()
             .keeper
@@ -741,8 +788,9 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
         if let Some(problem) = keeper.problem() {
             log::warn!("state file: {}: {}", problem.key(), problem.detail());
         }
-        let baseline = keeper.stored_baseline();
+        let hold = keeper.hold().cloned();
         self.as_mut().rust_mut().keeper = Some(keeper);
+        self.as_mut().show_state_problem();
         self.as_mut().rust_mut().commands = Some(commands);
         let gui = self.qt_thread();
         let spawned = thread::Builder::new()
@@ -751,7 +799,7 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                 // read here, off the GUI thread; a missing file only means fewer names
                 let ids = UsbIds::load();
                 let bus = SystemBus::new();
-                futures_executor::block_on(run_from(&bus, receiver, baseline, |update| {
+                futures_executor::block_on(run_from(&bus, receiver, hold, |update| {
                     if matches!(
                         update,
                         Update::State(_)
