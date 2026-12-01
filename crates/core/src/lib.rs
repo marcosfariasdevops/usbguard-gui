@@ -5,4 +5,9 @@ pub mod about {
     pub const NAME: &str = "usbguard-gui";
     pub const TITLE: &str = "USBGuard";
     pub const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
+    /// The release version packaging builds set (`APP_VERSION`, from `scripts/release/version.sh`); every other build is a dev one.
+    pub const VERSION: &str = match option_env!("APP_VERSION") {
+        Some(version) => version,
+        None => "0.0.0-dev",
+    };
 }

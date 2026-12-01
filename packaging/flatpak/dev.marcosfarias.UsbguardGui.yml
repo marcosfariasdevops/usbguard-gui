@@ -1,0 +1,44 @@
+# Built by scripts/package/flatpak.sh, which first writes build/flatpak-input (the metainfo with its releases, the version).
+id: dev.marcosfarias.UsbguardGui
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+# The SDK's extension point pins the freedesktop branch (25.08 for KDE 6.11); flatpak-builder rejects a //branch here
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: usbguard-gui
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  # usbguard-dbus, the daemon's D-Bus interface
+  - --system-talk-name=org.usbguard1
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+modules:
+  - name: usbguard-gui
+    buildsystem: simple
+    build-options:
+      # why: cargo fetches the crates itself; fine for our own bundles, Flathub would need a generated cargo-sources.json
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/usbguard-gui/cargo
+    build-commands:
+      - APP_VERSION="$(cat input/version)" cargo build --release --locked -p usbguard-gui
+      - install -Dm755 target/release/usbguard-gui /app/bin/usbguard-gui
+      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.desktop /app/share/applications/dev.marcosfarias.UsbguardGui.desktop
+      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.svg /app/share/icons/hicolor/scalable/apps/dev.marcosfarias.UsbguardGui.svg
+      - install -Dm644 input/dev.marcosfarias.UsbguardGui.metainfo.xml /app/share/metainfo/dev.marcosfarias.UsbguardGui.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - target
+          - build
+          - dist
+      - type: dir
+        path: ../../build/flatpak-input
+        dest: input

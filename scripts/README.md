@@ -10,3 +10,10 @@ Shell for what the build tool does not do: the dev box, checks, CI and git hooks
 | `scripts/ci` | The CI runner's host | `image.sh` (builds the image the CI job and the toolbox share) |
 | `scripts/hooks` | Git hooks (`core.hooksPath`) | `commit-msg`, `pre-commit` |
 <!-- standard:end table -->
+
+Packaging and releases ([ADR 0003](../docs/adr/0003-packaging-and-releases.md)):
+
+| Folder | What | Scripts |
+| --- | --- | --- |
+| `scripts/package` | Packages | `run.sh <target> [arch]` (a native package in a podman container of that distro, into `dist/`), `smoke.sh <target> [arch]` (installs it in a fresh one and starts the app), `flatpak.sh` (the Flatpak); inside the container: `build.sh`, `stage.sh`, `native.sh`, `try.sh`; helpers: `image.sh`, `family.sh`, `deps.sh`, `metainfo.sh` |
+| `scripts/release` | Releases | `tag.sh` (tags the next version on `master`), `version.sh` (the version a build carries), `upload.sh` (attaches files to the Forgejo release) |

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Inside a container of the target distro (scripts/package/run.sh, or a release.yml job): installs the build
+# dependencies, builds and stages the app, and writes the native package to <outdir>.
+# sh scripts/package/build.sh <outdir>
+set -eu
+out=$1
+cd "$(dirname "$0")/../.."
+format=$(sh scripts/package/family.sh)
+build=$(sh scripts/package/deps.sh build "$format")
+case $format in
+  deb) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $build >/dev/null ;;
+  rpm) dnf install -y -q --setopt=install_weak_deps=False $build ;;
+  # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
+  arch) pacman -Syu --noconfirm --needed --disable-download-timeout $build ;;
+esac
+# why: Debian 13 ships rustc 1.85 and cxx needs 1.88, so deb builds take rustup's stable toolchain (RUSTUP_HOME caches it)
+if [ "$format" = deb ]; then rustup toolchain install stable --profile minimal && rustup default stable; fi
+stage=$(mktemp -d)
+sh scripts/package/stage.sh "$stage"
+sh scripts/package/native.sh "$stage" "$out"
