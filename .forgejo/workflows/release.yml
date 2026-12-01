@@ -1,0 +1,90 @@
+name: release
+
+# A v* tag (scripts/release/tag.sh) builds every package and attaches it to the tag's Forgejo release.
+on:
+  push:
+    tags: ['v*']
+
+env:
+  CI_COMMIT_TAG: ${{ github.ref_name }}
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        # why: a job container is the target distro itself; keep these images in step with scripts/package/image.sh
+        include:
+          - { target: fedora-45, arch: x86_64, image: 'registry.fedoraproject.org/fedora:45' }
+          - { target: debian-13, arch: x86_64, image: 'docker.io/library/debian:trixie' }
+          - { target: ubuntu-26.04, arch: x86_64, image: 'docker.io/library/ubuntu:26.04' }
+          - { target: arch, arch: x86_64, image: 'docker.io/library/archlinux:latest' }
+    runs-on: docker
+    container:
+      image: ${{ matrix.image }}
+    env:
+      # why: the runner's cache volume keeps the toolchain, the registry and the build per target between releases
+      CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/cargo
+      RUSTUP_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/rustup
+      CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/target
+    steps:
+      - name: tools
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates curl jq >/dev/null
+          elif command -v dnf >/dev/null; then
+            dnf install -y -q git curl jq
+          else
+            pacman -Syu --noconfirm --needed git curl jq >/dev/null
+          fi
+      # why: drop the job token from .git/config once fetched, so the scripts run without it
+      - name: checkout
+        run: |
+          server='${{ github.server_url }}'
+          git init -q .
+          git remote add origin "${server%%://*}://ci:${{ github.token }}@${server#*://}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git remote set-url origin "${server}/${{ github.repository }}.git"
+          git checkout -q --detach '${{ github.sha }}'
+      # why: a v* tag pushed from any commit would build and publish it, so the tagged commit must be on master
+      - name: tag-on-master
+        run: git merge-base --is-ancestor '${{ github.sha }}' origin/master || { echo "release tags must point at a commit on master"; exit 1; }
+      - name: build
+        run: APP_VERSION="$(sh scripts/release/version.sh)" sh scripts/package/build.sh dist
+      # why: installs the package with the distro's installer and starts the app, as a user would
+      - name: try
+        run: sh scripts/package/try.sh dist
+      - name: upload
+        run: sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' '${{ github.token }}' "$CI_COMMIT_TAG" dist/*
+
+  # why: flatpak-builder runs bubblewrap, which needs the privileged container (the runner allows it)
+  flatpak:
+    runs-on: docker
+    container:
+      image: registry.fedoraproject.org/fedora:45
+      options: --privileged
+    env:
+      FLATPAK_USER_DIR: /ci-cache/flatpak
+      FLATPAK_BUILDER: flatpak-builder
+    steps:
+      - name: tools
+        run: dnf install -y -q flatpak flatpak-builder git curl jq dbus-daemon
+      # why: drop the job token from .git/config once fetched, so the scripts run without it
+      - name: checkout
+        run: |
+          server='${{ github.server_url }}'
+          git init -q .
+          git remote add origin "${server%%://*}://ci:${{ github.token }}@${server#*://}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git remote set-url origin "${server}/${{ github.repository }}.git"
+          git checkout -q --detach '${{ github.sha }}'
+      # why: a v* tag pushed from any commit would build and publish it, so the tagged commit must be on master
+      - name: tag-on-master
+        run: git merge-base --is-ancestor '${{ github.sha }}' origin/master || { echo "release tags must point at a commit on master"; exit 1; }
+      - name: build
+        # why: flatpak-builder hard-links between its state dir and build/, so the state dir must be on the workspace's filesystem
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          FLATPAK_STATE="$PWD/build/flatpak-builder" dbus-run-session sh scripts/package/flatpak.sh --bundle
+      - name: upload
+        run: sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' '${{ github.token }}' "$CI_COMMIT_TAG" dist/*

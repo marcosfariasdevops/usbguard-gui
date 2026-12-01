@@ -10,7 +10,8 @@ build=$(sh scripts/package/deps.sh build "$format")
 case $format in
   deb) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $build >/dev/null ;;
   rpm) dnf install -y -q --setopt=install_weak_deps=False $build ;;
-  arch) pacman -Syu --noconfirm --needed $build ;;
+  # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
+  arch) pacman -Syu --noconfirm --needed --disable-download-timeout $build ;;
 esac
 # why: Debian 13 ships rustc 1.85 and cxx needs 1.88, so deb builds take rustup's stable toolchain (RUSTUP_HOME caches it)
 if [ "$format" = deb ]; then rustup toolchain install stable --profile minimal && rustup default stable; fi
