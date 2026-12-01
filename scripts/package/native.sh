@@ -60,7 +60,8 @@ EOF
   arch)
     libs=$(readelf -d "$stage/usr/bin/$NAME" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | while read -r lib; do
       path=$(ldd "$stage/usr/bin/$NAME" | awk -v l="$lib" '$1 == l { print $3 }')
-      pacman -Qqo "$path"
+      # why: the loader's ldd line has no "=> path"; glibc, which owns it, comes in through libc.so.6
+      [ -z "$path" ] || pacman -Qqo "$path"
     done | sort -u)
     # why: makepkg refuses to run as root, and a CI job or container runs as root
     id builder >/dev/null 2>&1 || useradd -m builder
@@ -77,9 +78,11 @@ optdepends=($(echo $recommends))
 options=(!debug)
 package() { cp -a "$stage/." "\$pkgdir/"; }
 EOF
+    # why: PKGDEST must not be $work/pkg, which makepkg uses (and wipes) as its own pkgdir base
+    mkdir -p "$work/out"
     chown -R builder "$work"
-    (cd "$work" && su builder -c "PKGDEST='$work/pkg' makepkg --nodeps --force")
-    cp "$work"/pkg/*.pkg.tar.* "$out/"
+    (cd "$work" && su builder -c "PKGDEST='$work/out' makepkg --nodeps --force")
+    cp "$work"/out/*.pkg.tar.* "$out/"
     ;;
 esac
 ls "$out"
