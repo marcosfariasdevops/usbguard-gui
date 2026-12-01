@@ -1,6 +1,8 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use usbguard_gui_core::about;
 
+mod localization;
+
 const MAIN_QML: &str = "qrc:/qt/qml/dev/marcosfarias/usbguardgui/qml/Main.qml";
 
 fn main() {
@@ -16,7 +18,8 @@ fn main() {
     QGuiApplication::set_desktop_file_name(&QString::from(about::APP_ID));
 
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(engine) = engine.as_mut() {
+    if let Some(mut engine) = engine.as_mut() {
+        localization::setup(engine.as_mut(), about::NAME);
         engine.load(&QUrl::from(MAIN_QML));
     }
 
