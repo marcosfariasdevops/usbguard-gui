@@ -27,6 +27,7 @@ struct Bus {
     running: bool,
     fault: Fault,
     incompatible: Option<String>,
+    other_inputs: usize,
     subscribers: Vec<UnboundedSender<Event>>,
 }
 
@@ -50,6 +51,7 @@ impl TestBus {
                 running,
                 fault: Fault::None,
                 incompatible: None,
+                other_inputs: 0,
                 subscribers: Vec::new(),
             })),
         }
@@ -96,6 +98,10 @@ impl Connector for TestBus {
         } else {
             Availability::NotInstalled
         })
+    }
+
+    fn other_inputs(&self) -> usize {
+        self.bus().other_inputs
     }
 
     fn connect(&self) -> impl Future<Output = Result<FakeDaemon, Error>> {
@@ -506,7 +512,7 @@ mod live {
 
 mod rules {
     use super::*;
-    use crate::daemon::{Call, Daemon, Failure, RuleId};
+    use crate::daemon::{Call, Daemon, DeviceTarget, Failure, RuleId};
     use crate::devices::{Action, Outcome};
     use crate::rule::parse_rule;
     use crate::rules_view::{Removal, RemoveOutcome};
@@ -634,6 +640,41 @@ mod rules {
         let listed = listings(&watch.updates());
         assert_eq!(listed.len(), 1);
         assert_eq!(texts(&listed[0]).last().unwrap(), "reject id 0000:0001");
+    }
+
+    fn block_keyboard(other_inputs: usize) -> Outcome {
+        let bus = TestBus::new(true, true);
+        bus.bus().other_inputs = other_inputs;
+        let handle = keyboard(&bus);
+        block_on(
+            bus.fake
+                .apply_device_policy(handle, DeviceTarget::Allow, false),
+        )
+        .unwrap();
+        let mut watch = Watch::settled(&bus);
+        watch.send(Command::Act(Request {
+            ticket: 1,
+            device: handle,
+            action: Action::Block,
+            confirmed: false,
+        }));
+        watch
+            .updates()
+            .into_iter()
+            .find_map(|u| match u {
+                Update::Finished { outcome, .. } => Some(outcome),
+                _ => None,
+            })
+            .expect("finished")
+    }
+
+    #[test]
+    fn blocking_the_only_keyboard_asks_unless_a_built_in_one_remains() {
+        assert!(matches!(
+            block_keyboard(0),
+            Outcome::NeedsConfirmation { .. }
+        ));
+        assert!(matches!(block_keyboard(1), Outcome::Done));
     }
 
     #[test]
