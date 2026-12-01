@@ -1,7 +1,7 @@
 # AGENTS.md
 
 - What it is: A KDE (Kirigami) GUI for USBGuard: review, allow and block USB devices and edit the rules policy.
-- How it talks to USBGuard: through `usbguard-daemon`, over its D-Bus interface `org.usbguard1` when `usbguard-dbus` runs, or the `usbguard` CLI. It never edits `/etc/usbguard/rules.conf` behind the daemon's back. Upstream: https://github.com/USBGuard/usbguard
+- How it talks to USBGuard: through `usbguard-daemon`, over its D-Bus interface `org.usbguard1` when `usbguard-dbus` runs, or the `usbguard` CLI. It never edits `/etc/usbguard/rules.conf` behind the daemon's back. Upstream: https://github.com/USBGuard/usbguard, pinned as the submodule `third_party/usbguard` (reference only, nothing builds it; `git submodule update --init` to read it): check how the daemon, its D-Bus interface and polkit actions behave there before relying on it.
 - Privileged actions go through polkit or the daemon's own authorization, never by running the GUI as root.
 - Read `docs/adr/` for why things are as they are; a change that contradicts an ADR needs a new ADR, not a silent edit. After adding one run `sh scripts/check/adr-index.sh > docs/adr/README.md`. Docs describe the present: no plans or write-ups of finished work in the tree (git history and issues keep them).
 - Testing: `docs/testing.md`. Every tool runs with its full standard rule set and the tree holds zero findings. Fix a finding rather than suppress it; a suppression that cannot be avoided carries a `why:` comment.
