@@ -6,6 +6,7 @@ pub mod daemon;
 pub mod devices;
 pub mod first_run;
 pub mod guard;
+pub mod inputs;
 pub mod policy;
 pub mod rule;
 pub mod rules_view;
