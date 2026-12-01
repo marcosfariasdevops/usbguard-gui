@@ -8,6 +8,7 @@ pub mod devices;
 pub mod first_run;
 pub mod guard;
 pub mod inputs;
+pub mod keeper;
 pub mod policy;
 pub mod presets;
 pub mod protect;

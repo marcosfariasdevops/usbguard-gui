@@ -1,4 +1,4 @@
-# 0010: Presets as one TOML file each in the data directory
+# 0012: Presets as one TOML file each in the data directory
 
 Status: accepted, 2026-12-01.
 

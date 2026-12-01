@@ -16,9 +16,14 @@ QtObject {
     // error, never Protected.
     property string failure: ""
 
+    // How long Paused has left, in words; empty unless it is Paused with a deadline.
+    property string pausedLeft: ""
+
     // A menu item was chosen that the window has to handle: "open", "quit", or "device" with a handle.
     signal open
     signal quit
+    // Paused was chosen for this many minutes.
+    signal pauseFor(int minutes)
     signal showDevice(int handle)
 
     readonly property string shown: connection.state !== "connected" ? "notConnected" : tray.failure.length > 0 ? "failed" : connection.protection
@@ -30,7 +35,7 @@ QtObject {
         case "locked":
             return i18nc("@label protection state", "Locked");
         case "paused":
-            return i18nc("@label protection state", "Paused");
+            return tray.pausedLeft.length > 0 ? i18nc("@label protection state, %1 is how long it has left", "Paused (%1)", tray.pausedLeft) : i18nc("@label protection state", "Paused");
         case "custom":
             return i18nc("@label protection state", "Custom");
         case "failed":
@@ -47,7 +52,7 @@ QtObject {
         case "locked":
             return i18nc("@info:tooltip", "Every device plugged in from now on is blocked. Devices already connected keep working.");
         case "paused":
-            return i18nc("@info:tooltip", "Devices no rule matches are allowed when plugged in. Block rules still apply.");
+            return i18nc("@info:tooltip", "Devices no rule matches are allowed when plugged in. Block rules still apply.") + (tray.pausedLeft.length > 0 ? " " + tray.pausedLeft : "");
         case "custom":
             return i18nc("@info:tooltip", "USBGuard runs with settings the app did not make. Open the window for details.");
         case "failed":
@@ -110,7 +115,28 @@ QtObject {
                 enabled: connected && now !== "locked"
             }
         ];
-        if (now === "paused" || now === "custom") {
+        // Paused ends on its own through the helper; without it, it is not offered (ADR 0007)
+        if (now !== "paused" && now !== "custom") {
+            items.push({
+                label: i18nc("@action:inmenu protection state", "Paused"),
+                icon: "security-low",
+                enabled: connected && tray.connection.helper,
+                children: [
+                    {
+                        key: "pause:5",
+                        label: i18nc("@item:inmenu", "For 5 minutes")
+                    },
+                    {
+                        key: "pause:15",
+                        label: i18nc("@item:inmenu", "For 15 minutes")
+                    },
+                    {
+                        key: "pause:60",
+                        label: i18nc("@item:inmenu", "For 1 hour")
+                    }
+                ]
+            });
+        } else {
             items.push({
                 label: tray.stateLabel(now),
                 checked: true,
@@ -150,6 +176,7 @@ QtObject {
 
     onShownChanged: tray.update()
     onFailureChanged: tray.update()
+    onPausedLeftChanged: tray.update()
 
     property Connections fromConnection: Connections {
         target: tray.connection
@@ -189,6 +216,8 @@ QtObject {
                 tray.quit();
             } else if (key === "protected" || key === "locked") {
                 tray.connection.protect(key, false, false);
+            } else if (key.startsWith("pause:")) {
+                tray.pauseFor(parseInt(key.slice(6)));
             } else if (key.startsWith("device:")) {
                 tray.showDevice(parseInt(key.slice(7)));
             }
