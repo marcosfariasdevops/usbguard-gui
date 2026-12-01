@@ -42,7 +42,11 @@ pub enum State {
     NotInstalled,
     /// The service answers, but not as `USBGuard` 1.1.2 or newer does; the text says what is missing.
     Incompatible(String),
-    /// Anything else: no system bus, a refused call, a polkit denial. The text is the system's own.
+    /// The daemon answers, but polkit refuses the reads (listing devices or rules): older distro
+    /// defaults ask for a password for them, which a read cannot give (ADR 0004). The window can
+    /// show nothing until an administrator allows the reads.
+    ReadsDenied,
+    /// Anything else: no system bus, a refused call. The text is the system's own.
     Error(String),
 }
 
@@ -56,6 +60,7 @@ impl State {
             Self::NotRunning => "notRunning",
             Self::NotInstalled => "notInstalled",
             Self::Incompatible(_) => "incompatible",
+            Self::ReadsDenied => "readsDenied",
             Self::Error(_) => "error",
         }
     }
@@ -66,6 +71,15 @@ impl State {
         match self {
             Self::Incompatible(why) | Self::Error(why) => why,
             _ => "",
+        }
+    }
+
+    /// As [`Self::from_error`], for the reads a connection makes: a denial there is
+    /// [`Self::ReadsDenied`].
+    fn from_read_error(error: Error) -> Self {
+        match error {
+            Error::NotAuthorized => Self::ReadsDenied,
+            other => Self::from_error(other),
         }
     }
 
@@ -83,6 +97,11 @@ impl State {
 pub enum Update {
     /// A state was entered.
     State(State),
+    /// Whether the policy the daemon holds has no rules. Sent just before each
+    /// `State::Connected`, so the UI never pairs a connected state with a stale answer. The policy
+    /// has no signals (ADR 0004): it is read again when the connection is made again
+    /// ([`Command::Retry`]).
+    Policy { empty: bool },
     /// While connected: the devices now, after the daemon announced a change.
     Devices(Vec<Device>),
     /// A [`Command::Act`] ended.
@@ -101,7 +120,7 @@ pub enum Command {
 /// Input devices `USBGuard` cannot see (built-in keyboards, Bluetooth) that the lock-out guard counts
 /// as still working. Zero until the bridge reads `/sys/class/input` (#11): the guard then warns
 /// whenever blocking leaves no USB input device, which errs towards asking.
-const OTHER_INPUTS: usize = 0;
+pub(crate) const OTHER_INPUTS: usize = 0;
 
 /// The bus, as [`run`] needs it. [`SystemBus`](crate::daemon::SystemBus) is the real one.
 pub trait Connector {
@@ -135,6 +154,7 @@ struct Session<D: Daemon> {
     daemon: Rc<D>,
     events: Events,
     devices: Vec<Device>,
+    policy_empty: bool,
     acting: Option<Acting>,
 }
 
@@ -279,6 +299,9 @@ async fn watch<C: Connector>(
                     .await
                     {
                         Either::Left((Ok(connected), _)) => {
+                            report(Update::Policy {
+                                empty: connected.policy_empty,
+                            });
                             report(Update::State(State::Connected {
                                 devices: connected.devices.clone(),
                             }));
@@ -389,11 +412,17 @@ async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon>, Stat
     let devices = daemon
         .list_devices(&Rule::new(Target::Match))
         .await
-        .map_err(State::from_error)?;
+        .map_err(State::from_read_error)?;
+    let policy_empty = daemon
+        .list_rules(None)
+        .await
+        .map_err(State::from_read_error)?
+        .is_empty();
     Ok(Session {
         daemon: Rc::new(daemon),
         events,
         devices,
+        policy_empty,
         acting: None,
     })
 }

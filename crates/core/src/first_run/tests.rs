@@ -1,0 +1,477 @@
+//! The first-run steps against a [`FakeDaemon`] that starts as `USBGuard` does on a fresh install: no
+//! rules, `ImplicitPolicyTarget=block`, so every connected device is blocked.
+
+use std::future::{Future, ready};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use futures_executor::block_on;
+
+use super::*;
+use crate::daemon::{Call, DeviceTarget, Events, Failure as Fault, FakeDaemon, PluggedDevice};
+use crate::rule::{InterfaceType, parse_rule};
+
+/// A directory that goes away with the test.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        Self(std::env::temp_dir().join(format!(
+            "usbguard-gui-first-run-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+
+    fn store(&self) -> Store {
+        Store::at(&self.0)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The devices of a laptop with a dock-less desk: its root hub, a built-in keyboard and camera, an
+/// external mouse and a flash drive.
+struct World {
+    fake: FakeDaemon,
+    hub: DeviceHandle,
+    keyboard: DeviceHandle,
+    camera: DeviceHandle,
+    mouse: DeviceHandle,
+    flash: DeviceHandle,
+}
+
+fn world() -> World {
+    let fake = FakeDaemon::new();
+    let mut hub = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+    hub.parent_hash = String::new();
+    hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+    hub.connect_type = "unknown".to_owned();
+    let mut keyboard = PluggedDevice::new(0x0001, 0x0001, "Built-in Keyboard");
+    keyboard.connect_type = "hardwired".to_owned();
+    let mut camera = PluggedDevice::new(0x0002, 0x0002, "Built-in Camera");
+    camera.interfaces = vec![InterfaceType::Class(0x0e)];
+    camera.connect_type = "hardwired".to_owned();
+    let mut mouse = PluggedDevice::new(0x046d, 0xc077, "USB Mouse");
+    mouse.interfaces = vec![InterfaceType::Protocol(3, 1, 2)];
+    let mut flash = PluggedDevice::new(0x0781, 0x5567, "Flash");
+    flash.interfaces = vec![InterfaceType::Protocol(8, 6, 80)];
+    World {
+        hub: fake.plug(hub),
+        keyboard: fake.plug(keyboard),
+        camera: fake.plug(camera),
+        mouse: fake.plug(mouse),
+        flash: fake.plug(flash),
+        fake,
+    }
+}
+
+fn listed(fake: &FakeDaemon) -> Vec<Device> {
+    let mut devices = block_on(fake.list_devices(&Rule::new(Target::Match))).unwrap();
+    devices.sort_by_key(|d| d.handle);
+    devices
+}
+
+fn target_of(fake: &FakeDaemon, handle: DeviceHandle) -> DeviceTarget {
+    listed(fake)
+        .iter()
+        .find(|d| d.handle == handle)
+        .unwrap()
+        .target
+}
+
+fn ids() -> UsbIds {
+    UsbIds::default()
+}
+
+#[test]
+fn external_and_storage_devices_are_called_out_and_unchecked() {
+    let w = world();
+    let found = candidates(&listed(&w.fake), &ids());
+    let by = |h: DeviceHandle| found.iter().find(|c| c.row.handle == h).unwrap();
+
+    let hub = by(w.hub);
+    assert!(hub.required && !hub.external && hub.checked_by_default());
+    // soldered inside: checked
+    for internal in [w.keyboard, w.camera] {
+        let c = by(internal);
+        assert!(!c.external && !c.storage && c.checked_by_default());
+    }
+    // in a port the user can plug into
+    let mouse = by(w.mouse);
+    assert!(mouse.external && !mouse.storage && !mouse.checked_by_default());
+    // external storage is both
+    let flash = by(w.flash);
+    assert!(flash.external && flash.storage && !flash.checked_by_default());
+    // the checked ones come first
+    let order: Vec<bool> = found.iter().map(Candidate::called_out).collect();
+    assert_eq!(order, [false, false, false, true, true]);
+}
+
+#[test]
+fn a_device_without_a_connect_type_is_external_and_storage_is_called_out_anywhere() {
+    let fake = FakeDaemon::new();
+    let mut unknown = PluggedDevice::new(0x0003, 0x0003, "No attribute");
+    unknown.connect_type = String::new();
+    let mut card = PluggedDevice::new(0x0004, 0x0004, "Card reader");
+    card.interfaces = vec![InterfaceType::Protocol(8, 6, 80)];
+    card.connect_type = "hardwired".to_owned();
+    let _ = (fake.plug(unknown), fake.plug(card));
+    let found = candidates(&listed(&fake), &ids());
+    let by_name = |n: &str| found.iter().find(|c| c.row.name == n).unwrap();
+    assert!(by_name("No attribute").external);
+    let card = by_name("Card reader");
+    assert!(!card.external && card.storage && !card.checked_by_default());
+}
+
+#[test]
+fn an_unchecked_device_gets_no_rule_and_a_root_hub_always_does() {
+    let w = world();
+    let devices = listed(&w.fake);
+    let texts: Vec<String> = rules_for(&devices, &[w.keyboard])
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(texts.len(), 2);
+    assert!(texts.iter().any(|t| t.contains("1d6b:0002")));
+    assert!(texts.iter().any(|t| t.contains("0001:0001")));
+    assert!(!texts.iter().any(|t| t.contains("0781:5567")));
+    assert!(!texts.iter().any(|t| t.contains("046d:c077")));
+    // a handle that is not connected is no choice at all
+    assert_eq!(rules_for(&devices, &[DeviceHandle(999)]).len(), 1);
+}
+
+#[test]
+fn load_offers_choices_only_for_an_empty_policy() {
+    let w = world();
+    assert_eq!(block_on(load(&w.fake, &ids())).unwrap().len(), 5);
+    let rich = FakeDaemon::new().with_rule_file(vec![parse_rule("allow id 046d:c31c").unwrap()]);
+    assert_eq!(block_on(load(&rich, &ids())), Err(Failure::NotEmpty));
+}
+
+#[test]
+fn a_review_counts_the_prompts_and_sees_a_lockout() {
+    let w = world();
+    let checked = [w.keyboard, w.camera];
+    let review = block_on(review(&w.fake, &ids(), &checked)).unwrap();
+    assert_eq!(review.rules.len(), 3);
+    // three rules and three devices to allow now
+    assert_eq!(review.prompts, 6);
+    assert_eq!(review.lockout, None);
+    assert_eq!(w.fake.save_count(), 0);
+
+    // only the external mouse as input, and it is not checked
+    let none = block_on(super::review(&w.fake, &ids(), &[w.camera])).unwrap();
+    let names = none.lockout.expect("no keyboard or mouse would work");
+    assert!(names.contains(&"Built-in Keyboard".to_owned()));
+    assert_eq!(w.fake.save_count(), 0);
+}
+
+#[test]
+fn generating_writes_the_rules_over_the_daemon_and_allows_the_present_devices() {
+    let w = world();
+    let dir = TempDir::new();
+    let outcome = block_on(generate(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        &[w.keyboard, w.camera],
+    ))
+    .unwrap();
+    assert_eq!(outcome.appended, 3);
+    assert_eq!(outcome.devices_updated, 3);
+    assert_eq!(outcome.prompts, 6);
+    assert_eq!(w.fake.rule_file().len(), 3);
+    assert_eq!(target_of(&w.fake, w.hub), DeviceTarget::Allow);
+    assert_eq!(target_of(&w.fake, w.keyboard), DeviceTarget::Allow);
+    assert_eq!(target_of(&w.fake, w.camera), DeviceTarget::Allow);
+    // nothing was trusted silently
+    assert_eq!(target_of(&w.fake, w.mouse), DeviceTarget::Block);
+    assert_eq!(target_of(&w.fake, w.flash), DeviceTarget::Block);
+    assert_eq!(dir.store().read(), Ok(None));
+    // and a restart keeps working: the rules decide
+    w.fake.restart();
+    let allowed = listed(&w.fake)
+        .iter()
+        .filter(|d| d.target == DeviceTarget::Allow)
+        .count();
+    assert_eq!(allowed, 3);
+}
+
+#[test]
+fn a_policy_that_has_rules_is_never_replaced() {
+    let w = world();
+    w.fake.stop();
+    let rules = vec![parse_rule("allow id 046d:c31c").unwrap()];
+    let fake = FakeDaemon::new().with_rule_file(rules.clone());
+    let dir = TempDir::new();
+    let result = block_on(generate(&fake, &dir.store(), &ids(), &[DeviceHandle(1)]));
+    assert_eq!(result, Err(Failure::NotEmpty));
+    assert_eq!(fake.rule_file(), rules);
+    assert_eq!(fake.save_count(), 0);
+}
+
+#[test]
+fn a_lockout_stops_the_change_before_any_write() {
+    let w = world();
+    let dir = TempDir::new();
+    let result = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.camera]));
+    let Err(Failure::Lockout(names)) = result else {
+        panic!("expected a lock-out, got {result:?}");
+    };
+    assert_eq!(
+        names,
+        ["Built-in Keyboard".to_owned(), "USB Mouse".to_owned()]
+    );
+    assert_eq!(w.fake.save_count(), 0);
+    assert_eq!(dir.store().read(), Ok(None));
+}
+
+#[test]
+fn nothing_chosen_and_no_root_hub_writes_nothing() {
+    let fake = FakeDaemon::new();
+    let _ = fake.plug(PluggedDevice::new(1, 1, "Keyboard"));
+    let dir = TempDir::new();
+    assert_eq!(
+        block_on(generate(&fake, &dir.store(), &ids(), &[])),
+        Err(Failure::NothingChosen)
+    );
+}
+
+#[test]
+fn a_refused_first_prompt_changes_nothing() {
+    let w = world();
+    let dir = TempDir::new();
+    w.fake.fail_next(Call::AppendRule, Fault::PolkitDenied);
+    let result = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard]));
+    let failure = result.unwrap_err();
+    assert_eq!(failure.key(), "denied");
+    assert!(!failure.unfinished());
+    assert_eq!(w.fake.rule_file().len(), 0);
+    assert_eq!(dir.store().read(), Ok(None));
+    assert_eq!(
+        block_on(interrupted(&w.fake, &dir.store(), &ids())),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
+    let w = world();
+    let dir = TempDir::new();
+    // the user had allowed the keyboard by hand
+    block_on(
+        w.fake
+            .apply_device_policy(w.keyboard, DeviceTarget::Allow, false),
+    )
+    .unwrap();
+    // the rules go through, the first device change is refused
+    w.fake
+        .fail_next(Call::ApplyDevicePolicy, Fault::PolkitDenied);
+    let failure = block_on(generate(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        &[w.keyboard, w.camera],
+    ))
+    .unwrap_err();
+    assert_eq!(failure.key(), "denied");
+    assert!(failure.unfinished());
+
+    let left = block_on(interrupted(&w.fake, &dir.store(), &ids()))
+        .unwrap()
+        .expect("a journal");
+    assert_eq!((left.old, left.target), (0, 3));
+    assert_eq!(left.live_key(), "target");
+    // finishing allows the devices, no new rule; restoring the empty policy would block the keyboard
+    assert_eq!(left.finish.prompts, 2);
+    assert_eq!(left.finish.lockout, None);
+    // three rules to remove, and the keyboard the user allowed goes back to blocked
+    assert_eq!(left.restore.prompts, 4);
+    assert!(left.restore.lockout.is_some());
+
+    // restoring is refused until the user has seen the lock-out
+    let refused = block_on(settle(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        Resolution::RestoreOld,
+        false,
+    ));
+    assert!(matches!(refused, Err(Failure::Lockout(_))));
+    assert_eq!(w.fake.rule_file().len(), 3);
+
+    block_on(settle(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        Resolution::FinishTarget,
+        false,
+    ))
+    .unwrap();
+    assert_eq!(target_of(&w.fake, w.keyboard), DeviceTarget::Allow);
+    assert_eq!(dir.store().read(), Ok(None));
+    assert_eq!(
+        block_on(interrupted(&w.fake, &dir.store(), &ids())),
+        Ok(None)
+    );
+}
+
+#[test]
+fn restoring_the_old_empty_policy_after_confirming_removes_the_rules() {
+    let w = world();
+    let dir = TempDir::new();
+    w.fake
+        .fail_next(Call::ApplyDevicePolicy, Fault::PolkitDenied);
+    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard]));
+    block_on(settle(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        Resolution::RestoreOld,
+        true,
+    ))
+    .unwrap();
+    assert_eq!(w.fake.rule_file().len(), 0);
+    assert_eq!(dir.store().read(), Ok(None));
+}
+
+#[test]
+fn a_journal_left_while_generating_stops_a_second_generate() {
+    let w = world();
+    let dir = TempDir::new();
+    w.fake
+        .fail_next(Call::ApplyDevicePolicy, Fault::PolkitDenied);
+    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard]));
+    // the rules are live now, so the policy is no longer empty
+    assert_eq!(
+        block_on(generate(&w.fake, &dir.store(), &ids(), &[w.keyboard])),
+        Err(Failure::NotEmpty)
+    );
+}
+
+#[test]
+fn a_malformed_journal_is_reported_with_its_file() {
+    let w = world();
+    let dir = TempDir::new();
+    std::fs::create_dir_all(&dir.0).unwrap();
+    std::fs::write(dir.0.join(apply::FILE_NAME), "garbage").unwrap();
+    let failure = block_on(interrupted(&w.fake, &dir.store(), &ids())).unwrap_err();
+    assert_eq!(failure.key(), "journal");
+    assert!(failure.detail().contains(apply::FILE_NAME));
+}
+
+/// A bus that counts how often the daemon is connected to.
+struct Bus {
+    availability: Availability,
+    connects: AtomicUsize,
+}
+
+impl Connector for Bus {
+    type Daemon = FakeDaemon;
+
+    fn availability(&self) -> impl Future<Output = Result<Availability, Error>> + Send {
+        ready(Ok(self.availability))
+    }
+
+    fn connect(&self) -> impl Future<Output = Result<FakeDaemon, Error>> + Send {
+        self.connects.fetch_add(1, Ordering::Relaxed);
+        ready(Ok(FakeDaemon::new()))
+    }
+
+    fn owner_events(&self) -> impl Future<Output = Result<Events, Error>> + Send {
+        let events: Events = Box::pin(futures_util::stream::pending());
+        ready(Ok(events))
+    }
+}
+
+#[test]
+fn the_daemon_is_only_connected_to_when_the_bus_says_it_runs() {
+    for availability in [Availability::Stopped, Availability::NotInstalled] {
+        let bus = Bus {
+            availability,
+            connects: AtomicUsize::new(0),
+        };
+        let failure = block_on(open(&bus)).err().expect("not open");
+        assert_eq!(failure.key(), "notRunning");
+        assert_eq!(bus.connects.load(Ordering::Relaxed), 0);
+    }
+    let bus = Bus {
+        availability: Availability::Running,
+        connects: AtomicUsize::new(0),
+    };
+    assert!(block_on(open(&bus)).is_ok());
+    assert_eq!(bus.connects.load(Ordering::Relaxed), 1);
+}
+
+mod command_texts {
+    use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION, by_key};
+
+    const ALL: [&str; 4] = ["setup", "diagnose", "version", "allowReads"];
+
+    #[test]
+    fn every_command_resolves_by_its_key() {
+        for key in ALL {
+            assert!(by_key(key).is_some(), "{key}");
+        }
+        for (family, command) in INSTALL {
+            assert_eq!(by_key(&format!("install-{family}")), Some(command));
+        }
+        assert_eq!(by_key("nothing"), None);
+        assert_eq!(by_key("install-"), None);
+    }
+
+    #[test]
+    fn only_the_setup_starts_the_service_and_only_after_the_policy_exists() {
+        let mut commands = vec![DIAGNOSE, VERSION, ALLOW_READS];
+        commands.extend(INSTALL.iter().map(|(_, c)| *c));
+        for command in commands {
+            assert!(!command.contains("enable"), "{command}");
+            assert!(!command.contains("systemctl start"), "{command}");
+        }
+        let generate = SETUP.find("usbguard generate-policy").unwrap();
+        let start = SETUP
+            .find("systemctl enable --now usbguard usbguard-dbus")
+            .unwrap();
+        assert!(generate < start);
+        // the start is chained to the first step: it does not run when that fails
+        assert!(SETUP[generate..start].contains("&&"));
+    }
+
+    #[test]
+    fn the_setup_keeps_an_existing_policy_and_writes_a_private_file() {
+        assert!(SETUP.starts_with("sudo sh -c 'test -s /etc/usbguard/rules.conf ||"));
+        assert!(SETUP.contains(RULES_FILE));
+        // a new file is created with mode 0600
+        assert!(SETUP.contains("umask 077"));
+    }
+
+    #[test]
+    fn nothing_calls_the_bus_name() {
+        for command in ALL.iter().filter_map(|k| by_key(k)) {
+            for word in ["gdbus", "busctl", "dbus-send"] {
+                assert!(!command.contains(word), "{word} in {command}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_polkit_rule_gives_back_reads_only() {
+        for read in ["listRules", "listDevices", "getParameter"] {
+            assert!(ALLOW_READS.contains(read));
+        }
+        for write in [
+            "appendRule",
+            "removeRule",
+            "applyDevicePolicy",
+            "setParameter",
+        ] {
+            assert!(!ALLOW_READS.contains(write));
+        }
+    }
+}

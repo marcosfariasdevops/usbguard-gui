@@ -178,6 +178,7 @@ fn every_state_has_a_distinct_key() {
         State::NotRunning,
         State::NotInstalled,
         State::Incompatible("why".to_owned()),
+        State::ReadsDenied,
         State::Error("why".to_owned()),
     ];
     let mut keys: Vec<_> = states.iter().map(State::key).collect();
@@ -185,6 +186,7 @@ fn every_state_has_a_distinct_key() {
     keys.dedup();
     assert_eq!(keys.len(), states.len());
     assert_eq!(states[4].detail(), "why");
+    assert_eq!(states[5].key(), "readsDenied");
     assert_eq!(states[2].detail(), "");
 }
 
@@ -282,12 +284,17 @@ fn a_call_that_never_answers_leaves_the_loop_free_to_react() {
 }
 
 #[test]
-fn a_denied_listing_is_an_error_not_a_crash() {
+fn denied_reads_are_their_own_state_not_a_crash() {
     use crate::daemon::{Call, Failure};
-    let bus = TestBus::new(true, true);
-    bus.fake.fail_next(Call::ListDevices, Failure::PolkitDenied);
-    let mut h = Harness::new(&bus);
-    assert!(matches!(h.states()[1], State::Error(_)));
+    for call in [Call::ListDevices, Call::ListRules] {
+        let bus = TestBus::new(true, true);
+        bus.fake.fail_next(call, Failure::PolkitDenied);
+        let mut h = Harness::new(&bus);
+        assert_eq!(h.states(), [State::Connecting, State::ReadsDenied]);
+        // the user fixes polkit and tries again
+        h.retry();
+        assert!(matches!(h.states()[1], State::Connected { .. }));
+    }
 }
 
 mod live {
@@ -448,5 +455,51 @@ mod live {
             })
             .expect("connected again");
         assert_ne!(connected[0].handle, old);
+    }
+
+    fn policy_updates(updates: &[Update]) -> Vec<bool> {
+        updates
+            .iter()
+            .filter_map(|u| match u {
+                Update::Policy { empty } => Some(*empty),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_empty_policy_is_reported_just_before_the_connected_state() {
+        let bus = TestBus::new(true, true);
+        let mut live = Live::new(&bus);
+        let updates = live.updates();
+        assert_eq!(policy_updates(&updates), [true]);
+        let at = |wanted: fn(&Update) -> bool| updates.iter().position(wanted).unwrap();
+        assert_eq!(
+            at(|u| matches!(u, Update::Policy { .. })) + 1,
+            at(|u| matches!(u, Update::State(State::Connected { .. })))
+        );
+    }
+
+    #[test]
+    fn a_policy_with_rules_is_not_empty_and_retry_reads_it_again() {
+        let bus = TestBus::new(true, true);
+        let mut live = Live::new(&bus);
+        assert_eq!(policy_updates(&live.updates()), [true]);
+        let rule = crate::rule::parse_rule("allow id 046d:c31c").unwrap();
+        futures_executor::block_on(bus.fake.append_rule(
+            &rule,
+            crate::daemon::Position::Last,
+            false,
+        ))
+        .unwrap();
+        live.commands.unbounded_send(Command::Retry).unwrap();
+        assert_eq!(policy_updates(&live.updates()), [false]);
+    }
+
+    #[test]
+    fn a_stopped_daemon_is_never_asked_for_its_policy() {
+        let bus = TestBus::new(true, false);
+        let mut live = Live::new(&bus);
+        assert_eq!(policy_updates(&live.updates()).len(), 0);
     }
 }
