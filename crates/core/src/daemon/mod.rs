@@ -41,7 +41,7 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 
-pub use dbus::{Availability, DBusDaemon};
+pub use dbus::{Availability, DBusDaemon, SystemBus};
 pub use fake::{Call, Failure, FakeDaemon, PluggedDevice};
 
 use crate::rule::{Rule, Target};

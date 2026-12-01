@@ -23,6 +23,7 @@ use super::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, MatchedRule, Parameter,
     ParameterName, PolicyRule, Position, Presence, Result, RuleId,
 };
+use crate::connection::Connector;
 use crate::rule::{Rule, parse_rule};
 
 const SERVICE: &str = "org.usbguard1";
@@ -418,19 +419,7 @@ impl Daemon for DBusDaemon {
     async fn events(&self) -> Result<Events> {
         let mut streams: Vec<Events> = Vec::new();
         if self.bus {
-            let bus = Proxy::new(
-                &self.conn,
-                BUS_SERVICE.to_owned(),
-                BUS_PATH.to_owned(),
-                BUS_SERVICE.to_owned(),
-            )
-            .await
-            .map_err(|e| from_zbus(&e))?;
-            let owner = bus
-                .receive_signal_with_args("NameOwnerChanged", &[(0, SERVICE)])
-                .await
-                .map_err(|e| from_zbus(&e))?;
-            streams.push(Box::pin(owner.map(|message| owner_event(&message))));
+            streams.push(owner_events(&self.conn).await?);
         }
         for interface in [ROOT, DEVICES] {
             let proxy = Proxy::new(
@@ -450,6 +439,64 @@ impl Daemon for DBusDaemon {
             }
         }
         Ok(Box::pin(futures_util::stream::select_all(streams)))
+    }
+}
+
+/// [`Event::DaemonStarted`] and [`Event::DaemonStopped`] as `org.usbguard1` gains and loses its owner
+/// on the bus `conn`, which works before the daemon has ever run (what [`DBusDaemon::events`] cannot).
+async fn owner_events(conn: &Connection) -> Result<Events> {
+    let bus = Proxy::new(
+        conn,
+        BUS_SERVICE.to_owned(),
+        BUS_PATH.to_owned(),
+        BUS_SERVICE.to_owned(),
+    )
+    .await
+    .map_err(|e| from_zbus(&e))?;
+    let owner = bus
+        .receive_signal_with_args("NameOwnerChanged", &[(0, SERVICE)])
+        .await
+        .map_err(|e| from_zbus(&e))?;
+    Ok(Box::pin(owner.map(|message| owner_event(&message))))
+}
+
+/// The system bus, connected on first use so that a missing bus is an error to report and retry, not
+/// a failure to start.
+#[derive(Default)]
+pub struct SystemBus {
+    conn: futures_util::lock::Mutex<Option<Connection>>,
+}
+
+impl SystemBus {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    async fn connection(&self) -> Result<Connection> {
+        let mut slot = self.conn.lock().await;
+        if let Some(conn) = slot.as_ref() {
+            return Ok(conn.clone());
+        }
+        let conn = Connection::system().await.map_err(|e| from_zbus(&e))?;
+        *slot = Some(conn.clone());
+        Ok(conn)
+    }
+}
+
+impl Connector for SystemBus {
+    type Daemon = DBusDaemon;
+
+    async fn availability(&self) -> Result<Availability> {
+        DBusDaemon::availability(&self.connection().await?).await
+    }
+
+    async fn connect(&self) -> Result<DBusDaemon> {
+        DBusDaemon::connect(self.connection().await?).await
+    }
+
+    async fn owner_events(&self) -> Result<Events> {
+        owner_events(&self.connection().await?).await
     }
 }
 
