@@ -9,6 +9,9 @@ usbguard-gui-core = { path = "../core" }
 cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
+futures-channel.workspace = true
+futures-executor.workspace = true
+log.workspace = true
 
 [build-dependencies]
 cxx-qt-build.workspace = true

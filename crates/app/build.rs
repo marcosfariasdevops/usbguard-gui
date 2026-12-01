@@ -33,20 +33,27 @@ fn main() {
 
     // why: cc_builder is unsafe because the closure gets cxx-qt's whole cc::Build; this one only adds an include path
     unsafe {
-        CxxQtBuilder::new_qml_module(QmlModule::new(QML_MODULE).qml_files(["qml/Main.qml"]))
-            .file("src/localization.rs")
-            .cpp_file("src/localization.cpp")
-            .qt_module("Gui")
-            .qt_module("Qml")
-            .cc_builder(|cc| {
-                // why: the KF6 headers include their siblings and the generated *_export.h by bare name, and ki18n includes
-                // <qqmlintegration.h> without its module directory
-                cc.include(qt_include.join("QtQmlIntegration"));
-                for dir in ["", "KI18n", "KI18nQml"] {
-                    cc.include(std::path::Path::new(&kf6_include).join(dir));
-                }
-            })
-            .build();
+        CxxQtBuilder::new_qml_module(QmlModule::new(QML_MODULE).qml_files([
+            "qml/Main.qml",
+            "qml/ConnectionBanner.qml",
+            "qml/DevicesPage.qml",
+            "qml/RulesPage.qml",
+        ]))
+        .file("src/connection.rs")
+        .file("src/identity.rs")
+        .file("src/localization.rs")
+        .cpp_file("src/localization.cpp")
+        .qt_module("Gui")
+        .qt_module("Qml")
+        .cc_builder(|cc| {
+            // why: the KF6 headers include their siblings and the generated *_export.h by bare name, and ki18n includes
+            // <qqmlintegration.h> without its module directory
+            cc.include(qt_include.join("QtQmlIntegration"));
+            for dir in ["", "KI18n", "KI18nQml"] {
+                cc.include(std::path::Path::new(&kf6_include).join(dir));
+            }
+        })
+        .build();
     }
     // why: after build(), which emits the static library that calls ki18n: GNU ld with --as-needed drops a shared library
     // named before the objects that need it

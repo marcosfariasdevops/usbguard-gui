@@ -15,6 +15,41 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: crates/app/qml/ConnectionBanner.qml
+msgctxt "@info"
+msgid "Connecting to USBGuard…"
+msgstr ""
+
+#: crates/app/qml/ConnectionBanner.qml
+msgctxt "@info"
+msgid "Not connected: the USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/ConnectionBanner.qml
+msgctxt "@info"
+msgid "Not connected: the USBGuard D-Bus service is not installed."
+msgstr ""
+
+#: crates/app/qml/ConnectionBanner.qml
+msgctxt "@info %1 is what is missing, in English"
+msgid "Not connected: this version of USBGuard is not supported (%1)."
+msgstr ""
+
+#: crates/app/qml/ConnectionBanner.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Not connected: %1"
+msgstr ""
+
+#: crates/app/qml/ConnectionBanner.qml
+msgctxt "@action:button"
+msgid "Retry"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title"
+msgid "Devices"
+msgstr ""
+
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
 msgid "USBGuard"
@@ -26,6 +61,31 @@ msgid "USBGuard"
 msgstr ""
 
 #: crates/app/qml/Main.qml
-msgctxt "@info:placeholder"
-msgid "Nothing here yet"
+msgctxt "@action:inmenu"
+msgid "Devices"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu"
+msgid "Rules"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu"
+msgid "About USBGuard"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu"
+msgid "Quit"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid "Review, allow and block USB devices"
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@title"
+msgid "Rules"
 msgstr ""

@@ -1,0 +1,291 @@
+//! The connection loop against a [`FakeDaemon`] behind a bus that can lose the daemon, the service
+//! and itself.
+
+use std::cell::RefCell;
+use std::future::{Future, pending, ready};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use futures_channel::mpsc::{UnboundedSender, unbounded};
+use futures_executor::LocalPool;
+use futures_util::task::LocalSpawnExt;
+
+use super::*;
+use crate::daemon::{DeviceHandle, FakeDaemon, PluggedDevice};
+
+#[derive(PartialEq)]
+enum Fault {
+    None,
+    /// There is no system bus to connect to.
+    BusDown,
+    /// Asking the bus whether the service runs never gets an answer.
+    Hangs,
+}
+
+struct Bus {
+    installed: bool,
+    running: bool,
+    fault: Fault,
+    incompatible: Option<String>,
+    subscribers: Vec<UnboundedSender<Event>>,
+}
+
+/// A system bus with one `org.usbguard1` that comes and goes.
+#[derive(Clone)]
+struct TestBus {
+    fake: FakeDaemon,
+    bus: Arc<Mutex<Bus>>,
+}
+
+impl TestBus {
+    fn new(installed: bool, running: bool) -> Self {
+        let fake = FakeDaemon::new();
+        if !running {
+            fake.stop();
+        }
+        Self {
+            fake,
+            bus: Arc::new(Mutex::new(Bus {
+                installed,
+                running,
+                fault: Fault::None,
+                incompatible: None,
+                subscribers: Vec::new(),
+            })),
+        }
+    }
+
+    fn bus(&self) -> std::sync::MutexGuard<'_, Bus> {
+        self.bus.lock().unwrap()
+    }
+
+    fn announce(&self, event: &Event) {
+        for subscriber in &self.bus().subscribers {
+            subscriber.unbounded_send(event.clone()).unwrap();
+        }
+    }
+
+    fn stop(&self) {
+        self.fake.stop();
+        self.bus().running = false;
+        self.announce(&Event::DaemonStopped);
+    }
+
+    fn start(&self) {
+        self.fake.start();
+        let mut bus = self.bus();
+        bus.installed = true;
+        bus.running = true;
+        drop(bus);
+        self.announce(&Event::DaemonStarted);
+    }
+}
+
+impl Connector for TestBus {
+    type Daemon = FakeDaemon;
+
+    async fn availability(&self) -> Result<Availability, Error> {
+        if self.bus().fault == Fault::Hangs {
+            pending::<()>().await;
+        }
+        let bus = self.bus();
+        Ok(if bus.running {
+            Availability::Running
+        } else if bus.installed {
+            Availability::Stopped
+        } else {
+            Availability::NotInstalled
+        })
+    }
+
+    fn connect(&self) -> impl Future<Output = Result<FakeDaemon, Error>> {
+        let bus = self.bus();
+        ready(if !bus.running {
+            Err(Error::NotRunning)
+        } else if let Some(why) = &bus.incompatible {
+            Err(Error::Incompatible(why.clone()))
+        } else {
+            Ok(self.fake.clone())
+        })
+    }
+
+    fn owner_events(&self) -> impl Future<Output = Result<Events, Error>> {
+        let mut bus = self.bus();
+        if bus.fault == Fault::BusDown {
+            return ready(Err(Error::Other("no system bus".to_owned())));
+        }
+        let (tx, rx) = unbounded();
+        bus.subscribers.push(tx);
+        ready(Ok(Box::pin(rx)))
+    }
+}
+
+struct Harness {
+    pool: LocalPool,
+    bus: TestBus,
+    commands: UnboundedSender<Command>,
+    states: Rc<RefCell<Vec<State>>>,
+}
+
+impl Harness {
+    fn new(bus: &TestBus) -> Self {
+        let mut pool = LocalPool::new();
+        let (commands, receiver) = unbounded();
+        let states = Rc::new(RefCell::new(Vec::new()));
+        let (seen, owned) = (Rc::clone(&states), bus.clone());
+        pool.spawner()
+            .spawn_local(async move {
+                run(&owned, receiver, |state| seen.borrow_mut().push(state)).await;
+            })
+            .unwrap();
+        pool.run_until_stalled();
+        Self {
+            pool,
+            bus: bus.clone(),
+            commands,
+            states,
+        }
+    }
+
+    /// Lets the loop settle, then returns the states entered since the last call.
+    fn states(&mut self) -> Vec<State> {
+        self.pool.run_until_stalled();
+        std::mem::take(&mut *self.states.borrow_mut())
+    }
+
+    fn retry(&self) {
+        self.commands.unbounded_send(Command::Retry).unwrap();
+    }
+}
+
+fn devices(state: &State) -> &[Device] {
+    match state {
+        State::Connected { devices } => devices,
+        other => panic!("not connected: {other:?}"),
+    }
+}
+
+fn keyboard(bus: &TestBus) -> DeviceHandle {
+    bus.fake
+        .plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"))
+}
+
+#[test]
+fn every_state_has_a_distinct_key() {
+    let states = [
+        State::Connecting,
+        State::Connected { devices: vec![] },
+        State::NotRunning,
+        State::NotInstalled,
+        State::Incompatible("why".to_owned()),
+        State::Error("why".to_owned()),
+    ];
+    let mut keys: Vec<_> = states.iter().map(State::key).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), states.len());
+    assert_eq!(states[4].detail(), "why");
+    assert_eq!(states[2].detail(), "");
+}
+
+#[test]
+fn connects_and_lists_the_devices() {
+    let bus = TestBus::new(true, true);
+    let handle = keyboard(&bus);
+    let mut h = Harness::new(&bus);
+    let states = h.states();
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[0], State::Connecting);
+    assert_eq!(devices(&states[1])[0].handle, handle);
+}
+
+#[test]
+fn a_service_that_is_not_installed_is_reported_and_found_when_it_starts() {
+    let bus = TestBus::new(false, false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting, State::NotInstalled]);
+    h.bus.start();
+    let states = h.states();
+    assert_eq!(states[0], State::Connecting);
+    assert!(matches!(states[1], State::Connected { .. }));
+}
+
+#[test]
+fn a_stopped_service_is_not_connected_to_and_is_found_when_it_starts() {
+    let bus = TestBus::new(true, false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
+    h.bus.start();
+    assert!(matches!(h.states()[1], State::Connected { .. }));
+}
+
+#[test]
+fn losing_the_daemon_and_getting_it_back_lists_the_devices_again() {
+    let bus = TestBus::new(true, true);
+    let old = keyboard(&bus);
+    let mut h = Harness::new(&bus);
+    assert_eq!(devices(&h.states()[1])[0].handle, old);
+
+    h.bus.stop();
+    assert_eq!(h.states(), [State::NotRunning]);
+
+    h.bus.start();
+    let states = h.states();
+    assert_eq!(states[0], State::Connecting);
+    let listed = devices(&states[1]);
+    assert_eq!(listed.len(), 1);
+    assert_ne!(listed[0].handle, old, "the old handle is dropped");
+}
+
+#[test]
+fn an_incompatible_service_is_reported_until_retry_finds_it_fixed() {
+    let bus = TestBus::new(true, true);
+    bus.bus().incompatible = Some("no listDevices".to_owned());
+    let mut h = Harness::new(&bus);
+    assert_eq!(
+        h.states(),
+        [
+            State::Connecting,
+            State::Incompatible("no listDevices".to_owned())
+        ]
+    );
+    h.bus.bus().incompatible = None;
+    h.retry();
+    assert!(matches!(h.states()[1], State::Connected { .. }));
+}
+
+#[test]
+fn a_missing_system_bus_is_an_error_that_retry_recovers_from() {
+    let bus = TestBus::new(true, true);
+    bus.bus().fault = Fault::BusDown;
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Error("no system bus".to_owned())]);
+    h.bus.bus().fault = Fault::None;
+    h.retry();
+    let states = h.states();
+    assert!(matches!(states.last(), Some(State::Connected { .. })));
+}
+
+#[test]
+fn a_call_that_never_answers_leaves_the_loop_free_to_react() {
+    let bus = TestBus::new(true, true);
+    bus.bus().fault = Fault::Hangs;
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting]);
+
+    h.bus.stop();
+    assert_eq!(h.states(), [State::NotRunning]);
+
+    h.bus.bus().fault = Fault::None;
+    h.bus.start();
+    assert!(matches!(h.states()[1], State::Connected { .. }));
+}
+
+#[test]
+fn a_denied_listing_is_an_error_not_a_crash() {
+    use crate::daemon::{Call, Failure};
+    let bus = TestBus::new(true, true);
+    bus.fake.fail_next(Call::ListDevices, Failure::PolkitDenied);
+    let mut h = Harness::new(&bus);
+    assert!(matches!(h.states()[1], State::Error(_)));
+}
