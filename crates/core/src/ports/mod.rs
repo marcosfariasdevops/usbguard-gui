@@ -32,7 +32,7 @@
 //! daemon [`Event`]s change it: the daemon reports every device that appears or goes, hubs and
 //! docks included, so the app scans again then, and compares the new [`Map`] with the old one (it
 //! is `PartialEq`). Nothing here uses udev or a netlink socket, so it needs nothing the Flatpak
-//! lacks ([ADR 0010](../../../../docs/adr/0010-ports-from-sysfs.md)).
+//! lacks ([ADR 0013](../../../../docs/adr/0013-ports-from-sysfs.md)).
 //!
 //! Device names that come out of a device are untrusted and are made safe to show with
 //! [`crate::devices::text::sanitize`].
