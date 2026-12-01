@@ -9,8 +9,8 @@ After=dbus.service
 Type=dbus
 BusName=dev.marcosfarias.UsbguardGui.Helper1
 ExecStart=/usr/libexec/usbguard-gui-helper
-# why: it needs only the system bus; everything else is taken away
-CapabilityBoundingSet=
+# why: it needs only the system bus and to read the daemon's configuration (root-only, ADR 0014); everything else is taken away
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
