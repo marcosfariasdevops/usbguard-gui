@@ -14,3 +14,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0008](0008-desktop-integration.md) | Tray, notifications and screen lock in Rust over zbus, with the text from QML | Accepted |
 | [0009](0009-settings-and-state.md) | Settings and state in versioned TOML files, one app per session | Accepted |
 | [0010](0010-paused-ends-on-its-own.md) | Paused is a hold the app keeps and ends, through the helper | Accepted |
+| [0011](0011-block-what-paused-let-in.md) | The helper blocks what Paused let in, once the policy would not | Accepted |

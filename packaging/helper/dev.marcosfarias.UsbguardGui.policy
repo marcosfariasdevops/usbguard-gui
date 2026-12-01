@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- The helper's one action (ADR 0007): setting USBGuard's parameters to protective values. Yes for the active
-     session, so turning protection back on never prompts; loosening goes to USBGuard's own actions, which prompt. -->
+<!-- The helper's one action (ADR 0007, ADR 0011): setting USBGuard's parameters to protective values, and blocking
+     a connected device the policy would not let in. Yes for the active session, so turning protection back on never
+     prompts; loosening goes to USBGuard's own actions, which prompt. -->
 <policyconfig>
   <vendor>USBGuard GUI</vendor>
   <action id="dev.marcosfarias.UsbguardGui.protect">
