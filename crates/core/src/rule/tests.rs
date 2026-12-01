@@ -1,0 +1,314 @@
+use super::*;
+
+fn rule(text: &str) -> Rule {
+    parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn canonical(text: &str) -> String {
+    rule(text).to_string()
+}
+
+fn err(text: &str) -> ParseError {
+    parse_rule(text).expect_err(text)
+}
+
+#[test]
+fn targets() {
+    for t in ["allow", "block", "reject", "match", "device"] {
+        assert_eq!(canonical(t), t);
+    }
+    assert_eq!(rule("block").target(), Target::Block);
+}
+
+#[test]
+fn positional_id_becomes_an_id_attribute() {
+    assert_eq!(
+        canonical("allow 17EF:6016 name \"x\""),
+        "allow id 17ef:6016 name \"x\""
+    );
+    assert_eq!(canonical("allow *:*"), "allow id *:*");
+    assert_eq!(canonical("allow 1234:*"), "allow id 1234:*");
+}
+
+#[test]
+fn attributes_keep_their_order() {
+    let text = "allow serial \"s\" id 1234:5678 label \"l\" name \"n\" hash \"h\" parent-hash \"p\" via-port \"1-1\" with-connect-type \"hotplug\" with-interface 03:*:* if true";
+    assert_eq!(canonical(text), text);
+}
+
+#[test]
+fn set_operators_and_default_operator() {
+    for op in ["all-of", "one-of", "none-of", "equals-ordered", "match-all"] {
+        let text = format!("allow name {op} {{ \"a\" \"b\" }}");
+        assert_eq!(canonical(&text), text);
+        let single = format!("allow name {op} {{ \"a\" }}");
+        assert_eq!(canonical(&single), single);
+    }
+    assert_eq!(canonical("allow name equals { \"a\" }"), "allow name \"a\"");
+    assert_eq!(
+        canonical("allow name { \"a\" \"b\" }"),
+        "allow name { \"a\" \"b\" }"
+    );
+    assert_eq!(
+        canonical("allow name equals { \"a\" \"b\" }"),
+        "allow name { \"a\" \"b\" }"
+    );
+    assert_eq!(
+        canonical("allow name {\"a\"   \"b\"}"),
+        "allow name { \"a\" \"b\" }"
+    );
+}
+
+#[test]
+fn conditions() {
+    let text = "allow if !localtime(8:00-17:00.30) ";
+    assert!(parse_rule(text).is_err());
+    assert_eq!(
+        canonical(
+            "allow if one-of { true !false random random(0.25) localtime(1:00) !localtime(08:00-17:30) rule-applied rule-applied(1:00:10) rule-evaluated(300) allowed-matches(name \"x\") }"
+        ),
+        "allow if one-of { true !false random random(0.25) localtime(1:00) !localtime(08:00-17:30) rule-applied rule-applied(1:00:10) rule-evaluated(300) allowed-matches(name \"x\") }"
+    );
+    let r = rule("allow if !allowed-matches(id 1234:5678)");
+    let Some(Attribute::If(m)) = r.attribute(AttributeKind::If) else {
+        panic!()
+    };
+    let c = &m.values()[0];
+    assert!(c.negated());
+    assert_eq!(c.name(), ConditionName::AllowedMatches);
+    assert_eq!(c.argument(), Some("id 1234:5678"));
+}
+
+#[test]
+fn comments() {
+    assert_eq!(
+        canonical("allow id 1234:5678 # a \"comment\""),
+        "allow id 1234:5678 # a \"comment\""
+    );
+    assert_eq!(canonical("allow#x"), "allow #x");
+    assert_eq!(canonical("allow   "), "allow");
+    assert_eq!(rule("block # hi").comment(), Some(" hi"));
+    assert!(parse_rule("# only a comment").is_err());
+    assert!(parse_rule("").is_err());
+}
+
+#[test]
+fn strings_are_decoded_and_escaped() {
+    let r = rule(r#"allow name "a\"b\\c\x41\xc3\xa9""#);
+    let Some(Attribute::Name(m)) = r.attribute(AttributeKind::Name) else {
+        panic!()
+    };
+    assert_eq!(m.values()[0], "a\"b\\cAé");
+    assert_eq!(r.to_string(), r#"allow name "a\"b\\cA\xc3\xa9""#);
+    assert_eq!(rule(&r.to_string()), r);
+    // A raw non-ASCII character is accepted and printed as the bytes USBGuard would print.
+    assert_eq!(canonical("allow name \"é\""), r#"allow name "\xc3\xa9""#);
+}
+
+#[test]
+fn quoting() {
+    assert_eq!(quote_string("a b"), "\"a b\"");
+    assert_eq!(quote_string("\"\\\n\t\u{7f}"), r#""\"\\\x0a\x09\x7f""#);
+}
+
+#[test]
+fn unsupported_escapes_are_rejected_like_upstream() {
+    for text in [
+        r#"allow name "a\nb""#,
+        r#"allow name "a\0""#,
+        r#"allow name "\x4""#,
+        r#"allow name "\xzz""#,
+        r#"allow name "\xff""#,
+    ] {
+        assert!(parse_rule(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn duplicate_attributes_are_rejected() {
+    for text in [
+        "allow name \"a\" name \"b\"",
+        "allow 1234:1234 id 1234:1234",
+        "allow label \"a\" label \"b\"",
+        "allow if true if false",
+    ] {
+        assert!(err(text).message.contains("already defined"), "{text}");
+    }
+}
+
+#[test]
+fn errors_name_line_column_and_token() {
+    let e = err("allow id 1234:12");
+    assert_eq!((e.line, e.column, e.token.as_str()), (1, 10, "1234:12"));
+    assert_eq!(
+        e.to_string(),
+        format!("line 1, column 10: {} (at `1234:12`)", e.message)
+    );
+
+    let e = err("allow name \"a\" frobnicate \"x\"");
+    assert_eq!((e.column, e.token.as_str()), (16, "frobnicate"));
+    assert!(e.message.contains("unknown attribute"));
+
+    let e = err("allow name");
+    assert_eq!(e.column, 11);
+    assert_eq!(e.token, "");
+    assert!(e.to_string().ends_with("(at the end of the line)"));
+
+    let e = err("allow name \"abc");
+    assert_eq!((e.column, e.token.as_str()), (12, "\"abc"));
+
+    let e = err("alloww");
+    assert_eq!((e.column, e.token.as_str()), (1, "alloww"));
+
+    // Columns count characters, not bytes.
+    let e = err("allow name \"é\" bogus");
+    assert_eq!((e.column, e.token.as_str()), (16, "bogus"));
+
+    let e = err("allow if bogus");
+    assert_eq!((e.column, e.token.as_str()), (10, "bogus"));
+}
+
+#[test]
+fn a_rule_is_one_line() {
+    assert!(err("allow\nblock").message.contains("single line"));
+}
+
+#[test]
+fn interface_wildcards() {
+    assert!(parse_rule("allow with-interface 12:*:34").is_err());
+    assert_eq!(
+        canonical("allow with-interface { AA:Bb:*  0c:*:* 01:02:03 }"),
+        "allow with-interface { aa:bb:* 0c:*:* 01:02:03 }"
+    );
+}
+
+#[test]
+fn device_id_wildcards() {
+    assert!(parse_rule("allow id *:1234").is_err());
+    assert!(parse_rule("allow *:1234").is_err());
+    assert!(parse_rule("allow id 123:1234").is_err());
+    assert!(parse_rule("allow id 1234:12345").is_err());
+    assert!(parse_rule("allow id +123:1234").is_err());
+}
+
+// Device-supplied text must never be able to add a clause, a rule or a comment.
+#[test]
+fn injection_through_a_device_string_is_impossible() {
+    let evil = [
+        "x\" allow",
+        "x\" name \"y",
+        "x\\",
+        "x\\\" allow id *:*",
+        "x\nallow id *:*",
+        "x\r\nblock",
+        "x # comment",
+        "x } allow",
+        "\u{0}\u{7f}\u{2028}",
+        "\"\"\"",
+    ];
+    for text in evil {
+        let mut r = Rule::new(Target::Block);
+        r.push_attribute(Attribute::Name(Multi::one(text.to_owned())))
+            .unwrap();
+        r.push_attribute(Attribute::Serial(
+            Multi::new(SetOp::OneOf, vec![text.to_owned(), "ok".to_owned()]).unwrap(),
+        ))
+        .unwrap();
+        r.push_attribute(Attribute::Id(Multi::one(DeviceId::Any)))
+            .unwrap();
+        let printed = r.to_string();
+        assert!(!printed.contains(['\n', '\r']), "{printed}");
+        assert_eq!(rule(&printed), r, "{printed}");
+        assert_eq!(r.attributes().len(), 3);
+    }
+}
+
+#[test]
+fn injection_through_the_parser_round_trip() {
+    let r = rule(r#"allow name "x\" allow id *:*" serial "\x22 \x0a \x23""#);
+    assert_eq!(r.attributes().len(), 2);
+    assert_eq!(rule(&r.to_string()), r);
+    assert!(!r.to_string().contains('\n'));
+}
+
+#[test]
+fn comments_and_conditions_cannot_carry_line_breaks_or_early_closers() {
+    let mut r = Rule::new(Target::Allow);
+    assert_eq!(r.set_comment(Some("a\nblock")), Err(InvalidComment));
+    assert_eq!(r.set_comment(Some("a\rblock")), Err(InvalidComment));
+    assert!(r.set_comment(Some(" fine")).is_ok());
+    assert!(
+        Condition::new(
+            false,
+            ConditionName::AllowedMatches,
+            Some("name \"a\") if true (")
+        )
+        .is_err()
+    );
+    assert!(Condition::new(false, ConditionName::AllowedMatches, Some("name \"a\"\n")).is_err());
+    assert!(Condition::new(false, ConditionName::Localtime, Some("1:00")).is_ok());
+    assert!(Condition::new(false, ConditionName::True, Some("x")).is_err());
+}
+
+#[test]
+fn duplicate_push_is_refused() {
+    let mut r = Rule::new(Target::Allow);
+    r.push_attribute(Attribute::Name(Multi::one("a".into())))
+        .unwrap();
+    assert_eq!(
+        r.push_attribute(Attribute::Name(Multi::one("b".into()))),
+        Err(DuplicateAttribute(AttributeKind::Name))
+    );
+    assert!(r.remove_attribute(AttributeKind::Name).is_some());
+    assert!(Multi::<u8>::new(SetOp::AllOf, vec![]).is_none());
+}
+
+#[test]
+fn document_keeps_everything() {
+    let text = "# header\n\n  \t\nallow  id 1234:5678   # c\n  allow indented\nbogus line\nblock name \"a\\n\"\n\treject\n# end";
+    let d = Document::parse(text);
+    assert_eq!(d.lines.len(), 9);
+    assert!(matches!(d.lines[0], Line::Comment(_)));
+    assert!(matches!(d.lines[1], Line::Blank(_)));
+    assert!(matches!(d.lines[2], Line::Blank(_)));
+    assert!(matches!(d.lines[3], Line::Rule(_)));
+    assert!(matches!(d.lines[4], Line::Unparsed { .. }));
+    assert!(matches!(d.lines[8], Line::Comment(_)));
+    assert_eq!(d.rules().count(), 1);
+    let bad: Vec<_> = d
+        .unparsed()
+        .map(|(raw, e)| (raw.to_owned(), e.line))
+        .collect();
+    assert_eq!(
+        bad,
+        [
+            ("  allow indented".to_owned(), 5),
+            ("bogus line".to_owned(), 6),
+            ("block name \"a\\n\"".to_owned(), 7),
+            ("\treject".to_owned(), 8),
+        ]
+    );
+    let printed = d.to_string();
+    assert_eq!(
+        printed,
+        "# header\n\n  \t\nallow id 1234:5678 # c\n  allow indented\nbogus line\nblock name \"a\\n\"\n\treject\n# end"
+    );
+    assert_eq!(Document::parse(&printed).to_string(), printed);
+}
+
+#[test]
+fn document_trailing_newline() {
+    for text in ["", "\n", "allow\n", "allow", "\n\n", "# a\nallow\n"] {
+        let d = Document::parse(text);
+        assert_eq!(d.to_string(), text, "{text:?}");
+    }
+    assert_eq!(Document::parse("").lines.len(), 0);
+    assert_eq!(Document::parse("\n").lines.len(), 1);
+}
+
+#[test]
+fn crlf_lines_stay_unparsed() {
+    let d = Document::parse("allow\r\nblock\r\n");
+    assert_eq!(d.unparsed().count(), 2);
+    assert_eq!(d.to_string(), "allow\r\nblock\r\n");
+}
