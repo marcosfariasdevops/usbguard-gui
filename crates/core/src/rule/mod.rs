@@ -1,0 +1,384 @@
+//! The `USBGuard` rule language: a typed model, a strict parser and a printer.
+//!
+//! The language is the one of `USBGuard` 1.1.4 (the grammar in
+//! `third_party/usbguard/src/Library/RuleParser/Grammar.hpp`): a target, an optional
+//! positional device id, attributes, and an optional trailing `# comment`.
+//!
+//! # API
+//!
+//! - [`parse_rule`] (or `str::parse::<Rule>`) is the strict API: it parses exactly one
+//!   rule and rejects everything `USBGuard` rejects, with a [`ParseError`] that names the line,
+//!   the column and the offending token. A comment-only or blank line is not a rule.
+//! - [`Document::parse`] is the file API: it never fails. Blank lines and comments are kept as
+//!   they are, and a line the model does not understand (a syntax error, an unknown attribute, a
+//!   value Rust cannot hold) becomes [`Line::Unparsed`], which carries the verbatim text and the
+//!   error and is printed back unchanged. Nothing is dropped.
+//!
+//! # Canonical form
+//!
+//! Printing a [`Rule`] gives its canonical form, which parsing maps back to an equal rule:
+//!
+//! - single spaces between tokens, no leading or trailing blanks;
+//! - attributes in source order, each at most once; a positional device id (`allow 1234:5678`)
+//!   is printed as `id 1234:5678` in the position it had;
+//! - hexadecimal digits in ids and interface types in lower case, `*` as a wildcard;
+//! - a value list with the default operator (`equals`) and one value prints as the bare value
+//!   (`name "a"`); otherwise as `[operator ]{ v1 v2 }`, with the default operator omitted;
+//! - strings are quoted, a quote and a backslash get a backslash and every byte outside
+//!   `0x20..=0x7e` is written as `\xHH` (what `USBGuard` itself prints), so no device-supplied
+//!   text can end a string, start a clause or break the line;
+//! - condition arguments are kept as written; a trailing comment is printed as ` #` plus its text.
+//!
+//! Every line of upstream's own good rule set parses and prints to this form, and the form is a
+//! fixed point of print then parse.
+//!
+//! # Differences from upstream
+//!
+//! - `USBGuard`'s grammar accepts `\n`, `\0`, ... in strings but its unescaping then fails, so
+//!   only `\"`, `\\` and `\xHH` are valid here too. A string whose bytes are not UTF-8 is
+//!   rejected (values are Rust strings).
+//! - Trailing blanks on a rule are accepted. A repeated `label`, `true(x)` (an argument where
+//!   none is meaningful) and an empty condition argument are rejected.
+//! - A line ending in `\r` is not understood and stays unparsed in a [`Document`].
+
+mod condition;
+mod file;
+mod parse;
+mod print;
+
+use std::fmt;
+use std::str::FromStr;
+
+pub use condition::{Condition, ConditionError, ConditionName};
+pub use file::{Document, Line};
+pub use parse::{ParseError, parse_rule};
+pub use print::quote_string;
+
+/// What a rule does with a matching device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Target {
+    Allow,
+    Block,
+    Reject,
+    Match,
+    Device,
+}
+
+impl Target {
+    /// The keyword in the rule language.
+    #[must_use]
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Block => "block",
+            Self::Reject => "reject",
+            Self::Match => "match",
+            Self::Device => "device",
+        }
+    }
+
+    #[must_use]
+    pub fn from_keyword(word: &str) -> Option<Self> {
+        [
+            Self::Allow,
+            Self::Block,
+            Self::Reject,
+            Self::Match,
+            Self::Device,
+        ]
+        .into_iter()
+        .find(|t| t.keyword() == word)
+    }
+}
+
+/// How the values of a multi-value attribute are compared with the device's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SetOp {
+    AllOf,
+    OneOf,
+    NoneOf,
+    /// The default when a value list has no operator.
+    #[default]
+    Equals,
+    EqualsOrdered,
+    MatchAll,
+}
+
+impl SetOp {
+    #[must_use]
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Self::AllOf => "all-of",
+            Self::OneOf => "one-of",
+            Self::NoneOf => "none-of",
+            Self::Equals => "equals",
+            Self::EqualsOrdered => "equals-ordered",
+            Self::MatchAll => "match-all",
+        }
+    }
+
+    #[must_use]
+    pub fn from_keyword(word: &str) -> Option<Self> {
+        [
+            Self::AllOf,
+            Self::OneOf,
+            Self::NoneOf,
+            Self::Equals,
+            Self::EqualsOrdered,
+            Self::MatchAll,
+        ]
+        .into_iter()
+        .find(|op| op.keyword() == word)
+    }
+}
+
+/// A non-empty list of values with its set operator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Multi<T> {
+    op: SetOp,
+    values: Vec<T>,
+}
+
+impl<T> Multi<T> {
+    /// One value with the default operator.
+    #[must_use]
+    pub fn one(value: T) -> Self {
+        Self {
+            op: SetOp::Equals,
+            values: vec![value],
+        }
+    }
+
+    /// Values with an operator; `None` for an empty list, which the language cannot express.
+    #[must_use]
+    pub fn new(op: SetOp, values: Vec<T>) -> Option<Self> {
+        (!values.is_empty()).then_some(Self { op, values })
+    }
+
+    #[must_use]
+    pub const fn op(&self) -> SetOp {
+        self.op
+    }
+
+    #[must_use]
+    pub fn values(&self) -> &[T] {
+        &self.values
+    }
+}
+
+/// A USB device id, `vendor:product` in hexadecimal, with `*` as a wildcard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeviceId {
+    /// `*:*`
+    Any,
+    /// `vvvv:*`
+    Vendor(u16),
+    /// `vvvv:pppp`
+    Exact { vendor: u16, product: u16 },
+}
+
+/// A USB interface type, `class:subclass:protocol` in hexadecimal, with `*` as a wildcard (a
+/// wildcard subclass needs a wildcard protocol).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InterfaceType {
+    /// `cc:*:*`
+    Class(u8),
+    /// `cc:ss:*`
+    Subclass(u8, u8),
+    /// `cc:ss:pp`
+    Protocol(u8, u8, u8),
+}
+
+/// The kind of an [`Attribute`]; a rule holds each kind at most once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AttributeKind {
+    Id,
+    Name,
+    Serial,
+    Hash,
+    ParentHash,
+    ViaPort,
+    WithInterface,
+    WithConnectType,
+    Label,
+    If,
+}
+
+impl AttributeKind {
+    #[must_use]
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Self::Id => "id",
+            Self::Name => "name",
+            Self::Serial => "serial",
+            Self::Hash => "hash",
+            Self::ParentHash => "parent-hash",
+            Self::ViaPort => "via-port",
+            Self::WithInterface => "with-interface",
+            Self::WithConnectType => "with-connect-type",
+            Self::Label => "label",
+            Self::If => "if",
+        }
+    }
+
+    #[must_use]
+    pub fn from_keyword(word: &str) -> Option<Self> {
+        [
+            Self::Id,
+            Self::Name,
+            Self::Serial,
+            Self::Hash,
+            Self::ParentHash,
+            Self::ViaPort,
+            Self::WithInterface,
+            Self::WithConnectType,
+            Self::Label,
+            Self::If,
+        ]
+        .into_iter()
+        .find(|k| k.keyword() == word)
+    }
+}
+
+/// A rule attribute with its values. Strings are the decoded text (no escapes).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Attribute {
+    Id(Multi<DeviceId>),
+    Name(Multi<String>),
+    Serial(Multi<String>),
+    Hash(Multi<String>),
+    ParentHash(Multi<String>),
+    ViaPort(Multi<String>),
+    WithInterface(Multi<InterfaceType>),
+    WithConnectType(Multi<String>),
+    Label(Multi<String>),
+    If(Multi<Condition>),
+}
+
+impl Attribute {
+    #[must_use]
+    pub const fn kind(&self) -> AttributeKind {
+        match self {
+            Self::Id(_) => AttributeKind::Id,
+            Self::Name(_) => AttributeKind::Name,
+            Self::Serial(_) => AttributeKind::Serial,
+            Self::Hash(_) => AttributeKind::Hash,
+            Self::ParentHash(_) => AttributeKind::ParentHash,
+            Self::ViaPort(_) => AttributeKind::ViaPort,
+            Self::WithInterface(_) => AttributeKind::WithInterface,
+            Self::WithConnectType(_) => AttributeKind::WithConnectType,
+            Self::Label(_) => AttributeKind::Label,
+            Self::If(_) => AttributeKind::If,
+        }
+    }
+}
+
+/// An attribute was added to a rule that already has one of its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DuplicateAttribute(pub AttributeKind);
+
+impl fmt::Display for DuplicateAttribute {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} attribute already defined", self.0.keyword())
+    }
+}
+
+impl std::error::Error for DuplicateAttribute {}
+
+/// A comment held a line break, which would start another line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidComment;
+
+impl fmt::Display for InvalidComment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a comment cannot contain a line break")
+    }
+}
+
+impl std::error::Error for InvalidComment {}
+
+/// One rule: a target, attributes in source order and an optional trailing comment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rule {
+    target: Target,
+    attributes: Vec<Attribute>,
+    comment: Option<String>,
+}
+
+impl Rule {
+    #[must_use]
+    pub const fn new(target: Target) -> Self {
+        Self {
+            target,
+            attributes: Vec::new(),
+            comment: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn target(&self) -> Target {
+        self.target
+    }
+
+    pub const fn set_target(&mut self, target: Target) {
+        self.target = target;
+    }
+
+    #[must_use]
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
+    }
+
+    #[must_use]
+    pub fn attribute(&self, kind: AttributeKind) -> Option<&Attribute> {
+        self.attributes.iter().find(|a| a.kind() == kind)
+    }
+
+    /// Appends an attribute after the existing ones.
+    ///
+    /// # Errors
+    /// When the rule already has an attribute of that kind.
+    pub fn push_attribute(&mut self, attribute: Attribute) -> Result<(), DuplicateAttribute> {
+        let kind = attribute.kind();
+        if self.attribute(kind).is_some() {
+            return Err(DuplicateAttribute(kind));
+        }
+        self.attributes.push(attribute);
+        Ok(())
+    }
+
+    /// Removes the attribute of a kind, returning it.
+    pub fn remove_attribute(&mut self, kind: AttributeKind) -> Option<Attribute> {
+        let at = self.attributes.iter().position(|a| a.kind() == kind)?;
+        Some(self.attributes.remove(at))
+    }
+
+    /// The trailing comment, the text after the `#`.
+    #[must_use]
+    pub fn comment(&self) -> Option<&str> {
+        self.comment.as_deref()
+    }
+
+    /// Sets or clears the trailing comment (the text after the `#`).
+    ///
+    /// # Errors
+    /// When the text holds a line break.
+    pub fn set_comment(&mut self, comment: Option<&str>) -> Result<(), InvalidComment> {
+        if comment.is_some_and(|c| c.contains(['\n', '\r'])) {
+            return Err(InvalidComment);
+        }
+        self.comment = comment.map(str::to_owned);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+impl FromStr for Rule {
+    type Err = ParseError;
+
+    fn from_str(s: &str) -> Result<Self, ParseError> {
+        parse_rule(s)
+    }
+}
