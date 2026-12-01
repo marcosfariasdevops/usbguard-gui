@@ -2,13 +2,31 @@ use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
 const QML_MODULE: &str = "dev.marcosfarias.usbguardgui";
 
+/// Where Qt keeps its headers: QT_INCLUDE_DIR, else what qmake says (Debian and Ubuntu use a per-architecture directory).
+fn qt_include_dir() -> std::path::PathBuf {
+    if let Ok(dir) = std::env::var("QT_INCLUDE_DIR") {
+        return dir.into();
+    }
+    let qmakes = std::env::var("QMAKE")
+        .map(|qmake| vec![qmake])
+        .unwrap_or_else(|_| vec!["qmake6".into(), "qmake".into()]);
+    for qmake in qmakes {
+        if let Ok(out) = std::process::Command::new(qmake)
+            .args(["-query", "QT_INSTALL_HEADERS"])
+            .output()
+            && out.status.success()
+        {
+            return String::from_utf8_lossy(&out.stdout).trim().into();
+        }
+    }
+    "/usr/include/qt6".into()
+}
+
 fn main() {
     // why: KDE Frameworks ship no pkg-config files; their headers sit under one directory, KI18n/ and KI18nQml/ inside
     let kf6_include =
         std::env::var("KF6_INCLUDE_DIR").unwrap_or_else(|_| "/usr/include/KF6".into());
-    let qt_include = std::path::PathBuf::from(
-        std::env::var("QT_INCLUDE_DIR").unwrap_or_else(|_| "/usr/include/qt6".into()),
-    );
+    let qt_include = qt_include_dir();
     println!("cargo::rerun-if-env-changed=KF6_INCLUDE_DIR");
     println!("cargo::rerun-if-env-changed=QT_INCLUDE_DIR");
     println!("cargo::rustc-link-lib=KF6I18n");

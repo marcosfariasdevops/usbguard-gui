@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fails on a user-visible string in the QML that does not go through ki18n, and while po/<name>.pot is not what
 # scripts/i18n/extract.sh extracts from the QML now. A string is "user-visible" when it is the value of one of the
-# properties below; the value must be a KI18n.i18n*() call (or an expression without a string literal). qsTr is
+# properties below; the value must be a i18n*() call (or an expression without a string literal). qsTr is
 # refused too: the app translates with ki18n (ADR 0006). A property whose value spans several lines is not read.
 # Prints one line per miss and exits 1 if there is any. Run it in the dev box: sh scripts/dev/box sh scripts/check/i18n.sh
 set -eu
@@ -35,14 +35,14 @@ find crates -name '*.qml' -not -path '*/target/*' | LC_ALL=C sort | while IFS= r
             return s
         }
         /^[ \t]*\/\// { next }
-        /qsTr[a-zA-Z]*\(|QT_TR(ANSLATE)?_NOOP/ { print FILENAME ":" NR ": qsTr is not used; translate with KI18n.i18n*"; next }
+        /qsTr[a-zA-Z]*\(|QT_TR(ANSLATE)?_NOOP/ { print FILENAME ":" NR ": qsTr is not used; translate with i18n*"; next }
         {
             line = $0
             if (match(line, "^[ \t]*(" ENVIRON["PROPS"] ")[ \t]*:[ \t]*")) {
                 value = substr(line, RLENGTH + 1)
                 sub(/[ \t]*\/\/.*$/, "", value)
                 value = strip(value)
-                if (value ~ /["\x27`]/) print FILENAME ":" NR ": untranslated string, wrap it in KI18n.i18n*(): " $0
+                if (value ~ /["\x27`]/) print FILENAME ":" NR ": untranslated string, wrap it in i18n*(): " $0
             }
         }
     ' "$file"

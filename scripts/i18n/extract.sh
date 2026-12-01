@@ -9,7 +9,7 @@ name=$(sed -n 's/^name *= *"\(.*\)"$/\1/p' .standard.toml)
 out=${1:-po/$name.pot}
 mkdir -p "$(dirname "$out")"
 
-# why: KI18n.i18n* is how the QML calls ki18n (ADR 0006); the bare names are for code that gets the root-context functions
+# why: the QML calls the root-context functions i18n, i18nc, i18np, i18ncp (ADR 0006)
 find crates -name '*.qml' -not -path '*/target/*' | LC_ALL=C sort | xargs xgettext \
     --language=JavaScript --from-code=UTF-8 --add-location=file --sort-by-file \
     --package-name="$name" --msgid-bugs-address= --copyright-holder= \

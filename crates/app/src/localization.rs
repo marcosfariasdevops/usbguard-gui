@@ -1,4 +1,4 @@
-//! ki18n for the QML: the translation domain and the `KI18n` functions the QML calls. See ADR 0006.
+//! ki18n for the QML: the translation domain and the `i18n*` functions the QML calls. See ADR 0006.
 
 use cxx_qt_lib::{QQmlApplicationEngine, QString};
 use std::pin::Pin;
