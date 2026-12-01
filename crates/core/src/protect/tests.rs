@@ -42,6 +42,31 @@ impl Reach for FakeDaemon {
     fn daemon(&self) -> impl Future<Output = Result<Self>> {
         std::future::ready(Ok(self.clone()))
     }
+
+    fn configured(&self) -> Configured {
+        LOOSEST
+    }
+}
+
+/// A configuration that holds nothing back, for the tests that are not about it.
+const LOOSEST: Configured = Configured {
+    implicit: DeviceTarget::Allow,
+    inserted: InsertedDevicePolicy::Keep,
+};
+
+/// A daemon whose configuration file says `configured`.
+struct Configure(FakeDaemon, Configured);
+
+impl Reach for Configure {
+    type Daemon = FakeDaemon;
+
+    fn daemon(&self) -> impl Future<Output = Result<FakeDaemon>> {
+        std::future::ready(Ok(self.0.clone()))
+    }
+
+    fn configured(&self) -> Configured {
+        self.1
+    }
 }
 
 fn inserted(policy: InsertedDevicePolicy) -> Parameter {
@@ -314,4 +339,77 @@ fn the_app_blocks_a_device_through_the_bus() {
     assert_eq!(*activity.lock().unwrap(), vec![true, false]);
     let gone = block_on(block_device(&conn, DeviceHandle(9999)));
     assert!(matches!(gone, Err(Error::Refused(_))), "{gone:?}");
+}
+
+#[test]
+fn a_value_looser_than_the_configured_one_is_refused_before_polkit_is_asked() {
+    use DeviceTarget::{Block, Reject};
+    let authority = FakeAuthority::new(true);
+    let strict = Configure(
+        FakeDaemon::new(),
+        Configured {
+            implicit: Reject,
+            inserted: InsertedDevicePolicy::Reject,
+        },
+    );
+    for change in [
+        implicit(Block),
+        inserted(InsertedDevicePolicy::Block),
+        inserted(InsertedDevicePolicy::ApplyPolicy),
+    ] {
+        let result = block_on(protect(&strict, &authority, ":1.1", change));
+        assert!(
+            matches!(result, Err(Error::Refused(_))),
+            "{change:?}: {result:?}"
+        );
+    }
+    assert_eq!(authority.asked(), Vec::<String>::new());
+    assert_eq!(
+        value(&strict.0, ParameterName::ImplicitPolicyTarget),
+        implicit(Block)
+    );
+}
+
+#[test]
+fn tightening_up_to_the_configured_value_still_goes_through() {
+    use DeviceTarget::{Allow, Block, Reject};
+    let daemon = FakeDaemon::new();
+    block_on(daemon.set_parameter(implicit(Allow))).unwrap();
+    let configured = Configure(
+        daemon,
+        Configured {
+            implicit: Block,
+            inserted: InsertedDevicePolicy::Block,
+        },
+    );
+    let authority = FakeAuthority::new(true);
+    for change in [
+        implicit(Block),
+        implicit(Reject),
+        inserted(InsertedDevicePolicy::Block),
+        inserted(InsertedDevicePolicy::Reject),
+    ] {
+        let result = block_on(protect(&configured, &authority, ":1.1", change));
+        assert!(result.is_ok(), "{change:?}: {result:?}");
+    }
+}
+
+#[test]
+fn an_unreadable_configuration_refuses_every_loosening_but_not_the_strictest_value() {
+    let authority = FakeAuthority::new(true);
+    let unreadable = Configure(FakeDaemon::new(), Configured::STRICTEST);
+    let looser = block_on(protect(
+        &unreadable,
+        &authority,
+        ":1.1",
+        inserted(InsertedDevicePolicy::ApplyPolicy),
+    ));
+    assert!(matches!(looser, Err(Error::Refused(_))), "{looser:?}");
+    let tighter = block_on(protect(
+        &unreadable,
+        &authority,
+        ":1.1",
+        implicit(DeviceTarget::Reject),
+    ));
+    assert!(tighter.is_ok(), "{tighter:?}");
 }

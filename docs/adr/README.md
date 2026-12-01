@@ -15,3 +15,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0009](0009-settings-and-state.md) | Settings and state in versioned TOML files, one app per session | Accepted |
 | [0010](0010-paused-ends-on-its-own.md) | Paused is a hold the app keeps and ends, through the helper | Accepted |
 | [0011](0011-block-what-paused-let-in.md) | The helper blocks what Paused let in, once the policy would not | Accepted |
+| [0014](0014-helper-keeps-the-configured-policy.md) | The helper keeps the daemon's configured policy | Accepted |
