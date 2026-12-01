@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.marcosfarias.UsbguardGui</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>USBGuard</name>
+  <summary>Review, allow and block USB devices</summary>
+  <description>
+    <p>A KDE app for USBGuard: see the USB devices plugged into the computer, allow or block each one, and edit the rules that decide what happens to the next one.</p>
+  </description>
+  <developer id="dev.marcosfarias">
+    <name>Marcos Farias</name>
+  </developer>
+  <launchable type="desktop-id">dev.marcosfarias.UsbguardGui.desktop</launchable>
+  <content_rating type="oars-1.1" />
+  <releases>
+  </releases>
+</component>

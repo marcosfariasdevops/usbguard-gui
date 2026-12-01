@@ -10,6 +10,8 @@ fn main() {
             .set_application_name(&QString::from(about::NAME));
         app.as_mut()
             .set_application_display_name(&QString::from(about::TITLE));
+        app.as_mut()
+            .set_application_version(&QString::from(about::VERSION));
     }
     QGuiApplication::set_desktop_file_name(&QString::from(about::APP_ID));
 
