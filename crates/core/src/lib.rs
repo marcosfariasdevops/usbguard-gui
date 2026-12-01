@@ -2,6 +2,7 @@
 
 pub mod daemon;
 pub mod guard;
+pub mod policy;
 pub mod rule;
 
 /// The app's identity, shared by the window, the desktop file and the settings.
