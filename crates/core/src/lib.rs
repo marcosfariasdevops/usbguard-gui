@@ -1,5 +1,6 @@
 //! The app's logic, with no Qt: everything here is tested with plain `cargo test`.
 
+pub mod daemon;
 pub mod rule;
 
 /// The app's identity, shared by the window, the desktop file and the settings.

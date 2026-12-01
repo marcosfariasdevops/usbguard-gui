@@ -1,0 +1,682 @@
+//! An in-memory `usbguard-daemon` that behaves like the real one, for tests and for running the UI
+//! without a daemon.
+//!
+//! It follows the semantics of `USBGuard` 1.1.4 that surprise (see the [module](super) documentation),
+//! and a test can script it: [`FakeDaemon::plug`] and [`FakeDaemon::unplug`] move devices,
+//! [`FakeDaemon::fail_next`] makes a call fail with a polkit denial or a vanished daemon,
+//! [`FakeDaemon::stop`], [`FakeDaemon::start`] and [`FakeDaemon::restart`] play the daemon going away,
+//! and a start hands out new device ids (the fake never reuses one, so a stale id is always caught;
+//! the real daemon may number again from 1).
+//!
+//! Simplifications: rule conditions (`if`) are not evaluated, a rejected device stays listed with
+//! target `reject`, and a device's hash is whatever the test gives it.
+
+use std::collections::VecDeque;
+use std::future::{Future, ready};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use futures_channel::mpsc::{UnboundedSender, unbounded};
+
+use super::{
+    Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, InsertedDevicePolicy,
+    MatchedRule, Parameter, ParameterName, PolicyRule, Position, Presence, Result, RuleId,
+};
+use crate::rule::{Attribute, DeviceId, InterfaceType, Multi, Rule, SetOp, Target};
+
+/// A call a test can make fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Call {
+    ListDevices,
+    ApplyDevicePolicy,
+    ListRules,
+    AppendRule,
+    RemoveRule,
+    GetParameter,
+    SetParameter,
+    Events,
+}
+
+/// How a scripted call fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// polkit says no: [`Error::NotAuthorized`].
+    PolkitDenied,
+    /// The daemon is gone from the bus as the call is made: [`Error::NotRunning`], and it stays
+    /// gone until [`FakeDaemon::start`].
+    DaemonVanished,
+}
+
+/// A USB device a test plugs in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluggedDevice {
+    pub vendor: u16,
+    pub product: u16,
+    pub name: String,
+    /// Empty: the device has none, and rules do not mention it.
+    pub serial: String,
+    pub hash: String,
+    pub parent_hash: String,
+    pub port: String,
+    pub interfaces: Vec<InterfaceType>,
+    pub connect_type: String,
+}
+
+impl PluggedDevice {
+    /// A device with a made-up hash, parent and port, and one HID keyboard interface.
+    #[must_use]
+    pub fn new(vendor: u16, product: u16, name: &str) -> Self {
+        Self {
+            vendor,
+            product,
+            name: name.to_owned(),
+            serial: String::new(),
+            hash: format!("hash-{vendor:04x}{product:04x}"),
+            parent_hash: "hash-root-hub".to_owned(),
+            port: "1-1".to_owned(),
+            interfaces: vec![InterfaceType::Protocol(3, 1, 1)],
+            connect_type: "hotplug".to_owned(),
+        }
+    }
+}
+
+struct Plugged {
+    handle: DeviceHandle,
+    spec: PluggedDevice,
+    target: DeviceTarget,
+}
+
+impl Plugged {
+    /// `getDeviceRule(with_port=true, with_parent_hash=true)`.
+    fn rule(&self, target: DeviceTarget) -> Rule {
+        build_device_rule(&self.spec, target.target(), true, true)
+    }
+}
+
+struct State {
+    running: bool,
+    next_device: u32,
+    next_rule: u32,
+    rules: Vec<PolicyRule>,
+    rule_file: Vec<Rule>,
+    saves: usize,
+    devices: Vec<Plugged>,
+    inserted: InsertedDevicePolicy,
+    implicit: DeviceTarget,
+    rules_with_port: bool,
+    failures: VecDeque<(Call, Failure)>,
+    subscribers: Vec<UnboundedSender<Event>>,
+}
+
+/// The fake daemon. Clones share one daemon, so a test keeps a handle to script it while the code
+/// under test holds another.
+#[derive(Clone)]
+pub struct FakeDaemon {
+    state: Arc<Mutex<State>>,
+}
+
+impl Default for FakeDaemon {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FakeDaemon {
+    /// A running daemon with an empty policy, `InsertedDevicePolicy=apply-policy`,
+    /// `ImplicitPolicyTarget=block` and `DeviceRulesWithPort=false`: `USBGuard`'s defaults.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(State {
+                running: true,
+                next_device: 1,
+                next_rule: 1,
+                rules: Vec::new(),
+                rule_file: Vec::new(),
+                saves: 0,
+                devices: Vec::new(),
+                inserted: InsertedDevicePolicy::ApplyPolicy,
+                implicit: DeviceTarget::Block,
+                rules_with_port: false,
+                failures: VecDeque::new(),
+                subscribers: Vec::new(),
+            })),
+        }
+    }
+
+    /// Sets `DeviceRulesWithPort`, which only a restart changes in the real daemon.
+    #[must_use]
+    pub fn with_device_rules_with_port(self, on: bool) -> Self {
+        self.lock().rules_with_port = on;
+        self
+    }
+
+    /// Starts with these rules, as if they were in the rule file.
+    #[must_use]
+    pub fn with_rule_file(self, rules: Vec<Rule>) -> Self {
+        {
+            let mut state = self.lock();
+            state.rule_file = rules;
+            state.reload_rules();
+        }
+        self
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .expect("the fake's lock is never poisoned")
+    }
+
+    /// Makes the next call of kind `call` fail.
+    pub fn fail_next(&self, call: Call, failure: Failure) {
+        self.lock().failures.push_back((call, failure));
+    }
+
+    /// The rules the daemon would have on disk: what the last save wrote.
+    #[must_use]
+    pub fn rule_file(&self) -> Vec<Rule> {
+        self.lock().rule_file.clone()
+    }
+
+    /// How many times the rule file was written.
+    #[must_use]
+    pub fn save_count(&self) -> usize {
+        self.lock().saves
+    }
+
+    /// Plugs a device in. A running daemon applies its policy and announces it.
+    #[must_use]
+    pub fn plug(&self, device: PluggedDevice) -> DeviceHandle {
+        let mut state = self.lock();
+        let handle = state.new_device_handle();
+        state.devices.push(Plugged {
+            handle,
+            spec: device,
+            target: DeviceTarget::Block,
+        });
+        if state.running {
+            state.on_insert(handle);
+        }
+        handle
+    }
+
+    /// Unplugs a device.
+    pub fn unplug(&self, handle: DeviceHandle) {
+        let mut state = self.lock();
+        let Some(at) = state.devices.iter().position(|d| d.handle == handle) else {
+            return;
+        };
+        let gone = state.devices.remove(at);
+        if state.running {
+            let rule = gone.rule(gone.target);
+            state.emit(&Event::DevicePresenceChanged {
+                device: handle,
+                presence: Presence::Remove,
+                target: gone.target,
+                rule,
+            });
+        }
+    }
+
+    /// The daemon goes away: calls fail with [`Error::NotRunning`] and subscribers get
+    /// [`Event::DaemonStopped`].
+    pub fn stop(&self) {
+        let mut state = self.lock();
+        state.stop();
+    }
+
+    /// The daemon comes back: the policy is read from the rule file again (temporary rules are
+    /// gone, ids start over), every connected device gets a new handle and the policy is applied
+    /// to it, and subscribers get [`Event::DaemonStarted`].
+    pub fn start(&self) {
+        let mut state = self.lock();
+        if state.running {
+            return;
+        }
+        state.running = true;
+        state.reload_rules();
+        let handles: Vec<DeviceHandle> = state.devices.iter().map(|d| d.handle).collect();
+        for (at, old) in handles.into_iter().enumerate() {
+            let new = state.new_device_handle();
+            debug_assert_ne!(old, new);
+            state.devices[at].handle = new;
+            state.devices[at].target = DeviceTarget::Block;
+            let target = state.insertion_target(&state.devices[at]).0;
+            state.devices[at].target = target;
+        }
+        state.emit(&Event::DaemonStarted);
+    }
+
+    /// [`Self::stop`] then [`Self::start`].
+    pub fn restart(&self) {
+        self.stop();
+        self.start();
+    }
+
+    /// Checks the daemon is up and takes the scripted failure for `call`, if any.
+    fn enter(&self, call: Call) -> Result<MutexGuard<'_, State>> {
+        let mut state = self.lock();
+        if !state.running {
+            return Err(Error::NotRunning);
+        }
+        if let Some(at) = state.failures.iter().position(|(c, _)| *c == call) {
+            let (_, failure) = state.failures.remove(at).expect("position is in range");
+            return Err(match failure {
+                Failure::PolkitDenied => Error::NotAuthorized,
+                Failure::DaemonVanished => {
+                    state.stop();
+                    Error::NotRunning
+                }
+            });
+        }
+        Ok(state)
+    }
+}
+
+fn refused<T>(why: &str) -> Result<T> {
+    Err(Error::Refused(why.to_owned()))
+}
+
+impl State {
+    fn new_device_handle(&mut self) -> DeviceHandle {
+        let handle = DeviceHandle(self.next_device);
+        self.next_device += 1;
+        handle
+    }
+
+    fn emit(&mut self, event: &Event) {
+        self.subscribers
+            .retain(|tx| tx.unbounded_send(event.clone()).is_ok());
+    }
+
+    fn stop(&mut self) {
+        if self.running {
+            self.running = false;
+            self.emit(&Event::DaemonStopped);
+        }
+    }
+
+    fn reload_rules(&mut self) {
+        self.next_rule = 1;
+        self.rules = self
+            .rule_file
+            .clone()
+            .into_iter()
+            .map(|rule| {
+                let id = RuleId(self.next_rule);
+                self.next_rule += 1;
+                PolicyRule { id, rule }
+            })
+            .collect();
+    }
+
+    fn save(&mut self) {
+        self.rule_file = self.rules.iter().map(|r| r.rule.clone()).collect();
+        self.saves += 1;
+    }
+
+    fn new_rule_id(&mut self) -> RuleId {
+        let id = RuleId(self.next_rule);
+        self.next_rule += 1;
+        id
+    }
+
+    /// The target the policy gives an inserted device, and the rule that decided.
+    fn insertion_target(&self, device: &Plugged) -> (DeviceTarget, MatchedRule) {
+        match self.inserted {
+            InsertedDevicePolicy::Block => (DeviceTarget::Block, MatchedRule::Implicit),
+            InsertedDevicePolicy::Reject => (DeviceTarget::Reject, MatchedRule::Implicit),
+            InsertedDevicePolicy::Keep => (device.target, MatchedRule::Implicit),
+            InsertedDevicePolicy::ApplyPolicy => self
+                .rules
+                .iter()
+                .find_map(|r| {
+                    DeviceTarget::from_target(r.rule.target())
+                        .filter(|_| applies(&r.rule, &device.spec, false))
+                        .map(|t| (t, MatchedRule::Rule(r.id)))
+                })
+                .unwrap_or((self.implicit, MatchedRule::Implicit)),
+        }
+    }
+
+    fn on_insert(&mut self, handle: DeviceHandle) {
+        let at = self.position(handle).expect("just plugged");
+        let rule = self.devices[at].rule(DeviceTarget::Block);
+        self.emit(&Event::DevicePresenceChanged {
+            device: handle,
+            presence: Presence::Insert,
+            target: DeviceTarget::Block,
+            rule,
+        });
+        let (target, matched) = self.insertion_target(&self.devices[at]);
+        self.set_target(at, target, matched);
+    }
+
+    /// `dmApplyDevicePolicy`: the change signal when the target changed or no rule matched, the
+    /// applied signal always.
+    fn set_target(&mut self, at: usize, target: DeviceTarget, matched: MatchedRule) {
+        let old = self.devices[at].target;
+        self.devices[at].target = target;
+        let handle = self.devices[at].handle;
+        let rule = self.devices[at].rule(target);
+        if old != target || matched == MatchedRule::Implicit {
+            self.emit(&Event::DevicePolicyChanged {
+                device: handle,
+                old,
+                new: target,
+                rule: rule.clone(),
+                matched,
+            });
+        }
+        self.emit(&Event::DevicePolicyApplied {
+            device: handle,
+            target,
+            rule,
+            matched,
+        });
+    }
+
+    fn position(&self, handle: DeviceHandle) -> Option<usize> {
+        self.devices.iter().position(|d| d.handle == handle)
+    }
+
+    /// `upsertDeviceRule`: rewrites the one rule that matches the device ignoring port and
+    /// parent, or appends; several matches is an error.
+    fn upsert_device_rule(&mut self, at: usize, target: DeviceTarget) -> Result<RuleId> {
+        let allow = target == DeviceTarget::Allow;
+        let new = build_device_rule(
+            &self.devices[at].spec,
+            target.target(),
+            allow && self.rules_with_port,
+            allow,
+        );
+        let spec = &self.devices[at].spec;
+        let matching: Vec<usize> = (0..self.rules.len())
+            .filter(|&i| applies(&self.rules[i].rule, spec, true))
+            .collect();
+        let id = match matching[..] {
+            [] => {
+                let id = self.new_rule_id();
+                self.rules.push(PolicyRule { id, rule: new });
+                id
+            }
+            [i] => {
+                self.rules[i].rule = new;
+                self.rules[i].id
+            }
+            _ => return refused("Rule set upsert: rule: Cannot upsert; multiple matching rules"),
+        };
+        self.save();
+        Ok(id)
+    }
+}
+
+/// A device rule: the attributes the daemon prints, in its order.
+fn build_device_rule(
+    device: &PluggedDevice,
+    target: Target,
+    with_port: bool,
+    with_parent_hash: bool,
+) -> Rule {
+    let mut rule = Rule::new(target);
+    let text = |s: &str| (!s.is_empty()).then(|| Multi::one(s.to_owned()));
+    let mut push = |attribute: Attribute| {
+        rule.push_attribute(attribute)
+            .expect("each attribute kind once");
+    };
+    push(Attribute::Id(Multi::one(DeviceId::Exact {
+        vendor: device.vendor,
+        product: device.product,
+    })));
+    if let Some(m) = text(&device.serial) {
+        push(Attribute::Serial(m));
+    }
+    if let Some(m) = text(&device.name) {
+        push(Attribute::Name(m));
+    }
+    push(Attribute::Hash(Multi::one(device.hash.clone())));
+    if with_parent_hash && let Some(m) = text(&device.parent_hash) {
+        push(Attribute::ParentHash(m));
+    }
+    if with_port && let Some(m) = text(&device.port) {
+        push(Attribute::ViaPort(m));
+    }
+    if let Some(m) = Multi::new(SetOp::Equals, device.interfaces.clone()) {
+        push(Attribute::WithInterface(m));
+    }
+    if let Some(m) = text(&device.connect_type) {
+        push(Attribute::WithConnectType(m));
+    }
+    rule
+}
+
+/// `rule.appliesTo(device rule)`: every attribute the rule sets must hold for the device; one it
+/// leaves out matches anything. With `parent_insensitive` the parent hash and the port are not
+/// compared.
+fn applies(rule: &Rule, device: &PluggedDevice, parent_insensitive: bool) -> bool {
+    let one = |s: &String| {
+        if s.is_empty() {
+            Vec::new()
+        } else {
+            vec![s.clone()]
+        }
+    };
+    rule.attributes().iter().all(|attribute| match attribute {
+        Attribute::Id(m) => set_applies(
+            m,
+            &[DeviceId::Exact {
+                vendor: device.vendor,
+                product: device.product,
+            }],
+            |l, r| match (l, r) {
+                (DeviceId::Any, _) => true,
+                (DeviceId::Vendor(v), DeviceId::Exact { vendor, .. }) => v == vendor,
+                (l, r) => l == r,
+            },
+        ),
+        Attribute::Name(m) => set_applies(m, &one(&device.name), |l, r| l == r),
+        Attribute::Serial(m) => set_applies(m, &one(&device.serial), |l, r| l == r),
+        Attribute::Hash(m) => set_applies(m, &one(&device.hash), |l, r| l == r),
+        Attribute::ParentHash(m) => {
+            parent_insensitive || set_applies(m, &one(&device.parent_hash), |l, r| l == r)
+        }
+        Attribute::ViaPort(m) => {
+            parent_insensitive || set_applies(m, &one(&device.port), |l, r| l == r)
+        }
+        Attribute::WithConnectType(m) => set_applies(m, &one(&device.connect_type), |l, r| l == r),
+        Attribute::WithInterface(m) => {
+            set_applies(m, &device.interfaces, |l, r| interface_matches(*l, *r))
+        }
+        Attribute::Label(_) | Attribute::If(_) => true,
+    })
+}
+
+fn interface_matches(rule: InterfaceType, device: InterfaceType) -> bool {
+    let parts = |i: InterfaceType| match i {
+        InterfaceType::Class(c) => (c, None, None),
+        InterfaceType::Subclass(c, s) => (c, Some(s), None),
+        InterfaceType::Protocol(c, s, p) => (c, Some(s), Some(p)),
+    };
+    let (rc, rs, rp) = parts(rule);
+    let (dc, ds, dp) = parts(device);
+    rc == dc && (rs.is_none() || rs == ds) && (rp.is_none() || rp == dp)
+}
+
+/// The set operators of the rule language, with the rule's values on the left.
+fn set_applies<T>(rule: &Multi<T>, device: &[T], matches: impl Fn(&T, &T) -> bool) -> bool {
+    let values = rule.values();
+    let any = |l: &T| device.iter().any(|r| matches(l, r));
+    match rule.op() {
+        SetOp::AllOf => values.iter().all(any),
+        SetOp::OneOf => values.iter().any(any),
+        SetOp::NoneOf => !values.iter().any(any),
+        SetOp::Equals => {
+            values.iter().all(any) && device.iter().all(|r| values.iter().any(|l| matches(l, r)))
+        }
+        SetOp::EqualsOrdered => {
+            values.len() == device.len() && values.iter().zip(device).all(|(l, r)| matches(l, r))
+        }
+        SetOp::MatchAll => true,
+    }
+}
+
+impl Daemon for FakeDaemon {
+    fn list_devices(&self, query: &Rule) -> impl Future<Output = Result<Vec<Device>>> + Send {
+        ready((|| {
+            let state = self.enter(Call::ListDevices)?;
+            let wanted = match query.target() {
+                Target::Match | Target::Device => None,
+                Target::Allow => Some(DeviceTarget::Allow),
+                Target::Block => Some(DeviceTarget::Block),
+                Target::Reject => return refused("invalid device query target"),
+            };
+            Ok(state
+                .devices
+                .iter()
+                .filter(|d| wanted.is_none_or(|t| t == d.target))
+                .filter(|d| applies(query, &d.spec, false))
+                .map(|d| Device {
+                    handle: d.handle,
+                    target: d.target,
+                    rule: d.rule(d.target),
+                })
+                .collect())
+        })())
+    }
+
+    fn apply_device_policy(
+        &self,
+        device: DeviceHandle,
+        target: DeviceTarget,
+        permanent: bool,
+    ) -> impl Future<Output = Result<Option<RuleId>>> + Send {
+        ready((|| {
+            let mut state = self.enter(Call::ApplyDevicePolicy)?;
+            let Some(at) = state.position(device) else {
+                return refused("device id doesn't exist");
+            };
+            let rule = if permanent {
+                Some(state.upsert_device_rule(at, target)?)
+            } else {
+                None
+            };
+            state.set_target(
+                at,
+                target,
+                rule.map_or(MatchedRule::None, MatchedRule::Rule),
+            );
+            Ok(rule)
+        })())
+    }
+
+    fn list_rules(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
+        ready((|| {
+            let state = self.enter(Call::ListRules)?;
+            let label = label.filter(|l| !l.is_empty());
+            Ok(state
+                .rules
+                .iter()
+                .filter(|r| {
+                    label.is_none_or(|wanted| {
+                        matches!(
+                            r.rule.attributes().iter().find_map(|a| match a {
+                                Attribute::Label(m) => Some(m),
+                                _ => None,
+                            }),
+                            Some(m) if m.values().iter().any(|v| v == wanted)
+                        )
+                    })
+                })
+                .cloned()
+                .collect())
+        })())
+    }
+
+    fn append_rule(
+        &self,
+        rule: &Rule,
+        position: Position,
+        temporary: bool,
+    ) -> impl Future<Output = Result<RuleId>> + Send {
+        ready((|| {
+            let mut state = self.enter(Call::AppendRule)?;
+            let at = match position {
+                Position::Last => state.rules.len(),
+                Position::After(parent) => match state.rules.iter().position(|r| r.id == parent) {
+                    Some(i) => i + 1,
+                    None => return refused("Policy append: rule: Invalid parent ID"),
+                },
+            };
+            let id = state.new_rule_id();
+            state.rules.insert(
+                at,
+                PolicyRule {
+                    id,
+                    rule: rule.clone(),
+                },
+            );
+            if !temporary {
+                state.save();
+            }
+            Ok(id)
+        })())
+    }
+
+    fn remove_rule(&self, id: RuleId) -> impl Future<Output = Result<()>> + Send {
+        ready((|| {
+            let mut state = self.enter(Call::RemoveRule)?;
+            let Some(at) = state.rules.iter().position(|r| r.id == id) else {
+                return refused("Policy remove: rule id: id doesn't exist");
+            };
+            state.rules.remove(at);
+            state.save();
+            Ok(())
+        })())
+    }
+
+    fn get_parameter(&self, name: ParameterName) -> impl Future<Output = Result<Parameter>> + Send {
+        ready((|| {
+            let state = self.enter(Call::GetParameter)?;
+            Ok(match name {
+                ParameterName::InsertedDevicePolicy => {
+                    Parameter::InsertedDevicePolicy(state.inserted)
+                }
+                ParameterName::ImplicitPolicyTarget => {
+                    Parameter::ImplicitPolicyTarget(state.implicit)
+                }
+            })
+        })())
+    }
+
+    fn set_parameter(&self, value: Parameter) -> impl Future<Output = Result<Parameter>> + Send {
+        ready((|| {
+            let mut state = self.enter(Call::SetParameter)?;
+            let previous = match value {
+                Parameter::InsertedDevicePolicy(p) => {
+                    Parameter::InsertedDevicePolicy(std::mem::replace(&mut state.inserted, p))
+                }
+                Parameter::ImplicitPolicyTarget(t) => {
+                    Parameter::ImplicitPolicyTarget(std::mem::replace(&mut state.implicit, t))
+                }
+            };
+            state.emit(&Event::ParameterChanged {
+                name: value.name().name().to_owned(),
+                old: previous.value().to_owned(),
+                new: value.value().to_owned(),
+            });
+            Ok(previous)
+        })())
+    }
+
+    fn events(&self) -> impl Future<Output = Result<Events>> + Send {
+        ready((|| {
+            let mut state = self.enter(Call::Events)?;
+            let (tx, rx) = unbounded();
+            state.subscribers.push(tx);
+            Ok(Box::pin(rx) as Events)
+        })())
+    }
+}
