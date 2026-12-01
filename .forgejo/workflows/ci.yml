@@ -16,7 +16,7 @@ jobs:
     container:
       # why: also the dev toolbox's image (scripts/dev/box); built on the runner's host by scripts/ci/image.sh. Bump the tag with
       # any change to .forgejo/ci.Containerfile
-      image: localhost/usbguard-gui-ci:1
+      image: localhost/usbguard-gui-ci:2
     env:
       # standard:begin rust-env
       # why: the runner's cache volume keeps the registry and the build between jobs; one target dir per repo
@@ -51,3 +51,7 @@ jobs:
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/check/rust.sh
       # standard:end rust-steps
+      # why: the translatable strings, see ADR 0006
+      - name: i18n
+        if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
+        run: sh scripts/check/i18n.sh

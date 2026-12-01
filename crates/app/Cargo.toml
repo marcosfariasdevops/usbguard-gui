@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 usbguard-gui-core = { path = "../core" }
+cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
 

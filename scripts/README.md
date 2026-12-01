@@ -11,6 +11,13 @@ Shell for what the build tool does not do: the dev box, checks, CI and git hooks
 | `scripts/hooks` | Git hooks (`core.hooksPath`) | `commit-msg`, `pre-commit` |
 <!-- standard:end table -->
 
+Translations ([ADR 0006](../docs/adr/0006-translations-with-ki18n.md)):
+
+| Folder | What | Scripts |
+| --- | --- | --- |
+| `scripts/i18n` | Translatable strings | `extract.sh` (the QML strings into `po/usbguard-gui.pot`, merged into each `po/<lang>.po`) |
+| `scripts/check` | A check CI runs | `i18n.sh` (fails on an untranslated string in the QML or a stale template) |
+
 Packaging and releases ([ADR 0003](../docs/adr/0003-packaging-and-releases.md)):
 
 | Folder | What | Scripts |
