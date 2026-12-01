@@ -14,6 +14,32 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: crates/app/qml/CommandBox.qml
+msgctxt "@info:accessible"
+msgid "Command"
+msgstr ""
+
+#: crates/app/qml/CommandBox.qml
+msgctxt "@info:accessible %1 says what the command is for"
+msgid "Command: %1"
+msgstr ""
+
+#: crates/app/qml/CommandBox.qml
+msgctxt "@action:button the command was copied"
+msgid "Copied"
+msgstr ""
+
+#: crates/app/qml/CommandBox.qml
+msgctxt "@action:button"
+msgid "Copy"
+msgstr ""
+
+#: crates/app/qml/CommandBox.qml
+msgctxt "@action:button accessible name"
+msgid "Copy the command"
+msgstr ""
 
 #: crates/app/qml/ConnectionBanner.qml
 msgctxt "@info"
@@ -40,7 +66,8 @@ msgctxt "@info %1 is the system's error message"
 msgid "Not connected: %1"
 msgstr ""
 
-#: crates/app/qml/ConnectionBanner.qml
+#: crates/app/qml/ConnectionBanner.qml crates/app/qml/GuidePage.qml
+#: crates/app/qml/InterruptedChangePage.qml
 msgctxt "@action:button"
 msgid "Retry"
 msgstr ""
@@ -50,62 +77,62 @@ msgctxt "@title"
 msgid "Devices"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Keyboard"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Mouse"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Input device"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Storage"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Hub"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Bluetooth adapter"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Audio"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Camera"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Printer"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Network or modem"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Smart card reader"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@label kind of USB device"
 msgid "Other device"
 msgstr ""
@@ -125,7 +152,7 @@ msgctxt "@label device state"
 msgid "Rejected"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@item device without a name"
 msgid "Unnamed device"
 msgstr ""
@@ -184,7 +211,7 @@ msgctxt "@info %1 is a device name, %2 the system's error message"
 msgid "“%1” was not changed: %2"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@info"
 msgid "Waiting for the password prompt…"
 msgstr ""
@@ -259,12 +286,12 @@ msgctxt ""
 msgid "%1, %2, port %3, %4"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@info %1 vendor and product from the USB ID database, %2 the USB ID"
 msgid "%1 (%2)"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@info %1 is the kind of device, %2 the port"
 msgid "%1 · port %2"
 msgstr ""
@@ -287,6 +314,331 @@ msgstr ""
 #: crates/app/qml/DevicesPage.qml
 msgctxt "@action:button"
 msgid "Allow Always…"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@title"
+msgid "Set Up USBGuard"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@action:button"
+msgid "Apply Rules…"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@action:button"
+msgid "Not Now"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "The system refused to list the USB devices."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid "The USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The USB devices could not be listed: %1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"Nothing was changed: no keyboard or mouse would work after the next restart. "
+"These would stop working:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "Nothing was changed: there is no device to allow."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "Nothing was changed: the password prompt was refused or cancelled."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "The USBGuard service stopped. Nothing more was changed."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Nothing was changed: %1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the next restart. Tick your keyboard "
+"or mouse, or you could not use this computer. These would stop working:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@title:window"
+msgid "Write These Rules?"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgid "%1 rule will be written. "
+msgid_plural "%1 rules will be written. "
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid ""
+"The devices that are ticked are allowed now. The others get no rule and stay "
+"blocked."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgid "You will be asked for your password once. "
+msgid_plural "You will be asked for your password %1 times. "
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@action:button"
+msgid "Write Rules"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid ""
+"USBGuard is running and has no rules yet, so it blocks every USB device. "
+"Choose the devices to allow. A device you leave unticked gets no rule and "
+"stays blocked until you allow it."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid ""
+"Devices in a port you can plug into, and storage devices, are not ticked: "
+"tick only what you trust. A USB keyboard or mouse counts too, so tick the "
+"ones you use."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "Part of the computer's own USB controller: always allowed"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "External storage device: it can hold files"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "Storage device: it can hold files"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "External device: in a port you can plug into"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info accessible name of a device to allow: %1 name, %2 kind, %3 port"
+msgid "%1, %2, port %3"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt ""
+"@info accessible name of a device to allow: %1 name, %2 kind, %3 port, %4 "
+"what is called out"
+msgid "%1, %2, port %3, %4"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@title"
+msgid "Rules to Write"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info:accessible"
+msgid "Rules to write"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgid "%1 rule. "
+msgid_plural "%1 rules. "
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgid "Writing them asks for your password once."
+msgid_plural "Writing them asks for your password %1 times."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/IncompatiblePage.qml
+msgctxt "@title"
+msgid "Update USBGuard"
+msgstr ""
+
+#: crates/app/qml/IncompatiblePage.qml
+msgctxt "@info"
+msgid "This version of USBGuard is not supported"
+msgstr ""
+
+#: crates/app/qml/IncompatiblePage.qml
+msgctxt "@info %1 is what is missing, in English"
+msgid ""
+"This app needs USBGuard 1.1.2 or newer. The service answers, but %1. Update "
+"USBGuard with your distribution's package manager, then press Retry."
+msgstr ""
+
+#: crates/app/qml/IncompatiblePage.qml
+msgctxt "@info"
+msgid ""
+"This app needs USBGuard 1.1.2 or newer. Update USBGuard with your "
+"distribution's package manager, then press Retry."
+msgstr ""
+
+#: crates/app/qml/IncompatiblePage.qml
+msgctxt "@label"
+msgid "Show the installed version"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@title"
+msgid "Unfinished Change"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid ""
+"Nothing more was changed: the password prompt was refused or cancelled. The "
+"change is still unfinished."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The change is still unfinished: %1"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid "Working… a password prompt may be waiting."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@title:window"
+msgid "Finish the Change?"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@title:window"
+msgid "Restore the Old Rules?"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the next restart. These would stop "
+"working:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@action:button"
+msgid "Continue Anyway"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid "The record of an unfinished change cannot be read"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info %1 is the system's error message, naming the file"
+msgid ""
+"USBGuard's rules were not touched. Move or delete the file this message "
+"names, then press Retry. %1"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid "An earlier change to the rules was not finished"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid ""
+"The rules in USBGuard are still the ones from before the change. Choose what "
+"to do with the rest of it."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid ""
+"The rules in USBGuard are the ones the change was going to make. Some "
+"devices may still be blocked. Choose what to do with the rest of it."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid ""
+"Some of the change was written: the rules in USBGuard are a mix of before "
+"and after. Choose what to do with the rest of it."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@title"
+msgid "Put the Old Rules Back"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgid "Go back to the %1 rule USBGuard had before the change. "
+msgid_plural "Go back to the %1 rules USBGuard had before the change. "
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgid "This asks for your password once."
+msgid_plural "This asks for your password %1 times."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid "No keyboard or mouse would work after the next restart."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@action:button"
+msgid "Restore the Old Rules"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@title"
+msgid "Finish the Change"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgid ""
+"Make the rules the %1 rule the change was going to write, and allow its "
+"devices. "
+msgid_plural ""
+"Make the rules the %1 rules the change was going to write, and allow its "
+"devices. "
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@action:button"
+msgid "Finish the Change"
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -321,7 +673,114 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@info"
+msgid "Checking USBGuard…"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
 msgid "Review, allow and block USB devices"
+msgstr ""
+
+#: crates/app/qml/NotInstalledPage.qml
+msgctxt "@title"
+msgid "Install USBGuard"
+msgstr ""
+
+#: crates/app/qml/NotInstalledPage.qml
+msgctxt "@info"
+msgid "USBGuard is not installed"
+msgstr ""
+
+#: crates/app/qml/NotInstalledPage.qml
+msgctxt "@info"
+msgid ""
+"This app needs the USBGuard service and its D-Bus service (usbguard-dbus), "
+"version 1.1.2 or newer. Install them with your distribution's package "
+"manager, in a terminal on this computer. Installing starts nothing: when it "
+"is done, press Retry, and this page will help you set up the policy before "
+"USBGuard is started."
+msgstr ""
+
+#: crates/app/qml/NotInstalledPage.qml
+msgctxt "@label distribution"
+msgid "Fedora"
+msgstr ""
+
+#: crates/app/qml/NotInstalledPage.qml
+msgctxt "@label distribution"
+msgid "Debian and Ubuntu"
+msgstr ""
+
+#: crates/app/qml/NotInstalledPage.qml
+msgctxt "@label distribution"
+msgid "Arch Linux"
+msgstr ""
+
+#: crates/app/qml/NotInstalledPage.qml
+msgctxt "@label distribution"
+msgid "openSUSE"
+msgstr ""
+
+#: crates/app/qml/NotRunningPage.qml
+msgctxt "@title"
+msgid "Start USBGuard"
+msgstr ""
+
+#: crates/app/qml/NotRunningPage.qml
+msgctxt "@info"
+msgid "USBGuard is not running"
+msgstr ""
+
+#: crates/app/qml/NotRunningPage.qml
+msgctxt "@info"
+msgid ""
+"USBGuard blocks every USB device that no rule allows, the keyboard you are "
+"typing on included, so it must not be started before it has rules. This "
+"command makes the rules from the devices that are connected now, only if /"
+"etc/usbguard/rules.conf has none (rules already there are left alone), and "
+"then enables and starts USBGuard. Run it in a terminal; it asks for your "
+"password. It allows every device that is connected now, so unplug any you do "
+"not trust first. This app cannot make the rules itself, because listing "
+"devices needs USBGuard to be running."
+msgstr ""
+
+#: crates/app/qml/NotRunningPage.qml
+msgctxt "@label"
+msgid "Create the rules, then start USBGuard"
+msgstr ""
+
+#: crates/app/qml/NotRunningPage.qml
+msgctxt "@info"
+msgid ""
+"When it is done, press Retry. If USBGuard does not start, these commands "
+"show why:"
+msgstr ""
+
+#: crates/app/qml/ReadsDeniedPage.qml
+msgctxt "@title"
+msgid "Allow Reading USBGuard"
+msgstr ""
+
+#: crates/app/qml/ReadsDeniedPage.qml
+msgctxt "@info"
+msgid "The system does not let you see USBGuard's devices and rules"
+msgstr ""
+
+#: crates/app/qml/ReadsDeniedPage.qml
+msgctxt "@info"
+msgid ""
+"USBGuard is running, but the system's authorization service (polkit) refuses "
+"this session to read its devices and rules. Some distributions ask an "
+"administrator for that, which cannot work in the background; a session that "
+"is not at the computer itself (for example over SSH) is refused too. This "
+"rule gives the reading back to a user who is logged in at the computer, and "
+"nothing more: every change still asks for your password. Run it in a "
+"terminal, then press Retry."
+msgstr ""
+
+#: crates/app/qml/ReadsDeniedPage.qml
+msgctxt "@label"
+msgid "Allow reading for the user at the computer"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml

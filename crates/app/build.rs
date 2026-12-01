@@ -42,9 +42,18 @@ fn main() {
                     "qml/ConnectionBanner.qml",
                     "qml/DevicesPage.qml",
                     "qml/RulesPage.qml",
+                    "qml/CommandBox.qml",
+                    "qml/GuidePage.qml",
+                    "qml/NotInstalledPage.qml",
+                    "qml/NotRunningPage.qml",
+                    "qml/IncompatiblePage.qml",
+                    "qml/ReadsDeniedPage.qml",
+                    "qml/GeneratePolicyPage.qml",
+                    "qml/InterruptedChangePage.qml",
                 ]),
         )
         .file("src/connection.rs")
+        .file("src/setup.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")
         .cpp_file("src/localization.cpp")

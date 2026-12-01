@@ -63,14 +63,16 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// Whether USBGuard can be reached, and the devices it lists. `state` is one of `connecting`,
-        /// `connected`, `notRunning`, `notInstalled`, `incompatible` and `error`; `detail` is the system's
-        /// text for the last two; `busy` is true while a device action waits for its password prompt.
+        /// `connected`, `notRunning`, `notInstalled`, `incompatible`, `readsDenied` and `error`; `detail`
+        /// is the system's text for `incompatible` and `error`; `policyEmpty` is true while the daemon holds
+        /// no rules; `busy` is true while a device action waits for its password prompt.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
         #[qproperty(QString, state)]
         #[qproperty(QString, detail)]
         #[qproperty(i32, device_count)]
+        #[qproperty(bool, policy_empty)]
         #[qproperty(bool, busy)]
         type DaemonConnection = super::DaemonConnectionRust;
 
@@ -161,6 +163,7 @@ pub struct DaemonConnectionRust {
     state: QString,
     detail: QString,
     device_count: i32,
+    policy_empty: bool,
     busy: bool,
     rows: Vec<Row>,
     next_ticket: u64,
@@ -173,6 +176,7 @@ impl Default for DaemonConnectionRust {
             state: QString::from(State::Connecting.key()),
             detail: QString::default(),
             device_count: 0,
+            policy_empty: false,
             busy: false,
             rows: Vec::new(),
             next_ticket: 0,
@@ -365,6 +369,10 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                                 _ => Vec::new(),
                             };
                             gui.queue(move |object| object.apply(&state, &new)).ok();
+                        }
+                        Update::Policy { empty } => {
+                            gui.queue(move |mut object| object.as_mut().set_policy_empty(empty))
+                                .ok();
                         }
                         Update::Devices(devices) => {
                             let new = rows(&devices, &ids);
