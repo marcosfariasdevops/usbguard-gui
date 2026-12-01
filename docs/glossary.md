@@ -1,0 +1,45 @@
+# Glossary
+
+The words the interface uses, each for one thing, with the meaning USBGuard gives it. A string, an issue or a doc that names one of these things uses the word in the first column and not one under "Avoid". A new word for a new concept goes here before it goes into a string. On a button or a menu item the KDE HIG's title case applies (Allow Always); inside a sentence the term is written as below.
+
+## What the user does to a device
+
+USBGuard decides a device by its rule's target: allow, block or reject ([ADR 0004](adr/0004-usbguard-over-dbus.md)). The app offers two of the three.
+
+| Term | Means | Avoid |
+|---|---|---|
+| **Allow** | Let this device work now. The daemon authorizes the connected device and writes no rule, so the next time it is plugged in the policy decides again. | Allow once, Allow this time, Authorize, Unblock, Enable, Trust |
+| **Allow always** | Add a rule that allows this device and then allow it now. The rule matches the device by its ID, name, serial and interfaces in any port, unless "only in this port" is ticked; a device without a serial reads "any device of this model". | Trust, Whitelist, Remember, Always allow, Permanent allow |
+| **Block** | Keep this device from working, and keep it blocked next time: the daemon writes a block rule for it. The device stays connected but unusable until someone allows it. | Keep blocked, Deny, Disable, Deauthorize, Ban, Blacklist |
+| **Reject** | USBGuard's third target: block the device and remove it from the system, so it is gone until it is plugged in again. The app shows it when it describes a rule or a setting that uses it (as "Reject"), and does not offer it as a device action. Block never means reject. | Remove, Eject, Disconnect |
+
+## Protection states
+
+The state of the computer as a whole, derived from two daemon parameters: `InsertedDevicePolicy` (what happens to a device plugged in from now on) and `ImplicitPolicyTarget` (what happens to a device no rule matches). A state is not stored: the daemon returns to its configuration when it restarts.
+
+| Term | Means | Avoid |
+|---|---|---|
+| **Protected** | The daemon runs with the values the app found at start, normally `InsertedDevicePolicy=apply-policy` and `ImplicitPolicyTarget=block`: the policy decides, and a device it does not know is blocked. | Secure, Safe, Armed, On, Enabled |
+| **Locked** | `InsertedDevicePolicy=block`: every device plugged in from now on is blocked, whatever the policy says. Devices already connected keep working. It says nothing about the screen lock. | Lockdown, Strict, Unplugged; "Locked" for the screen (write "screen lock" or "screen is locked") |
+| **Paused** | `ImplicitPolicyTarget=allow`: a device no rule matches is allowed when plugged in. Explicit block rules still apply and devices already blocked stay blocked. It always ends on its own. | Disabled, Off, Unprotected, Snoozed, Open |
+| **Custom** | Any other combination of the two parameters, for example an administrator's baseline that allows unknown devices. Never shown as Protected. | Unknown, Other, Modified |
+| **Not connected** | The app cannot reach `org.usbguard1` on the system bus: the USBGuard service is not running or `usbguard-dbus` is not installed. The app does not know the state, so it shows none of the four above. | Offline, Disconnected, Stopped |
+
+## What the policy is made of
+
+| Term | Means | Avoid |
+|---|---|---|
+| **Device** | A USB device as the daemon lists it: an ID (vendor and product), a name, a serial number (often empty), a hash, its interfaces and the port it is in. Built-in keyboards and touchpads, and Bluetooth input, are not USB devices and never appear. A device is **allowed**, **blocked** or **rejected** at any moment. | Peripheral, Gadget, Stick, Hardware |
+| **Rule** | One line of the policy: a target (allow, block or reject) and the attributes a device must have to match it (ID, name, serial, hash, port, interfaces, conditions). A rule with no attribute matches every device. The first rule that matches a device decides it. | Entry, Filter, Exception |
+| **Policy** | The ordered list of rules the daemon holds now (the live policy), and so what it does with a device it has seen before. | Ruleset, Config, Whitelist, Profile |
+| **Default for unknown devices** | The target for a device no rule matches: the daemon's `ImplicitPolicyTarget`, block unless changed. In Paused it is allow. | Implicit target, Fallback, Default rule |
+| **Preset** | A named, complete set of rules the app keeps for one user, such as "Home dock" or "Travel". Only one is active at a time; **Apply** moves the live policy to it. The active preset shows **modified** when the live policy no longer equals it. A preset is not the policy: the daemon knows nothing of presets. | Profile, Template, Scheme, Mode |
+| **Port** | A physical USB socket on the computer, empty or not, with its USB 2 and USB 3 halves counted as one. A port in a rule is the kernel's name for it (`via-port`, such as `1-2`), which can change when the computer restarts; the app shows the socket and writes the name. | Connector, Slot, Socket, Jack, Interface (an interface is part of a device) |
+| **Hub** | A device with ports of its own, such as a dock. Devices in its ports are "behind" it. | Dock (only for the product), Splitter |
+
+## The app and its prompts
+
+| Term | Means | Avoid |
+|---|---|---|
+| **USBGuard** | The software that decides: the service `usbguard-daemon`, which runs without the window. The app is its interface. | Daemon, Backend, Firewall, Server |
+| **Password prompt** | The system's authentication dialog (polkit). Every change to the policy or to a state asks for it, and nothing is cached ([ADR 0004](adr/0004-usbguard-over-dbus.md)). | Sudo, Root, Admin login, Privileges |
