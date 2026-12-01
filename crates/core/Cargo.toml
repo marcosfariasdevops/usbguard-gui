@@ -11,6 +11,7 @@ futures-util.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 zbus.workspace = true
 zbus_xml.workspace = true
 
