@@ -6,8 +6,11 @@
 //! as the baseline lets no unknown device in. Leaving Locked or Paused goes back to the baseline,
 //! not to hard-coded values.
 
+mod hold;
 #[cfg(test)]
 mod tests;
+
+pub use hold::{Due, PAUSE_CHOICES, PAUSE_DEFAULT, due, hold_for, values_of};
 
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, Parameter};
 use crate::devices::lockout_names;
@@ -133,6 +136,9 @@ pub struct Request {
     pub confirmed: bool,
     /// Nobody can answer a password prompt (a timer, the screen lock): only the helper may be used.
     pub unattended: bool,
+    /// Only run the lock-out guard: change nothing, answer [`Outcome::NeedsConfirmation`] or
+    /// [`Outcome::Done`].
+    pub check_only: bool,
 }
 
 /// How a [`Request`] ended.
@@ -191,6 +197,9 @@ pub async fn perform<D: Daemon, T: Tightener>(
             let names = lockout_names(devices, &lockout);
             return Outcome::NeedsConfirmation { lockout, names };
         }
+    }
+    if request.check_only {
+        return Outcome::Done;
     }
     let mut current = now;
     for step in steps(now, baseline, request.wanted) {

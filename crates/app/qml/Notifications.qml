@@ -39,38 +39,82 @@ QtObject {
         }
     }
 
+    // What a notification says of a device: its name, maker, kind and port.
+    function describe(device) {
+        const name = notes.name(device.label);
+        return device.vendor.length > 0 ? i18nc("@info %1 is a device name, %2 its maker, %3 the kind of device, %4 a port", "“%1” by %2 (%3), in port %4", name, device.vendor, notes.kindLabel(device.kind), device.port) : i18nc("@info %1 is a device name, %2 the kind of device, %3 a port", "“%1” (%2), in port %3", name, notes.kindLabel(device.kind), device.port);
+    }
+
+    // The buttons of a notification: none while the screen is locked, as nobody chooses then and the
+    // buttons would act from the lock screen.
+    function buttons(keys) {
+        const all = {
+            allow: i18nc("@action:button", "Allow"),
+            always: i18nc("@action:button", "Allow Always…"),
+            block: i18nc("@action:button", "Block")
+        };
+        return notes.desktop.screenLocked ? [] : keys.map(key => ({
+                    key: key,
+                    label: all[key]
+                }));
+    }
+
     function blocked(handle, secondKeyboard) {
         const device = JSON.parse(notes.connection.describe(handle));
         if (device.label === undefined) {
             return;
         }
-        const name = notes.name(device.label);
-        let body = device.vendor.length > 0 ? i18nc("@info %1 is a device name, %2 its maker, %3 the kind of device, %4 a port", "“%1” by %2 (%3), in port %4", name, device.vendor, notes.kindLabel(device.kind), device.port) : i18nc("@info %1 is a device name, %2 the kind of device, %3 a port", "“%1” (%2), in port %3", name, notes.kindLabel(device.kind), device.port);
+        let body = notes.describe(device);
         if (secondKeyboard) {
             body += "\n\n" + i18nc("@info", "It says it is a keyboard, and a keyboard is already connected. A device that types can take control of this computer: allow it only if you plugged in a keyboard yourself.");
         }
-        // while the screen is locked nobody chooses: the buttons would act from the lock screen
-        const actions = notes.desktop.screenLocked ? [] : [
-            {
-                key: "allow",
-                label: i18nc("@action:button", "Allow")
-            },
-            {
-                key: "always",
-                label: i18nc("@action:button", "Allow Always…")
-            },
-            {
-                key: "block",
-                label: i18nc("@action:button", "Block")
-            }
-        ];
         notes.desktop.notify("device-" + handle, JSON.stringify({
             title: secondKeyboard ? i18nc("@title notification", "Second keyboard blocked") : i18nc("@title notification", "USB device blocked"),
             body: body,
             icon: device.kind === "keyboard" ? "input-keyboard" : "drive-removable-media-usb",
-            actions: actions,
+            actions: notes.buttons(["allow", "always", "block"]),
             urgent: secondKeyboard
         }));
+    }
+
+    // A device plugged in while Paused was allowed. One that types is the risk Paused opens, so it
+    // is told at once; the others are listed when Paused ends.
+    function letIn(handle) {
+        const device = JSON.parse(notes.connection.describe(handle));
+        if (device.label === undefined || !device.input) {
+            return;
+        }
+        notes.desktop.notify("device-" + handle, JSON.stringify({
+            title: i18nc("@title notification", "Input device allowed while Paused"),
+            body: notes.describe(device) + "\n\n" + i18nc("@info", "USBGuard is Paused, so a device that no rule matches was allowed. A device that types can take control of this computer: block it unless you plugged it in yourself."),
+            icon: device.kind === "keyboard" ? "input-keyboard" : "drive-removable-media-usb",
+            actions: notes.buttons(["always", "block"]),
+            urgent: true
+        }));
+    }
+
+    // Paused is over: say so, and list the devices it let in, each with Block and Allow Always.
+    // `late`: it was found at start, so nobody was there when it should have ended.
+    function pausedEnded(late, handles) {
+        const devices = JSON.parse(handles).map(handle => ({
+                    handle: handle,
+                    device: JSON.parse(notes.connection.describe(handle))
+                })).filter(d => d.device.label !== undefined && d.device.state === "allowed");
+        notes.desktop.notify("paused-ended", JSON.stringify({
+            title: i18nc("@title notification", "Paused has ended"),
+            body: (late ? i18nc("@info", "Paused was still on when the app started, past the time it should have ended, so it was ended now.") : i18nc("@info", "Devices that no rule matches are blocked again.")) + (devices.length > 0 ? "\n\n" + i18np("%1 device was allowed while it was on. It stays allowed until you block it.", "%1 devices were allowed while it was on. They stay allowed until you block them.", devices.length) : ""),
+            icon: "security-high",
+            urgent: late
+        }));
+        for (const d of devices) {
+            notes.desktop.notify("device-" + d.handle, JSON.stringify({
+                title: i18nc("@title notification", "Device allowed while Paused"),
+                body: notes.describe(d.device),
+                icon: d.device.kind === "keyboard" ? "input-keyboard" : "drive-removable-media-usb",
+                actions: notes.buttons(["block", "always"]),
+                urgent: d.device.input
+            }));
+        }
     }
 
     function failed(handle, result, detail) {
@@ -112,6 +156,14 @@ QtObject {
 
         function onDeviceBlocked(handle, secondKeyboard) {
             notes.blocked(handle, secondKeyboard);
+        }
+
+        function onDeviceLetIn(handle) {
+            notes.letIn(handle);
+        }
+
+        function onPausedEnded(late, handles) {
+            notes.pausedEnded(late, handles);
         }
 
         function onActionFinished(handle, result, detail, names, policyChanged) {

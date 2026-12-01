@@ -22,26 +22,26 @@ enum Fault {
     Hangs,
 }
 
-struct Bus {
+pub(crate) struct Bus {
     installed: bool,
     running: bool,
     fault: Fault,
     incompatible: Option<String>,
     other_inputs: usize,
     /// The helper of ADR 0007: `None` when it is not installed, else whether polkit allows the caller.
-    helper: Option<bool>,
+    pub(crate) helper: Option<bool>,
     subscribers: Vec<UnboundedSender<Event>>,
 }
 
 /// A system bus with one `org.usbguard1` that comes and goes.
 #[derive(Clone)]
-struct TestBus {
-    fake: FakeDaemon,
+pub(crate) struct TestBus {
+    pub(crate) fake: FakeDaemon,
     bus: Arc<Mutex<Bus>>,
 }
 
 impl TestBus {
-    fn new(installed: bool, running: bool) -> Self {
+    pub(crate) fn new(installed: bool, running: bool) -> Self {
         let fake = FakeDaemon::new();
         if !running {
             fake.stop();
@@ -60,7 +60,7 @@ impl TestBus {
         }
     }
 
-    fn bus(&self) -> std::sync::MutexGuard<'_, Bus> {
+    pub(crate) fn bus(&self) -> std::sync::MutexGuard<'_, Bus> {
         self.bus.lock().unwrap()
     }
 
@@ -87,9 +87,9 @@ impl TestBus {
 }
 
 /// The helper, in front of the fake daemon: it sets only protective values, as ADR 0007 says.
-struct FakeHelper {
-    fake: FakeDaemon,
-    allowed: bool,
+pub(crate) struct FakeHelper {
+    pub(crate) fake: FakeDaemon,
+    pub(crate) allowed: bool,
 }
 
 impl crate::protect::Tightener for FakeHelper {
@@ -892,6 +892,7 @@ mod protection {
                 wanted,
                 confirmed,
                 unattended,
+                check_only: false,
             };
             self.commands
                 .unbounded_send(Command::Protect(request))
@@ -1063,6 +1064,44 @@ mod protection {
         watch.bus.start();
         // the fake keeps its values across a restart; a real daemon would go back to its configuration
         assert_eq!(states(&watch.updates()), [Protection::Protected]);
+    }
+
+    #[test]
+    fn paused_ends_with_nobody_there_through_the_helper() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Paused, false, false)),
+            Outcome::Done
+        );
+        let ended = watch.protect(2, Wanted::Protected, false, true);
+        assert_eq!(outcome(&ended), Outcome::Done);
+        assert_eq!(states(&ended).last(), Some(&Protection::Protected));
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn a_stored_baseline_shows_a_paused_found_at_start_as_paused() {
+        let bus = bus(Some(true));
+        futures_executor::block_on(
+            bus.fake
+                .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)),
+        )
+        .unwrap();
+        let mut pool = LocalPool::new();
+        let (_commands, receiver) = unbounded::<Command>();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let (heard, owned) = (Rc::clone(&seen), bus.clone());
+        pool.spawner()
+            .spawn_local(async move {
+                run_from(&owned, receiver, Some(Values::DEFAULT), |u| {
+                    heard.borrow_mut().push(u);
+                })
+                .await;
+            })
+            .unwrap();
+        pool.run_until_stalled();
+        assert_eq!(states(&seen.borrow()), [Protection::Paused]);
     }
 
     #[test]

@@ -662,12 +662,46 @@ msgid "USBGuard"
 msgstr ""
 
 #: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid "Paused is ending now."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info %1 is a number of minutes"
+msgid "Paused ends on its own in %1 minute."
+msgid_plural "Paused ends on its own in %1 minutes."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/Main.qml
 msgctxt "@info the lines that follow are device names"
 msgid ""
 "Locked blocks every USB device as it is plugged in. The keyboards and mice "
 "connected now keep working, but these stop working when they are unplugged, "
 "go through a KVM switch, or reconnect after suspend, and no other keyboard "
 "or mouse is known to work:"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid ""
+"Paused ends when you quit: devices that no rule matches are blocked again. "
+"You will get no notifications about blocked devices until you start the app "
+"again."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid ""
+"USBGuard keeps protecting this computer, but you will get no notifications "
+"about blocked devices until you start the app again."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid ""
+"the USBGuard GUI helper that turns protection back on without a password is "
+"missing or not allowed"
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -701,15 +735,58 @@ msgid "Quit USBGuard?"
 msgstr ""
 
 #: crates/app/qml/Main.qml
-msgctxt "@info"
+msgctxt "@action:button"
+msgid "Quit"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@title:window"
+msgid "Paused could not be ended"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info %1 is the reason"
 msgid ""
-"USBGuard keeps protecting this computer, but you will get no notifications "
-"about blocked devices until you start the app again."
+"Paused could not be ended: %1. If you quit now, devices that no rule matches "
+"stay allowed until you start the app again, which then ends Paused."
 msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@action:button"
-msgid "Quit"
+msgid "Quit Anyway"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@title:window"
+msgid "Pause USBGuard"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid ""
+"While Paused, a USB device that no rule matches is allowed when it is "
+"plugged in. Block rules still apply. Paused ends on its own, and when you "
+"quit the app."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:button"
+msgid "Pause"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@option:radio"
+msgid "For 5 minutes"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@option:radio"
+msgid "For 15 minutes"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@option:radio"
+msgid "For 1 hour"
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -735,6 +812,11 @@ msgstr ""
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
 msgctxt "@action:inmenu protection state"
 msgid "Locked"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu protection state"
+msgid "Paused…"
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -866,6 +948,50 @@ msgstr ""
 #: crates/app/qml/Notifications.qml
 msgctxt "@title notification"
 msgid "USB device blocked"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Input device allowed while Paused"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@info"
+msgid ""
+"USBGuard is Paused, so a device that no rule matches was allowed. A device "
+"that types can take control of this computer: block it unless you plugged it "
+"in yourself."
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Paused has ended"
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgid ""
+"%1 device was allowed while it was on. It stays allowed until you block it."
+msgid_plural ""
+"%1 devices were allowed while it was on. They stay allowed until you block "
+"them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@info"
+msgid "Devices that no rule matches are blocked again."
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@info"
+msgid ""
+"Paused was still on when the app started, past the time it should have "
+"ended, so it was ended now."
+msgstr ""
+
+#: crates/app/qml/Notifications.qml
+msgctxt "@title notification"
+msgid "Device allowed while Paused"
 msgstr ""
 
 #: crates/app/qml/Notifications.qml
@@ -1191,6 +1317,11 @@ msgid "Paused"
 msgstr ""
 
 #: crates/app/qml/Tray.qml
+msgctxt "@label protection state, %1 is how long it has left"
+msgid "Paused (%1)"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
 msgctxt "@label protection state"
 msgid "Custom"
 msgstr ""
@@ -1253,6 +1384,26 @@ msgstr ""
 #: crates/app/qml/Tray.qml
 msgctxt "@action:inmenu"
 msgid "Open USBGuard"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@action:inmenu protection state"
+msgid "Paused"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@item:inmenu"
+msgid "For 5 minutes"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@item:inmenu"
+msgid "For 15 minutes"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@item:inmenu"
+msgid "For 1 hour"
 msgstr ""
 
 #: crates/app/qml/Tray.qml
