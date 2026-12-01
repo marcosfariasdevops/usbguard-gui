@@ -41,6 +41,7 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 
+pub(crate) use dbus::call_on;
 pub use dbus::{Availability, DBusDaemon, SystemBus};
 pub use fake::{Call, Failure, FakeDaemon, PluggedDevice};
 

@@ -14,6 +14,8 @@ finish-args:
   - --device=dri
   # usbguard-dbus, the daemon's D-Bus interface
   - --system-talk-name=org.usbguard1
+  # the helper of a host's native package, which the Flatpak cannot install itself (ADR 0007)
+  - --system-talk-name=dev.marcosfarias.UsbguardGui.Helper1
   # the tray (StatusNotifierItem); notifications, autostart and screen lock use portals (ADR 0005)
   - --talk-name=org.kde.StatusNotifierWatcher
 build-options:

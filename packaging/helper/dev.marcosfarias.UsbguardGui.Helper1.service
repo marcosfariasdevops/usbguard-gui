@@ -1,0 +1,6 @@
+# The system bus starts the helper (crates/helper) as root on its first call, through systemd where there is one.
+[D-BUS Service]
+Name=dev.marcosfarias.UsbguardGui.Helper1
+Exec=/usr/libexec/usbguard-gui-helper
+User=root
+SystemdService=usbguard-gui-helper.service

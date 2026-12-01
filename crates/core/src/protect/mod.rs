@@ -1,0 +1,266 @@
+//! Turning protection back on without a password prompt (ADR 0007).
+//!
+//! Every write to `usbguard-dbus` is `auth_admin` and polkit is told only the action, so a timer
+//! ending Paused, or Locked switched on behind the screen lock, would sit on a prompt nobody
+//! answers. The helper, `usbguard-gui-helper`, is a small service on the system bus that runs as
+//! root and sets one of the daemon's two parameters for the caller, but only to a value that
+//! [`protective`] accepts, and only for a caller its own polkit action ([`ACTION`], yes for the
+//! active session) allows. Loosening still goes to the daemon and its prompt.
+//!
+//! [`protect`] is the whole rule, over the [`Daemon`] and [`Authority`] seams so the tests run it
+//! against the fake daemon; [`Service`] puts it on D-Bus; [`installed`] and [`set`] are the app's
+//! side.
+
+#[cfg(test)]
+mod tests;
+
+use std::future::Future;
+
+use zbus::message::Header;
+use zbus::proxy::MethodFlags;
+use zbus::{Connection, fdo, interface};
+
+use crate::daemon::{
+    Daemon, DeviceTarget, Error, InsertedDevicePolicy, Parameter, ParameterName, Result, call_on,
+};
+
+/// The helper's well-known name on the system bus, activatable.
+pub const BUS_NAME: &str = "dev.marcosfarias.UsbguardGui.Helper1";
+/// Where its one object lives.
+pub const OBJECT_PATH: &str = "/dev/marcosfarias/UsbguardGui/Helper1";
+/// Its one interface.
+pub const INTERFACE: &str = "dev.marcosfarias.UsbguardGui.Helper1";
+/// The polkit action a caller needs: yes for the active session, no otherwise.
+pub const ACTION: &str = "dev.marcosfarias.UsbguardGui.protect";
+
+/// Whether setting `change` only makes protection stricter, while the daemon's
+/// `ImplicitPolicyTarget` is `implicit`.
+///
+/// - `ImplicitPolicyTarget` may go to `block` or `reject`, never `allow` (that is Paused).
+/// - `InsertedDevicePolicy` may go to `block` or `reject` (Locked) at any time, and to
+///   `apply-policy` (leaving Locked) only while a device no rule matches is not allowed, so the
+///   policy decides and unknown devices stay out. `keep` lets a new device keep what the kernel gave
+///   it, which is loosening.
+#[must_use]
+pub const fn protective(change: Parameter, implicit: DeviceTarget) -> bool {
+    match change {
+        Parameter::ImplicitPolicyTarget(target) => !matches!(target, DeviceTarget::Allow),
+        Parameter::InsertedDevicePolicy(
+            InsertedDevicePolicy::Block | InsertedDevicePolicy::Reject,
+        ) => true,
+        Parameter::InsertedDevicePolicy(InsertedDevicePolicy::ApplyPolicy) => {
+            !matches!(implicit, DeviceTarget::Allow)
+        }
+        Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Keep) => false,
+    }
+}
+
+/// Who may ask the helper: polkit, asked about [`ACTION`] for the caller's bus name.
+pub trait Authority {
+    /// Whether `sender` (a unique bus name, empty when the bus gave none) may use the helper.
+    /// Never prompts: an action that needs a password is a no here.
+    fn allows(&self, sender: &str) -> impl Future<Output = Result<bool>> + Send;
+}
+
+/// How the helper reaches the daemon: anew for every call, since the daemon may restart between two.
+pub trait Reach {
+    type Daemon: Daemon + Send + Sync;
+
+    fn daemon(&self) -> impl Future<Output = Result<Self::Daemon>> + Send;
+}
+
+/// Sets `change` for `sender` when it is protective and polkit allows the caller, and returns the
+/// value the parameter had.
+///
+/// # Errors
+/// [`Error::Refused`] for a value that is not protective, checked first so a refusal costs no
+/// authorization; [`Error::NotAuthorized`] when polkit says no; the daemon's own errors.
+pub async fn protect<R: Reach, A: Authority>(
+    reach: &R,
+    authority: &A,
+    sender: &str,
+    change: Parameter,
+) -> Result<Parameter> {
+    let needs_implicit = matches!(
+        change,
+        Parameter::InsertedDevicePolicy(InsertedDevicePolicy::ApplyPolicy)
+    );
+    let daemon = reach.daemon().await?;
+    let implicit = if needs_implicit {
+        match daemon
+            .get_parameter(ParameterName::ImplicitPolicyTarget)
+            .await?
+        {
+            Parameter::ImplicitPolicyTarget(target) => target,
+            Parameter::InsertedDevicePolicy(_) => {
+                return Err(Error::Incompatible(
+                    "ImplicitPolicyTarget read as another parameter".to_owned(),
+                ));
+            }
+        }
+    } else {
+        DeviceTarget::Block
+    };
+    if !protective(change, implicit) {
+        return Err(Error::Refused(format!(
+            "{}={} would loosen protection",
+            change.name().name(),
+            change.value()
+        )));
+    }
+    if !authority.allows(sender).await? {
+        return Err(Error::NotAuthorized);
+    }
+    daemon.set_parameter(change).await
+}
+
+/// The helper's interface on the bus: one method, `SetParameter(name, value) -> previous`, with
+/// the daemon's own names and values.
+pub struct Service<R, A> {
+    reach: R,
+    authority: A,
+    /// Called as each call starts and ends, so the helper knows when it is idle.
+    activity: Box<dyn Fn(bool) + Send + Sync>,
+}
+
+impl<R, A> Service<R, A> {
+    pub fn new(reach: R, authority: A, activity: impl Fn(bool) + Send + Sync + 'static) -> Self {
+        Self {
+            reach,
+            authority,
+            activity: Box::new(activity),
+        }
+    }
+}
+
+fn to_fdo(error: Error) -> fdo::Error {
+    match error {
+        Error::NotAuthorized => fdo::Error::AccessDenied("not authorized".to_owned()),
+        Error::NotRunning => fdo::Error::NoServer("the USBGuard daemon is not running".to_owned()),
+        Error::Refused(why) | Error::Incompatible(why) | Error::Other(why) => {
+            fdo::Error::Failed(why)
+        }
+    }
+}
+
+#[interface(name = "dev.marcosfarias.UsbguardGui.Helper1")]
+impl<R, A> Service<R, A>
+where
+    R: Reach + Send + Sync + 'static,
+    A: Authority + Send + Sync + 'static,
+{
+    /// Sets one of the daemon's parameters to a protective value and returns the value it had.
+    async fn set_parameter(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        name: String,
+        value: String,
+    ) -> fdo::Result<String> {
+        (self.activity)(true);
+        let sender = header.sender().map_or_default(ToString::to_string);
+        let result = match ParameterName::from_name(&name).and_then(|n| Parameter::parse(n, &value))
+        {
+            None => Err(Error::Refused(format!(
+                "unknown parameter or value {name}={value}"
+            ))),
+            Some(change) => protect(&self.reach, &self.authority, &sender, change).await,
+        };
+        (self.activity)(false);
+        result.map(|old| old.value().to_owned()).map_err(to_fdo)
+    }
+}
+
+/// polkit on the system bus, asked without letting it prompt.
+pub struct Polkit {
+    conn: Connection,
+}
+
+impl Polkit {
+    #[must_use]
+    pub const fn new(conn: Connection) -> Self {
+        Self { conn }
+    }
+}
+
+impl Authority for Polkit {
+    async fn allows(&self, sender: &str) -> Result<bool> {
+        if sender.is_empty() {
+            return Ok(false);
+        }
+        let subject = (
+            "system-bus-name",
+            std::collections::HashMap::from([("name", zbus::Variant::from(sender))]),
+        );
+        let details = std::collections::HashMap::<&str, &str>::new();
+        let (allowed, _challenge, _details): (
+            bool,
+            bool,
+            std::collections::HashMap<String, String>,
+        ) = call_on(
+            &self.conn,
+            "org.freedesktop.PolicyKit1",
+            "/org/freedesktop/PolicyKit1/Authority",
+            "org.freedesktop.PolicyKit1.Authority",
+            "CheckAuthorization",
+            MethodFlags::empty(),
+            // flags 0: no user interaction
+            &(subject, ACTION, details, 0_u32, ""),
+        )
+        .await?;
+        Ok(allowed)
+    }
+}
+
+/// Whether the helper is installed: its name has an owner or the system bus can activate it.
+///
+/// # Errors
+/// The bus's own errors.
+pub async fn installed(conn: &Connection) -> Result<bool> {
+    let (bus, path) = ("org.freedesktop.DBus", "/org/freedesktop/DBus");
+    let owned: bool = call_on(
+        conn,
+        bus,
+        path,
+        bus,
+        "NameHasOwner",
+        MethodFlags::empty(),
+        &(BUS_NAME,),
+    )
+    .await?;
+    if owned {
+        return Ok(true);
+    }
+    let names: Vec<String> = call_on(
+        conn,
+        bus,
+        path,
+        bus,
+        "ListActivatableNames",
+        MethodFlags::empty(),
+        &(),
+    )
+    .await?;
+    Ok(names.iter().any(|n| n == BUS_NAME))
+}
+
+/// Asks the helper on `conn` to set `change`, starting it if needed, and returns the value the
+/// parameter had. Never prompts.
+///
+/// # Errors
+/// [`Error::Refused`] for a value that would loosen protection; [`Error::NotAuthorized`] when
+/// polkit does not allow this session; [`Error::NotRunning`] when the helper is not installed or
+/// the daemon is not running.
+pub async fn set(conn: &Connection, change: Parameter) -> Result<Parameter> {
+    let old: String = call_on(
+        conn,
+        BUS_NAME,
+        OBJECT_PATH,
+        INTERFACE,
+        "SetParameter",
+        MethodFlags::empty(),
+        &(change.name().name(), change.value()),
+    )
+    .await?;
+    Parameter::parse(change.name(), &old)
+        .ok_or_else(|| Error::Incompatible(format!("the helper returned {old:?}")))
+}
