@@ -13,3 +13,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0007](0007-protect-helper.md) | Turn protection back on through a helper, loosen through the daemon | Accepted |
 | [0008](0008-desktop-integration.md) | Tray, notifications and screen lock in Rust over zbus, with the text from QML | Accepted |
 | [0009](0009-settings-and-state.md) | Settings and state in versioned TOML files, one app per session | Accepted |
+| [0010](0010-ports-from-sysfs.md) | Find the USB ports in sysfs, name them by place, rescan on the daemon's events | Accepted |
