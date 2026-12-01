@@ -29,8 +29,6 @@ fn main() {
     let qt_include = qt_include_dir();
     println!("cargo::rerun-if-env-changed=KF6_INCLUDE_DIR");
     println!("cargo::rerun-if-env-changed=QT_INCLUDE_DIR");
-    println!("cargo::rustc-link-lib=KF6I18n");
-    println!("cargo::rustc-link-lib=KF6I18nQml");
 
     // why: cc_builder is unsafe because the closure gets cxx-qt's whole cc::Build; this one only adds an include path
     unsafe {
@@ -49,4 +47,8 @@ fn main() {
             })
             .build();
     }
+    // why: after build(), which emits the static library that calls ki18n: GNU ld with --as-needed drops a shared library
+    // named before the objects that need it
+    println!("cargo::rustc-link-lib=KF6I18n");
+    println!("cargo::rustc-link-lib=KF6I18nQml");
 }
