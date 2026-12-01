@@ -1,5 +1,5 @@
 //! The presets as a `QAbstractListModel` for the Presets page, from `usbguard_gui_core::presets`
-//! (ADR 0010). The list holds the presets by name and then the files that are not used (damaged), so
+//! (ADR 0012). The list holds the presets by name and then the files that are not used (damaged), so
 //! none is hidden. Each change is saved at once and answered by [`finished`](ffi::PresetLibrary)
 //! signal; this file only converts and forwards. Generating from the connected devices reads the
 //! daemon on a thread of its own, the way the first-run assistant does, and never writes to it.

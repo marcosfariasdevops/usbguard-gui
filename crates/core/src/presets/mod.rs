@@ -1,8 +1,8 @@
-//! Presets: named, complete rule sets the app keeps for one user (ADR 0010).
+//! Presets: named, complete rule sets the app keeps for one user (ADR 0012).
 //!
 //! A preset is one TOML file, `<id>.toml`, in the `presets` directory of the app's data directory
 //! (`$XDG_DATA_HOME/usbguard-gui`, else `~/.local/share/usbguard-gui`; ADR 0009 names the
-//! directory, ADR 0010 the layout). It carries a `version` like every file the app keeps, the
+//! directory, ADR 0012 the layout). It carries a `version` like every file the app keeps, the
 //! preset's `name` and its `rules` as the text of a rule file. The text goes through
 //! [`crate::rule::Document`], so a comment or a line the model does not understand (a clause a newer
 //! `USBGuard` added) is kept as written, and the rules come out in canonical form.
