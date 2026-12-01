@@ -7,6 +7,7 @@ mod desktop;
 mod identity;
 mod localization;
 mod logging;
+mod presets;
 mod rules;
 mod settings;
 mod setup;
