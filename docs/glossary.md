@@ -35,6 +35,7 @@ The state of the computer as a whole, derived from two daemon parameters: `Inser
 | **Default for unknown devices** | The target for a device no rule matches: the daemon's `ImplicitPolicyTarget`, block unless changed. In Paused it is allow. | Implicit target, Fallback, Default rule |
 | **Preset** | A named, complete set of rules the app keeps for one user, such as "Home dock" or "Travel". Only one is active at a time; **Apply** moves the live policy to it. The active preset shows **modified** when the live policy no longer equals it. A preset is not the policy: the daemon knows nothing of presets. | Profile, Template, Scheme, Mode |
 | **Port** | A physical USB socket on the computer, empty or not, with its USB 2 and USB 3 halves counted as one. A port in a rule is the kernel's name for it (`via-port`, such as `1-2`), which can change when the computer restarts; the app shows the socket and writes the name. | Connector, Slot, Socket, Jack, Interface (an interface is part of a device) |
+| **External device** | A device in a port the user can plug into: its connect type is anything but `hardwired`, which the kernel reads from the firmware (a type the app cannot tell counts as external). The first-run policy leaves external devices and storage devices unticked; a root hub is never a choice. | Removable, Outside device |
 | **Hub** | A device with ports of its own, such as a dock. Devices in its ports are "behind" it. | Dock (only for the product), Splitter |
 
 ## The app and its prompts
