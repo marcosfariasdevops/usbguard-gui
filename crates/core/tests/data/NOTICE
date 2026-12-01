@@ -1,0 +1,6 @@
+These files are copied unchanged from USBGuard 1.1.4 (src/Tests/Rules/, the submodule
+third_party/usbguard in this repository): https://github.com/USBGuard/usbguard
+Copyright (C) Red Hat, Inc. and the USBGuard contributors, licensed GPL-2.0-or-later.
+
+They are copied because CI checks the repository out without submodules. They are test data only
+and are not part of any build.
