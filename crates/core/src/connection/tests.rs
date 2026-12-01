@@ -892,6 +892,7 @@ mod protection {
                 wanted,
                 confirmed,
                 unattended,
+                check_only: false,
             };
             self.commands
                 .unbounded_send(Command::Protect(request))
@@ -1063,6 +1064,44 @@ mod protection {
         watch.bus.start();
         // the fake keeps its values across a restart; a real daemon would go back to its configuration
         assert_eq!(states(&watch.updates()), [Protection::Protected]);
+    }
+
+    #[test]
+    fn paused_ends_with_nobody_there_through_the_helper() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Paused, false, false)),
+            Outcome::Done
+        );
+        let ended = watch.protect(2, Wanted::Protected, false, true);
+        assert_eq!(outcome(&ended), Outcome::Done);
+        assert_eq!(states(&ended).last(), Some(&Protection::Protected));
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn a_stored_baseline_shows_a_paused_found_at_start_as_paused() {
+        let bus = bus(Some(true));
+        futures_executor::block_on(
+            bus.fake
+                .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)),
+        )
+        .unwrap();
+        let mut pool = LocalPool::new();
+        let (_commands, receiver) = unbounded::<Command>();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let (heard, owned) = (Rc::clone(&seen), bus.clone());
+        pool.spawner()
+            .spawn_local(async move {
+                run_from(&owned, receiver, Some(Values::DEFAULT), |u| {
+                    heard.borrow_mut().push(u);
+                })
+                .await;
+            })
+            .unwrap();
+        pool.run_until_stalled();
+        assert_eq!(states(&seen.borrow()), [Protection::Paused]);
     }
 
     #[test]

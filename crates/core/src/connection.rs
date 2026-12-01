@@ -342,13 +342,33 @@ pub async fn run<C: Connector>(
 /// [`run`] with everything it knows: the device list while connected and the end of each request.
 pub async fn run_with<C: Connector>(
     connector: &C,
+    commands: UnboundedReceiver<Command>,
+    report: impl FnMut(Update),
+) {
+    run_from(connector, commands, None, report).await;
+}
+
+/// [`run_with`], judging the state against `baseline` instead of the values found on connecting
+/// until the daemon restarts: the values a stored hold goes back to, when the app starts while
+/// Paused or Locked.
+pub async fn run_from<C: Connector>(
+    connector: &C,
     mut commands: UnboundedReceiver<Command>,
+    mut baseline: Option<Values>,
     mut report: impl FnMut(Update),
 ) {
     loop {
         match connector.owner_events().await {
             Ok(mut owner) => {
-                if watch(connector, &mut owner, &mut commands, &mut report).await {
+                if watch(
+                    connector,
+                    &mut owner,
+                    &mut commands,
+                    &mut baseline,
+                    &mut report,
+                )
+                .await
+                {
                     return;
                 }
                 report(Update::State(State::Error(
@@ -398,12 +418,11 @@ async fn watch<C: Connector>(
     connector: &C,
     owner: &mut Events,
     commands: &mut UnboundedReceiver<Command>,
+    baseline: &mut Option<Values>,
     report: &mut impl FnMut(Update),
 ) -> bool {
     let mut pending = Some(Trigger::Retry);
     let mut session: Option<Session<C::Daemon, C::Helper>> = None;
-    // the values found when the daemon was first reached since it (re)started
-    let mut baseline: Option<Values> = None;
     loop {
         let trigger = match pending.take() {
             Some(trigger) => trigger,
@@ -432,8 +451,9 @@ async fn watch<C: Connector>(
         if let Some(acting) = session.take().and_then(|s| s.acting) {
             not_connected(report, acting.job);
         }
+        // a daemon that starts again is back to its configuration: the values found then are the baseline
         if matches!(trigger, Trigger::Started | Trigger::Stopped) {
-            baseline = None;
+            *baseline = None;
         }
         match trigger {
             Trigger::Stopped => report(Update::State(State::NotRunning)),
