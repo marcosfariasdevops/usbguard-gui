@@ -1,0 +1,52 @@
+//! Making a string a device reported about itself safe to show.
+//!
+//! A device chooses its own name, vendor and serial, so they are untrusted input. The UI shows them
+//! as plain text (never rich text or markup); this makes the text itself harmless too: no control
+//! characters (so no line breaks or escape sequences), no bidirectional or other invisible format
+//! characters (which can reorder or hide text), whitespace folded to single spaces, and a length cap.
+
+/// The longest a device string is shown, in characters.
+pub const LIMIT: usize = 64;
+
+/// Characters that draw nothing or change how the text around them is drawn.
+const fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{61c}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{e0000}'..='\u{e007f}'
+        )
+}
+
+/// `text` without control and invisible characters, whitespace folded, trimmed, and cut to `limit`
+/// characters with a trailing "…" when it was longer.
+#[must_use]
+pub fn sanitize(text: &str, limit: usize) -> String {
+    let mut clean = String::new();
+    let mut gap = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            gap = !clean.is_empty();
+        } else if !is_invisible(c) {
+            if gap {
+                clean.push(' ');
+                gap = false;
+            }
+            clean.push(c);
+        }
+    }
+    if clean.chars().count() <= limit {
+        return clean;
+    }
+    let mut cut: String = clean.chars().take(limit.saturating_sub(1)).collect();
+    cut.truncate(cut.trim_end().len());
+    cut.push('…');
+    cut
+}
