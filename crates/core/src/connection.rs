@@ -21,6 +21,7 @@
 //!
 //! [`FakeDaemon`]: crate::daemon::FakeDaemon
 
+use std::collections::HashSet;
 use std::future::{Future, pending};
 use std::pin::{Pin, pin};
 use std::rc::Rc;
@@ -30,8 +31,13 @@ use futures_util::StreamExt;
 use futures_util::future::{self, Either};
 use futures_util::stream;
 
-use crate::daemon::{Availability, Daemon, Device, Error, Event, Events, RuleLine};
-use crate::devices::{Outcome, Request, apply_event, perform};
+use crate::daemon::{
+    Availability, Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, Parameter,
+    ParameterName, Presence, RuleLine,
+};
+use crate::devices::{Outcome, Request, apply_event, perform, second_keyboard};
+use crate::protect::Tightener;
+use crate::protection::{self, Values};
 use crate::rule::{Rule, Target};
 use crate::rules_view::{Removal, RemoveOutcome, perform_removal};
 
@@ -119,6 +125,25 @@ pub enum Update {
         removal: Removal,
         outcome: RemoveOutcome,
     },
+    /// The daemon's parameters now, the baseline they are judged against (the values found when the
+    /// daemon was first reached since it started) and whether the helper of ADR 0007 is installed.
+    /// Sent with each `State::Connected` and whenever a parameter changes.
+    Protection {
+        now: Values,
+        baseline: Values,
+        helper: bool,
+    },
+    /// A [`Command::Protect`] ended.
+    Protected {
+        request: protection::Request,
+        outcome: protection::Outcome,
+    },
+    /// A device was plugged in and the daemon blocked or rejected it. `second_keyboard`: it is a
+    /// keyboard and another keyboard is connected.
+    Blocked {
+        device: Device,
+        second_keyboard: bool,
+    },
 }
 
 /// What the UI can ask of [`run`].
@@ -132,11 +157,14 @@ pub enum Command {
     Refresh,
     /// Delete a rule. Answered by one [`Update::Removed`], always.
     Remove(Removal),
+    /// Change the protection state. Answered by one [`Update::Protected`], always.
+    Protect(protection::Request),
 }
 
 /// The bus, as [`run`] needs it. [`SystemBus`](crate::daemon::SystemBus) is the real one.
 pub trait Connector {
     type Daemon: Daemon + 'static;
+    type Helper: Tightener + 'static;
 
     /// Whether the daemon runs, is installed but stopped, or is missing. Must never start it.
     fn availability(&self) -> impl Future<Output = Result<Availability, Error>> + Send;
@@ -152,6 +180,9 @@ pub trait Connector {
     /// Bluetooth input) the lock-out guard may count on; see [`crate::inputs`]. Read from the
     /// system each time it is asked, never from the GUI thread.
     fn other_inputs(&self) -> usize;
+
+    /// The helper of ADR 0007, when it is installed. Never starts it.
+    fn helper(&self) -> impl Future<Output = Option<Self::Helper>> + Send;
 }
 
 enum Trigger {
@@ -165,11 +196,13 @@ enum Trigger {
 enum Job {
     Device(Request),
     Remove(Removal),
+    Protect(protection::Request),
 }
 
 enum Done {
     Device(Outcome),
     Remove(RemoveOutcome),
+    Protect(protection::Outcome),
 }
 
 /// A running request.
@@ -181,11 +214,16 @@ struct Acting {
 type Listing = Pin<Box<dyn Future<Output = Result<Vec<RuleLine>, Error>>>>;
 
 /// What the loop holds while connected.
-struct Session<D: Daemon> {
+struct Session<D: Daemon, H: Tightener> {
     daemon: Rc<D>,
+    helper: Option<Rc<H>>,
     events: Events,
     devices: Vec<Device>,
     policy_empty: bool,
+    values: Values,
+    baseline: Values,
+    /// Devices plugged in whose policy the daemon has not applied yet.
+    fresh: HashSet<DeviceHandle>,
     acting: Option<Acting>,
     /// A listing of the rules in flight, and whether another is wanted when it ends.
     listing: Option<Listing>,
@@ -198,10 +236,12 @@ enum Step {
     Listed(Result<Vec<RuleLine>, Error>),
 }
 
-impl<D: Daemon + 'static> Session<D> {
+impl<D: Daemon + 'static, H: Tightener + 'static> Session<D, H> {
     fn start(&mut self, job: Job, other_inputs: usize) {
         let daemon = Rc::clone(&self.daemon);
+        let helper = self.helper.clone();
         let devices = self.devices.clone();
+        let (now, baseline) = (self.values, self.baseline);
         let asked = job.clone();
         self.acting = Some(Acting {
             job,
@@ -212,6 +252,18 @@ impl<D: Daemon + 'static> Session<D> {
                     }
                     Job::Remove(removal) => Done::Remove(
                         perform_removal(&*daemon, &devices, &removal, other_inputs).await,
+                    ),
+                    Job::Protect(request) => Done::Protect(
+                        protection::perform(
+                            &*daemon,
+                            helper.as_deref(),
+                            &devices,
+                            now,
+                            baseline,
+                            &request,
+                            other_inputs,
+                        )
+                        .await,
                     ),
                 }
             }),
@@ -312,6 +364,9 @@ pub async fn run_with<C: Connector>(
                 Some(Command::Retry) => break,
                 Some(Command::Act(request)) => not_connected(&mut report, Job::Device(request)),
                 Some(Command::Remove(removal)) => not_connected(&mut report, Job::Remove(removal)),
+                Some(Command::Protect(request)) => {
+                    not_connected(&mut report, Job::Protect(request));
+                }
                 Some(Command::Refresh) => {}
             }
         }
@@ -331,6 +386,10 @@ fn not_connected(report: &mut impl FnMut(Update), job: Job) {
             removal,
             outcome: RemoveOutcome::Failed(Error::NotRunning),
         },
+        Job::Protect(request) => Update::Protected {
+            request,
+            outcome: protection::Outcome::Failed(Error::NotRunning),
+        },
     });
 }
 
@@ -342,7 +401,9 @@ async fn watch<C: Connector>(
     report: &mut impl FnMut(Update),
 ) -> bool {
     let mut pending = Some(Trigger::Retry);
-    let mut session: Option<Session<C::Daemon>> = None;
+    let mut session: Option<Session<C::Daemon, C::Helper>> = None;
+    // the values found when the daemon was first reached since it (re)started
+    let mut baseline: Option<Values> = None;
     loop {
         let trigger = match pending.take() {
             Some(trigger) => trigger,
@@ -371,6 +432,9 @@ async fn watch<C: Connector>(
         if let Some(acting) = session.take().and_then(|s| s.acting) {
             not_connected(report, acting.job);
         }
+        if matches!(trigger, Trigger::Started | Trigger::Stopped) {
+            baseline = None;
+        }
         match trigger {
             Trigger::Stopped => report(Update::State(State::NotRunning)),
             Trigger::Started | Trigger::Retry => {
@@ -379,11 +443,13 @@ async fn watch<C: Connector>(
                 loop {
                     match future::select(
                         attempt.as_mut(),
-                        pin!(next::<C::Daemon>(owner, commands, None)),
+                        pin!(next::<C::Daemon, C::Helper>(owner, commands, None)),
                     )
                     .await
                     {
-                        Either::Left((Ok(connected), _)) => {
+                        Either::Left((Ok(mut connected), _)) => {
+                            connected.baseline = *baseline.get_or_insert(connected.values);
+                            report(protection_update(&connected));
                             report(Update::Policy {
                                 empty: connected.policy_empty,
                             });
@@ -413,8 +479,16 @@ async fn watch<C: Connector>(
     }
 }
 
-fn act<D: Daemon + 'static>(
-    session: Option<&mut Session<D>>,
+fn protection_update<D: Daemon, H: Tightener>(session: &Session<D, H>) -> Update {
+    Update::Protection {
+        now: session.values,
+        baseline: session.baseline,
+        helper: session.helper.is_some(),
+    }
+}
+
+fn act<D: Daemon + 'static, H: Tightener + 'static>(
+    session: Option<&mut Session<D, H>>,
     job: Job,
     other_inputs: usize,
     report: &mut impl FnMut(Update),
@@ -430,20 +504,40 @@ fn act<D: Daemon + 'static>(
                 removal,
                 outcome: RemoveOutcome::Busy,
             },
+            Job::Protect(request) => Update::Protected {
+                request,
+                outcome: protection::Outcome::Busy,
+            },
         }),
         Some(session) => session.start(job, other_inputs),
     }
 }
 
-fn advance<D: Daemon + 'static>(
-    session: &mut Session<D>,
+fn advance<D: Daemon + 'static, H: Tightener + 'static>(
+    session: &mut Session<D, H>,
     step: Step,
     report: &mut impl FnMut(Update),
 ) {
     match step {
         Step::Event(event) => {
+            let blocked = newly_blocked(&mut session.fresh, &event);
             if apply_event(&mut session.devices, &event) {
                 report(Update::Devices(session.devices.clone()));
+            }
+            if let Some(handle) = blocked
+                && let Some(device) = session.devices.iter().find(|d| d.handle == handle)
+            {
+                report(Update::Blocked {
+                    device: device.clone(),
+                    second_keyboard: second_keyboard(&session.devices, handle),
+                });
+            }
+            if let Event::ParameterChanged { name, new, .. } = &event
+                && let Some(value) =
+                    ParameterName::from_name(name).and_then(|name| Parameter::parse(name, new))
+            {
+                session.values = session.values.with(value);
+                report(protection_update(session));
             }
         }
         Step::Done(done) => {
@@ -454,6 +548,9 @@ fn advance<D: Daemon + 'static>(
                     }
                     (Job::Remove(removal), Done::Remove(outcome)) => {
                         report(Update::Removed { removal, outcome });
+                    }
+                    (Job::Protect(request), Done::Protect(outcome)) => {
+                        report(Update::Protected { request, outcome });
                     }
                     // a job makes its own kind of result
                     _ => {}
@@ -472,11 +569,38 @@ fn advance<D: Daemon + 'static>(
     }
 }
 
+/// Follows a device from its insertion to the first policy the daemon applies to it, which is the
+/// one the insertion decided: `Some` when that blocked or rejected it.
+fn newly_blocked(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<DeviceHandle> {
+    match event {
+        Event::DevicePresenceChanged {
+            device,
+            presence: Presence::Insert,
+            ..
+        } => {
+            fresh.insert(*device);
+            None
+        }
+        Event::DevicePresenceChanged {
+            device,
+            presence: Presence::Remove,
+            ..
+        } => {
+            fresh.remove(device);
+            None
+        }
+        Event::DevicePolicyApplied { device, target, .. } => {
+            (fresh.remove(device) && *target != DeviceTarget::Allow).then_some(*device)
+        }
+        _ => None,
+    }
+}
+
 /// The next thing to react to; `Err(true)` when the commands ended, `Err(false)` when the bus did.
-async fn next<D: Daemon + 'static>(
+async fn next<D: Daemon + 'static, H: Tightener + 'static>(
     owner: &mut Events,
     commands: &mut UnboundedReceiver<Command>,
-    mut session: Option<&mut Session<D>>,
+    mut session: Option<&mut Session<D, H>>,
 ) -> Result<Wake, bool> {
     let bus = async {
         loop {
@@ -498,6 +622,9 @@ async fn next<D: Daemon + 'static>(
                 Either::Right((Some(Command::Remove(removal)), _)) => {
                     return Ok(Wake::Act(Job::Remove(removal)));
                 }
+                Either::Right((Some(Command::Protect(request)), _)) => {
+                    return Ok(Wake::Act(Job::Protect(request)));
+                }
                 Either::Right((Some(Command::Refresh), _)) => return Ok(Wake::Refresh),
                 Either::Right((None, _)) => return Err(true),
             }
@@ -516,7 +643,7 @@ async fn next<D: Daemon + 'static>(
 }
 
 /// One go at connecting: ask the bus, connect, follow the signals, list the devices.
-async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon>, State> {
+async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon, C::Helper>, State> {
     match connector.availability().await {
         Ok(Availability::Running) => {}
         Ok(Availability::Stopped) => return Err(State::NotRunning),
@@ -535,17 +662,40 @@ async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon>, Stat
         .await
         .map_err(State::from_read_error)?
         .is_empty();
+    let values = read_values(&daemon).await.map_err(State::from_read_error)?;
+    let helper = connector.helper().await.map(Rc::new);
     let mut session = Session {
         daemon: Rc::new(daemon),
+        helper,
         events,
         devices,
         policy_empty,
+        values,
+        baseline: values,
+        fresh: HashSet::new(),
         acting: None,
         listing: None,
         relist: false,
     };
     session.list();
     Ok(session)
+}
+
+async fn read_values<D: Daemon>(daemon: &D) -> Result<Values, Error> {
+    let wrong = |what: &str| Error::Incompatible(format!("{what} read as another parameter"));
+    let Parameter::InsertedDevicePolicy(inserted) = daemon
+        .get_parameter(ParameterName::InsertedDevicePolicy)
+        .await?
+    else {
+        return Err(wrong("InsertedDevicePolicy"));
+    };
+    let Parameter::ImplicitPolicyTarget(implicit) = daemon
+        .get_parameter(ParameterName::ImplicitPolicyTarget)
+        .await?
+    else {
+        return Err(wrong("ImplicitPolicyTarget"));
+    };
+    Ok(Values { inserted, implicit })
 }
 
 #[cfg(test)]

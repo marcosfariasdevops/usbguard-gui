@@ -28,6 +28,8 @@ struct Bus {
     fault: Fault,
     incompatible: Option<String>,
     other_inputs: usize,
+    /// The helper of ADR 0007: `None` when it is not installed, else whether polkit allows the caller.
+    helper: Option<bool>,
     subscribers: Vec<UnboundedSender<Event>>,
 }
 
@@ -52,6 +54,7 @@ impl TestBus {
                 fault: Fault::None,
                 incompatible: None,
                 other_inputs: 0,
+                helper: None,
                 subscribers: Vec::new(),
             })),
         }
@@ -83,8 +86,41 @@ impl TestBus {
     }
 }
 
+/// The helper, in front of the fake daemon: it sets only protective values, as ADR 0007 says.
+struct FakeHelper {
+    fake: FakeDaemon,
+    allowed: bool,
+}
+
+impl crate::protect::Tightener for FakeHelper {
+    async fn set(&self, change: Parameter) -> Result<Parameter, Error> {
+        if !self.allowed {
+            return Err(Error::NotAuthorized);
+        }
+        let Parameter::ImplicitPolicyTarget(implicit) = self
+            .fake
+            .get_parameter(ParameterName::ImplicitPolicyTarget)
+            .await?
+        else {
+            unreachable!("asked for ImplicitPolicyTarget");
+        };
+        if !crate::protect::protective(change, implicit) {
+            return Err(Error::Refused("would loosen protection".to_owned()));
+        }
+        self.fake.set_parameter(change).await
+    }
+}
+
 impl Connector for TestBus {
     type Daemon = FakeDaemon;
+    type Helper = FakeHelper;
+
+    fn helper(&self) -> impl Future<Output = Option<FakeHelper>> {
+        ready(self.bus().helper.map(|allowed| FakeHelper {
+            fake: self.fake.clone(),
+            allowed,
+        }))
+    }
 
     async fn availability(&self) -> Result<Availability, Error> {
         if self.bus().fault == Fault::Hangs {
@@ -804,5 +840,278 @@ mod rules {
         watch.bus.start();
         let updates = watch.updates();
         assert_eq!(texts(&listings(&updates)[0]).len(), 2);
+    }
+}
+
+mod protection {
+    use super::*;
+    use crate::daemon::{DeviceTarget, InsertedDevicePolicy};
+    use crate::protection::{Outcome, Protection, Request, Values, Wanted};
+
+    struct Watch {
+        pool: LocalPool,
+        bus: TestBus,
+        commands: UnboundedSender<Command>,
+        updates: Rc<RefCell<Vec<Update>>>,
+    }
+
+    impl Watch {
+        fn new(bus: &TestBus) -> Self {
+            let mut pool = LocalPool::new();
+            let (commands, receiver) = unbounded();
+            let updates = Rc::new(RefCell::new(Vec::new()));
+            let (seen, owned) = (Rc::clone(&updates), bus.clone());
+            pool.spawner()
+                .spawn_local(async move {
+                    run_with(&owned, receiver, |u| seen.borrow_mut().push(u)).await;
+                })
+                .unwrap();
+            pool.run_until_stalled();
+            Self {
+                pool,
+                bus: bus.clone(),
+                commands,
+                updates,
+            }
+        }
+
+        fn updates(&mut self) -> Vec<Update> {
+            self.pool.run_until_stalled();
+            std::mem::take(&mut *self.updates.borrow_mut())
+        }
+
+        fn protect(
+            &mut self,
+            ticket: u64,
+            wanted: Wanted,
+            confirmed: bool,
+            unattended: bool,
+        ) -> Vec<Update> {
+            let request = Request {
+                ticket,
+                wanted,
+                confirmed,
+                unattended,
+            };
+            self.commands
+                .unbounded_send(Command::Protect(request))
+                .unwrap();
+            self.updates()
+        }
+
+        fn set(&self, change: Parameter) {
+            futures_executor::block_on(self.bus.fake.set_parameter(change)).unwrap();
+        }
+    }
+
+    fn bus(helper: Option<bool>) -> TestBus {
+        let bus = TestBus::new(true, true);
+        bus.bus().helper = helper;
+        bus
+    }
+
+    /// The states the updates show, in order.
+    fn states(updates: &[Update]) -> Vec<Protection> {
+        updates
+            .iter()
+            .filter_map(|u| match u {
+                Update::Protection { now, baseline, .. } => Some(Protection::of(*now, *baseline)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn outcome(updates: &[Update]) -> Outcome {
+        updates
+            .iter()
+            .find_map(|u| match u {
+                Update::Protected { outcome, .. } => Some(outcome.clone()),
+                _ => None,
+            })
+            .expect("the request ended")
+    }
+
+    fn values(bus: &TestBus) -> Values {
+        futures_executor::block_on(super::super::read_values(&bus.fake)).unwrap()
+    }
+
+    #[test]
+    fn connecting_reports_the_state_and_whether_the_helper_is_installed() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        let updates = watch.updates();
+        assert_eq!(states(&updates), [Protection::Protected]);
+        assert!(
+            updates
+                .iter()
+                .any(|u| matches!(u, Update::Protection { helper: true, .. }))
+        );
+        let mut without = Watch::new(&bus(None));
+        assert!(
+            without
+                .updates()
+                .iter()
+                .any(|u| matches!(u, Update::Protection { helper: false, .. }))
+        );
+    }
+
+    #[test]
+    fn a_change_made_elsewhere_is_followed() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        watch.set(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block));
+        assert_eq!(states(&watch.updates()), [Protection::Locked]);
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        assert_eq!(states(&watch.updates()), [Protection::Custom]);
+        watch.set(Parameter::InsertedDevicePolicy(
+            InsertedDevicePolicy::ApplyPolicy,
+        ));
+        assert_eq!(states(&watch.updates()), [Protection::Paused]);
+    }
+
+    #[test]
+    fn locked_and_back_work_unattended_through_the_helper() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        let locked = watch.protect(1, Wanted::Locked, true, true);
+        assert_eq!(outcome(&locked), Outcome::Done);
+        assert_eq!(states(&locked).last(), Some(&Protection::Locked));
+        let back = watch.protect(2, Wanted::Protected, false, true);
+        assert_eq!(outcome(&back), Outcome::Done);
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn unattended_without_the_helper_changes_nothing() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        let updates = watch.protect(1, Wanted::Locked, true, true);
+        assert_eq!(outcome(&updates), Outcome::NoHelper);
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+        let mut refused = Watch::new(&bus(Some(false)));
+        refused.updates();
+        assert_eq!(
+            outcome(&refused.protect(1, Wanted::Locked, true, true)),
+            Outcome::NoHelper
+        );
+    }
+
+    #[test]
+    fn attended_changes_fall_back_to_the_daemon_and_paused_always_does() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Locked, true, false)),
+            Outcome::Done
+        );
+        let paused = watch.protect(2, Wanted::Paused, false, false);
+        assert_eq!(outcome(&paused), Outcome::Done);
+        assert_eq!(states(&paused).last(), Some(&Protection::Paused));
+        // the helper refuses to pause, so an unattended request cannot
+        let mut helped = Watch::new(&bus(Some(true)));
+        helped.updates();
+        assert_eq!(
+            outcome(&helped.protect(1, Wanted::Paused, false, true)),
+            Outcome::NoHelper
+        );
+    }
+
+    #[test]
+    fn a_denied_prompt_is_reported() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        watch.bus.fake.fail_next(
+            crate::daemon::Call::SetParameter,
+            crate::daemon::Failure::PolkitDenied,
+        );
+        let updates = watch.protect(1, Wanted::Paused, false, false);
+        assert_eq!(outcome(&updates), Outcome::Failed(Error::NotAuthorized));
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn locked_asks_first_when_the_only_keyboard_is_usb() {
+        let bus = bus(Some(true));
+        let handle = keyboard(&bus);
+        futures_executor::block_on(bus.fake.apply_device_policy(
+            handle,
+            DeviceTarget::Allow,
+            false,
+        ))
+        .unwrap();
+        let mut watch = Watch::new(&bus);
+        watch.updates();
+        let asked = watch.protect(1, Wanted::Locked, false, false);
+        assert!(
+            matches!(outcome(&asked), Outcome::NeedsConfirmation { ref names, .. } if names.len() == 1)
+        );
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+        watch.bus.bus().other_inputs = 1;
+        assert_eq!(
+            outcome(&watch.protect(2, Wanted::Locked, false, false)),
+            Outcome::Done
+        );
+    }
+
+    #[test]
+    fn the_baseline_survives_a_reconnect_but_not_a_daemon_restart() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.protect(1, Wanted::Locked, true, false);
+        watch.commands.unbounded_send(Command::Retry).unwrap();
+        assert_eq!(states(&watch.updates()), [Protection::Locked]);
+        watch.bus.stop();
+        watch.bus.start();
+        // the fake keeps its values across a restart; a real daemon would go back to its configuration
+        assert_eq!(states(&watch.updates()), [Protection::Protected]);
+    }
+
+    #[test]
+    fn a_device_blocked_as_it_is_plugged_in_is_reported_once() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        let first = keyboard(&watch.bus);
+        let blocked: Vec<_> = watch
+            .updates()
+            .into_iter()
+            .filter_map(|u| match u {
+                Update::Blocked {
+                    device,
+                    second_keyboard,
+                } => Some((device.handle, second_keyboard)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(blocked, [(first, false)]);
+        let second = watch
+            .bus
+            .fake
+            .plug(PluggedDevice::new(0x1234, 0x5678, "Also A Keyboard"));
+        let again: Vec<_> = watch
+            .updates()
+            .into_iter()
+            .filter_map(|u| match u {
+                Update::Blocked {
+                    device,
+                    second_keyboard,
+                } => Some((device.handle, second_keyboard)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(again, [(second, true)]);
+    }
+
+    #[test]
+    fn an_allowed_device_is_not_reported() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        watch.updates();
+        keyboard(&watch.bus);
+        assert!(
+            !watch
+                .updates()
+                .iter()
+                .any(|u| matches!(u, Update::Blocked { .. }))
+        );
     }
 }

@@ -9,6 +9,7 @@ pub mod guard;
 pub mod inputs;
 pub mod policy;
 pub mod protect;
+pub mod protection;
 pub mod rule;
 pub mod rules_view;
 
