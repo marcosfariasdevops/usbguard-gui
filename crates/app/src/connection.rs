@@ -190,6 +190,16 @@ mod ffi {
         #[qsignal]
         fn let_in_blocked(self: Pin<&mut DaemonConnection>, devices: &QString);
 
+        /// The answer to `checkLockOut`: the input devices Locked would block as they are next
+        /// plugged in, one per line, or empty when another keyboard or mouse would keep working.
+        #[qsignal]
+        fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
+
+        /// The screen unlocked and the Locked it brought is over. `devices`: a JSON array of the
+        /// handles of the devices plugged in and blocked meanwhile.
+        #[qsignal]
+        fn unlocked(self: Pin<&mut DaemonConnection>, devices: &QString);
+
         /// A device was plugged in while Paused and no rule matched it, so it was allowed.
         #[qsignal]
         fn device_let_in(self: Pin<&mut DaemonConnection>, handle: i32);
@@ -220,6 +230,16 @@ mod ffi {
         /// Looks at the clock: ends Paused when its deadline has come. Called by a timer while Paused.
         #[qinvokable]
         fn tick(self: Pin<&mut DaemonConnection>);
+
+        /// Whether the screen is locked now and whether Locked while it is locked is on (#16).
+        /// Called at start and whenever either changes.
+        #[qinvokable]
+        fn screen(self: Pin<&mut DaemonConnection>, locked: bool, enabled: bool);
+
+        /// Runs the lock-out guard for Locked without changing anything. Answered by
+        /// `lockOutChecked`.
+        #[qinvokable]
+        fn check_lock_out(self: Pin<&mut DaemonConnection>);
 
         /// Ends Paused now without a password prompt, as when the app is quitting. Answered by
         /// `protectFinished` for `protected`.
@@ -260,6 +280,8 @@ pub struct DaemonConnectionRust {
     device_menu: QString,
     rows: Vec<Row>,
     next_ticket: u64,
+    /// The ticket of the lock-out check in flight, if one is.
+    lock_check: Option<u64>,
     commands: Option<UnboundedSender<Command>>,
     keeper: Option<Keeper>,
 }
@@ -279,6 +301,7 @@ impl Default for DaemonConnectionRust {
             device_menu: QString::from("[]"),
             rows: Vec::new(),
             next_ticket: 0,
+            lock_check: None,
             commands: None,
             keeper: None,
         }
@@ -409,6 +432,31 @@ impl ffi::DaemonConnection {
         self.kept(notices.unwrap_or_default());
     }
 
+    fn screen(mut self: Pin<&mut Self>, locked: bool, enabled: bool) {
+        let now = unix_now();
+        let notices = self
+            .as_mut()
+            .rust_mut()
+            .keeper
+            .as_mut()
+            .map(|keeper| keeper.screen(locked, enabled, now));
+        self.kept(notices.unwrap_or_default());
+    }
+
+    fn check_lock_out(mut self: Pin<&mut Self>) {
+        let ticket = self.rust().next_ticket + 1;
+        let mut rust = self.as_mut().rust_mut();
+        rust.next_ticket = ticket;
+        rust.lock_check = Some(ticket);
+        self.send_command(Command::Protect(protection::Request {
+            ticket,
+            wanted: Wanted::Locked,
+            confirmed: false,
+            unattended: true,
+            check_only: true,
+        }));
+    }
+
     fn end_paused(mut self: Pin<&mut Self>) {
         let now = unix_now();
         if let Some(keeper) = self.as_mut().rust_mut().keeper.as_mut() {
@@ -504,6 +552,24 @@ impl ffi::DaemonConnection {
                 Notice::EndFailed(outcome) => {
                     log::warn!("Paused could not be ended: {}", outcome.key());
                 }
+                Notice::Unlocked { blocked } => {
+                    log::info!("the screen unlocked; Locked is over");
+                    let ids = blocked
+                        .iter()
+                        .map(|handle| handle.0.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    self.as_mut()
+                        .unlocked(&QString::from(format!("[{ids}]").as_str()));
+                }
+                Notice::ScreenFailed { locking, outcome } => {
+                    log::warn!(
+                        "Locked could not be {} as the screen {}: {}",
+                        if locking { "switched on" } else { "left" },
+                        if locking { "locked" } else { "unlocked" },
+                        outcome.key()
+                    );
+                }
             }
         }
     }
@@ -562,10 +628,21 @@ impl ffi::DaemonConnection {
     }
 
     fn protected(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         request: &protection::Request,
         outcome: &protection::Outcome,
     ) {
+        if request.check_only {
+            if self.rust().lock_check == Some(request.ticket) {
+                self.as_mut().rust_mut().lock_check = None;
+                let names = match outcome {
+                    protection::Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
+                    _ => String::new(),
+                };
+                self.lock_out_checked(&QString::from(names.as_str()));
+            }
+            return;
+        }
         log::info!("protection {:?}: {}", request.wanted, outcome.key());
         let wanted = match request.wanted {
             Wanted::Protected => "protected",
@@ -682,6 +759,7 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                             | Update::Protected { .. }
                             | Update::LetIn { .. }
                             | Update::LetInBlocked(_)
+                            | Update::Blocked { .. }
                     ) {
                         let heard = update.clone();
                         // why: a failed queue means the object is gone, and nobody is left to tell

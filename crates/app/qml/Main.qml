@@ -233,6 +233,21 @@ Kirigami.ApplicationWindow {
 
     AppSettings {
         id: settings
+
+        onLockOnScreenLockChanged: root.screenChanged()
+    }
+
+    // Tells the connection whether the screen is locked and whether Locked follows it (#16).
+    function screenChanged() {
+        connection.screen(desktop.screenLocked, settings.lockOnScreenLock);
+    }
+
+    Connections {
+        target: desktop
+
+        function onScreenLockedChanged() {
+            root.screenChanged();
+        }
     }
 
     // Started with the session to sit in the tray, but no tray turned up: show the window after all.
@@ -625,6 +640,7 @@ Kirigami.ApplicationWindow {
 
         SettingsPage {
             settings: settings
+            connection: connection
         }
     }
 
@@ -657,6 +673,7 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        root.screenChanged();
         root.place();
         if (!(desktop.autostarted && settings.startMinimized)) {
             root.raiseWindow();

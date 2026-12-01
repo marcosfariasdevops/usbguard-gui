@@ -14,8 +14,11 @@
 //! now ([`Command::BlockLetIn`]), through the helper ([`block_let_in`], ADR 0011). A device whose
 //! block would leave no keyboard or mouse is kept and the user is told.
 //!
-//! The same hold is the hook for #16: [`hold_for`] with `screen_lock` set, saved through
-//! [`Keeper::keep`], goes when the state moves on.
+//! Locked while the screen is locked (#16) uses the same hold, with `screen_lock` set: when the
+//! window code says the screen locked ([`Keeper::screen`]) and the setting is on, the keeper asks
+//! for Locked without a prompt, from Protected or from Paused (which it ends); when the screen
+//! unlocks it goes back to the baseline and lists the devices blocked meanwhile. A Locked the user
+//! chose by hand has no such hold and is left as it is.
 
 #[cfg(test)]
 mod tests;
@@ -34,8 +37,12 @@ use crate::protection::{
 };
 use crate::store::{File, Hold, State};
 
-/// The ticket of every request the keeper makes on its own.
+/// The ticket of the requests the keeper makes on its own to end Paused.
 pub const TICKET: u64 = u64::MAX;
+/// The ticket of the request for Locked as the screen locks.
+pub const LOCK_TICKET: u64 = u64::MAX - 1;
+/// The ticket of the request that leaves that Locked as the screen unlocks.
+pub const UNLOCK_TICKET: u64 = u64::MAX - 2;
 
 /// Seconds to wait before asking again after the daemon or the helper refused to end Paused.
 pub const RETRY_SECONDS: u64 = 30;
@@ -67,6 +74,15 @@ pub enum Notice {
     },
     /// The grace period is over and the devices Paused let in were dealt with, each as it says.
     LetInBlocked(Vec<(DeviceHandle, LetIn)>),
+    /// The screen unlocked and Locked, switched on as it locked, is over. `blocked`: the devices
+    /// plugged in and blocked meanwhile.
+    Unlocked { blocked: Vec<DeviceHandle> },
+    /// Switching to Locked as the screen locked (`locking`), or back as it unlocked, failed. It is
+    /// tried again later; the request's own outcome reaches the tray as any other does.
+    ScreenFailed {
+        locking: bool,
+        outcome: protection::Outcome,
+    },
     /// Ending Paused failed: the tray must show an error, never Protected. `outcome` is the
     /// request's own.
     EndFailed(protection::Outcome),
@@ -102,6 +118,17 @@ struct Reported {
     helper: bool,
 }
 
+/// The screen lock as the window code last said, and what it brought about.
+struct Screen {
+    locked: bool,
+    /// The setting "Locked while the screen is locked".
+    enabled: bool,
+    /// A request for Locked (`true`) or back (`false`) is with the loop.
+    asking: Option<bool>,
+    /// Devices plugged in and blocked while Locked by the screen lock.
+    blocked: Vec<DeviceHandle>,
+}
+
 /// Devices to block when the grace period is over.
 struct Pending {
     at: u64,
@@ -129,6 +156,7 @@ pub struct Keeper {
     retry_after: u64,
     let_in: Vec<DeviceHandle>,
     pending: Option<Pending>,
+    screen: Screen,
 }
 
 impl Keeper {
@@ -146,7 +174,21 @@ impl Keeper {
             retry_after: 0,
             let_in: Vec::new(),
             pending: None,
+            screen: Screen {
+                locked: false,
+                enabled: false,
+                asking: None,
+                blocked: Vec::new(),
+            },
         }
+    }
+
+    /// Takes in whether the screen is locked now and whether the setting for Locked while it is
+    /// locked is on, and acts on them.
+    pub fn screen(&mut self, locked: bool, enabled: bool, now: u64) -> Vec<Notice> {
+        self.screen.locked = locked;
+        self.screen.enabled = enabled;
+        self.check(now, false)
     }
 
     /// The values a stored hold goes back to: the baseline to judge the first state by, so a Paused
@@ -227,6 +269,11 @@ impl Keeper {
                 self.ending = false;
                 self.let_in.clear();
                 self.pending = None;
+                self.screen.asking = None;
+                Vec::new()
+            }
+            Update::Blocked { device, .. } if self.held_by_screen() => {
+                self.screen.blocked.push(device.handle);
                 Vec::new()
             }
             Update::Protection {
@@ -343,6 +390,9 @@ impl Keeper {
         outcome: &protection::Outcome,
         now: u64,
     ) -> Vec<Notice> {
+        if request.ticket == LOCK_TICKET || request.ticket == UNLOCK_TICKET {
+            return self.screen_finished(request.ticket == LOCK_TICKET, outcome, now);
+        }
         if request.ticket == TICKET {
             self.ending = false;
             return match outcome {
@@ -371,11 +421,102 @@ impl Keeper {
         }
     }
 
+    /// Whether the hold is the screen lock's, or one is being made.
+    fn held_by_screen(&self) -> bool {
+        self.screen.asking == Some(true) || self.hold().is_some_and(|h| h.screen_lock)
+    }
+
+    fn screen_finished(
+        &mut self,
+        locking: bool,
+        outcome: &protection::Outcome,
+        now: u64,
+    ) -> Vec<Notice> {
+        self.screen.asking = None;
+        match outcome {
+            protection::Outcome::Done if locking => {
+                let hold = hold_for(self.baseline(), None, true);
+                self.keep(Some(hold))
+            }
+            protection::Outcome::Done => {
+                let mut notices = self.keep(None);
+                notices.push(Notice::Unlocked {
+                    blocked: std::mem::take(&mut self.screen.blocked),
+                });
+                notices
+            }
+            protection::Outcome::Busy => {
+                self.retry_after = now + 2;
+                Vec::new()
+            }
+            other => {
+                self.retry_after = now + RETRY_SECONDS;
+                vec![Notice::ScreenFailed {
+                    locking,
+                    outcome: other.clone(),
+                }]
+            }
+        }
+    }
+
+    /// Asks for Locked as the screen locks, or back as it unlocks, when that is due. `true` while
+    /// such a request is with the loop, so the hold is not judged meanwhile.
+    fn screen_due(&mut self, protection: Protection, now: u64) -> bool {
+        if self.screen.asking.is_some() {
+            return true;
+        }
+        if now < self.retry_after {
+            return false;
+        }
+        let held = self.hold().is_some_and(|h| h.screen_lock);
+        let helper = self.reported.is_some_and(|r| r.helper);
+        let lock = self.screen.locked
+            && self.screen.enabled
+            && helper
+            && !held
+            && matches!(protection, Protection::Protected | Protection::Paused);
+        let unlock = !self.screen.locked && held && protection == Protection::Locked;
+        if !lock && !unlock {
+            return false;
+        }
+        let request = Request {
+            ticket: if lock { LOCK_TICKET } else { UNLOCK_TICKET },
+            wanted: if lock {
+                Wanted::Locked
+            } else {
+                Wanted::Protected
+            },
+            // the lock-out warning was given when the setting was turned on
+            confirmed: true,
+            unattended: true,
+            check_only: false,
+        };
+        if self
+            .commands
+            .unbounded_send(Command::Protect(request))
+            .is_err()
+        {
+            return false;
+        }
+        if lock {
+            self.screen.blocked.clear();
+        }
+        self.screen.asking = Some(lock);
+        true
+    }
+
     /// Acts on what [`due`] says about the hold and the state.
     fn check(&mut self, now: u64, starting: bool) -> Vec<Notice> {
         let Some(protection) = self.protection else {
             return Vec::new();
         };
+        if self.screen_due(protection, now) {
+            return Vec::new();
+        }
+        if self.screen.locked && self.hold().is_some_and(|h| h.screen_lock) {
+            // the daemon's signals may come after the request's end: the hold lasts until unlock
+            return Vec::new();
+        }
         match due(protection, self.hold(), now, starting) {
             Due::Wait => Vec::new(),
             Due::EndPaused { late } => {

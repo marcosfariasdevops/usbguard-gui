@@ -126,6 +126,16 @@ impl Rig {
         self.settle();
     }
 
+    /// The screen locks or unlocks, with the setting `enabled` or not.
+    fn screen(&mut self, locked: bool, enabled: bool) {
+        let notices = self
+            .keeper
+            .borrow_mut()
+            .screen(locked, enabled, self.clock.get());
+        self.notices.borrow_mut().extend(notices);
+        self.settle();
+    }
+
     fn notices(&self) -> Vec<Notice> {
         std::mem::take(&mut *self.notices.borrow_mut())
     }
@@ -592,4 +602,117 @@ fn without_the_helper_nothing_is_promised_or_blocked() {
             .iter()
             .any(|n| matches!(n, Notice::LetInBlocked(_)))
     );
+}
+
+fn locked_values() -> Values {
+    Values {
+        inserted: InsertedDevicePolicy::Block,
+        ..Values::DEFAULT
+    }
+}
+
+#[test]
+fn the_screen_lock_switches_to_locked_and_back_with_nobody_there() {
+    let dir = Dir::new("screen");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.screen(true, true);
+    assert_eq!(rig.values(), locked_values());
+    assert!(dir.stored().is_some_and(|h| h.screen_lock));
+    rig.notices();
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Block));
+    rig.screen(false, true);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert!(rig.notices().contains(&Notice::Unlocked {
+        blocked: vec![stick]
+    }));
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn the_screen_lock_changes_nothing_while_the_setting_is_off_or_without_the_helper() {
+    let dir = Dir::new("screen-off");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.screen(true, false);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    let dir = Dir::new("screen-nohelper");
+    let mut rig = Rig::start(&bus(None), &dir);
+    rig.screen(true, true);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn a_locked_chosen_by_hand_stays_after_unlock() {
+    let dir = Dir::new("screen-by-hand");
+    let bus = bus(Some(true));
+    let mut rig = Rig::start(&bus, &dir);
+    futures_executor::block_on(
+        bus.fake
+            .set_parameter(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block)),
+    )
+    .unwrap();
+    rig.settle();
+    rig.screen(true, true);
+    rig.screen(false, true);
+    assert_eq!(rig.values(), locked_values());
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn the_screen_lock_ends_paused_and_unlock_goes_back_to_protected() {
+    let dir = Dir::new("screen-paused");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.pause(60);
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.notices();
+    rig.screen(true, true);
+    assert_eq!(rig.values(), locked_values());
+    assert_eq!(ended(&rig.notices()), Some((false, vec![stick])));
+    let hold = dir.stored().expect("the screen lock's hold");
+    assert!(hold.screen_lock);
+    assert_eq!(hold.paused_until, None);
+    // the grace period runs out behind the lock screen
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Block));
+    rig.screen(false, true);
+    assert_eq!(rig.values(), Values::DEFAULT);
+}
+
+#[test]
+fn a_failed_switch_is_told_and_tried_again() {
+    let dir = Dir::new("screen-fails");
+    let mut rig = Rig::start(&bus(Some(false)), &dir);
+    rig.notices();
+    rig.screen(true, true);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(
+        rig.notices(),
+        [Notice::ScreenFailed {
+            locking: true,
+            outcome: Outcome::NoHelper
+        }]
+    );
+    rig.wait(RETRY_SECONDS - 1);
+    assert_eq!(rig.notices(), NONE);
+    rig.wait(1);
+    assert_eq!(rig.notices().len(), 1, "tried again");
+}
+
+#[test]
+fn a_screen_lock_left_behind_ends_at_start_when_the_screen_is_unlocked() {
+    let dir = Dir::new("screen-left");
+    dir.store(&hold_for(Values::DEFAULT, None, true));
+    let bus = bus(Some(true));
+    futures_executor::block_on(
+        bus.fake
+            .set_parameter(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block)),
+    )
+    .unwrap();
+    let mut rig = Rig::start(&bus, &dir);
+    rig.screen(false, true);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(dir.stored(), None);
 }
