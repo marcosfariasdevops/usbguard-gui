@@ -1,16 +1,16 @@
 # usbguard-gui
 
-A KDE desktop GUI for [USBGuard](https://github.com/USBGuard/usbguard), built with Rust, [CXX-Qt](https://github.com/KDAB/cxx-qt) and [Kirigami](https://develop.kde.org/frameworks/kirigami/).
+A KDE (Kirigami) GUI for USBGuard: review, allow and block USB devices and edit the rules policy.
 
-Show the USB devices USBGuard knows about, allow, block or reject them (once or permanently), and view and edit the rules policy.
+Built with Rust, [CXX-Qt](https://github.com/KDAB/cxx-qt) and [Kirigami](https://develop.kde.org/frameworks/kirigami/).
 
-## Build
-
-Fedora:
+## Run
 
 ```sh
-sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel usbguard
-cargo run
+sh scripts/dev/setup.sh            # once: builds the dev image and its toolbox
+sh scripts/dev/box cargo run -p usbguard-gui
 ```
 
-CXX-Qt finds Qt through `qmake6`; set `QMAKE=/path/to/qmake6` if it is not on `PATH`.
+## Development
+
+`sh scripts/dev/setup.sh` once, then run everything in the dev box: `sh scripts/dev/box <command>`. See `AGENTS.md` for the workflow and `docs/` for the decisions behind the project.
