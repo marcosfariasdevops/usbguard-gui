@@ -12,6 +12,7 @@ cxx-qt-lib.workspace = true
 futures-channel.workspace = true
 futures-executor.workspace = true
 log.workspace = true
+zbus.workspace = true
 
 [build-dependencies]
 cxx-qt-build.workspace = true

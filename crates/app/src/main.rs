@@ -1,5 +1,6 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use usbguard_gui_core::about;
+use usbguard_gui_core::desktop::instance::{self, Claim};
 
 mod connection;
 mod desktop;
@@ -7,12 +8,24 @@ mod identity;
 mod localization;
 mod logging;
 mod rules;
+mod settings;
 mod setup;
 
 const MAIN_QML: &str = "qrc:/qt/qml/dev/marcosfarias/usbguardgui/qml/Main.qml";
 
 fn main() {
     logging::init(std::env::args().any(|arg| arg == "--verbose"));
+
+    // one app per session: a second launch shows the first one's window and ends here
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    match instance::claim(token.as_deref()) {
+        Claim::Raised => {
+            log::info!("already running; asked it to show its window");
+            return;
+        }
+        Claim::First(conn) => desktop::keep(conn),
+        Claim::Alone => log::info!("no session bus: running without the single-instance guard"),
+    }
 
     let mut app = QGuiApplication::new();
     if let Some(mut app) = app.as_mut() {

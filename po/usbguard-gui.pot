@@ -739,6 +739,11 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@action:inmenu"
+msgid "Settings"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu"
 msgid "About USBGuard"
 msgstr ""
 
@@ -1120,6 +1125,54 @@ msgstr ""
 #: crates/app/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Delete"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@title"
+msgid "Settings"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path"
+msgid ""
+"The settings in %1 were saved by a newer version of the app. They are left "
+"as they are; changes made here last until the app quits."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"The settings cannot be saved: %1. Changes made here last until the app quits."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path, %2 the system's error message"
+msgid ""
+"The settings in %1 cannot be read (%2). The file is left as it is and the "
+"defaults are used; changes made here last until the app quits. Fix or remove "
+"the file to save settings again."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@title:group"
+msgid "Startup:"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@option:check"
+msgid "Start with the session"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@option:check"
+msgid "Start minimized to the tray"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info"
+msgid ""
+"The tray icon and the notifications about blocked devices only work while "
+"the app runs. Opening the app from the menu always shows the window."
 msgstr ""
 
 #: crates/app/qml/Tray.qml

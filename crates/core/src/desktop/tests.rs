@@ -273,3 +273,69 @@ fn a_bad_menu_is_reported_not_shown() {
     assert!(parse_menu("[{\"key\": 3}]").is_err());
     assert_eq!(parse_menu("[]"), Ok(Vec::new()));
 }
+
+#[test]
+fn the_autostart_entry_starts_the_app_with_the_flag() {
+    let entry = autostart::entry();
+    assert!(entry.contains("Exec=usbguard-gui --autostart\n"), "{entry}");
+    let path = autostart::entry_path(None, Some("/home/u".into()));
+    assert_eq!(
+        path,
+        Some(std::path::PathBuf::from(
+            "/home/u/.config/autostart/dev.marcosfarias.UsbguardGui.desktop"
+        ))
+    );
+}
+
+#[test]
+fn the_autostart_entry_is_written_and_removed() {
+    let dir = std::env::temp_dir().join(format!("usbguard-gui-autostart-{}", std::process::id()));
+    let path = dir.join("autostart").join("x.desktop");
+    autostart::set_entry(&path, true).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), autostart::entry());
+    autostart::set_entry(&path, false).unwrap();
+    assert!(!path.exists());
+    // removing it again is fine
+    autostart::set_entry(&path, false).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_second_launch_raises_the_first_with_its_token() {
+    // the Application interface as the first app serves it
+    let (a, b) = UnixStream::pair().unwrap();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let report_to = Arc::clone(&heard);
+    let application = instance::Application {
+        report: Arc::new(move |e| report_to.lock().unwrap().push(e)),
+    };
+    let server = connection::Builder::unix_stream(a)
+        .server(zbus::Guid::generate())
+        .p2p()
+        .serve_at(instance::OBJECT_PATH, application);
+    let peer = connection::Builder::unix_stream(b).p2p();
+    let (_server, peer) =
+        block_on(async { futures_util::try_join!(server.build(), peer.build()) }).unwrap();
+    let data = HashMap::from([("activation-token", zbus::Variant::from("tok-1"))]);
+    let () = call(
+        &peer,
+        instance::OBJECT_PATH,
+        "org.freedesktop.Application",
+        "Activate",
+        &(data,),
+    );
+    let () = call(
+        &peer,
+        instance::OBJECT_PATH,
+        "org.freedesktop.Application",
+        "Activate",
+        &(HashMap::<&str, zbus::Variant<'_>>::new(),),
+    );
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [
+            Event::Raise("tok-1".to_owned()),
+            Event::Raise(String::new())
+        ]
+    );
+}
