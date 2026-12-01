@@ -19,7 +19,7 @@ mod tests;
 pub mod text;
 pub mod usb_ids;
 
-pub use actions::{Action, Outcome, Request, perform};
+pub use actions::{Action, Outcome, Request, lockout_names, perform};
 pub use kind::Kind;
 pub use row::{Change, Row, apply_event, diff, rows};
 pub use usb_ids::UsbIds;

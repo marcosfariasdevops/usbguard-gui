@@ -12,6 +12,11 @@
 //! [`Command::Act`] requests of the UI through [`perform`], one at a time, reporting each
 //! [`Update::Finished`]. A request waits for a password prompt without stopping the signals.
 //!
+//! The same loop keeps the policy's rules: the Policy interface has no signals, so it lists them on
+//! connecting, on [`Command::Refresh`] (the window gained focus, a timer) and after every request
+//! ends, and reports each listing as [`Update::Rules`]. [`Command::Remove`] deletes a rule through
+//! the same one-at-a-time slot as a device request.
+//!
 //! The bus is behind [`Connector`] so the tests drive the loop against a [`FakeDaemon`].
 //!
 //! [`FakeDaemon`]: crate::daemon::FakeDaemon
@@ -25,9 +30,10 @@ use futures_util::StreamExt;
 use futures_util::future::{self, Either};
 use futures_util::stream;
 
-use crate::daemon::{Availability, Daemon, Device, Error, Event, Events};
+use crate::daemon::{Availability, Daemon, Device, Error, Event, Events, RuleLine};
 use crate::devices::{Outcome, Request, apply_event, perform};
 use crate::rule::{Rule, Target};
+use crate::rules_view::{Removal, RemoveOutcome, perform_removal};
 
 /// Where the app stands with the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +112,13 @@ pub enum Update {
     Devices(Vec<Device>),
     /// A [`Command::Act`] ended.
     Finished { request: Request, outcome: Outcome },
+    /// While connected: the policy's rules as the daemon lists them now, or why it could not.
+    Rules(Result<Vec<RuleLine>, Error>),
+    /// A [`Command::Remove`] ended.
+    Removed {
+        removal: Removal,
+        outcome: RemoveOutcome,
+    },
 }
 
 /// What the UI can ask of [`run`].
@@ -115,6 +128,10 @@ pub enum Command {
     Retry,
     /// Do something to a device. Answered by one [`Update::Finished`], always.
     Act(Request),
+    /// List the rules again now. Answered by an [`Update::Rules`] while connected, by nothing otherwise.
+    Refresh,
+    /// Delete a rule. Answered by one [`Update::Removed`], always.
+    Remove(Removal),
 }
 
 /// Input devices `USBGuard` cannot see (built-in keyboards, Bluetooth) that the lock-out guard counts
@@ -143,11 +160,25 @@ enum Trigger {
     Stopped,
 }
 
+/// What the one-at-a-time slot can hold.
+#[derive(Clone)]
+enum Job {
+    Device(Request),
+    Remove(Removal),
+}
+
+enum Done {
+    Device(Outcome),
+    Remove(RemoveOutcome),
+}
+
 /// A running request.
 struct Acting {
-    request: Request,
-    future: Pin<Box<dyn Future<Output = Outcome>>>,
+    job: Job,
+    future: Pin<Box<dyn Future<Output = Done>>>,
 }
+
+type Listing = Pin<Box<dyn Future<Output = Result<Vec<RuleLine>, Error>>>>;
 
 /// What the loop holds while connected.
 struct Session<D: Daemon> {
@@ -156,38 +187,77 @@ struct Session<D: Daemon> {
     devices: Vec<Device>,
     policy_empty: bool,
     acting: Option<Acting>,
+    /// A listing of the rules in flight, and whether another is wanted when it ends.
+    listing: Option<Listing>,
+    relist: bool,
 }
 
 enum Step {
     Event(Event),
-    Done(Outcome),
+    Done(Done),
+    Listed(Result<Vec<RuleLine>, Error>),
 }
 
 impl<D: Daemon + 'static> Session<D> {
-    fn start(&mut self, request: Request) {
+    fn start(&mut self, job: Job) {
         let daemon = Rc::clone(&self.daemon);
         let devices = self.devices.clone();
-        let asked = request.clone();
+        let asked = job.clone();
         self.acting = Some(Acting {
-            request,
-            future: Box::pin(
-                async move { perform(&*daemon, &devices, &asked, OTHER_INPUTS).await },
-            ),
+            job,
+            future: Box::pin(async move {
+                match asked {
+                    Job::Device(request) => {
+                        Done::Device(perform(&*daemon, &devices, &request, OTHER_INPUTS).await)
+                    }
+                    Job::Remove(removal) => Done::Remove(
+                        perform_removal(&*daemon, &devices, &removal, OTHER_INPUTS).await,
+                    ),
+                }
+            }),
         });
+    }
+
+    /// Lists the rules, after the listing in flight if there is one: it may have been made before
+    /// the change that asks for this one.
+    fn list(&mut self) {
+        if self.listing.is_some() {
+            self.relist = true;
+        } else {
+            let daemon = Rc::clone(&self.daemon);
+            self.listing = Some(Box::pin(async move { daemon.list_rule_lines(None).await }));
+        }
     }
 
     /// The next signal, or the end of the running request, whichever comes first.
     async fn step(&mut self) -> Step {
         loop {
-            let Self { events, acting, .. } = self;
+            let Self {
+                events,
+                acting,
+                listing,
+                ..
+            } = self;
             let done = async {
                 match acting {
                     Some(acting) => acting.future.as_mut().await,
                     None => pending().await,
                 }
             };
-            match future::select(pin!(done), events.next()).await {
-                Either::Left((outcome, _)) => return Step::Done(outcome),
+            let listed = async {
+                match listing {
+                    Some(listing) => listing.as_mut().await,
+                    None => pending().await,
+                }
+            };
+            match future::select(
+                pin!(future::select(pin!(done), pin!(listed))),
+                events.next(),
+            )
+            .await
+            {
+                Either::Left((Either::Left((outcome, _)), _)) => return Step::Done(outcome),
+                Either::Left((Either::Right((rules, _)), _)) => return Step::Listed(rules),
                 Either::Right((Some(event), _)) => return Step::Event(event),
                 // the stream ended: the owner events notice the daemon going, so just stop listening
                 Either::Right((None, _)) => *events = Box::pin(stream::pending()),
@@ -198,7 +268,8 @@ impl<D: Daemon + 'static> Session<D> {
 
 enum Wake {
     Trigger(Trigger),
-    Act(Request),
+    Act(Job),
+    Refresh,
     Session(Step),
 }
 
@@ -239,18 +310,26 @@ pub async fn run_with<C: Connector>(
             match commands.next().await {
                 None => return,
                 Some(Command::Retry) => break,
-                Some(Command::Act(request)) => not_connected(&mut report, request),
+                Some(Command::Act(request)) => not_connected(&mut report, Job::Device(request)),
+                Some(Command::Remove(removal)) => not_connected(&mut report, Job::Remove(removal)),
+                Some(Command::Refresh) => {}
             }
         }
     }
 }
 
-fn not_connected(report: &mut impl FnMut(Update), request: Request) {
-    report(Update::Finished {
-        request,
-        outcome: Outcome::Failed {
-            error: Error::NotRunning,
-            policy_changed: false,
+fn not_connected(report: &mut impl FnMut(Update), job: Job) {
+    report(match job {
+        Job::Device(request) => Update::Finished {
+            request,
+            outcome: Outcome::Failed {
+                error: Error::NotRunning,
+                policy_changed: false,
+            },
+        },
+        Job::Remove(removal) => Update::Removed {
+            removal,
+            outcome: RemoveOutcome::Failed(Error::NotRunning),
         },
     });
 }
@@ -269,8 +348,14 @@ async fn watch<C: Connector>(
             Some(trigger) => trigger,
             None => match next(owner, commands, session.as_mut()).await {
                 Ok(Wake::Trigger(trigger)) => trigger,
-                Ok(Wake::Act(request)) => {
-                    act(session.as_mut(), request, report);
+                Ok(Wake::Act(job)) => {
+                    act(session.as_mut(), job, report);
+                    continue;
+                }
+                Ok(Wake::Refresh) => {
+                    if let Some(session) = session.as_mut() {
+                        session.list();
+                    }
                     continue;
                 }
                 Ok(Wake::Session(step)) => {
@@ -284,7 +369,7 @@ async fn watch<C: Connector>(
         };
         // the daemon's handles are void from here on, and so is a request in flight
         if let Some(acting) = session.take().and_then(|s| s.acting) {
-            not_connected(report, acting.request);
+            not_connected(report, acting.job);
         }
         match trigger {
             Trigger::Stopped => report(Update::State(State::NotRunning)),
@@ -316,10 +401,10 @@ async fn watch<C: Connector>(
                             pending = Some(trigger);
                             break;
                         }
-                        Either::Right((Ok(Wake::Act(request)), _)) => {
-                            not_connected(report, request);
+                        Either::Right((Ok(Wake::Act(job)), _)) => {
+                            not_connected(report, job);
                         }
-                        Either::Right((Ok(Wake::Session(_)), _)) => {}
+                        Either::Right((Ok(Wake::Refresh | Wake::Session(_)), _)) => {}
                         Either::Right((Err(commands_ended), _)) => return commands_ended,
                     }
                 }
@@ -330,32 +415,57 @@ async fn watch<C: Connector>(
 
 fn act<D: Daemon + 'static>(
     session: Option<&mut Session<D>>,
-    request: Request,
+    job: Job,
     report: &mut impl FnMut(Update),
 ) {
     match session {
-        None => not_connected(report, request),
-        Some(session) if session.acting.is_some() => report(Update::Finished {
-            request,
-            outcome: Outcome::Busy,
+        None => not_connected(report, job),
+        Some(session) if session.acting.is_some() => report(match job {
+            Job::Device(request) => Update::Finished {
+                request,
+                outcome: Outcome::Busy,
+            },
+            Job::Remove(removal) => Update::Removed {
+                removal,
+                outcome: RemoveOutcome::Busy,
+            },
         }),
-        Some(session) => session.start(request),
+        Some(session) => session.start(job),
     }
 }
 
-fn advance<D: Daemon>(session: &mut Session<D>, step: Step, report: &mut impl FnMut(Update)) {
+fn advance<D: Daemon + 'static>(
+    session: &mut Session<D>,
+    step: Step,
+    report: &mut impl FnMut(Update),
+) {
     match step {
         Step::Event(event) => {
             if apply_event(&mut session.devices, &event) {
                 report(Update::Devices(session.devices.clone()));
             }
         }
-        Step::Done(outcome) => {
+        Step::Done(done) => {
             if let Some(acting) = session.acting.take() {
-                report(Update::Finished {
-                    request: acting.request,
-                    outcome,
-                });
+                match (acting.job, done) {
+                    (Job::Device(request), Done::Device(outcome)) => {
+                        report(Update::Finished { request, outcome });
+                    }
+                    (Job::Remove(removal), Done::Remove(outcome)) => {
+                        report(Update::Removed { removal, outcome });
+                    }
+                    // a job makes its own kind of result
+                    _ => {}
+                }
+                // the request may have changed the policy, and the daemon does not say
+                session.list();
+            }
+        }
+        Step::Listed(rules) => {
+            session.listing = None;
+            report(Update::Rules(rules));
+            if std::mem::take(&mut session.relist) {
+                session.list();
             }
         }
     }
@@ -381,7 +491,13 @@ async fn next<D: Daemon + 'static>(
                 Either::Right((Some(Command::Retry), _)) => {
                     return Ok(Wake::Trigger(Trigger::Retry));
                 }
-                Either::Right((Some(Command::Act(request)), _)) => return Ok(Wake::Act(request)),
+                Either::Right((Some(Command::Act(request)), _)) => {
+                    return Ok(Wake::Act(Job::Device(request)));
+                }
+                Either::Right((Some(Command::Remove(removal)), _)) => {
+                    return Ok(Wake::Act(Job::Remove(removal)));
+                }
+                Either::Right((Some(Command::Refresh), _)) => return Ok(Wake::Refresh),
                 Either::Right((None, _)) => return Err(true),
             }
         }
@@ -418,13 +534,17 @@ async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon>, Stat
         .await
         .map_err(State::from_read_error)?
         .is_empty();
-    Ok(Session {
+    let mut session = Session {
         daemon: Rc::new(daemon),
         events,
         devices,
         policy_empty,
         acting: None,
-    })
+        listing: None,
+        relist: false,
+    };
+    session.list();
+    Ok(session)
 }
 
 #[cfg(test)]

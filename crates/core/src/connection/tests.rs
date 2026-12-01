@@ -503,3 +503,265 @@ mod live {
         assert_eq!(policy_updates(&live.updates()).len(), 0);
     }
 }
+
+mod rules {
+    use super::*;
+    use crate::daemon::{Call, Daemon, Failure, RuleId};
+    use crate::devices::{Action, Outcome};
+    use crate::rule::parse_rule;
+    use crate::rules_view::{Removal, RemoveOutcome};
+    use futures_executor::block_on;
+
+    struct Watch {
+        pool: LocalPool,
+        bus: TestBus,
+        commands: UnboundedSender<Command>,
+        updates: Rc<RefCell<Vec<Update>>>,
+    }
+
+    impl Watch {
+        fn new(bus: &TestBus) -> Self {
+            let pool = LocalPool::new();
+            let (commands, receiver) = unbounded();
+            let updates = Rc::new(RefCell::new(Vec::new()));
+            let (seen, owned) = (Rc::clone(&updates), bus.clone());
+            pool.spawner()
+                .spawn_local(async move {
+                    run_with(&owned, receiver, |u| seen.borrow_mut().push(u)).await;
+                })
+                .unwrap();
+            Self {
+                pool,
+                bus: bus.clone(),
+                commands,
+                updates,
+            }
+        }
+
+        /// Connected and listed, with those updates read.
+        fn settled(bus: &TestBus) -> Self {
+            let mut watch = Self::new(bus);
+            watch.updates();
+            watch
+        }
+
+        fn updates(&mut self) -> Vec<Update> {
+            self.pool.run_until_stalled();
+            std::mem::take(&mut *self.updates.borrow_mut())
+        }
+
+        fn send(&self, command: Command) {
+            self.commands.unbounded_send(command).unwrap();
+        }
+    }
+
+    fn listings(updates: &[Update]) -> Vec<Result<Vec<RuleLine>, Error>> {
+        updates
+            .iter()
+            .filter_map(|u| match u {
+                Update::Rules(rules) => Some(rules.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn texts(listing: &Result<Vec<RuleLine>, Error>) -> Vec<String> {
+        listing
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|l| l.text.clone())
+            .collect()
+    }
+
+    fn removal(ticket: u64, line: &RuleLine) -> Removal {
+        Removal {
+            ticket,
+            id: line.id,
+            text: line.text.clone(),
+            confirmed: false,
+        }
+    }
+
+    fn lines(bus: &TestBus) -> Vec<RuleLine> {
+        block_on(bus.fake.list_rule_lines(None)).unwrap()
+    }
+
+    fn bus_with_rules() -> TestBus {
+        let bus = TestBus::new(true, true);
+        let fake = bus.fake.clone().with_rule_file(vec![
+            parse_rule("block id dead:beef").unwrap(),
+            parse_rule("allow id 1234:5678").unwrap(),
+        ]);
+        TestBus { fake, ..bus }
+    }
+
+    #[test]
+    fn the_rules_are_listed_on_connecting_after_the_state() {
+        let bus = bus_with_rules();
+        let mut watch = Watch::new(&bus);
+        let updates = watch.updates();
+        let connected = updates
+            .iter()
+            .position(|u| matches!(u, Update::State(State::Connected { .. })))
+            .expect("connected");
+        let listed = updates
+            .iter()
+            .position(|u| matches!(u, Update::Rules(_)))
+            .expect("listed");
+        assert!(connected < listed);
+        assert_eq!(
+            texts(&listings(&updates)[0]),
+            ["block id dead:beef", "allow id 1234:5678"]
+        );
+    }
+
+    #[test]
+    fn a_rule_added_elsewhere_shows_on_the_next_refresh_and_not_before() {
+        let bus = bus_with_rules();
+        let mut watch = Watch::settled(&bus);
+        block_on(bus.fake.append_rule(
+            &parse_rule("reject id 0000:0001").unwrap(),
+            crate::daemon::Position::Last,
+            false,
+        ))
+        .unwrap();
+        assert!(
+            listings(&watch.updates()).is_empty(),
+            "the daemon says nothing"
+        );
+        watch.send(Command::Refresh);
+        let listed = listings(&watch.updates());
+        assert_eq!(listed.len(), 1);
+        assert_eq!(texts(&listed[0]).last().unwrap(), "reject id 0000:0001");
+    }
+
+    #[test]
+    fn a_device_request_that_ends_lists_the_rules_again() {
+        let bus = TestBus::new(true, true);
+        let handle = keyboard(&bus);
+        let mut watch = Watch::settled(&bus);
+        watch.send(Command::Act(Request {
+            ticket: 1,
+            device: handle,
+            action: Action::AllowAlways { only_port: false },
+            confirmed: false,
+        }));
+        let updates = watch.updates();
+        assert!(updates.iter().any(|u| matches!(
+            u,
+            Update::Finished {
+                outcome: Outcome::Done,
+                ..
+            }
+        )));
+        let listed = listings(&updates);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].as_ref().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_removal_runs_reports_and_the_list_follows() {
+        let bus = bus_with_rules();
+        let mut watch = Watch::settled(&bus);
+        let first = lines(&bus)[0].clone();
+        watch.send(Command::Remove(removal(5, &first)));
+        let updates = watch.updates();
+        let done: Vec<_> = updates
+            .iter()
+            .filter_map(|u| match u {
+                Update::Removed { removal, outcome } => Some((removal.ticket, outcome.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(done, [(5, RemoveOutcome::Done)]);
+        assert_eq!(texts(&listings(&updates)[0]), ["allow id 1234:5678"]);
+    }
+
+    #[test]
+    fn a_denied_removal_is_reported_and_the_list_is_made_again_anyway() {
+        let bus = bus_with_rules();
+        let mut watch = Watch::settled(&bus);
+        let first = lines(&bus)[0].clone();
+        bus.fake.fail_next(Call::RemoveRule, Failure::PolkitDenied);
+        watch.send(Command::Remove(removal(1, &first)));
+        let updates = watch.updates();
+        assert!(updates.iter().any(|u| matches!(
+            u,
+            Update::Removed {
+                outcome: RemoveOutcome::Failed(Error::NotAuthorized),
+                ..
+            }
+        )));
+        assert_eq!(texts(&listings(&updates)[0]).len(), 2);
+    }
+
+    #[test]
+    fn one_request_at_a_time_a_second_is_busy() {
+        let bus = bus_with_rules();
+        let handle = keyboard(&bus);
+        let mut watch = Watch::settled(&bus);
+        let first = lines(&bus)[0].clone();
+        watch.send(Command::Act(Request {
+            ticket: 1,
+            device: handle,
+            action: Action::Allow,
+            confirmed: false,
+        }));
+        watch.send(Command::Remove(removal(2, &first)));
+        let updates = watch.updates();
+        assert!(updates.iter().any(|u| matches!(
+            u,
+            Update::Removed {
+                outcome: RemoveOutcome::Busy,
+                ..
+            }
+        )));
+        assert_eq!(lines(&bus).len(), 2);
+    }
+
+    #[test]
+    fn without_a_daemon_a_removal_is_answered_and_a_refresh_is_ignored() {
+        let bus = TestBus::new(true, false);
+        let mut watch = Watch::settled(&bus);
+        watch.send(Command::Refresh);
+        watch.send(Command::Remove(Removal {
+            ticket: 9,
+            id: RuleId(1),
+            text: String::new(),
+            confirmed: false,
+        }));
+        let updates = watch.updates();
+        assert_eq!(listings(&updates).len(), 0);
+        assert!(updates.iter().any(|u| matches!(
+            u,
+            Update::Removed {
+                outcome: RemoveOutcome::Failed(Error::NotRunning),
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn a_listing_that_fails_is_reported_and_the_next_one_works() {
+        let bus = bus_with_rules();
+        let mut watch = Watch::settled(&bus);
+        // a denied read at connecting is the ReadsDenied state; later it is only a failed listing
+        bus.fake.fail_next(Call::ListRules, Failure::PolkitDenied);
+        watch.send(Command::Refresh);
+        let first = listings(&watch.updates());
+        assert_eq!(first[0], Err(Error::NotAuthorized));
+        watch.send(Command::Refresh);
+        assert_eq!(texts(&listings(&watch.updates())[0]).len(), 2);
+    }
+
+    #[test]
+    fn restarting_the_daemon_lists_the_rules_again() {
+        let bus = bus_with_rules();
+        let mut watch = Watch::settled(&bus);
+        watch.bus.stop();
+        watch.bus.start();
+        let updates = watch.updates();
+        assert_eq!(texts(&listings(&updates)[0]).len(), 2);
+    }
+}

@@ -56,6 +56,7 @@ fn main() {
         .file("src/setup.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")
+        .file("src/rules.rs")
         .cpp_file("src/localization.cpp")
         .qt_module("Gui")
         .qt_module("Qml")
