@@ -1,0 +1,544 @@
+//! The behaviour tests, written once over [`Daemon`] and run against every implementation.
+//!
+//! - [`FakeDaemon`] always.
+//! - [`DBusDaemon`] always, against the interfaces served on a socket pair by `peer::serve`, which
+//!   is backed by a [`FakeDaemon`] and behaves like `usbguard-dbus` 1.1.3 or newer: a write without
+//!   `ALLOW_INTERACTIVE_AUTHORIZATION` is denied. That exercises the real client code (wire
+//!   types, flags, error mapping) without a daemon.
+//! - The real daemon, read-only, when `USBGUARD_GUI_REAL_DAEMON=1` is set and `org.usbguard1` has an
+//!   owner on the system bus; skipped (with a note) otherwise.
+
+mod peer;
+
+use futures_executor::block_on;
+use futures_util::{FutureExt, StreamExt};
+
+use super::*;
+use crate::rule::{AttributeKind, InterfaceType, parse_rule};
+
+fn rule(text: &str) -> Rule {
+    parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn keyboard() -> PluggedDevice {
+    PluggedDevice::new(0x046d, 0xc31c, "Keyboard")
+}
+
+fn flash_drive() -> PluggedDevice {
+    let mut device = PluggedDevice::new(0x0781, 0x5581, "Flash Drive");
+    device.serial = "0123456789".to_owned();
+    device.interfaces = vec![InterfaceType::Protocol(8, 6, 80)];
+    device
+}
+
+fn drain(events: &mut Events) -> Vec<Event> {
+    let mut seen = Vec::new();
+    while let Some(Some(event)) = events.next().now_or_never() {
+        seen.push(event);
+    }
+    seen
+}
+
+// -- Behaviour every implementation has, read-only so the real daemon can run it --
+
+async fn read_only_behaviour<D: Daemon>(d: &D) {
+    let all = d.list_devices(&rule("match")).await.unwrap();
+    let allowed = d.list_devices(&rule("allow")).await.unwrap();
+    let blocked = d.list_devices(&rule("block")).await.unwrap();
+    let not_rejected = all
+        .iter()
+        .filter(|x| x.target != DeviceTarget::Reject)
+        .count();
+    assert_eq!(allowed.len() + blocked.len(), not_rejected);
+    assert!(allowed.iter().all(|x| x.target == DeviceTarget::Allow));
+    assert!(blocked.iter().all(|x| x.target == DeviceTarget::Block));
+    for device in &all {
+        assert_eq!(device.rule.target(), device.target.target());
+        assert!(device.rule.attribute(AttributeKind::Id).is_some());
+    }
+    let mut handles: Vec<_> = all.iter().map(|x| x.handle).collect();
+    handles.sort();
+    handles.dedup();
+    assert_eq!(handles.len(), all.len(), "device handles are unique");
+    assert!(matches!(
+        d.list_devices(&rule("reject")).await,
+        Err(Error::Refused(_))
+    ));
+
+    let rules = d.list_rules(None).await.unwrap();
+    let mut ids: Vec<_> = rules.iter().map(|x| x.id).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), rules.len(), "rule ids are unique");
+    assert_eq!(
+        d.list_rules(Some("no-such-label-4f2a"))
+            .await
+            .unwrap()
+            .len(),
+        0
+    );
+
+    d.get_parameter(ParameterName::InsertedDevicePolicy)
+        .await
+        .unwrap();
+    d.get_parameter(ParameterName::ImplicitPolicyTarget)
+        .await
+        .unwrap();
+}
+
+/// Changes the policy; only for implementations that are ours to change.
+async fn write_behaviour<D: Daemon>(d: &D) {
+    let a = d
+        .append_rule(
+            &rule("allow id 1111:2222 label \"t\""),
+            Position::Last,
+            true,
+        )
+        .await
+        .unwrap();
+    let c = d
+        .append_rule(&rule("reject id 5555:6666"), Position::Last, true)
+        .await
+        .unwrap();
+    let b = d
+        .append_rule(
+            &rule("block id 3333:4444 label \"t\""),
+            Position::After(a),
+            true,
+        )
+        .await
+        .unwrap();
+    let order: Vec<_> = d
+        .list_rules(None)
+        .await
+        .unwrap()
+        .iter()
+        .map(|x| x.id)
+        .collect();
+    assert_eq!(order, [a, b, c]);
+    let labelled: Vec<_> = d
+        .list_rules(Some("t"))
+        .await
+        .unwrap()
+        .iter()
+        .map(|x| x.id)
+        .collect();
+    assert_eq!(labelled, [a, b]);
+    let listed = d.list_rules(None).await.unwrap();
+    assert_eq!(listed[1].rule, rule("block id 3333:4444 label \"t\""));
+
+    assert!(matches!(
+        d.append_rule(&rule("allow"), Position::After(RuleId(4_000_000)), true)
+            .await,
+        Err(Error::Refused(_))
+    ));
+    for id in [a, b, c] {
+        d.remove_rule(id).await.unwrap();
+    }
+    assert!(matches!(d.remove_rule(a).await, Err(Error::Refused(_))));
+    assert_eq!(d.list_rules(None).await.unwrap().len(), 0);
+
+    let first = Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block);
+    let before = d
+        .get_parameter(ParameterName::InsertedDevicePolicy)
+        .await
+        .unwrap();
+    assert_eq!(d.set_parameter(first).await.unwrap(), before);
+    assert_eq!(
+        d.get_parameter(ParameterName::InsertedDevicePolicy)
+            .await
+            .unwrap(),
+        first
+    );
+    assert_eq!(d.set_parameter(before).await.unwrap(), first);
+    let implicit = Parameter::ImplicitPolicyTarget(DeviceTarget::Reject);
+    let before = d
+        .get_parameter(ParameterName::ImplicitPolicyTarget)
+        .await
+        .unwrap();
+    assert_eq!(d.set_parameter(implicit).await.unwrap(), before);
+    d.set_parameter(before).await.unwrap();
+
+    let unknown = DeviceHandle(4_000_000);
+    assert!(matches!(
+        d.apply_device_policy(unknown, DeviceTarget::Allow, false)
+            .await,
+        Err(Error::Refused(_))
+    ));
+}
+
+/// Device changes, on a daemon that has a keyboard and a flash drive plugged in.
+async fn device_behaviour<D: Daemon>(d: &D) {
+    let all = d.list_devices(&rule("match")).await.unwrap();
+    assert_eq!(all.len(), 2);
+    assert!(all.iter().all(|x| x.target == DeviceTarget::Block));
+    let drive = d
+        .list_devices(&rule("match with-interface one-of { 08:*:* }"))
+        .await
+        .unwrap();
+    assert_eq!(drive.len(), 1);
+    assert_eq!(
+        drive[0].rule.attribute(AttributeKind::Serial),
+        flash_drive_rule().attribute(AttributeKind::Serial)
+    );
+    let none_of = d
+        .list_devices(&rule("match with-interface none-of { 08:*:* }"))
+        .await
+        .unwrap();
+    assert_eq!(none_of.len(), 1);
+
+    let id = d
+        .apply_device_policy(drive[0].handle, DeviceTarget::Allow, false)
+        .await
+        .unwrap();
+    assert_eq!(id, None, "a temporary decision has no rule");
+    let allowed = d.list_devices(&rule("allow")).await.unwrap();
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].handle, drive[0].handle);
+    assert_eq!(d.list_rules(None).await.unwrap().len(), 0);
+
+    let id = d
+        .apply_device_policy(drive[0].handle, DeviceTarget::Allow, true)
+        .await
+        .unwrap()
+        .expect("a permanent decision has a rule");
+    let rules = d.list_rules(None).await.unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].id, id);
+    d.remove_rule(id).await.unwrap();
+}
+
+fn flash_drive_rule() -> Rule {
+    rule("allow id 0781:5581 serial \"0123456789\"")
+}
+
+fn fake_with_devices() -> FakeDaemon {
+    let fake = FakeDaemon::new();
+    let _ = fake.plug(keyboard());
+    let _ = fake.plug(flash_drive());
+    fake
+}
+
+#[test]
+fn fake_follows_the_behaviour_tests() {
+    block_on(async {
+        let fake = fake_with_devices();
+        read_only_behaviour(&fake).await;
+        write_behaviour(&fake).await;
+        device_behaviour(&fake).await;
+    });
+}
+
+#[test]
+fn dbus_client_follows_the_behaviour_tests() {
+    block_on(async {
+        let fake = fake_with_devices();
+        let client = peer::connect(&fake).await.unwrap();
+        read_only_behaviour(&client).await;
+        write_behaviour(&client).await;
+        device_behaviour(&client).await;
+    });
+}
+
+#[test]
+fn real_daemon_read_only() {
+    if std::env::var("USBGUARD_GUI_REAL_DAEMON").as_deref() != Ok("1") {
+        eprintln!(
+            "skipped: set USBGUARD_GUI_REAL_DAEMON=1 to run against the system's usbguard-dbus"
+        );
+        return;
+    }
+    block_on(async {
+        match DBusDaemon::connect_system().await {
+            Ok(real) => read_only_behaviour(&real).await,
+            Err(e @ (Error::NotRunning | Error::Other(_))) => {
+                eprintln!("skipped: no usbguard-dbus on the system bus ({e})");
+            }
+            Err(e) => panic!("the system's usbguard-dbus is unusable: {e}"),
+        }
+    });
+}
+
+// -- Errors, both implementations --
+
+async fn error_behaviour<D: Daemon>(d: &D, fake: &FakeDaemon) {
+    fake.fail_next(Call::AppendRule, Failure::PolkitDenied);
+    assert_eq!(
+        d.append_rule(&rule("allow"), Position::Last, true).await,
+        Err(Error::NotAuthorized)
+    );
+    // Only that one call failed, and only that kind of call.
+    assert_eq!(d.list_rules(None).await.unwrap().len(), 0);
+    fake.fail_next(Call::RemoveRule, Failure::PolkitDenied);
+    let id = d
+        .append_rule(&rule("allow"), Position::Last, true)
+        .await
+        .unwrap();
+    assert_eq!(d.remove_rule(id).await, Err(Error::NotAuthorized));
+    d.remove_rule(id).await.unwrap();
+
+    fake.fail_next(Call::ListDevices, Failure::DaemonVanished);
+    assert_eq!(d.list_devices(&rule("match")).await, Err(Error::NotRunning));
+    assert_eq!(d.list_rules(None).await, Err(Error::NotRunning));
+    fake.start();
+    assert!(d.list_rules(None).await.is_ok());
+}
+
+#[test]
+fn polkit_denial_and_vanished_daemon_are_typed_errors() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        error_behaviour(&fake, &fake).await;
+        let fake = FakeDaemon::new();
+        let client = peer::connect(&fake).await.unwrap();
+        error_behaviour(&client, &fake).await;
+    });
+}
+
+#[test]
+fn a_service_without_the_interfaces_is_incompatible() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let result = peer::connect_partial(&fake).await;
+        assert!(matches!(result, Err(Error::Incompatible(_))), "{result:?}");
+    });
+}
+
+// -- What only the fake promises --
+
+#[test]
+fn appending_a_rule_does_not_reevaluate_connected_devices() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let handle = fake.plug(keyboard());
+        fake.append_rule(&rule("allow id 046d:c31c"), Position::Last, false)
+            .await
+            .unwrap();
+        assert_eq!(fake.list_devices(&rule("allow")).await.unwrap().len(), 0);
+        let next = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard 2"));
+        let allowed = fake.list_devices(&rule("allow")).await.unwrap();
+        assert_eq!(allowed.len(), 1);
+        assert_eq!(allowed[0].handle, next);
+        assert_ne!(next, handle);
+    });
+}
+
+#[test]
+fn permanent_allow_upserts_a_rule_with_parent_hash_and_no_port() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let handle = fake.plug(keyboard());
+        let id = fake
+            .apply_device_policy(handle, DeviceTarget::Allow, true)
+            .await
+            .unwrap()
+            .unwrap();
+        let rules = fake.list_rules(None).await.unwrap();
+        assert_eq!(rules.len(), 1);
+        let allow = &rules[0].rule;
+        assert_eq!(rules[0].id, id);
+        assert_eq!(allow.target(), Target::Allow);
+        assert!(allow.attribute(AttributeKind::ParentHash).is_some());
+        assert!(allow.attribute(AttributeKind::ViaPort).is_none());
+        assert_eq!(fake.save_count(), 1);
+        assert_eq!(fake.rule_file(), std::slice::from_ref(allow));
+
+        // Deciding again rewrites the same rule; a block is port and parent agnostic.
+        let again = fake
+            .apply_device_policy(handle, DeviceTarget::Block, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(again, id);
+        let rules = fake.list_rules(None).await.unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].rule.target(), Target::Block);
+        assert!(rules[0].rule.attribute(AttributeKind::ParentHash).is_none());
+        assert_eq!(fake.save_count(), 2);
+    });
+}
+
+#[test]
+fn the_port_is_only_in_the_rule_with_device_rules_with_port() {
+    block_on(async {
+        let fake = FakeDaemon::new().with_device_rules_with_port(true);
+        let handle = fake.plug(keyboard());
+        fake.apply_device_policy(handle, DeviceTarget::Allow, true)
+            .await
+            .unwrap();
+        let rules = fake.list_rules(None).await.unwrap();
+        assert!(rules[0].rule.attribute(AttributeKind::ViaPort).is_some());
+        assert!(rules[0].rule.attribute(AttributeKind::ParentHash).is_some());
+    });
+}
+
+#[test]
+fn upsert_rewrites_a_broad_rule_and_refuses_when_several_match() {
+    block_on(async {
+        // A catch-all rule matches every device, so the permanent decision overwrites it.
+        let fake = FakeDaemon::new().with_rule_file(vec![rule("allow")]);
+        let handle = fake.plug(keyboard());
+        let id = fake
+            .apply_device_policy(handle, DeviceTarget::Block, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(id, RuleId(1));
+        assert_eq!(fake.list_rules(None).await.unwrap().len(), 1);
+
+        let fake = FakeDaemon::new().with_rule_file(vec![rule("allow id 046d:*"), rule("block")]);
+        let handle = fake.plug(keyboard());
+        assert!(matches!(
+            fake.apply_device_policy(handle, DeviceTarget::Allow, true)
+                .await,
+            Err(Error::Refused(_))
+        ));
+        assert_eq!(fake.save_count(), 0);
+    });
+}
+
+#[test]
+fn only_permanent_appends_and_removals_save_the_rule_file() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let temporary = fake
+            .append_rule(&rule("allow id 0001:0002"), Position::Last, true)
+            .await
+            .unwrap();
+        assert_eq!(fake.save_count(), 0);
+        let kept = fake
+            .append_rule(&rule("block id 0003:0004"), Position::Last, false)
+            .await
+            .unwrap();
+        assert_eq!(fake.save_count(), 1);
+        // The save writes the whole policy, temporary rules included, as the daemon does.
+        assert_eq!(fake.rule_file().len(), 2);
+        fake.remove_rule(temporary).await.unwrap();
+        assert_eq!(fake.save_count(), 2);
+        assert_eq!(fake.rule_file(), [rule("block id 0003:0004")]);
+        assert_ne!(kept, temporary);
+    });
+}
+
+#[test]
+fn inserting_a_device_applies_the_policy_and_says_so() {
+    block_on(async {
+        let fake = FakeDaemon::new().with_rule_file(vec![rule("allow id 046d:c31c")]);
+        let mut events = fake.events().await.unwrap();
+        let known = fake.plug(keyboard());
+        let unknown = fake.plug(flash_drive());
+        let seen = drain(&mut events);
+        let kinds: Vec<_> = seen
+            .iter()
+            .map(|e| match e {
+                Event::DevicePresenceChanged {
+                    device, presence, ..
+                } => ("presence", *device, format!("{presence:?}")),
+                Event::DevicePolicyChanged {
+                    device,
+                    new,
+                    matched,
+                    ..
+                } => ("changed", *device, format!("{new:?} {matched:?}")),
+                Event::DevicePolicyApplied {
+                    device,
+                    target,
+                    matched,
+                    ..
+                } => ("applied", *device, format!("{target:?} {matched:?}")),
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("presence", known, "Insert".to_owned()),
+                ("changed", known, "Allow Rule(RuleId(1))".to_owned()),
+                ("applied", known, "Allow Rule(RuleId(1))".to_owned()),
+                ("presence", unknown, "Insert".to_owned()),
+                ("changed", unknown, "Block Implicit".to_owned()),
+                ("applied", unknown, "Block Implicit".to_owned()),
+            ]
+        );
+        // Deciding what is already decided: applied, but not changed.
+        fake.apply_device_policy(known, DeviceTarget::Allow, false)
+            .await
+            .unwrap();
+        let seen = drain(&mut events);
+        assert!(matches!(
+            seen[..],
+            [Event::DevicePolicyApplied {
+                matched: MatchedRule::None,
+                ..
+            }]
+        ));
+        fake.unplug(known);
+        assert!(matches!(
+            drain(&mut events)[..],
+            [Event::DevicePresenceChanged {
+                presence: Presence::Remove,
+                ..
+            }]
+        ));
+    });
+}
+
+#[test]
+fn set_parameter_announces_the_change() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let mut events = fake.events().await.unwrap();
+        fake.set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow))
+            .await
+            .unwrap();
+        assert_eq!(
+            drain(&mut events),
+            [Event::ParameterChanged {
+                name: "ImplicitPolicyTarget".to_owned(),
+                old: "block".to_owned(),
+                new: "allow".to_owned(),
+            }]
+        );
+    });
+}
+
+#[test]
+fn a_restart_reports_the_owner_change_and_renumbers_everything() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let before = fake.plug(keyboard());
+        fake.apply_device_policy(before, DeviceTarget::Allow, true)
+            .await
+            .unwrap();
+        fake.append_rule(&rule("block id 0009:0009"), Position::Last, true)
+            .await
+            .unwrap();
+        let mut events = fake.events().await.unwrap();
+
+        fake.stop();
+        assert_eq!(fake.list_rules(None).await, Err(Error::NotRunning));
+        assert_eq!(fake.events().await.err(), Some(Error::NotRunning));
+        fake.start();
+        assert_eq!(
+            drain(&mut events),
+            [Event::DaemonStopped, Event::DaemonStarted]
+        );
+
+        let after = fake.list_devices(&rule("match")).await.unwrap();
+        assert_eq!(after.len(), 1);
+        assert!(after[0].handle > before, "ids are never reused");
+        assert_eq!(
+            after[0].target,
+            DeviceTarget::Allow,
+            "the saved rule allowed it again"
+        );
+        assert!(matches!(
+            fake.apply_device_policy(before, DeviceTarget::Block, false)
+                .await,
+            Err(Error::Refused(_))
+        ));
+        let rules = fake.list_rules(None).await.unwrap();
+        assert_eq!(rules.len(), 1, "the temporary rule is gone");
+        assert_eq!(rules[0].id, RuleId(1));
+    });
+}
