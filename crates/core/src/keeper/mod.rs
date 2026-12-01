@@ -14,11 +14,17 @@
 //! now ([`Command::BlockLetIn`]), through the helper ([`block_let_in`], ADR 0011). A device whose
 //! block would leave no keyboard or mouse is kept and the user is told.
 //!
-//! Locked while the screen is locked (#16) uses the same hold, with `screen_lock` set: when the
-//! window code says the screen locked ([`Keeper::screen`]) and the setting is on, the keeper asks
-//! for Locked without a prompt, from Protected or from Paused (which it ends); when the screen
-//! unlocks it goes back to the baseline and lists the devices blocked meanwhile. A Locked the user
-//! chose by hand has no such hold and is left as it is.
+//! Paused also ends when the screen locks, through the helper; without it nothing happens and the
+//! window says so. Locked while the screen is locked (#16) uses the same hold, with `screen_lock`
+//! set: when the window code says the screen locked ([`Keeper::screen`]) and the setting is on, the
+//! keeper asks for Locked without a prompt, from Protected or from Paused (which it ends); when the
+//! screen unlocks it goes back to the baseline and lists the devices blocked meanwhile. A Locked
+//! the user chose by hand has no such hold and is left as it is.
+//!
+//! Every hold kept is also sent to the loop ([`Command::Hold`]), which needs it when
+//! `org.usbguard1` gets a new owner. A hold that cannot be stored would not outlive a crash, so
+//! Paused is refused before anything is asked of the daemon while the state file cannot be written
+//! ([`Keeper::pause`]).
 
 #[cfg(test)]
 mod tests;
@@ -35,7 +41,7 @@ use crate::protection::{
     self, Due, PAUSE_CHOICES, PAUSE_DEFAULT, Protection, Request, Values, Wanted, due, hold_for,
     values_of,
 };
-use crate::store::{File, Hold, State};
+use crate::store::{File, Hold, Problem, State};
 
 /// The ticket of the requests the keeper makes on its own to end Paused.
 pub const TICKET: u64 = u64::MAX;
@@ -191,13 +197,6 @@ impl Keeper {
         self.check(now, false)
     }
 
-    /// The values a stored hold goes back to: the baseline to judge the first state by, so a Paused
-    /// the app left behind is seen as Paused and not as a baseline that lets unknown devices in.
-    #[must_use]
-    pub fn stored_baseline(&self) -> Option<Values> {
-        self.file.value().hold.as_ref().and_then(values_of)
-    }
-
     fn baseline(&self) -> Values {
         self.reported.map_or(Values::DEFAULT, |r| r.baseline)
     }
@@ -222,27 +221,39 @@ impl Keeper {
 
     /// Why the state file is not used, if it is not.
     #[must_use]
-    pub const fn problem(&self) -> Option<&crate::store::Problem> {
+    pub const fn problem(&self) -> Option<&Problem> {
         self.file.problem()
+    }
+
+    /// The path of the state file, if there is a home directory.
+    #[must_use]
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.file.path()
     }
 
     /// The request for Paused for `minutes` (one of [`PAUSE_CHOICES`], else [`PAUSE_DEFAULT`]), to
     /// send to the loop. `ticket` is the caller's own number for it. The deadline is stored when
     /// the loop says it is done.
-    pub fn pause(&mut self, ticket: u64, minutes: u64) -> Command {
+    ///
+    /// # Errors
+    /// The state file's problem when it cannot be written now (it is tried first): the hold would
+    /// live only in memory, so nothing is asked of the daemon.
+    pub fn pause(&mut self, ticket: u64, minutes: u64) -> Result<Command, Problem> {
+        let state = self.file.value().clone();
+        self.file.save(state)?;
         let minutes = if PAUSE_CHOICES.contains(&minutes) {
             minutes
         } else {
             PAUSE_DEFAULT
         };
         self.chosen = Some((ticket, minutes));
-        Command::Protect(Request {
+        Ok(Command::Protect(Request {
             ticket,
             wanted: Wanted::Paused,
             confirmed: false,
             unattended: false,
             check_only: false,
-        })
+        }))
     }
 
     /// Saves `hold` as the one to keep, or none.
@@ -251,10 +262,12 @@ impl Keeper {
             return Vec::new();
         }
         let mut state = self.file.value().clone();
-        state.hold = hold;
+        state.hold = hold.clone();
         if let Err(problem) = self.file.save(state) {
             log::warn!("hold not saved: {}: {}", problem.key(), problem.detail());
         }
+        // why: a failed send means the loop has ended, and has no more use for the hold
+        self.commands.unbounded_send(Command::Hold(hold)).ok();
         vec![Notice::Deadline(self.deadline())]
     }
 
@@ -517,6 +530,16 @@ impl Keeper {
             // the daemon's signals may come after the request's end: the hold lasts until unlock
             return Vec::new();
         }
+        if self.screen.locked
+            && protection == Protection::Paused
+            && self.reported.is_some_and(|r| r.helper)
+        {
+            // Paused ends as the screen locks, whether Locked follows or not
+            if !self.ending && now >= self.retry_after {
+                self.end(now, false);
+            }
+            return Vec::new();
+        }
         match due(protection, self.hold(), now, starting) {
             Due::Wait => Vec::new(),
             Due::EndPaused { late } => {
@@ -530,6 +553,13 @@ impl Keeper {
             Due::Adopt { paused_until } => {
                 let baseline = self.baseline();
                 self.keep(Some(hold_for(baseline, Some(paused_until), false)))
+            }
+            Due::Shorten { paused_until } => {
+                let hold = self.hold().cloned().map(|hold| Hold {
+                    paused_until: Some(paused_until),
+                    ..hold
+                });
+                self.keep(hold)
             }
             Due::Forget => self.keep(None),
         }
