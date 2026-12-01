@@ -3,9 +3,9 @@ id: dev.marcosfarias.UsbguardGui
 runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
-# why: the KDE 6.11 runtime is built on freedesktop 25.08, so the Rust extension comes from that branch
+# The SDK's extension point pins the freedesktop branch (25.08 for KDE 6.11); flatpak-builder rejects a //branch here
 sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable//25.08
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: usbguard-gui
 finish-args:
   - --share=ipc
