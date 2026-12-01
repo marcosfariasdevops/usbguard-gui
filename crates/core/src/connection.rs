@@ -32,8 +32,8 @@ use futures_util::future::{self, Either};
 use futures_util::stream;
 
 use crate::daemon::{
-    Availability, Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, Parameter,
-    ParameterName, Presence, RuleLine,
+    Availability, Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, MatchedRule,
+    Parameter, ParameterName, Presence, RuleLine,
 };
 use crate::devices::{Outcome, Request, apply_event, perform, second_keyboard};
 use crate::protect::Tightener;
@@ -144,6 +144,9 @@ pub enum Update {
         device: Device,
         second_keyboard: bool,
     },
+    /// A device was plugged in and no rule matched it, so `ImplicitPolicyTarget` allowed it: what
+    /// Paused lets in (#13). It is in the list by now.
+    LetIn { device: Device },
 }
 
 /// What the UI can ask of [`run`].
@@ -540,17 +543,23 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
 ) {
     match step {
         Step::Event(event) => {
-            let blocked = newly_blocked(&mut session.fresh, &event);
+            let first = first_policy(&mut session.fresh, &event);
             if apply_event(&mut session.devices, &event) {
                 report(Update::Devices(session.devices.clone()));
             }
-            if let Some(handle) = blocked
-                && let Some(device) = session.devices.iter().find(|d| d.handle == handle)
-            {
-                report(Update::Blocked {
-                    device: device.clone(),
-                    second_keyboard: second_keyboard(&session.devices, handle),
-                });
+            if let Some(first) = first {
+                let handle = first.handle();
+                if let Some(device) = session.devices.iter().find(|d| d.handle == handle) {
+                    report(match first {
+                        First::Blocked(_) => Update::Blocked {
+                            device: device.clone(),
+                            second_keyboard: second_keyboard(&session.devices, handle),
+                        },
+                        First::LetIn(_) => Update::LetIn {
+                            device: device.clone(),
+                        },
+                    });
+                }
             }
             if let Event::ParameterChanged { name, new, .. } = &event
                 && let Some(value) =
@@ -589,9 +598,25 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
     }
 }
 
+/// What the first policy the daemon applied to a freshly plugged-in device decided.
+enum First {
+    /// It was blocked or rejected.
+    Blocked(DeviceHandle),
+    /// It was allowed although no rule matched: the implicit target let it in.
+    LetIn(DeviceHandle),
+}
+
+impl First {
+    const fn handle(&self) -> DeviceHandle {
+        match self {
+            Self::Blocked(handle) | Self::LetIn(handle) => *handle,
+        }
+    }
+}
+
 /// Follows a device from its insertion to the first policy the daemon applies to it, which is the
-/// one the insertion decided: `Some` when that blocked or rejected it.
-fn newly_blocked(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<DeviceHandle> {
+/// one the insertion decided.
+fn first_policy(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<First> {
     match event {
         Event::DevicePresenceChanged {
             device,
@@ -609,8 +634,19 @@ fn newly_blocked(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<Dev
             fresh.remove(device);
             None
         }
-        Event::DevicePolicyApplied { device, target, .. } => {
-            (fresh.remove(device) && *target != DeviceTarget::Allow).then_some(*device)
+        Event::DevicePolicyApplied {
+            device,
+            target,
+            matched,
+            ..
+        } => {
+            if !fresh.remove(device) {
+                None
+            } else if *target != DeviceTarget::Allow {
+                Some(First::Blocked(*device))
+            } else {
+                (*matched == MatchedRule::Implicit).then_some(First::LetIn(*device))
+            }
         }
         _ => None,
     }
@@ -719,4 +755,4 @@ async fn read_values<D: Daemon>(daemon: &D) -> Result<Values, Error> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

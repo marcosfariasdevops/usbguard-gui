@@ -22,26 +22,26 @@ enum Fault {
     Hangs,
 }
 
-struct Bus {
+pub(crate) struct Bus {
     installed: bool,
     running: bool,
     fault: Fault,
     incompatible: Option<String>,
     other_inputs: usize,
     /// The helper of ADR 0007: `None` when it is not installed, else whether polkit allows the caller.
-    helper: Option<bool>,
+    pub(crate) helper: Option<bool>,
     subscribers: Vec<UnboundedSender<Event>>,
 }
 
 /// A system bus with one `org.usbguard1` that comes and goes.
 #[derive(Clone)]
-struct TestBus {
-    fake: FakeDaemon,
+pub(crate) struct TestBus {
+    pub(crate) fake: FakeDaemon,
     bus: Arc<Mutex<Bus>>,
 }
 
 impl TestBus {
-    fn new(installed: bool, running: bool) -> Self {
+    pub(crate) fn new(installed: bool, running: bool) -> Self {
         let fake = FakeDaemon::new();
         if !running {
             fake.stop();
@@ -60,7 +60,7 @@ impl TestBus {
         }
     }
 
-    fn bus(&self) -> std::sync::MutexGuard<'_, Bus> {
+    pub(crate) fn bus(&self) -> std::sync::MutexGuard<'_, Bus> {
         self.bus.lock().unwrap()
     }
 
@@ -87,9 +87,9 @@ impl TestBus {
 }
 
 /// The helper, in front of the fake daemon: it sets only protective values, as ADR 0007 says.
-struct FakeHelper {
-    fake: FakeDaemon,
-    allowed: bool,
+pub(crate) struct FakeHelper {
+    pub(crate) fake: FakeDaemon,
+    pub(crate) allowed: bool,
 }
 
 impl crate::protect::Tightener for FakeHelper {
