@@ -3,6 +3,7 @@
 pub mod apply;
 pub mod connection;
 pub mod daemon;
+pub mod devices;
 pub mod guard;
 pub mod policy;
 pub mod rule;

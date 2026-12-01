@@ -289,3 +289,164 @@ fn a_denied_listing_is_an_error_not_a_crash() {
     let mut h = Harness::new(&bus);
     assert!(matches!(h.states()[1], State::Error(_)));
 }
+
+mod live {
+    use super::*;
+    use crate::daemon::{Call, DeviceTarget, Failure};
+    use crate::devices::{Action, Outcome, Request};
+
+    struct Live {
+        pool: LocalPool,
+        bus: TestBus,
+        commands: UnboundedSender<Command>,
+        updates: Rc<RefCell<Vec<Update>>>,
+    }
+
+    impl Live {
+        fn new(bus: &TestBus) -> Self {
+            let mut pool = LocalPool::new();
+            let (commands, receiver) = unbounded();
+            let updates = Rc::new(RefCell::new(Vec::new()));
+            let (seen, owned) = (Rc::clone(&updates), bus.clone());
+            pool.spawner()
+                .spawn_local(async move {
+                    run_with(&owned, receiver, |u| seen.borrow_mut().push(u)).await;
+                })
+                .unwrap();
+            pool.run_until_stalled();
+            Self {
+                pool,
+                bus: bus.clone(),
+                commands,
+                updates,
+            }
+        }
+
+        fn updates(&mut self) -> Vec<Update> {
+            self.pool.run_until_stalled();
+            std::mem::take(&mut *self.updates.borrow_mut())
+        }
+
+        fn act(&self, ticket: u64, device: DeviceHandle, action: Action, confirmed: bool) {
+            let request = Request {
+                ticket,
+                device,
+                action,
+                confirmed,
+            };
+            self.commands.unbounded_send(Command::Act(request)).unwrap();
+        }
+    }
+
+    fn last_devices(updates: &[Update]) -> Vec<Device> {
+        updates
+            .iter()
+            .rev()
+            .find_map(|u| match u {
+                Update::Devices(devices) => Some(devices.clone()),
+                _ => None,
+            })
+            .expect("a device update")
+    }
+
+    fn finished(updates: &[Update]) -> Vec<(u64, Outcome)> {
+        updates
+            .iter()
+            .filter_map(|u| match u {
+                Update::Finished { request, outcome } => Some((request.ticket, outcome.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn plugging_and_unplugging_updates_the_list_without_asking() {
+        let bus = TestBus::new(true, true);
+        let mut live = Live::new(&bus);
+        live.updates();
+        let handle = keyboard(&bus);
+        let devices = last_devices(&live.updates());
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].handle, handle);
+        bus.fake.unplug(handle);
+        assert_eq!(last_devices(&live.updates()).len(), 0);
+    }
+
+    #[test]
+    fn a_request_runs_and_the_list_follows_the_daemon() {
+        let bus = TestBus::new(true, true);
+        let handle = keyboard(&bus);
+        let mut live = Live::new(&bus);
+        live.updates();
+        live.act(7, handle, Action::Allow, false);
+        let updates = live.updates();
+        assert_eq!(finished(&updates), [(7, Outcome::Done)]);
+        assert_eq!(last_devices(&updates)[0].target, DeviceTarget::Allow);
+    }
+
+    #[test]
+    fn a_denied_request_ends_with_the_denial_and_the_list_is_unchanged() {
+        let bus = TestBus::new(true, true);
+        let handle = keyboard(&bus);
+        let mut live = Live::new(&bus);
+        live.updates();
+        bus.fake
+            .fail_next(Call::ApplyDevicePolicy, Failure::PolkitDenied);
+        live.act(1, handle, Action::Allow, false);
+        let updates = live.updates();
+        assert_eq!(
+            finished(&updates),
+            [(
+                1,
+                Outcome::Failed {
+                    error: Error::NotAuthorized,
+                    policy_changed: false
+                }
+            )]
+        );
+        assert!(!updates.iter().any(|u| matches!(u, Update::Devices(_))));
+    }
+
+    #[test]
+    fn a_request_without_a_daemon_is_answered_not_dropped() {
+        let bus = TestBus::new(true, false);
+        let mut live = Live::new(&bus);
+        live.updates();
+        live.act(3, DeviceHandle(1), Action::Allow, false);
+        let answered = finished(&live.updates());
+        assert!(matches!(
+            answered[..],
+            [(
+                3,
+                Outcome::Failed {
+                    error: Error::NotRunning,
+                    ..
+                }
+            )]
+        ));
+        live.bus.start();
+        live.updates();
+        live.act(4, DeviceHandle(1234), Action::Allow, false);
+        assert_eq!(finished(&live.updates()), [(4, Outcome::Gone)]);
+    }
+
+    #[test]
+    fn restarting_the_daemon_lists_again_with_new_handles() {
+        let bus = TestBus::new(true, true);
+        let old = keyboard(&bus);
+        let mut live = Live::new(&bus);
+        live.updates();
+        live.bus.stop();
+        live.bus.start();
+        let updates = live.updates();
+        let connected = updates
+            .iter()
+            .rev()
+            .find_map(|u| match u {
+                Update::State(State::Connected { devices }) => Some(devices.clone()),
+                _ => None,
+            })
+            .expect("connected again");
+        assert_ne!(connected[0].handle, old);
+    }
+}

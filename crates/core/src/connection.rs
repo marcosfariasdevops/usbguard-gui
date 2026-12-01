@@ -7,18 +7,26 @@
 //! restarts. A call that hangs only delays the answer to that call; a newer trigger (the name
 //! changing, [`Command::Retry`]) drops the call and starts over.
 //!
+//! Once connected the loop keeps the daemon's handle in a session: it follows the daemon's device
+//! signals and reports the list again when it changes ([`Update::Devices`]), and runs the
+//! [`Command::Act`] requests of the UI through [`perform`], one at a time, reporting each
+//! [`Update::Finished`]. A request waits for a password prompt without stopping the signals.
+//!
 //! The bus is behind [`Connector`] so the tests drive the loop against a [`FakeDaemon`].
 //!
 //! [`FakeDaemon`]: crate::daemon::FakeDaemon
 
-use std::future::Future;
-use std::pin::pin;
+use std::future::{Future, pending};
+use std::pin::{Pin, pin};
+use std::rc::Rc;
 
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
 use futures_util::future::{self, Either};
+use futures_util::stream;
 
 use crate::daemon::{Availability, Daemon, Device, Error, Event, Events};
+use crate::devices::{Outcome, Request, apply_event, perform};
 use crate::rule::{Rule, Target};
 
 /// Where the app stands with the daemon.
@@ -70,16 +78,34 @@ impl State {
     }
 }
 
+/// What [`run_with`] tells the UI.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Update {
+    /// A state was entered.
+    State(State),
+    /// While connected: the devices now, after the daemon announced a change.
+    Devices(Vec<Device>),
+    /// A [`Command::Act`] ended.
+    Finished { request: Request, outcome: Outcome },
+}
+
 /// What the UI can ask of [`run`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// Try again now, whatever the state.
     Retry,
+    /// Do something to a device. Answered by one [`Update::Finished`], always.
+    Act(Request),
 }
+
+/// Input devices `USBGuard` cannot see (built-in keyboards, Bluetooth) that the lock-out guard counts
+/// as still working. Zero until the bridge reads `/sys/class/input` (#11): the guard then warns
+/// whenever blocking leaves no USB input device, which errs towards asking.
+const OTHER_INPUTS: usize = 0;
 
 /// The bus, as [`run`] needs it. [`SystemBus`](crate::daemon::SystemBus) is the real one.
 pub trait Connector {
-    type Daemon: Daemon;
+    type Daemon: Daemon + 'static;
 
     /// Whether the daemon runs, is installed but stopped, or is missing. Must never start it.
     fn availability(&self) -> impl Future<Output = Result<Availability, Error>> + Send;
@@ -98,11 +124,83 @@ enum Trigger {
     Stopped,
 }
 
+/// A running request.
+struct Acting {
+    request: Request,
+    future: Pin<Box<dyn Future<Output = Outcome>>>,
+}
+
+/// What the loop holds while connected.
+struct Session<D: Daemon> {
+    daemon: Rc<D>,
+    events: Events,
+    devices: Vec<Device>,
+    acting: Option<Acting>,
+}
+
+enum Step {
+    Event(Event),
+    Done(Outcome),
+}
+
+impl<D: Daemon + 'static> Session<D> {
+    fn start(&mut self, request: Request) {
+        let daemon = Rc::clone(&self.daemon);
+        let devices = self.devices.clone();
+        let asked = request.clone();
+        self.acting = Some(Acting {
+            request,
+            future: Box::pin(
+                async move { perform(&*daemon, &devices, &asked, OTHER_INPUTS).await },
+            ),
+        });
+    }
+
+    /// The next signal, or the end of the running request, whichever comes first.
+    async fn step(&mut self) -> Step {
+        loop {
+            let Self { events, acting, .. } = self;
+            let done = async {
+                match acting {
+                    Some(acting) => acting.future.as_mut().await,
+                    None => pending().await,
+                }
+            };
+            match future::select(pin!(done), events.next()).await {
+                Either::Left((outcome, _)) => return Step::Done(outcome),
+                Either::Right((Some(event), _)) => return Step::Event(event),
+                // the stream ended: the owner events notice the daemon going, so just stop listening
+                Either::Right((None, _)) => *events = Box::pin(stream::pending()),
+            }
+        }
+    }
+}
+
+enum Wake {
+    Trigger(Trigger),
+    Act(Request),
+    Session(Step),
+}
+
 /// Runs until `commands` is dropped. Every state entered goes to `report`, in order.
 pub async fn run<C: Connector>(
     connector: &C,
-    mut commands: UnboundedReceiver<Command>,
+    commands: UnboundedReceiver<Command>,
     mut report: impl FnMut(State),
+) {
+    run_with(connector, commands, |update| {
+        if let Update::State(state) = update {
+            report(state);
+        }
+    })
+    .await;
+}
+
+/// [`run`] with everything it knows: the device list while connected and the end of each request.
+pub async fn run_with<C: Connector>(
+    connector: &C,
+    mut commands: UnboundedReceiver<Command>,
+    mut report: impl FnMut(Update),
 ) {
     loop {
         match connector.owner_events().await {
@@ -110,15 +208,31 @@ pub async fn run<C: Connector>(
                 if watch(connector, &mut owner, &mut commands, &mut report).await {
                     return;
                 }
-                report(State::Error("the bus connection closed".to_owned()));
+                report(Update::State(State::Error(
+                    "the bus connection closed".to_owned(),
+                )));
             }
-            Err(error) => report(State::from_error(error)),
+            Err(error) => report(Update::State(State::from_error(error))),
         }
         // Nothing to listen to: only the user can make it worth trying again.
-        if commands.next().await.is_none() {
-            return;
+        loop {
+            match commands.next().await {
+                None => return,
+                Some(Command::Retry) => break,
+                Some(Command::Act(request)) => not_connected(&mut report, request),
+            }
         }
     }
+}
+
+fn not_connected(report: &mut impl FnMut(Update), request: Request) {
+    report(Update::Finished {
+        request,
+        outcome: Outcome::Failed {
+            error: Error::NotRunning,
+            policy_changed: false,
+        },
+    });
 }
 
 /// The loop proper. `true` when the commands ended, `false` when the bus stream did.
@@ -126,65 +240,162 @@ async fn watch<C: Connector>(
     connector: &C,
     owner: &mut Events,
     commands: &mut UnboundedReceiver<Command>,
-    report: &mut impl FnMut(State),
+    report: &mut impl FnMut(Update),
 ) -> bool {
     let mut pending = Some(Trigger::Retry);
+    let mut session: Option<Session<C::Daemon>> = None;
     loop {
         let trigger = match pending.take() {
             Some(trigger) => trigger,
-            None => match next(owner, commands).await {
-                Ok(trigger) => trigger,
+            None => match next(owner, commands, session.as_mut()).await {
+                Ok(Wake::Trigger(trigger)) => trigger,
+                Ok(Wake::Act(request)) => {
+                    act(session.as_mut(), request, report);
+                    continue;
+                }
+                Ok(Wake::Session(step)) => {
+                    if let Some(session) = session.as_mut() {
+                        advance(session, step, report);
+                    }
+                    continue;
+                }
                 Err(commands_ended) => return commands_ended,
             },
         };
+        // the daemon's handles are void from here on, and so is a request in flight
+        if let Some(acting) = session.take().and_then(|s| s.acting) {
+            not_connected(report, acting.request);
+        }
         match trigger {
-            Trigger::Stopped => report(State::NotRunning),
+            Trigger::Stopped => report(Update::State(State::NotRunning)),
             Trigger::Started | Trigger::Retry => {
-                report(State::Connecting);
-                let attempt = pin!(attempt(connector));
-                match future::select(attempt, pin!(next(owner, commands))).await {
-                    Either::Left((state, _)) => report(state),
-                    Either::Right((Ok(trigger), _)) => pending = Some(trigger),
-                    Either::Right((Err(commands_ended), _)) => return commands_ended,
+                report(Update::State(State::Connecting));
+                let mut attempt = pin!(attempt(connector));
+                loop {
+                    match future::select(
+                        attempt.as_mut(),
+                        pin!(next::<C::Daemon>(owner, commands, None)),
+                    )
+                    .await
+                    {
+                        Either::Left((Ok(connected), _)) => {
+                            report(Update::State(State::Connected {
+                                devices: connected.devices.clone(),
+                            }));
+                            session = Some(connected);
+                            break;
+                        }
+                        Either::Left((Err(state), _)) => {
+                            report(Update::State(state));
+                            break;
+                        }
+                        Either::Right((Ok(Wake::Trigger(trigger)), _)) => {
+                            pending = Some(trigger);
+                            break;
+                        }
+                        Either::Right((Ok(Wake::Act(request)), _)) => {
+                            not_connected(report, request);
+                        }
+                        Either::Right((Ok(Wake::Session(_)), _)) => {}
+                        Either::Right((Err(commands_ended), _)) => return commands_ended,
+                    }
                 }
             }
         }
     }
 }
 
-/// The next thing to react to; `Err(true)` when the commands ended, `Err(false)` when the bus did.
-async fn next(
-    owner: &mut Events,
-    commands: &mut UnboundedReceiver<Command>,
-) -> Result<Trigger, bool> {
-    loop {
-        match future::select(owner.next(), commands.next()).await {
-            Either::Left((Some(Event::DaemonStarted), _)) => return Ok(Trigger::Started),
-            Either::Left((Some(Event::DaemonStopped), _)) => return Ok(Trigger::Stopped),
-            Either::Left((Some(_), _)) => {}
-            Either::Left((None, _)) => return Err(false),
-            Either::Right((Some(Command::Retry), _)) => return Ok(Trigger::Retry),
-            Either::Right((None, _)) => return Err(true),
+fn act<D: Daemon + 'static>(
+    session: Option<&mut Session<D>>,
+    request: Request,
+    report: &mut impl FnMut(Update),
+) {
+    match session {
+        None => not_connected(report, request),
+        Some(session) if session.acting.is_some() => report(Update::Finished {
+            request,
+            outcome: Outcome::Busy,
+        }),
+        Some(session) => session.start(request),
+    }
+}
+
+fn advance<D: Daemon>(session: &mut Session<D>, step: Step, report: &mut impl FnMut(Update)) {
+    match step {
+        Step::Event(event) => {
+            if apply_event(&mut session.devices, &event) {
+                report(Update::Devices(session.devices.clone()));
+            }
+        }
+        Step::Done(outcome) => {
+            if let Some(acting) = session.acting.take() {
+                report(Update::Finished {
+                    request: acting.request,
+                    outcome,
+                });
+            }
         }
     }
 }
 
-/// One go at connecting: ask the bus, connect, list the devices. Drops nothing it was handed.
-async fn attempt<C: Connector>(connector: &C) -> State {
+/// The next thing to react to; `Err(true)` when the commands ended, `Err(false)` when the bus did.
+async fn next<D: Daemon + 'static>(
+    owner: &mut Events,
+    commands: &mut UnboundedReceiver<Command>,
+    mut session: Option<&mut Session<D>>,
+) -> Result<Wake, bool> {
+    let bus = async {
+        loop {
+            match future::select(owner.next(), commands.next()).await {
+                Either::Left((Some(Event::DaemonStarted), _)) => {
+                    return Ok(Wake::Trigger(Trigger::Started));
+                }
+                Either::Left((Some(Event::DaemonStopped), _)) => {
+                    return Ok(Wake::Trigger(Trigger::Stopped));
+                }
+                Either::Left((Some(_), _)) => {}
+                Either::Left((None, _)) => return Err(false),
+                Either::Right((Some(Command::Retry), _)) => {
+                    return Ok(Wake::Trigger(Trigger::Retry));
+                }
+                Either::Right((Some(Command::Act(request)), _)) => return Ok(Wake::Act(request)),
+                Either::Right((None, _)) => return Err(true),
+            }
+        }
+    };
+    let signals = async {
+        match session.as_mut() {
+            Some(session) => session.step().await,
+            None => pending().await,
+        }
+    };
+    match future::select(pin!(bus), pin!(signals)).await {
+        Either::Left((wake, _)) => wake,
+        Either::Right((step, _)) => Ok(Wake::Session(step)),
+    }
+}
+
+/// One go at connecting: ask the bus, connect, follow the signals, list the devices.
+async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon>, State> {
     match connector.availability().await {
         Ok(Availability::Running) => {}
-        Ok(Availability::Stopped) => return State::NotRunning,
-        Ok(Availability::NotInstalled) => return State::NotInstalled,
-        Err(error) => return State::from_error(error),
+        Ok(Availability::Stopped) => return Err(State::NotRunning),
+        Ok(Availability::NotInstalled) => return Err(State::NotInstalled),
+        Err(error) => return Err(State::from_error(error)),
     }
-    let daemon = match connector.connect().await {
-        Ok(daemon) => daemon,
-        Err(error) => return State::from_error(error),
-    };
-    match daemon.list_devices(&Rule::new(Target::Match)).await {
-        Ok(devices) => State::Connected { devices },
-        Err(error) => State::from_error(error),
-    }
+    let daemon = connector.connect().await.map_err(State::from_error)?;
+    // listening first, so a device that appears during the listing is not missed
+    let events = daemon.events().await.map_err(State::from_error)?;
+    let devices = daemon
+        .list_devices(&Rule::new(Target::Match))
+        .await
+        .map_err(State::from_error)?;
+    Ok(Session {
+        daemon: Rc::new(daemon),
+        events,
+        devices,
+        acting: None,
+    })
 }
 
 #[cfg(test)]
