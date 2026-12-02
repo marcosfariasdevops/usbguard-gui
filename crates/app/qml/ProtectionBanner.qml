@@ -24,7 +24,7 @@ Kirigami.InlineMessage {
         case "locked":
             return i18nc("@info", "Locked: every USB device plugged in from now on is blocked. Devices already connected keep working.");
         case "paused":
-            return i18nc("@info", "Paused: devices that no rule matches are allowed when plugged in. Block rules still apply.") + (banner.pausedLeft.length > 0 ? " " + banner.pausedLeft : "") + (banner.connection.helper ? "" : " " + i18nc("@info", "Paused does not end when the screen locks: the USBGuard GUI helper is missing."));
+            return i18nc("@info %1 is how long Paused has left and a warning when the helper is missing, or empty", "Paused: devices that no rule matches are allowed when plugged in. Block rules still apply. %1", [banner.pausedLeft, banner.connection.helper ? "" : i18nc("@info", "Paused does not end when the screen locks: the USBGuard GUI helper is missing.")].filter(part => part.length > 0).join(" ")).trim();
         default:
             return i18nc("@info", "Custom: USBGuard runs with settings this app did not make, so it is not shown as Protected.");
         }
