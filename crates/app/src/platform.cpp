@@ -5,6 +5,11 @@
 #include <QtCore/QtGlobal>
 #include <QtQuickControls2/QQuickStyle>
 
+bool engine_has_root(const QQmlApplicationEngine& engine)
+{
+    return !engine.rootObjects().isEmpty();
+}
+
 // why: the style is found by import path and the engine, not Qt, knows the paths; a style that is missing makes the QML fail to load
 void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
 {

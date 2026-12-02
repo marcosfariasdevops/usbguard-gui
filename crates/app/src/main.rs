@@ -56,7 +56,13 @@ fn main() {
     if let Some(mut engine) = engine.as_mut() {
         platform::default_style_if_desktop_missing(&engine);
         localization::setup(engine.as_mut(), about::NAME);
-        engine.load(&QUrl::from(MAIN_QML));
+        engine.as_mut().load(&QUrl::from(MAIN_QML));
+        // why: without a window and a tray the process would keep the single-instance name and every later launch would
+        // talk to nothing; exiting frees the name
+        if !platform::has_root(&engine) {
+            eprintln!("usbguard-gui: {MAIN_QML} did not load; see the Qt messages above");
+            std::process::exit(1);
+        }
     }
 
     if let Some(app) = app.as_mut() {

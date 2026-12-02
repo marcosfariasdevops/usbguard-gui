@@ -3,6 +3,9 @@
 #include <QtCore/QString>
 #include <QtQml/QQmlApplicationEngine>
 
+// True when the engine created at least one root object, that is, when the QML it was asked to load came up.
+bool engine_has_root(const QQmlApplicationEngine& engine);
+
 // Falls back to Qt's default QtQuick Controls style when the org.kde.desktop style, which the Plasma platform theme asks for, is
 // not installed; with it installed, or another style chosen, nothing changes.
 void default_style_if_desktop_missing(const QQmlApplicationEngine& engine);
