@@ -200,7 +200,7 @@ pub enum NameProblem {
     Empty,
     /// More than [`NAME_LIMIT`] characters, or one that a prompt would not show as it is: a control
     /// or invisible character (a zero-width space, a direction mark), whitespace other than single
-    /// spaces between words (ADR 0022).
+    /// spaces between words, or the quotes and parentheses the prompt's sentence uses (ADR 0022).
     Invalid,
     /// Another preset has it (compared without regard to case).
     Taken,
@@ -263,6 +263,8 @@ pub struct Presets {
     drafts: Vec<String>,
     /// The state file, which notes the drafts made from a saved copy (ADR 0022).
     state: Option<PathBuf>,
+    /// Whether the saved presets are known; `false` while they are read or could not be.
+    known: bool,
 }
 
 impl Presets {
@@ -278,6 +280,7 @@ impl Presets {
             saved: None,
             drafts: Vec::new(),
             state: None,
+            known: true,
         };
         let Some(dir) = this.dir.clone() else {
             this.problem = Some(Problem::Unwritable("no home directory".to_owned()));
@@ -359,6 +362,22 @@ impl Presets {
         this.damaged.extend(saved.damaged);
         this.sort();
         this
+    }
+
+    /// As [`Presets::open_with`] while the store's presets are not known (they are being read, or
+    /// the read failed): nothing is saved, so nothing is applied or saved, and a saved preset that
+    /// is not listed is not gone ([`Presets::store_known`]).
+    #[must_use]
+    pub fn open_unknown(dir: Option<PathBuf>, state: Option<PathBuf>) -> Self {
+        let mut this = Self::open_with(dir, Some(Saved::default()), state);
+        this.known = false;
+        this
+    }
+
+    /// Whether every preset there is, is listed: `false` while the store's presets are not known.
+    #[must_use]
+    pub const fn store_known(&self) -> bool {
+        self.known
     }
 
     /// Moves a file that has a saved preset's id but was not made from it to an id no preset, file
@@ -764,6 +783,10 @@ pub fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// What a name may not hold because the prompt puts it inside “ ” and its counts inside ( ): a
+/// name with them could close its own quotes and write the rest of the sentence (ADR 0022).
+pub(super) const QUOTING: [char; 5] = ['“', '”', '"', '(', ')'];
+
 /// Why `name` cannot be given to a preset among presets named `taken`, if it cannot.
 pub(crate) fn name_problem_among<'a>(
     name: &str,
@@ -774,7 +797,10 @@ pub(crate) fn name_problem_among<'a>(
         return Some(NameProblem::Empty);
     }
     // the prompt shows a name cleaned (ADR 0022): one that cleaning changes could read as another
-    if name.chars().count() > NAME_LIMIT || sanitize(name, NAME_LIMIT) != name {
+    if name.chars().count() > NAME_LIMIT
+        || sanitize(name, NAME_LIMIT) != name
+        || name.contains(QUOTING)
+    {
         return Some(NameProblem::Invalid);
     }
     let lower = name.to_lowercase();

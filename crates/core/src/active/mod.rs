@@ -364,8 +364,8 @@ impl Tracker {
     }
 
     /// How the live policy stands against the active preset: against the copy that applying it
-    /// writes ([`Presets::saved_copy`]), so unsaved changes show as modified; a preset never saved
-    /// (a draft, ADR 0020) is compared as it is.
+    /// writes ([`Presets::saved_copy`]), so unsaved changes in a draft do not count (the list shows
+    /// them as unsaved changes); a preset never saved (a draft, ADR 0020) is compared as it is.
     #[must_use]
     pub fn status(&self, presets: &Presets) -> Status {
         let Some(id) = self.active() else {
@@ -421,13 +421,17 @@ impl Tracker {
     }
 
     /// Clears an active preset that was deleted or became damaged; `true` when it did. A presets
-    /// directory that cannot be listed says nothing about the preset, so it stays.
+    /// directory that cannot be listed, or saved presets not known yet, say nothing about the
+    /// preset, so it and the "not reviewed" marks stay.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn check(&mut self, presets: &Presets) -> Result<bool, Problem> {
         // an import or a delete marks or drops in another holder of the file
         self.file.refresh();
+        if !presets.store_known() {
+            return Ok(false);
+        }
         // a damaged file keeps its id and may be repaired, so its mark stays
         let gone = |id: &String| {
             presets.get(id).is_none() && !presets.damaged().iter().any(|d| d.id == *id)

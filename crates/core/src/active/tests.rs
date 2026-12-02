@@ -1528,4 +1528,28 @@ mod with_store {
         );
         assert_eq!(review.removed.len(), 0);
     }
+
+    #[test]
+    fn an_active_saved_preset_and_its_mark_survive_while_the_store_is_not_known() {
+        let dir = TempDir::new();
+        let presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        dir.state().update(|s| s.mark_unreviewed("home")).unwrap();
+        assert_eq!(tracker.check(&presets), Ok(false));
+        let unknown =
+            Presets::open_unknown(Some(dir.0.join("presets")), Some(dir.0.join("state.toml")));
+        assert!(!unknown.store_known());
+        assert_eq!(tracker.check(&unknown), Ok(false));
+        assert_eq!(tracker.active(), Some("home"));
+        assert_eq!(tracker.unreviewed(), ["home"]);
+        // once known and gone, it goes
+        let gone = Presets::open_with(
+            Some(dir.0.join("presets")),
+            Some(Saved::default()),
+            Some(dir.0.join("state.toml")),
+        );
+        assert_eq!(tracker.check(&gone), Ok(true));
+        assert_eq!(tracker.unreviewed().len(), 0);
+    }
 }

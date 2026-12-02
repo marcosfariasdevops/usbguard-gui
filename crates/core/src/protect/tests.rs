@@ -989,6 +989,7 @@ fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
     );
     assert!(action(APPLY_ACTION).contains("not a saved preset"));
     assert!(action(SAVE_NEW_PRESET_ACTION).contains("the new USB preset “$(name)”"));
+    assert!(action(SAVE_PRESET_ACTION).contains("$(removed) removed; $(moved) moved)"));
     for id in [
         SAVE_PRESET_ACTION,
         SAVE_NEW_PRESET_ACTION,

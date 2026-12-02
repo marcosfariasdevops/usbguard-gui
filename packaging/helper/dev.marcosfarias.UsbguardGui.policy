@@ -6,7 +6,7 @@
      never prompts. apply (ADR 0015): a whole rule change of rules that are not a saved preset, one prompt with its counts.
      The preset store (ADR 0020): read-presets is yes for the active session; save-new-preset (ADR 0022), save-preset,
      rename-preset, delete-preset and apply-preset prompt with the preset's name as the store holds it. No action is auth_admin_keep, so every change
-     is seen. The helper passes name (was for a rename), added, allowing, removed and devices as details; every value is
+     is seen. The helper passes name (was for a rename), added, allowing, removed, moved (a save) and devices as details; every value is
      its own, never the caller's. -->
 <policyconfig>
   <vendor>USBGuard GUI</vendor>
@@ -48,7 +48,7 @@
   </action>
   <action id="dev.marcosfarias.UsbguardGui.save-preset">
     <description>Save a USB preset</description>
-    <message>Authentication is required to save the USB preset “$(name)” ($(added) rules added, $(allowing) of them allow; $(removed) removed)</message>
+    <message>Authentication is required to save the USB preset “$(name)” ($(added) rules added, $(allowing) of them allow; $(removed) removed; $(moved) moved)</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

@@ -6,7 +6,6 @@
 //! reload asks again.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use usbguard_gui_core::daemon::Error;
@@ -31,8 +30,8 @@ enum Known {
 }
 
 static KNOWN: Mutex<Known> = Mutex::new(Known::Loading);
-/// A read is running: another is not started.
-static READING: AtomicBool = AtomicBool::new(false);
+/// Held while a read runs: a second one waits for it, then reads again.
+static READING: Mutex<()> = Mutex::new(());
 
 fn known() -> std::sync::MutexGuard<'static, Known> {
     // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
@@ -61,16 +60,16 @@ fn fetch() -> Known {
     }
 }
 
-/// Reads the saved presets again. Blocks, so it runs on a worker thread; returns `false` without
-/// reading when another read is running.
-pub fn refresh() -> bool {
-    if READING.swap(true, Ordering::AcqRel) {
-        return false;
-    }
+/// Reads the saved presets again. Blocks, so it runs on a worker thread. When another read is
+/// running it waits for it and then reads again: a change made through the helper meanwhile is
+/// in what it reads.
+pub fn refresh() {
+    // why: nothing panics while holding the lock; a poisoned one still only orders the reads
+    let _reading = READING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let fresh = fetch();
     *known() = fresh;
-    READING.store(false, Ordering::Release);
-    true
 }
 
 /// Whether the store has to be read (again): never read, or the last read failed.
@@ -95,9 +94,7 @@ pub fn open() -> Presets {
     match current {
         Known::NoStore => Presets::open(presets_dir()),
         Known::Saved(saved) => Presets::open_with(presets_dir(), Some(saved), state_path()),
-        Known::Loading | Known::Unreadable(_) => {
-            Presets::open_with(presets_dir(), Some(Saved::default()), state_path())
-        }
+        Known::Loading | Known::Unreadable(_) => Presets::open_unknown(presets_dir(), state_path()),
     }
 }
 

@@ -124,10 +124,10 @@ fn rules_are_stored_in_canonical_form() {
 fn quotes_backslashes_and_other_scripts_in_a_name_and_in_rules_round_trip() {
     let dir = Dir::new("text");
     let rules = "allow id 1234:5678 name \"say \\\"hi\\\" \\\\ \\xc3\\xa9\"\n";
-    let id = dir.open().create("Büro \"2\" \\ ☕", rules).unwrap();
+    let id = dir.open().create("Büro 'zwei' \\ ☕", rules).unwrap();
     let again = dir.open();
     let preset = again.get(&id).unwrap();
-    assert_eq!(preset.name(), "Büro \"2\" \\ ☕");
+    assert_eq!(preset.name(), "Büro 'zwei' \\ ☕");
     assert_eq!(preset.text(), rules);
 }
 
@@ -225,6 +225,16 @@ fn names_are_checked() {
         ("Home \u{200b}dock", NameProblem::Invalid),
         ("Home  dock", NameProblem::Invalid),
         ("Home\tdock", NameProblem::Invalid),
+        // the prompt's own quotes and parentheses: a name could close them and go on
+        (
+            "Travel” to the USB policy (0 rules added",
+            NameProblem::Invalid,
+        ),
+        ("“x", NameProblem::Invalid),
+        ("Home \"dock\"", NameProblem::Invalid),
+        ("Home (dock)", NameProblem::Invalid),
+        ("Home\u{fe0f}", NameProblem::Invalid),
+        ("Home\u{3164}dock", NameProblem::Invalid),
         (&"x".repeat(NAME_LIMIT + 1), NameProblem::Invalid),
         ("home", NameProblem::Taken),
         (" HOME ", NameProblem::Taken),
@@ -462,8 +472,12 @@ fn import_numbers_a_name_that_is_taken() {
     let second = presets.import(&file).unwrap();
     let third = presets.import(&file).unwrap();
     assert_eq!(presets.get(&first).unwrap().name(), "home");
-    assert_eq!(presets.get(&second).unwrap().name(), "home (2)");
-    assert_eq!(presets.get(&third).unwrap().name(), "home (3)");
+    assert_eq!(presets.get(&second).unwrap().name(), "home 2");
+    assert_eq!(presets.get(&third).unwrap().name(), "home 3");
+    // the prompt's quotes and parentheses never come from a file name
+    let odd = dir.outside("Dock (“work”).conf", STICK.as_bytes());
+    let id = presets.import(&odd).unwrap();
+    assert_eq!(presets.get(&id).unwrap().name(), "Dock work");
 }
 
 #[test]
@@ -551,7 +565,7 @@ fn export_then_import_gives_the_same_rules() {
         presets.get(&id).unwrap().rules().collect::<Vec<_>>()
     );
     let again = presets.import(&out).unwrap();
-    assert_eq!(presets.get(&again).unwrap().name(), "desk (2)");
+    assert_eq!(presets.get(&again).unwrap().name(), "desk 2");
     assert_eq!(
         presets.get(&again).unwrap().rules().collect::<Vec<_>>(),
         presets.get(&id).unwrap().rules().collect::<Vec<_>>()

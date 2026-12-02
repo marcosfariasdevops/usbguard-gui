@@ -47,6 +47,14 @@ mod text {
             "abcd"
         );
         assert_eq!(sanitize("a\0b\u{7f}c\u{85}d", LIMIT), "abc d");
+        // default-ignorable: a variation selector, Hangul fillers, a combining grapheme joiner
+        assert_eq!(
+            sanitize(
+                "a\u{fe0f}b\u{3164}c\u{115f}d\u{ffa0}e\u{34f}f\u{e0100}g",
+                LIMIT
+            ),
+            "abcdefg"
+        );
     }
 
     #[test]

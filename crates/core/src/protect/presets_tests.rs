@@ -247,7 +247,8 @@ fn a_new_preset_is_saved_behind_one_prompt_with_the_helper_s_own_counts() {
             ("name", "Home dock"),
             ("added", "3"),
             ("allowing", "2"),
-            ("removed", "0")
+            ("removed", "0"),
+            ("moved", "0")
         ]
     );
     let stored = dir.text("home-dock").unwrap();
@@ -280,7 +281,8 @@ fn saving_an_existing_preset_counts_against_the_stored_copy_and_keeps_its_id() {
             ("name", "Home"),
             ("added", "1"),
             ("allowing", "1"),
-            ("removed", "1")
+            ("removed", "1"),
+            ("moved", "0")
         ]
     );
     assert!(dir.text("home").unwrap().contains("Stick"));
@@ -662,6 +664,12 @@ fn a_name_that_would_read_as_another_in_the_prompt_is_refused() {
     dir.put("home-dock", "Home dock", KEYBOARD);
     let authority = FakeAuthority::new(true);
     for name in [
+        "Travel” to the USB policy (0 rules added",
+        "“x",
+        "Home \"dock\"",
+        "Home (dock)",
+        "Home\u{fe0f}",
+        "Home\u{3164}dock",
         "Home\u{a0}dock",
         "Home \u{200b}dock",
         "Home  dock",
@@ -703,4 +711,55 @@ fn a_saved_preset_and_a_new_one_have_their_own_prompts() {
     block_on(save_preset(&store, &authority, SENDER, "", "Work", STICK)).unwrap();
     let actions: Vec<&str> = authority.prompts().iter().map(|(d, _)| d.action).collect();
     assert_eq!(actions, [SAVE_PRESET_ACTION, SAVE_NEW_PRESET_ACTION]);
+}
+
+/// The first match wins, so a save that only reorders changes what the preset does: the prompt
+/// counts the rules that moved (ADR 0022).
+#[test]
+fn a_save_that_only_reorders_counts_the_moved_rules() {
+    let dir = Store::new("reorder");
+    let store = dir.store();
+    dir.put("home", "Home", &format!("{KEYBOARD}\n{STICK}\n{PHONE}\n"));
+    let authority = FakeAuthority::new(true);
+    block_on(save_preset(
+        &store,
+        &authority,
+        SENDER,
+        "home",
+        "Home",
+        &format!("{PHONE}\n{KEYBOARD}\n{STICK}\n"),
+    ))
+    .unwrap();
+    assert_eq!(
+        pairs(&authority.prompts()[0].0),
+        [
+            ("name", "Home"),
+            ("added", "0"),
+            ("allowing", "0"),
+            ("removed", "0"),
+            ("moved", "1")
+        ]
+    );
+}
+
+#[test]
+fn a_preset_deleted_between_the_listing_and_its_read_is_left_out() {
+    use crate::protect::presets::take_read;
+    let mut saved = crate::presets::Saved::default();
+    let gone = Err(Error::from(StoreError::NotFound));
+    take_read(&mut saved, "gone".to_owned(), gone).unwrap();
+    let broken = Err(Error::Refused(
+        "damaged: it is not a preset file".to_owned(),
+    ));
+    take_read(&mut saved, "broken".to_owned(), broken).unwrap();
+    take_read(
+        &mut saved,
+        "home".to_owned(),
+        Ok(("Home".to_owned(), STICK.to_owned())),
+    )
+    .unwrap();
+    assert_eq!(saved.presets.len(), 1);
+    assert_eq!(saved.damaged.len(), 1);
+    assert_eq!(saved.damaged[0].id, "broken");
+    assert!(take_read(&mut saved, "x".to_owned(), Err(Error::NotRunning)).is_err());
 }

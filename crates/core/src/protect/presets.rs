@@ -182,10 +182,20 @@ const fn save_action(id: &str) -> &'static str {
 }
 
 /// The prompt of a save: the name as it will be stored, and the counts against the stored copy
-/// (every rule added for a new preset, which has its own action).
+/// (every rule added for a new preset, which has its own action): added, how many of them allow,
+/// removed, and moved (the rules kept outside the longest run that keeps its order, as the app's
+/// review counts them).
 fn save_details(name: &str, before: Option<&Preset>, after: &Document) -> Details {
     let (added, allowing, removed) =
         counted(before.into_iter().flat_map(Preset::rules), after.rules());
+    // the first match wins, so a rule in another place changes what the preset does (ADR 0022)
+    let before_keys: Vec<String> = before
+        .into_iter()
+        .flat_map(Preset::rules)
+        .map(Rule::key)
+        .collect();
+    let after_keys: Vec<String> = after.rules().map(Rule::key).collect();
+    let moved = crate::active::diff(&before_keys, &after_keys).moved.len();
     Details {
         action: if before.is_some() {
             SAVE_PRESET_ACTION
@@ -197,6 +207,7 @@ fn save_details(name: &str, before: Option<&Preset>, after: &Document) -> Detail
             ("added", added.to_string()),
             ("allowing", allowing.to_string()),
             ("removed", removed.to_string()),
+            ("moved", moved.to_string()),
         ],
     }
 }
@@ -378,6 +389,31 @@ pub async fn saved_presets(conn: &Connection) -> Result<Option<Saved>> {
     read_saved(conn).await
 }
 
+/// Adds what `ReadPreset` gave for `id` to `saved`: the preset, or why it is damaged now. One
+/// deleted since the listing is left out, as the next listing leaves it out.
+///
+/// # Errors
+/// The bus's and the helper's errors other than a refusal.
+pub(super) fn take_read(
+    saved: &mut Saved,
+    id: String,
+    read: Result<(String, String)>,
+) -> Result<()> {
+    match read {
+        Ok((name, text)) => saved.presets.push(Preset::from_text(&id, &name, &text)),
+        Err(Error::Refused(why)) if StoreError::key_of(&why) == StoreError::NotFound.key() => {}
+        // damaged since the list: as the list would say it the next time
+        Err(Error::Refused(why)) => saved.damaged.push(Damaged {
+            path: PresetStore::system().dir().join(format!("{id}.toml")),
+            id,
+            problem: problem_of(&why),
+            saved: true,
+        }),
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
 /// [`saved_presets`] from a helper known to be there.
 pub(super) async fn read_saved(conn: &Connection) -> Result<Option<Saved>> {
     let call = |method: &'static str| (BUS_NAME, OBJECT_PATH, INTERFACE, method);
@@ -420,17 +456,7 @@ pub(super) async fn read_saved(conn: &Connection) -> Result<Option<Saved>> {
             &(&id,),
         )
         .await;
-        match read {
-            Ok((name, text)) => saved.presets.push(Preset::from_text(&id, &name, &text)),
-            // damaged or deleted since the list: as the list would say it the next time
-            Err(Error::Refused(why)) => saved.damaged.push(Damaged {
-                id,
-                path: at,
-                problem: problem_of(&why),
-                saved: true,
-            }),
-            Err(error) => return Err(error),
-        }
+        take_read(&mut saved, id, read)?;
     }
     saved
         .presets
