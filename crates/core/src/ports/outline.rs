@@ -10,8 +10,9 @@
 //! - **Sides**: an external port of the computer (not on a hub) whose `physical_location` names the
 //!   left, right, back or front panel, in the order [`along`] gives, or any port the user put on a
 //!   side ([`super::corrections`]), at the place the user gave it.
-//! - **Ports**: every other external port: no location, a top, bottom or unknown panel, or on a hub
-//!   (a dock's ports, until #20 gives them a group of their own).
+//! - **Ports**: every other external port of the computer: no location, or a top, bottom or unknown
+//!   panel.
+//! - **Dock**: the ports on a hub that can be unplugged, a dock (#20).
 //! - **Tree**: each controller and below it every port, internal and hidden ones included, a hub's
 //!   ports under the hub's port.
 //!
@@ -138,6 +139,8 @@ pub struct Outline {
     pub sides: Vec<(Side, Vec<Entry>)>,
     /// External ports the outline cannot place.
     pub unplaced: Vec<Entry>,
+    /// Ports on a hub that can be unplugged, a dock, which the user did not put on a side.
+    pub docked: Vec<Entry>,
     pub tree: Vec<Line>,
     /// How many ports the user hid.
     pub hidden: usize,
@@ -248,6 +251,7 @@ impl Outline {
         let mut sides: Vec<(Side, Vec<&Port>)> =
             Side::ALL.iter().map(|s| (*s, Vec::new())).collect();
         let mut unplaced = Vec::new();
+        let mut docked = Vec::new();
         let mut hidden = 0;
         for port in map.ports() {
             let fix = correction(layout, port);
@@ -258,6 +262,7 @@ impl Outline {
             let side = fix.side.or_else(|| firmware_side(port));
             match side.and_then(|s| sides.iter_mut().find(|(t, _)| *t == s)) {
                 Some((_, ports)) => ports.push(port),
+                None if port.behind_removable_hub => docked.push(entry(port, rows, layout)),
                 None if port.is_external() => unplaced.push(entry(port, rows, layout)),
                 None => {}
             }
@@ -288,6 +293,7 @@ impl Outline {
                 })
                 .collect(),
             unplaced,
+            docked,
             tree,
             hidden,
         }
@@ -299,7 +305,7 @@ impl Outline {
         self.sides.iter().any(|(_, ports)| !ports.is_empty())
     }
 
-    /// The outline for the QML: `{placed, hidden, sides: {left, right, back, front}, ports, tree}`,
+    /// The outline for the QML: `{placed, hidden, sides: {left, right, back, front}, ports, dock, tree}`,
     /// each port `{id, viaPorts, usb3, external, dock, lid, status, devices: [{handle, label, state}],
     /// name, hidden, side, firmwareSide, corrected}` (handle -1 when the daemon does not list it;
     /// `side` the corrected side or "", `firmwareSide` the firmware's or ""), each tree line
@@ -329,6 +335,7 @@ impl Outline {
             "hidden": self.hidden,
             "sides": sides,
             "ports": self.unplaced.iter().map(entry_json).collect::<Vec<_>>(),
+            "dock": self.docked.iter().map(entry_json).collect::<Vec<_>>(),
             "tree": tree,
         })
         .to_string()
