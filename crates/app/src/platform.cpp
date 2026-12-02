@@ -20,3 +20,11 @@ void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
     }
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 }
+
+// why: Qt 6 has no API to give its Wayland platform a token other than this variable. qputenv takes the lock that Qt's own
+// qgetenv and qEnvironmentVariable take, which Rust's set_var does not, and it is the only write to the environment after
+// start. Only a getenv outside Qt (libc, Mesa, libwayland) on another thread can still race it.
+void set_activation_token(const QString& token)
+{
+    qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+}
