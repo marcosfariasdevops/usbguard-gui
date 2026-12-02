@@ -257,7 +257,7 @@ pub struct PresetRulesRust {
     text_problem_line: i32,
     text_problem_column: i32,
     presets: Presets,
-    ids: UsbIds,
+    ids: &'static UsbIds,
     rows: Vec<Row>,
 }
 
@@ -275,7 +275,7 @@ impl Default for PresetRulesRust {
             text_problem_line: 0,
             text_problem_column: 0,
             presets: Presets::open(presets_dir()),
-            ids: UsbIds::load(),
+            ids: UsbIds::shared(),
             rows: Vec::new(),
         }
     }
@@ -372,7 +372,7 @@ impl ffi::PresetRules {
         let id = self.preset_id().to_string();
         let (rows, name, unreadable, found) = match self.rust().presets.get(&id) {
             Some(preset) => (
-                rows(preset.document(), &self.rust().ids),
+                rows(preset.document(), self.rust().ids),
                 preset.name().to_owned(),
                 preset.unparsed_count(),
                 true,

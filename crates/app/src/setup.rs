@@ -230,14 +230,15 @@ fn spawn(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
     }
 }
 
-/// Runs a job's future to its end. A panic in it becomes a failure, so the answer is still queued and
+/// Runs a job's future to its end. A panic in it (`unfinished`: a write job, which may have left a
+/// journal) becomes a failure, so the answer is still queued and
 /// `busy` is cleared.
-fn run<R>(job: impl Future<Output = Result<R, Failure>>) -> Result<R, Failure> {
+fn run<R>(unfinished: bool, job: impl Future<Output = Result<R, Failure>>) -> Result<R, Failure> {
     catch_unwind(AssertUnwindSafe(|| futures_executor::block_on(job))).unwrap_or_else(|_| {
         log::error!("a first-run job panicked");
         Err(Failure::Daemon {
             error: Error::Other("the job stopped unexpectedly".to_owned()),
-            unfinished: false,
+            unfinished,
         })
     })
 }
@@ -302,8 +303,8 @@ impl ffi::PolicySetup {
         self.as_mut().set_busy(true);
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-load", move || {
-            let ids = UsbIds::shared();
-            let result = run(async {
+            let result = run(false, async {
+                let ids = UsbIds::shared();
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
                 first_run::load(&daemon, ids).await
@@ -391,8 +392,8 @@ impl ffi::PolicySetup {
         let checked = self.checked_handles();
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-review", move || {
-            let ids = UsbIds::shared();
-            let result = run(async {
+            let result = run(false, async {
+                let ids = UsbIds::shared();
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
                 let helper = bus.helper().await.is_some();
@@ -444,8 +445,8 @@ impl ffi::PolicySetup {
         let label = label.to_string();
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-generate", move || {
-            let ids = UsbIds::shared();
-            let result = run(async {
+            let result = run(true, async {
+                let ids = UsbIds::shared();
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
@@ -514,8 +515,8 @@ impl ffi::PolicySetup {
         self.as_mut().set_busy(true);
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-pending", move || {
-            let ids = UsbIds::shared();
-            let result = run(async {
+            let result = run(false, async {
+                let ids = UsbIds::shared();
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
@@ -577,8 +578,8 @@ impl ffi::PolicySetup {
         };
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-settle", move || {
-            let ids = UsbIds::shared();
-            let result = run(async {
+            let result = run(true, async {
+                let ids = UsbIds::shared();
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
@@ -636,10 +637,11 @@ mod tests {
     fn delegate_requirements() -> Vec<&'static str> {
         const PAGE: &str = include_str!("../qml/GeneratePolicyPage.qml");
         let (_, delegate) = PAGE
-            .split_once("delegate:")
+            .split_once("delegate: QQC2.ItemDelegate {")
             .expect("the page has a delegate");
         delegate
             .lines()
+            .take_while(|line| *line != "        }")
             .filter_map(|line| line.trim().strip_prefix("required property "))
             .filter_map(|rest| rest.split_whitespace().nth(1))
             .collect()
@@ -660,9 +662,13 @@ mod tests {
 
     #[test]
     fn a_panicking_job_becomes_a_failure() {
-        let result: Result<(), Failure> = run(async { panic!("injected") });
+        let result: Result<(), Failure> = run(true, async { panic!("injected") });
         let failure = result.expect_err("the panic is an error");
         assert_eq!(failure.key(), "error");
         assert_eq!(failure.detail(), "the job stopped unexpectedly");
+        assert!(
+            failure.unfinished(),
+            "a panic while writing leaves a journal to look for"
+        );
     }
 }
