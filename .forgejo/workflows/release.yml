@@ -1,6 +1,7 @@
 name: release
 
-# A v* tag (scripts/release/tag.sh) builds every package and attaches it to the tag's Forgejo release.
+# A v* tag (scripts/release/tag.sh) checks the tagged commit, builds every package, tries each in a clean container and
+# attaches them to the tag's Forgejo release. Nothing is uploaded unless the check and every try passed.
 on:
   push:
     tags: ['v*']
@@ -9,7 +10,44 @@ env:
   CI_COMMIT_TAG: ${{ github.ref_name }}
 
 jobs:
-  native:
+  # why: the tag is on master, but nothing has run the gate on that commit as a whole (see ci.yml); a failing check stops the release
+  check:
+    runs-on: light
+    timeout-minutes: 30
+    container:
+      # why: the CI job's image (keep the tag in step with ci.yml)
+      image: localhost/usbguard-gui-ci:5
+    env:
+      CARGO_HOME: /ci-cache/cargo-home
+      # why: a release does not share the pull requests' target dir, so it does not race a run that holds it
+      CARGO_TARGET_DIR: /ci-cache/target/usbguard-gui-release
+    steps:
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      # why: a v* tag pushed from any commit would build and publish it, so the tagged commit must be on master
+      - name: tag-on-master
+        run: git merge-base --is-ancestor '${{ github.sha }}' origin/master || { echo "release tags must point at a commit on master"; exit 1; }
+      - name: rust
+        run: sh scripts/check/rust.sh
+      - name: flatpak
+        run: sh scripts/check/flatpak.sh
+      - name: i18n
+        run: sh scripts/check/i18n.sh
+
+  build:
+    needs: check
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -27,38 +65,118 @@ jobs:
       CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/cargo
       RUSTUP_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/rustup
       CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/target
+      # why: the package goes to the cache volume, where the try job (a clean container) and the upload job find it
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/dist
     steps:
       - name: tools
         run: |
           if command -v apt-get >/dev/null; then
-            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates curl jq >/dev/null
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
           elif command -v dnf >/dev/null; then
-            dnf install -y -q git curl jq
+            dnf install -y -q git
           else
-            pacman -Syu --noconfirm --needed git curl jq >/dev/null
+            pacman -Syu --noconfirm --needed git >/dev/null
           fi
-      # why: drop the job token from .git/config once fetched, so the scripts run without it
       - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
         run: |
           server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
           git init -q .
-          git remote add origin "${server%%://*}://ci:${{ github.token }}@${server#*://}/${{ github.repository }}.git"
+          git remote add origin "${server}/${{ github.repository }}.git"
           git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
-          git remote set-url origin "${server}/${{ github.repository }}.git"
           git checkout -q --detach '${{ github.sha }}'
-      # why: a v* tag pushed from any commit would build and publish it, so the tagged commit must be on master
-      - name: tag-on-master
-        run: git merge-base --is-ancestor '${{ github.sha }}' origin/master || { echo "release tags must point at a commit on master"; exit 1; }
       - name: build
-        run: APP_VERSION="$(sh scripts/release/version.sh)" sh scripts/package/build.sh dist
+        run: |
+          rm -rf "$PACKAGE_DIR"
+          APP_VERSION="$(sh scripts/release/version.sh)" sh scripts/package/build.sh "$PACKAGE_DIR"
+
+  # why: this container is the bare distro image, where build.sh never ran: a runtime dependency the package forgets to
+  # declare is missing here (ADR 0003), unlike in the build job, which holds the -devel packages
+  try:
+    needs: build
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: fedora-45, arch: x86_64, image: 'registry.fedoraproject.org/fedora:45' }
+          - { target: debian-13, arch: x86_64, image: 'docker.io/library/debian:trixie' }
+          - { target: ubuntu-26.04, arch: x86_64, image: 'docker.io/library/ubuntu:26.04' }
+          - { target: arch, arch: x86_64, image: 'docker.io/library/archlinux:latest' }
+    runs-on: docker
+    container:
+      image: ${{ matrix.image }}
+    env:
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/dist
+    steps:
+      # why: git only, to fetch the scripts; the Qt and KDE packages come from the package's own dependencies
+      - name: tools
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+          elif command -v dnf >/dev/null; then
+            dnf install -y -q git
+          else
+            pacman -Syu --noconfirm --needed git >/dev/null
+          fi
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
       # why: installs the package with the distro's installer and starts the app, as a user would
       - name: try
-        run: sh scripts/package/try.sh dist
+        run: sh scripts/package/try.sh "$PACKAGE_DIR"
+
+  # why: one job after every try, so a package that failed its try leaves the release without any native asset
+  upload:
+    needs: try
+    runs-on: docker
+    container:
+      image: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: tools
+        run: dnf install -y -q git curl jq
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
       - name: upload
-        run: sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' '${{ github.token }}' "$CI_COMMIT_TAG" dist/*
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+          PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
+        # why: the packages are read from the cache volume of the runner host the build jobs wrote to (the distro images have no node
+        # for upload-artifact), so build, try and upload must run on one host sharing /ci-cache (ADR 0003). assets.sh lists the four
+        # targets' files and fails unless each holds only this version's, so a stale file is never published
+        run: |
+          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
+          sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" $files
 
   # why: flatpak-builder runs bubblewrap, which needs the privileged container (the runner allows it)
   flatpak:
+    needs: check
     runs-on: docker
     container:
       image: registry.fedoraproject.org/fedora:45
@@ -69,22 +187,25 @@ jobs:
     steps:
       - name: tools
         run: dnf install -y -q flatpak flatpak-builder git curl jq dbus-daemon
-      # why: drop the job token from .git/config once fetched, so the scripts run without it
       - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
         run: |
           server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
           git init -q .
-          git remote add origin "${server%%://*}://ci:${{ github.token }}@${server#*://}/${{ github.repository }}.git"
+          git remote add origin "${server}/${{ github.repository }}.git"
           git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
-          git remote set-url origin "${server}/${{ github.repository }}.git"
           git checkout -q --detach '${{ github.sha }}'
-      # why: a v* tag pushed from any commit would build and publish it, so the tagged commit must be on master
-      - name: tag-on-master
-        run: git merge-base --is-ancestor '${{ github.sha }}' origin/master || { echo "release tags must point at a commit on master"; exit 1; }
       - name: build
         # why: flatpak-builder hard-links between its state dir and build/, so the state dir must be on the workspace's filesystem
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           FLATPAK_STATE="$PWD/build/flatpak-builder" dbus-run-session sh scripts/package/flatpak.sh --bundle
       - name: upload
-        run: sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' '${{ github.token }}' "$CI_COMMIT_TAG" dist/*
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+        run: sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" dist/*
