@@ -322,6 +322,26 @@ msgctxt "@label kind of USB device"
 msgid "Other device"
 msgstr ""
 
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected"
+msgid "Built in"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected"
+msgid "Plugged into the computer"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected"
+msgid "Behind a hub"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected, %1 is the hub's name"
+msgid "Behind hub “%1”"
+msgstr ""
+
 #: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@label device state"
 msgid "Allowed"
@@ -469,6 +489,36 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "Name"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "Kind"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column how a device is connected"
+msgid "Connection"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "Port"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "USB ID"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "State"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
 msgctxt "@info"
 msgid "No USB devices are connected"
 msgstr ""
@@ -485,6 +535,13 @@ msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
 msgctxt ""
+"@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, "
+"%4 port, %5 state"
+msgid "%1, %2, %3, port %4, %5"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt ""
 "@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state"
 msgid "%1, %2, port %3, %4"
 msgstr ""
@@ -493,6 +550,11 @@ msgstr ""
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@info %1 vendor and product from the USB ID database, %2 the USB ID"
 msgid "%1 (%2)"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is the kind of device, %2 how it is connected, %3 the port"
+msgid "%1 · %2 · port %3"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml

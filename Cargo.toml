@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/*"]
+# why: the fuzz targets need a nightly toolchain and cargo-fuzz; they build on their own (fuzz/Cargo.toml)
+exclude = ["fuzz"]
 resolver = "3"
 
 [workspace.package]
@@ -25,6 +27,7 @@ futures-channel = "0.3"
 futures-executor = "0.3"
 log = "0.4"
 libc = "0.2"
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 # why: the full standard clippy set plus pedantic; scripts/check/rust.sh turns every warning into an error
 [workspace.lints.clippy]

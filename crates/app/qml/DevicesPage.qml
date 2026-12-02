@@ -25,6 +25,28 @@ Kirigami.ScrollablePage {
 
     title: i18nc("@title", "Devices")
 
+    // The list as columns once it has room for them, and more of them the wider it is (#205): 0 the
+    // stacked lines, 1 kind, connection and state in columns, 2 also the port and the USB ID.
+    readonly property int columns: list.width >= Kirigami.Units.gridUnit * 64 ? 2 : list.width >= Kirigami.Units.gridUnit * 54 ? 1 : 0
+    // The widths of the columns, shared by the header and the rows.
+    readonly property real kindWidth: Kirigami.Units.gridUnit * 7
+    readonly property real linkWidth: Kirigami.Units.gridUnit * 10
+    readonly property real portWidth: Kirigami.Units.gridUnit * 4
+    readonly property real idWidth: Kirigami.Units.gridUnit * 5
+    readonly property real stateWidth: Kirigami.Units.gridUnit * 6
+    readonly property real actionsWidth: Kirigami.Units.gridUnit * 17
+
+    // A column of the list: exactly its width, whatever its text, so the columns line up row under row.
+    component Cell: QQC2.Label {
+        property real cellWidth
+
+        Layout.preferredWidth: cellWidth
+        Layout.minimumWidth: cellWidth
+        Layout.maximumWidth: cellWidth
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+    }
+
     function kindLabel(key) {
         switch (key) {
         case "keyboard":
@@ -56,6 +78,20 @@ Kirigami.ScrollablePage {
 
     function alsoLabel(keys) {
         return keys.split(",").map(key => page.kindLabel(key)).join(", ");
+    }
+
+    // How a device reaches the computer, in words; empty when the daemon does not say.
+    function linkLabel(key, hub) {
+        switch (key) {
+        case "builtIn":
+            return i18nc("@info how a device is connected", "Built in");
+        case "computer":
+            return i18nc("@info how a device is connected", "Plugged into the computer");
+        case "hub":
+            return hub.length > 0 ? i18nc("@info how a device is connected, %1 is the hub's name", "Behind hub “%1”", hub) : i18nc("@info how a device is connected", "Behind a hub");
+        default:
+            return "";
+        }
     }
 
     function stateLabel(key) {
@@ -308,6 +344,89 @@ Kirigami.ScrollablePage {
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
 
+        // stays at the top while the list scrolls under it
+        headerPositioning: ListView.OverlayHeader
+        header: QQC2.ItemDelegate {
+            // an ItemDelegate like the rows, so its padding and spacing put each title over its column
+            width: ListView.view.width
+            visible: page.columns > 0
+            height: visible ? implicitHeight : 0
+            z: 2
+            hoverEnabled: false
+            down: false
+            focusPolicy: Qt.NoFocus
+            Accessible.ignored: true
+            background: Rectangle {
+                color: Kirigami.Theme.backgroundColor
+
+                Kirigami.Separator {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                }
+            }
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.largeSpacing
+
+                Item {
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+                    Layout.minimumWidth: Kirigami.Units.iconSizes.medium
+                }
+
+                QQC2.Label {
+                    // the space the other columns leave, whatever its text
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    text: i18nc("@title:column", "Name")
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.kindWidth
+                    text: i18nc("@title:column", "Kind")
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.linkWidth
+                    text: i18nc("@title:column how a device is connected", "Connection")
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.portWidth
+                    visible: page.columns > 1
+                    text: i18nc("@title:column", "Port")
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.idWidth
+                    visible: page.columns > 1
+                    text: i18nc("@title:column", "USB ID")
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.stateWidth
+                    text: i18nc("@title:column", "State")
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Item {
+                    Layout.preferredWidth: page.actionsWidth
+                    Layout.minimumWidth: page.actionsWidth
+                }
+            }
+        }
+
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
@@ -334,9 +453,14 @@ Kirigami.ScrollablePage {
             required property string label
             // the daemon describes it in words this app cannot read: deviceName is that text
             required property bool unreadable
+            // how it reaches the computer: builtIn, computer, hub (behind hubName, empty when not listed) or unknown
+            required property string link
+            required property string hubName
 
             readonly property string title: unreadable ? i18nc("@label a device this app cannot read", "Unreadable device") : page.nameOf(label)
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
+            readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
+            readonly property string linkText: page.linkLabel(link, hubName)
             readonly property string kindText: alsoKinds.length > 0 ? i18nc("@info %1 is the kind of device, %2 more kinds", "%1, also %2", page.kindLabel(kind), page.alsoLabel(alsoKinds)) : page.kindLabel(kind)
 
             width: ListView.view.width
@@ -344,7 +468,7 @@ Kirigami.ScrollablePage {
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, page.stateLabel(deviceState))
+            Accessible.name: linkText.length > 0 ? i18nc("@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, %4 port, %5 state", "%1, %2, %3, port %4, %5", title, kindText, linkText, port, page.stateLabel(deviceState)) : i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, page.stateLabel(deviceState))
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -355,11 +479,13 @@ Kirigami.ScrollablePage {
                     source: row.kindIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-                    Layout.alignment: Qt.AlignTop
+                    Layout.alignment: page.columns > 0 ? Qt.AlignVCenter : Qt.AlignTop
                 }
 
                 ColumnLayout {
+                    // with columns, the space the others leave, whatever its text
                     Layout.fillWidth: true
+                    Layout.preferredWidth: page.columns > 0 ? 0 : -1
                     spacing: 0
 
                     Kirigami.Heading {
@@ -373,7 +499,8 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        text: row.unreadable ? row.deviceName : row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
+                        // with a USB ID column the ID is not repeated here
+                        text: row.unreadable ? row.deviceName : page.columns > 1 ? row.maker : row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -381,13 +508,15 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindText, row.port)
+                        visible: page.columns === 0
+                        text: row.linkText.length > 0 ? i18nc("@info %1 is the kind of device, %2 how it is connected, %3 the port", "%1 · %2 · port %3", row.kindText, row.linkText, row.port) : i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindText, row.port)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
                     }
 
                     RowLayout {
+                        visible: page.columns === 0
                         spacing: Kirigami.Units.smallSpacing
 
                         Kirigami.Icon {
@@ -403,14 +532,81 @@ Kirigami.ScrollablePage {
                         }
 
                         QQC2.Label {
-                            visible: !row.unreadable && row.scope === "anyOfModel"
+                            visible: row.anyOfModel
                             text: i18nc("@info next to the Allow Always button", "Allow Always: any device of this model")
                             color: Kirigami.Theme.disabledTextColor
                         }
                     }
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        visible: page.columns > 0 && row.anyOfModel
+                        text: i18nc("@info next to the Allow Always button", "Allow Always: any device of this model")
+                        elide: Text.ElideRight
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                }
+
+                Cell {
+                    cellWidth: page.kindWidth
+                    visible: page.columns > 0
+                    text: row.kindText
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.linkWidth
+                    visible: page.columns > 0
+                    text: row.linkText
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.portWidth
+                    visible: page.columns > 1
+                    text: row.port
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+
+                Cell {
+                    cellWidth: page.idWidth
+                    visible: page.columns > 1
+                    text: row.deviceId
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+
+                RowLayout {
+                    Layout.preferredWidth: page.stateWidth
+                    Layout.minimumWidth: page.stateWidth
+                    Layout.maximumWidth: page.stateWidth
+                    visible: page.columns > 0
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        Accessible.ignored: true
+                        source: page.stateIcon(row.deviceState)
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                    }
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: page.stateLabel(row.deviceState)
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
                 }
 
                 Kirigami.ActionToolBar {
+                    // a column of its own when there are columns, so the buttons line up row under row
+                    Layout.preferredWidth: page.columns > 0 ? page.actionsWidth : -1
+                    Layout.minimumWidth: page.columns > 0 ? page.actionsWidth : -1
+                    Layout.maximumWidth: page.columns > 0 ? page.actionsWidth : Number.POSITIVE_INFINITY
+                    Layout.fillWidth: page.columns === 0
                     Layout.alignment: Qt.AlignVCenter
                     alignment: Qt.AlignRight
                     actions: [

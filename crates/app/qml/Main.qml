@@ -545,10 +545,14 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // A sidebar beside the page when the window has room for both, as in System Settings; a drawer
+    // behind the toolbar's button when it does not.
     globalDrawer: Kirigami.GlobalDrawer {
         title: i18nc("@title", "USBGuard GUI")
         titleIcon: identity.appId
         isMenu: false
+        modal: !root.wideScreen
+        handleVisible: modal
 
         actions: [
             Kirigami.Action {
