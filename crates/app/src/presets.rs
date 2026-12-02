@@ -105,6 +105,10 @@ mod ffi {
         #[qinvokable]
         fn duplicate(self: Pin<&mut PresetLibrary>, id: &QString, name: &QString);
 
+        /// Reads the presets again, after a preset file was changed elsewhere in the app.
+        #[qinvokable]
+        fn reload(self: Pin<&mut PresetLibrary>);
+
         #[qinvokable]
         fn remove_preset(self: Pin<&mut PresetLibrary>, id: &QString);
 
@@ -291,6 +295,11 @@ impl ffi::PresetLibrary {
         let id = id.to_string();
         let result = self.as_mut().rust_mut().presets.delete(&id).map(|()| id);
         self.done("remove", result);
+    }
+
+    fn reload(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        self.show();
     }
 
     fn name_problem(&self, name: &QString, except: &QString) -> QString {
