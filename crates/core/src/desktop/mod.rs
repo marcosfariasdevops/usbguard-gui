@@ -216,6 +216,92 @@ enum Wake {
     Screen(bool),
 }
 
+/// What the background task keeps up: the tray item, the notifier and where events go.
+struct Services {
+    tray: Option<tray::Tray>,
+    notifier: notify::Notifier,
+    events: std::sync::Arc<dyn Fn(Event) + Send + Sync>,
+}
+
+impl Services {
+    async fn handle(&mut self, request: Request) {
+        match request {
+            Request::Tray(look, menu) => {
+                if let Some(tray) = &self.tray {
+                    tray.update(look, menu).await;
+                }
+            }
+            Request::Notify(key, note) => self.notifier.notify(&key, &note).await,
+            Request::Close(key) => self.notifier.close(&key).await,
+        }
+    }
+
+    async fn wake(&mut self, wake: Wake) {
+        match wake {
+            Wake::Request(_) => {}
+            Wake::Watcher(change) => {
+                if let Some(tray) = &mut self.tray {
+                    tray.watched(change).await;
+                }
+            }
+            Wake::Notification(signal) => {
+                if let Some((key, action)) = self.notifier.heard(signal).await {
+                    (self.events)(Event::NotificationAction { key, action });
+                }
+            }
+            Wake::Screen(locked) => (self.events)(Event::ScreenLocked(locked)),
+        }
+    }
+}
+
+/// Puts up the tray item, the notifier and the signal streams on `conn`.
+async fn start(
+    conn: &Connection,
+    gate: Option<instance::Gate>,
+    events: impl Fn(Event) + Send + Sync + 'static,
+) -> (Services, BoxStream<'static, Wake>) {
+    let sandboxed = sandboxed();
+    let events: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(events);
+    if let Some(gate) = gate {
+        // the interface is already served; what a second launch asked for so far is reported now
+        gate.open(&events);
+    }
+    let tray_events = std::sync::Arc::clone(&events);
+    let mut tray = match tray::Tray::serve(conn, move |event| tray_events(event)).await {
+        Ok(tray) => Some(tray),
+        Err(error) => {
+            log::warn!("cannot put up the tray item: {error}");
+            None
+        }
+    };
+    let watcher: BoxStream<'static, tray::Watch> = match tray::watcher(conn).await {
+        Ok(owners) => owners,
+        Err(error) => {
+            log::warn!("cannot follow the tray: {error}");
+            stream::pending().boxed()
+        }
+    };
+    let notifier = notify::Notifier::new(conn.clone(), sandboxed).await;
+    let notes = notifier.signals().await;
+    let screen = screen::follow(conn, sandboxed).await;
+    let signals: BoxStream<'static, Wake> = stream::select(
+        stream::select(watcher.map(Wake::Watcher), notes.map(Wake::Notification)),
+        screen.map(Wake::Screen),
+    )
+    .boxed();
+    if let Some(tray) = &mut tray {
+        tray.watched(tray::Watch::Owner(true)).await;
+    }
+    (
+        Services {
+            tray,
+            notifier,
+            events,
+        },
+        signals,
+    )
+}
+
 async fn run(
     owner: Option<instance::Owner>,
     mut requests: futures_channel::mpsc::UnboundedReceiver<Request>,
@@ -233,38 +319,7 @@ async fn run(
             }
         },
     };
-    let sandboxed = sandboxed();
-    let events: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(events);
-    if let Some(gate) = gate {
-        // the interface is already served; what a second launch asked for so far is reported now
-        gate.open(&events);
-    }
-    let tray_events = std::sync::Arc::clone(&events);
-    let mut tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
-        Ok(tray) => Some(tray),
-        Err(error) => {
-            log::warn!("cannot put up the tray item: {error}");
-            None
-        }
-    };
-    let watcher: BoxStream<'static, tray::Watch> = match tray::watcher(&conn).await {
-        Ok(owners) => owners,
-        Err(error) => {
-            log::warn!("cannot follow the tray: {error}");
-            stream::pending().boxed()
-        }
-    };
-    let mut notifier = notify::Notifier::new(conn.clone(), sandboxed).await;
-    let notes = notifier.signals().await;
-    let screen = screen::follow(&conn, sandboxed).await;
-    let mut signals: BoxStream<'static, Wake> = stream::select(
-        stream::select(watcher.map(Wake::Watcher), notes.map(Wake::Notification)),
-        screen.map(Wake::Screen),
-    )
-    .boxed();
-    if let Some(tray) = &mut tray {
-        tray.watched(tray::Watch::Owner(true)).await;
-    }
+    let (mut services, mut signals) = start(&conn, gate, events).await;
     loop {
         let wake = match future::select(requests.next(), signals.next()).await {
             Either::Left((request, _)) => Wake::Request(request),
@@ -277,24 +332,8 @@ async fn run(
         };
         match wake {
             Wake::Request(None) => return,
-            Wake::Request(Some(Request::Tray(look, menu))) => {
-                if let Some(tray) = &tray {
-                    tray.update(look, menu).await;
-                }
-            }
-            Wake::Request(Some(Request::Notify(key, note))) => notifier.notify(&key, &note).await,
-            Wake::Request(Some(Request::Close(key))) => notifier.close(&key).await,
-            Wake::Watcher(change) => {
-                if let Some(tray) = &mut tray {
-                    tray.watched(change).await;
-                }
-            }
-            Wake::Notification(signal) => {
-                if let Some((key, action)) = notifier.heard(signal).await {
-                    events(Event::NotificationAction { key, action });
-                }
-            }
-            Wake::Screen(locked) => events(Event::ScreenLocked(locked)),
+            Wake::Request(Some(request)) => services.handle(request).await,
+            other => services.wake(other).await,
         }
     }
 }
