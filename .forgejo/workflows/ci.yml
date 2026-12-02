@@ -97,7 +97,7 @@ jobs:
       # why: Fedora 45 with git and the build dependencies of scripts/package/deps.sh, built on the runner's host by
       # scripts/package/ci-image.sh from .forgejo/package-build.Containerfile. Bump the tag with any change to that file or to deps.sh
       # (build.sh fails on a stale image). package-try below stays on the bare image
-      image: localhost/usbguard-gui-package-build:1
+      image: localhost/usbguard-gui-package-build:2
     outputs:
       run: ${{ steps.changes.outputs.run }}
     env:
