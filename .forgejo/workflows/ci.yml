@@ -60,6 +60,12 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: gitleaks git --no-banner --redact --log-opts="origin/$BASE_REF..HEAD" .
+      # why: a push to dev or master scans the whole history, so a secret that reached it any other way is found too
+      - name: secrets (history)
+        if: ${{ github.event_name == 'push' }}
+        run: gitleaks git --no-banner --redact .
+      - name: lint
+        run: sh scripts/check/lint.sh
       - name: docs
         run: sh scripts/check/docs.sh
       # standard:end common-steps
