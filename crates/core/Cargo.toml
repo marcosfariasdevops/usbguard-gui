@@ -1,0 +1,26 @@
+[package]
+name = "usbguard-gui-core"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures-channel.workspace = true
+futures-executor.workspace = true
+futures-util.workspace = true
+# why: O_NOFOLLOW and ELOOP for the preset store the helper reads as root (ADR 0020); std has no name for them
+libc.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+zbus.workspace = true
+zbus_xml.workspace = true
+
+[dev-dependencies]
+futures-executor.workspace = true
+# why: the tests serve the daemon's interfaces on a socket pair, which needs zbus's peer-to-peer mode
+zbus = { workspace = true, features = ["p2p"] }
+
+[lints]
+workspace = true

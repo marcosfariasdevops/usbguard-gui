@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The @...@ placeholders are filled in by scripts/package/metainfo.sh from packaging/package.env. -->
+<component type="desktop-application">
+  <id>dev.marcosfarias.UsbguardGui</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>USBGuard GUI</name>
+  <summary>Review, allow and block USB devices</summary>
+  <description>
+    <p>A KDE app for USBGuard: see the USB devices plugged into the computer, allow or block each one, and edit the rules that decide what happens to the next one.</p>
+    <p>It talks to the USBGuard daemon you already run, so USBGuard has to be installed and its D-Bus service enabled on the host.</p>
+    <ul>
+      <li>See every device, allow it for now or always, or block it</li>
+      <li>Pause protection for a set time and have it turn back on by itself</li>
+      <li>Edit the rules policy, with presets and a rule per port</li>
+      <li>A tray icon and notifications for blocked devices</li>
+    </ul>
+  </description>
+  <developer id="dev.marcosfarias">
+    <name>Marcos Farias</name>
+  </developer>
+  <url type="homepage">@HOMEPAGE_URL@</url>
+  <url type="bugtracker">@BUGTRACKER_URL@</url>
+  <url type="contact">@CONTACT_URL@</url>
+  <url type="vcs-browser">@VCS_URL@</url>
+  <launchable type="desktop-id">dev.marcosfarias.UsbguardGui.desktop</launchable>
+  <branding>
+    <color type="primary" scheme_preference="light">#a9cdf2</color>
+    <color type="primary" scheme_preference="dark">#1d5fae</color>
+  </branding>
+  <content_rating type="oars-1.1" />
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Every USB device, with its state and what you can do with it</caption>
+      <image type="source" width="900" height="612">@SCREENSHOT_BASE_URL@/devices.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The rules that decide what happens to the next device</caption>
+      <image type="source" width="900" height="612">@SCREENSHOT_BASE_URL@/rules.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+  </releases>
+</component>

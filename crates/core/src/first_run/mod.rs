@@ -1,0 +1,547 @@
+//! First run (issue #10): what to do when `USBGuard` is missing, stopped, unreadable or has no policy.
+//!
+//! The connection loop ([`crate::connection`]) tells the states apart from the bus alone; this
+//! module is what the pages for them need:
+//!
+//! - [`commands`]: the commands the user copies. The app never runs them.
+//! - an empty policy, with the daemon running: [`load`] lists the connected devices as
+//!   [`Candidate`]s, [`review`] shows the rules a choice would write and what it costs, and
+//!   [`generate`] writes them with [`crate::apply`] (D-Bus, never `rules.conf`), which then allows
+//!   the chosen devices that are connected now. With the helper installed (ADR 0015) the whole
+//!   change is one password prompt; without it, one per write.
+//! - a journal left by an interrupted change: [`interrupted`] says what is live and what each way
+//!   out costs, [`settle`] takes one.
+//!
+//! # What is checked by default
+//!
+//! Nothing is trusted silently: a device with no rule stays blocked. A device is **called out**, and
+//! unchecked by default, when it is
+//!
+//! - **external**: its `with-connect-type` is anything but `hardwired`. The kernel reads that from
+//!   the firmware: `hotplug` is a port the user can plug into (also what a dock or a hub offers),
+//!   `hardwired` is a device soldered inside (a laptop's camera or fingerprint reader), and
+//!   `unknown`, `not used` or no attribute at all are treated as external, since the app cannot
+//!   tell; or
+//! - **storage**: it has a mass-storage interface (class `08`), whichever port it is in.
+//!
+//! The one exception is a **root hub** (a hub with no parent, class `09`): it is the computer's
+//! own USB controller, every device behind it needs it allowed, and it is always checked.
+//!
+//! An external keyboard or mouse is called out too, so a desktop with only a USB keyboard starts with
+//! nothing checked. That would leave no working input device after the next boot, so the
+//! lock-out guard stops the change until a keyboard or mouse is checked ([`Review::lockout`]).
+
+pub mod commands;
+#[cfg(test)]
+mod tests;
+
+use crate::apply::{self, ApplyError, Journal, Left, Live, Resolution, Store};
+use crate::connection::Connector;
+use crate::daemon::{
+    Availability, Daemon, Device, DeviceHandle, DeviceTarget, Error, Parameter, ParameterName,
+};
+use crate::devices::text::sanitize;
+use crate::devices::{Kind, Row, UsbIds};
+use crate::guard::{self, Fate, Lockout};
+use crate::policy::{Options as PolicyOptions, generate_from};
+use crate::rule::{Attribute, Rule, Target};
+
+/// The longest a rule is shown, in characters.
+const RULE_LIMIT: usize = 512;
+
+/// A connected device the user can choose to allow, with how it is called out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub row: Row,
+    /// In a port the user can plug into, or of a kind the app cannot tell.
+    pub external: bool,
+    /// Has a mass-storage interface.
+    pub storage: bool,
+    /// A root hub: always allowed, not a choice.
+    pub required: bool,
+    /// The rule that would allow it, as it is shown.
+    pub rule: String,
+}
+
+impl Candidate {
+    /// External or storage: shown with a warning and unchecked.
+    #[must_use]
+    pub const fn called_out(&self) -> bool {
+        self.external || self.storage
+    }
+
+    #[must_use]
+    pub const fn checked_by_default(&self) -> bool {
+        self.required || !self.called_out()
+    }
+}
+
+fn connect_type(device: &Device) -> Option<&str> {
+    device.rule.attributes().iter().find_map(|a| match a {
+        Attribute::WithConnectType(m) => m.values().first().map(String::as_str),
+        _ => None,
+    })
+}
+
+/// The devices as choices: the ones that are checked by default first, then the called-out ones,
+/// each group in the order of their handles.
+#[must_use]
+pub fn candidates(devices: &[Device], ids: &UsbIds) -> Vec<Candidate> {
+    let hashes = guard::hashes_of(devices);
+    let mut out: Vec<Candidate> = devices
+        .iter()
+        .map(|device| {
+            let row = Row::new(device, ids);
+            let required = guard::is_root_hub(device, &hashes);
+            let rule = crate::policy::rule_for(device, PolicyOptions::default()).0;
+            Candidate {
+                external: !required && connect_type(device) != Some("hardwired"),
+                storage: row.kinds.contains(&Kind::Storage),
+                required,
+                rule: sanitize(&rule.to_string(), RULE_LIMIT),
+                row,
+            }
+        })
+        .collect();
+    out.sort_by_key(|c| (c.called_out(), c.row.handle));
+    out
+}
+
+/// The rules for the devices in `checked` and every root hub, in handle order, equal rules once.
+/// A device that is not checked has no rule.
+#[must_use]
+pub fn rules_for(devices: &[Device], checked: &[DeviceHandle]) -> Vec<Rule> {
+    let hashes = guard::hashes_of(devices);
+    let mut chosen: Vec<Device> = devices
+        .iter()
+        .filter(|d| checked.contains(&d.handle) || guard::is_root_hub(d, &hashes))
+        .cloned()
+        .collect();
+    chosen.sort_by_key(|d| d.handle);
+    generate_from(&chosen, PolicyOptions::default())
+        .into_iter()
+        .map(|g| g.rule)
+        .collect()
+}
+
+/// Why a first-run step did not happen, or not entirely.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The daemon has rules: generating would replace them. Nothing was written.
+    NotEmpty,
+    /// There is no rule to write: nothing is chosen and no root hub is connected. Nothing was written.
+    NothingChosen,
+    /// The rules would leave no working input device (the names are the ones that would stop).
+    /// Nothing was written.
+    Lockout(Vec<String>),
+    /// An earlier change left a journal: settle it first. Nothing was written.
+    Pending,
+    /// The journal could not be read, written or deleted.
+    Journal(String),
+    /// A call failed. `unfinished`: some writes went through and the journal is kept, so the next
+    /// start offers to restore or finish.
+    Daemon { error: Error, unfinished: bool },
+    /// The daemon refused to take `rule` (canonical form), for `reason`. `unfinished` as above.
+    Rejected {
+        rule: String,
+        reason: String,
+        unfinished: bool,
+    },
+}
+
+impl Failure {
+    /// A stable name for the QML to switch on: no UI text.
+    #[must_use]
+    pub const fn key(&self) -> &'static str {
+        match self {
+            Self::NotEmpty => "notEmpty",
+            Self::NothingChosen => "nothingChosen",
+            Self::Lockout(_) => "lockout",
+            Self::Pending => "pending",
+            Self::Journal(_) => "journal",
+            Self::Daemon {
+                error: Error::NotAuthorized,
+                ..
+            } => "denied",
+            Self::Daemon {
+                error: Error::NotRunning | Error::NotReady,
+                ..
+            } => "notRunning",
+            Self::Daemon { .. } => "error",
+            Self::Rejected { .. } => "rejected",
+        }
+    }
+
+    /// The system's own words, for the failures that have any.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Journal(why) => why.clone(),
+            Self::Daemon { error, .. } => error.to_string(),
+            Self::Rejected { reason, .. } => reason.clone(),
+            _ => String::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn unfinished(&self) -> bool {
+        matches!(
+            self,
+            Self::Daemon {
+                unfinished: true,
+                ..
+            } | Self::Rejected {
+                unfinished: true,
+                ..
+            }
+        )
+    }
+
+    /// The rule the daemon refused, for [`Failure::Rejected`]; else empty.
+    #[must_use]
+    pub fn rejected_rule(&self) -> &str {
+        match self {
+            Self::Rejected { rule, .. } => rule,
+            _ => "",
+        }
+    }
+
+    pub(crate) fn from_apply(error: ApplyError, devices: &[Device], ids: &UsbIds) -> Self {
+        match error {
+            ApplyError::Lockout(lockout) => Self::Lockout(names(&lockout, devices, ids)),
+            ApplyError::Pending => Self::Pending,
+            ApplyError::Journal(why) => Self::Journal(why),
+            ApplyError::Daemon { cause, left, .. } => Self::Daemon {
+                error: cause,
+                unfinished: left == Left::Interrupted,
+            },
+            ApplyError::Rejected {
+                rule, reason, left, ..
+            } => Self::Rejected {
+                rule: rule.to_string(),
+                reason,
+                unfinished: left == Left::Interrupted,
+            },
+        }
+    }
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self::Daemon {
+            error,
+            unfinished: false,
+        }
+    }
+}
+
+fn names(lockout: &Lockout, devices: &[Device], ids: &UsbIds) -> Vec<String> {
+    let handles: Vec<DeviceHandle> = lockout.devices.iter().map(|at| at.device).collect();
+    names_of(&handles, devices, ids)
+}
+
+fn names_of(handles: &[DeviceHandle], devices: &[Device], ids: &UsbIds) -> Vec<String> {
+    handles
+        .iter()
+        .filter_map(|at| devices.iter().find(|d| d.handle == *at))
+        .map(|d| {
+            let row = Row::new(d, ids);
+            if row.label().is_empty() {
+                row.port
+            } else {
+                row.label().to_owned()
+            }
+        })
+        .collect()
+}
+
+const fn options(other_inputs: usize, allow_lockout: bool, helper: bool) -> apply::Options {
+    apply::Options {
+        other_inputs,
+        allow_lockout,
+        through_helper: helper,
+    }
+}
+
+/// Connects to the daemon, but only when the bus says it runs: asking an activatable service that
+/// is stopped would start it, with whatever policy it has (ADR 0004).
+///
+/// # Errors
+/// [`Error::NotRunning`] when it does not run, whatever the reason; what the bus fails with.
+pub async fn open<C: Connector>(bus: &C) -> Result<C::Daemon, Failure> {
+    match bus.availability().await? {
+        Availability::Running => Ok(bus.connect().await?),
+        Availability::Stopped | Availability::NotInstalled => Err(Error::NotRunning.into()),
+    }
+}
+
+/// The connected input devices, when `rules` leave none of them working after the next boot or
+/// re-plug. Unlike [`guard::after_rules`] it counts the devices that are blocked now too: the daemon
+/// blocks every device while the policy is empty, and the point of the generated policy is that
+/// something works once it is applied. Like it, it counts a device behind a hub the rules do not
+/// allow as not working ([`guard::fates`]).
+fn input_lockout(
+    devices: &[Device],
+    rules: &[Rule],
+    implicit: DeviceTarget,
+    other_inputs: usize,
+) -> Option<Vec<DeviceHandle>> {
+    let inputs: Vec<(&Device, Fate)> = devices
+        .iter()
+        .zip(guard::fates(devices, rules, implicit))
+        .filter(|(d, _)| guard::is_input(d))
+        .collect();
+    if inputs.is_empty() || other_inputs > 0 || inputs.iter().any(|(_, f)| *f == Fate::Stays) {
+        return None;
+    }
+    Some(inputs.iter().map(|(d, _)| d.handle).collect())
+}
+
+async fn implicit_target<D: Daemon>(daemon: &D) -> Result<DeviceTarget, Failure> {
+    match daemon
+        .get_parameter(ParameterName::ImplicitPolicyTarget)
+        .await?
+    {
+        Parameter::ImplicitPolicyTarget(target) => Ok(target),
+        Parameter::InsertedDevicePolicy(_) => Err(Error::Incompatible(
+            "ImplicitPolicyTarget came back as another parameter".to_owned(),
+        )
+        .into()),
+    }
+}
+
+async fn devices_of<D: Daemon>(daemon: &D) -> Result<Vec<Device>, Failure> {
+    let mut devices =
+        crate::daemon::readable(daemon.list_devices(&Rule::new(Target::Match)).await?)?;
+    devices.sort_by_key(|d| d.handle);
+    Ok(devices)
+}
+
+/// The connected devices as choices, when the policy is empty.
+///
+/// # Errors
+/// [`Failure::NotEmpty`] when the daemon has rules; what the reads fail with.
+pub async fn load<D: Daemon>(daemon: &D, ids: &UsbIds) -> Result<Vec<Candidate>, Failure> {
+    if !daemon.list_rules(None).await?.is_empty() {
+        return Err(Failure::NotEmpty);
+    }
+    Ok(candidates(&devices_of(daemon).await?, ids))
+}
+
+/// The devices now and the rules for `checked`, when the policy is still empty.
+async fn prepare<D: Daemon>(
+    daemon: &D,
+    checked: &[DeviceHandle],
+) -> Result<(Vec<Device>, Vec<Rule>), Failure> {
+    if !daemon.list_rules(None).await?.is_empty() {
+        return Err(Failure::NotEmpty);
+    }
+    let devices = devices_of(daemon).await?;
+    let rules = rules_for(&devices, checked);
+    Ok((devices, rules))
+}
+
+/// What a choice would do, from reads only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Review {
+    /// The rules that would be written, as they are shown.
+    pub rules: Vec<String>,
+    /// How many password prompts writing them and allowing the devices costs (ADR 0004).
+    pub prompts: usize,
+    /// The input devices that would stop working after the next boot or re-plug, when that leaves
+    /// none; the change is refused then.
+    pub lockout: Option<Vec<String>>,
+}
+
+/// The dry run of [`generate`]; `helper`: the helper is installed, so writing is one prompt.
+///
+/// # Errors
+/// As [`load`].
+pub async fn review<D: Daemon>(
+    daemon: &D,
+    ids: &UsbIds,
+    other_inputs: usize,
+    helper: bool,
+    checked: &[DeviceHandle],
+) -> Result<Review, Failure> {
+    let (devices, target) = prepare(daemon, checked).await?;
+    let plan = apply::plan(daemon, &target, options(other_inputs, false, helper)).await?;
+    let lockout = input_lockout(
+        &devices,
+        &target,
+        implicit_target(daemon).await?,
+        other_inputs,
+    );
+    Ok(Review {
+        rules: target
+            .iter()
+            .map(|r| sanitize(&r.to_string(), RULE_LIMIT))
+            .collect(),
+        prompts: plan.prompts(),
+        lockout: lockout.map(|handles| names_of(&handles, &devices, ids)),
+    })
+}
+
+/// Writes the rules for `checked` (and the root hubs), then allows those devices now: through the
+/// `helper` in one password prompt that names `label`, or without it over D-Bus, one prompt per
+/// write. Only while the policy is empty, and never with a lock-out.
+///
+/// # Errors
+/// [`Failure::NotEmpty`], [`Failure::NothingChosen`], [`Failure::Lockout`] (all before any write);
+/// [`Failure::Pending`]; a failed call, whose [`Failure::unfinished`] says whether to settle the
+/// journal.
+pub async fn generate<D: Daemon, H: apply::Helper>(
+    daemon: &D,
+    store: &Store,
+    ids: &UsbIds,
+    other_inputs: usize,
+    (helper, label): (Option<&H>, &str),
+    checked: &[DeviceHandle],
+) -> Result<apply::Outcome, Failure> {
+    let (devices, target) = prepare(daemon, checked).await?;
+    if target.is_empty() {
+        return Err(Failure::NothingChosen);
+    }
+    if let Some(handles) = input_lockout(
+        &devices,
+        &target,
+        implicit_target(daemon).await?,
+        other_inputs,
+    ) {
+        return Err(Failure::Lockout(names_of(&handles, &devices, ids)));
+    }
+    let options = options(other_inputs, false, helper.is_some());
+    match helper {
+        Some(helper) => apply::apply_through(daemon, helper, store, label, &target, options).await,
+        None => apply::apply(daemon, store, &target, options).await,
+    }
+    .map_err(|e| Failure::from_apply(e, &devices, ids))
+}
+
+/// What one way of settling a journal costs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub prompts: usize,
+    /// The input devices that would stop working after the next boot or re-plug, when that leaves
+    /// none: settling then needs the user's confirmation.
+    pub lockout: Option<Vec<String>>,
+}
+
+/// A journal left behind, and what each way out does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Interrupted {
+    /// How many rules the change started from and was going to.
+    pub old: usize,
+    pub target: usize,
+    /// What is live now.
+    pub live: Live,
+    pub restore: Choice,
+    pub finish: Choice,
+}
+
+impl Interrupted {
+    /// A stable name for what is live, for the QML to switch on: no UI text.
+    #[must_use]
+    pub const fn live_key(&self) -> &'static str {
+        match self.live {
+            Live::Old => "old",
+            Live::Target => "target",
+            Live::Mixed => "mixed",
+        }
+    }
+}
+
+async fn choice<D: Daemon>(
+    daemon: &D,
+    journal: &Journal,
+    resolution: Resolution,
+    devices: &[Device],
+    ids: &UsbIds,
+    (other_inputs, helper): (usize, bool),
+) -> Result<Choice, Failure> {
+    let plan = apply::plan_resolution(
+        daemon,
+        journal,
+        resolution,
+        options(other_inputs, false, helper),
+    )
+    .await?;
+    Ok(Choice {
+        prompts: plan.prompts(),
+        lockout: plan.lockout_to_confirm().map(|l| names(l, devices, ids)),
+    })
+}
+
+/// The journal an interrupted change left, or `None`; `helper`: the helper is installed, so each
+/// way out is one prompt.
+///
+/// # Errors
+/// [`Failure::Journal`] for an unreadable journal; what the reads fail with.
+pub async fn interrupted<D: Daemon>(
+    daemon: &D,
+    store: &Store,
+    ids: &UsbIds,
+    other_inputs: usize,
+    helper: bool,
+) -> Result<Option<Interrupted>, Failure> {
+    let Some(pending) = apply::pending(daemon, store)
+        .await
+        .map_err(|e| Failure::from_apply(e, &[], ids))?
+    else {
+        return Ok(None);
+    };
+    let devices = devices_of(daemon).await?;
+    let journal = &pending.journal;
+    Ok(Some(Interrupted {
+        old: journal.old.len(),
+        target: journal.target.len(),
+        live: pending.live,
+        restore: choice(
+            daemon,
+            journal,
+            Resolution::RestoreOld,
+            &devices,
+            ids,
+            (other_inputs, helper),
+        )
+        .await?,
+        finish: choice(
+            daemon,
+            journal,
+            Resolution::FinishTarget,
+            &devices,
+            ids,
+            (other_inputs, helper),
+        )
+        .await?,
+    }))
+}
+
+/// Settles the journal the way the user chose, through the `helper` in one prompt that names
+/// `label` or without it one prompt per write; `confirmed`: they saw the lock-out.
+///
+/// # Errors
+/// [`Failure::Lockout`] (nothing written) unless `confirmed`; a failed call, which keeps the journal.
+pub async fn settle<D: Daemon, H: apply::Helper>(
+    daemon: &D,
+    store: &Store,
+    ids: &UsbIds,
+    other_inputs: usize,
+    (helper, label): (Option<&H>, &str),
+    resolution: Resolution,
+    confirmed: bool,
+) -> Result<apply::Outcome, Failure> {
+    let Some(journal) = store.read().map_err(Failure::Journal)? else {
+        return Ok(apply::Outcome::default());
+    };
+    let devices = devices_of(daemon).await?;
+    let options = options(other_inputs, confirmed, helper.is_some());
+    match helper {
+        Some(helper) => {
+            apply::resolve_through(daemon, helper, store, &journal, resolution, label, options)
+                .await
+        }
+        None => apply::resolve(daemon, store, &journal, resolution, options).await,
+    }
+    .map_err(|e| Failure::from_apply(e, &devices, ids))
+}

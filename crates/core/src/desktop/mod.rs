@@ -1,0 +1,300 @@
+//! The desktop around the window (ADR 0008): the tray icon and its menu, notifications, and the
+//! screen lock, all on the session bus with `zbus`, as the daemon client is on the system bus.
+//!
+//! The text the user reads is made in QML and comes here as data ([`Look`], [`MenuItem`],
+//! [`Note`]), so this module translates nothing (ADR 0006). In the Flatpak, notifications and the
+//! screen lock go through their portals, which need no permission; natively through
+//! `org.freedesktop.Notifications` and `org.freedesktop.ScreenSaver` (ADR 0005).
+//!
+//! [`Desktop::start`] runs it all on its own thread and reports each [`Event`] to a callback,
+//! from that thread or from `zbus`'s; [`Desktop`] takes the app's requests from any thread.
+
+pub mod autostart;
+pub mod instance;
+mod notify;
+mod owner;
+mod screen;
+#[cfg(test)]
+mod tests;
+mod tray;
+
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
+
+use futures_channel::mpsc::{UnboundedSender, unbounded};
+use futures_util::StreamExt;
+use futures_util::future::{self, Either};
+use futures_util::stream::{self, BoxStream};
+use zbus::Connection;
+
+pub use notify::{Note, NoteAction};
+pub use tray::{Look, MenuItem};
+
+/// Something the desktop told the app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Whether a tray shows the icon: a `StatusNotifierWatcher` took the item and a host draws
+    /// it. False until one does; it can come and go with the panel.
+    TrayAvailable(bool),
+    /// The icon was clicked.
+    Activated,
+    /// A menu item was chosen, by its key.
+    Triggered(String),
+    /// A notification's button (or its body, as `default`) was chosen.
+    NotificationAction { key: String, action: String },
+    /// Whether the screen is locked now.
+    ScreenLocked(bool),
+    /// Another launch asked this app to show its window, with the activation token it was given
+    /// (empty when none).
+    Raise(String),
+}
+
+/// What the app asks of the desktop.
+#[derive(Clone, Debug, PartialEq)]
+enum Request {
+    Tray(Look, Vec<MenuItem>),
+    Notify(String, Note),
+    Close(String),
+}
+
+/// Whether the app runs in the Flatpak sandbox, where the portals stand in for host services.
+#[must_use]
+pub fn sandboxed() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+}
+
+/// Reads the menu the QML sends as JSON: an array of [`MenuItem`]s.
+///
+/// # Errors
+/// The JSON parser's message.
+pub fn parse_menu(json: &str) -> Result<Vec<MenuItem>, String> {
+    serde_json::from_str(json).map_err(|e| e.to_string())
+}
+
+/// Reads a notification the QML sends as JSON: one [`Note`].
+///
+/// # Errors
+/// The JSON parser's message.
+pub fn parse_note(json: &str) -> Result<Note, String> {
+    serde_json::from_str(json).map_err(|e| e.to_string())
+}
+
+/// The connected devices as the QML builds the tray menu from them: a JSON array of
+/// `{handle, label, state}`, in the device list's order.
+#[must_use]
+pub fn device_entries(rows: &[crate::devices::Row]) -> String {
+    let entries: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            serde_json::json!({
+                "handle": row.handle.0,
+                "label": row.label(),
+                "state": row.state_key(),
+            })
+        })
+        .collect();
+    serde_json::Value::Array(entries).to_string()
+}
+
+/// One device as the QML names it in a notification: JSON `{label, vendor, port, kind, scope,
+/// state, input}`, with the list's cleaned strings and never its serial.
+#[must_use]
+pub fn describe_row(row: &crate::devices::Row) -> String {
+    serde_json::json!({
+        "label": row.label(),
+        "vendor": row.vendor,
+        "port": row.port,
+        "kind": row.kinds.first().map_or("other", |kind| kind.key()),
+        "scope": row.scope_key(),
+        "state": row.state_key(),
+        "input": row.input,
+    })
+    .to_string()
+}
+
+/// Whether `described` (the JSON of `describe_row`, or `{}` for a device that is gone) is still the
+/// device a notification was posted for. Handles are the daemon's own counters and are used again,
+/// so a click acts only when the label and port still match.
+#[must_use]
+pub fn same_device(described: &str, label: &str, port: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(described).is_ok_and(|device| {
+        device["label"].as_str() == Some(label) && device["port"].as_str() == Some(port)
+    })
+}
+
+/// The result a device action is answered with when it is not started: `busy` while another one
+/// waits for its password prompt.
+#[must_use]
+pub fn refused_while_busy(busy: bool) -> Option<&'static str> {
+    busy.then_some("busy")
+}
+
+/// Reads the look of the tray icon the QML sends as JSON.
+///
+/// # Errors
+/// The JSON parser's message.
+pub fn parse_look(json: &str) -> Result<Look, String> {
+    serde_json::from_str(json).map_err(|e| e.to_string())
+}
+
+/// The handle to the desktop thread. Dropping it ends the thread.
+pub struct Desktop {
+    requests: UnboundedSender<Request>,
+}
+
+impl Desktop {
+    /// Starts the thread: connects to the session bus (or uses the `owner`, the connection that owns the app
+    /// id, see [`instance::claim`]), puts up the tray item, follows the notifications and the screen
+    /// lock. `events` is called from that thread and from `zbus`'s.
+    #[must_use]
+    pub fn start(
+        owner: Option<instance::Owner>,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
+        let (requests, receiver) = unbounded();
+        let spawned = thread::Builder::new()
+            .name("usbguard-desktop".to_owned())
+            .spawn(move || futures_executor::block_on(run(owner, receiver, events)));
+        if let Err(error) = spawned {
+            log::error!("cannot start the desktop thread: {error}");
+        }
+        Self { requests }
+    }
+
+    /// Shows the tray icon this way with this menu.
+    pub fn tray(&self, look: Look, menu: Vec<MenuItem>) {
+        self.send(Request::Tray(look, menu));
+    }
+
+    /// Shows a notification, or replaces the one with the same `key`.
+    pub fn notify(&self, key: &str, note: Note) {
+        self.send(Request::Notify(key.to_owned(), note));
+    }
+
+    /// Withdraws the notification with this key, if it is still shown.
+    pub fn close(&self, key: &str) {
+        self.send(Request::Close(key.to_owned()));
+    }
+
+    fn send(&self, request: Request) {
+        // why: a send fails only when the thread has ended, and then there is nothing to ask
+        self.requests.unbounded_send(request).ok();
+    }
+}
+
+/// What `future` gives, or `None` when it gives nothing within `limit`.
+pub(crate) async fn within<T>(limit: Duration, future: impl Future<Output = T>) -> Option<T> {
+    let (late, timer) = futures_channel::oneshot::channel::<()>();
+    let (done, waiting) = mpsc::channel::<()>();
+    // why: the crate has no async timer; the thread ends as soon as the future does, when `done` is dropped
+    let spawned = thread::Builder::new()
+        .name("usbguard-timeout".to_owned())
+        .spawn(move || {
+            if waiting.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+                // why: nobody listens once the future is done
+                late.send(()).ok();
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("cannot start a timer, so waiting without one: {error}");
+        return Some(future.await);
+    }
+    futures_util::pin_mut!(future);
+    let out = match future::select(future, timer).await {
+        Either::Left((value, _)) => Some(value),
+        Either::Right(_) => None,
+    };
+    drop(done);
+    out
+}
+
+enum Wake {
+    Request(Option<Request>),
+    Watcher(tray::Watch),
+    Notification(notify::Signal),
+    Screen(bool),
+}
+
+async fn run(
+    owner: Option<instance::Owner>,
+    mut requests: futures_channel::mpsc::UnboundedReceiver<Request>,
+    events: impl Fn(Event) + Send + Sync + 'static,
+) {
+    let (conn, gate) = match owner {
+        Some(owner) => (owner.conn, Some(owner.gate)),
+        None => match Connection::session().await {
+            Ok(conn) => (conn, None),
+            Err(error) => {
+                log::warn!("no session bus, so no tray or notifications: {error}");
+                // keep taking requests so senders never fail, and do nothing with them
+                while requests.next().await.is_some() {}
+                return;
+            }
+        },
+    };
+    let sandboxed = sandboxed();
+    let events: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(events);
+    if let Some(gate) = gate {
+        // the interface is already served; what a second launch asked for so far is reported now
+        gate.open(&events);
+    }
+    let tray_events = std::sync::Arc::clone(&events);
+    let mut tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
+        Ok(tray) => Some(tray),
+        Err(error) => {
+            log::warn!("cannot put up the tray item: {error}");
+            None
+        }
+    };
+    let watcher: BoxStream<'static, tray::Watch> = match tray::watcher(&conn).await {
+        Ok(owners) => owners,
+        Err(error) => {
+            log::warn!("cannot follow the tray: {error}");
+            stream::pending().boxed()
+        }
+    };
+    let mut notifier = notify::Notifier::new(conn.clone(), sandboxed).await;
+    let notes = notifier.signals().await;
+    let screen = screen::follow(&conn, sandboxed).await;
+    let mut signals: BoxStream<'static, Wake> = stream::select(
+        stream::select(watcher.map(Wake::Watcher), notes.map(Wake::Notification)),
+        screen.map(Wake::Screen),
+    )
+    .boxed();
+    if let Some(tray) = &mut tray {
+        tray.watched(tray::Watch::Owner(true)).await;
+    }
+    loop {
+        let wake = match future::select(requests.next(), signals.next()).await {
+            Either::Left((request, _)) => Wake::Request(request),
+            Either::Right((Some(wake), _)) => wake,
+            // every signal stream ended: only requests are left
+            Either::Right((None, _)) => {
+                signals = stream::pending().boxed();
+                continue;
+            }
+        };
+        match wake {
+            Wake::Request(None) => return,
+            Wake::Request(Some(Request::Tray(look, menu))) => {
+                if let Some(tray) = &tray {
+                    tray.update(look, menu).await;
+                }
+            }
+            Wake::Request(Some(Request::Notify(key, note))) => notifier.notify(&key, &note).await,
+            Wake::Request(Some(Request::Close(key))) => notifier.close(&key).await,
+            Wake::Watcher(change) => {
+                if let Some(tray) = &mut tray {
+                    tray.watched(change).await;
+                }
+            }
+            Wake::Notification(signal) => {
+                if let Some((key, action)) = notifier.heard(signal).await {
+                    events(Event::NotificationAction { key, action });
+                }
+            }
+            Wake::Screen(locked) => events(Event::ScreenLocked(locked)),
+        }
+    }
+}

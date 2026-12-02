@@ -1,0 +1,45 @@
+# The helper (crates/helper), started by the system bus on its first call; it exits after a minute with no call.
+# Before it exits it sends STOPPING=1 and releases its bus name, then answers the calls already on their way; a call
+# made meanwhile is a start job that waits for the exit.
+[Unit]
+Description=USBGuard GUI helper: turns USB protection back on, applies rule changes in one prompt, keeps the saved presets
+Documentation=https://github.com/USBGuard/usbguard
+Requires=dbus.service
+After=dbus.service
+
+[Service]
+Type=dbus
+BusName=dev.marcosfarias.UsbguardGui.Helper1
+# why: without STOPPING=1 a released name is a SIGTERM (systemd.service(5), Type=dbus), which would end a call half-way
+NotifyAccess=main
+# why: after STOPPING=1 the stop timeout runs, and a call caught at the release may be ApplyRules waiting at a password
+# prompt, which has no time limit; the helper exits by itself once its calls end. A stop from outside is still a SIGTERM,
+# which ends it at once
+TimeoutStopSec=infinity
+ExecStart=/usr/libexec/usbguard-gui-helper
+# why: the saved presets (ADR 0020) live in /var/lib/usbguard-gui, root's alone; systemd makes it and opens it to the
+# helper under ProtectSystem=strict. Root owns it, so writing there needs no capability
+StateDirectory=usbguard-gui
+StateDirectoryMode=0700
+# why: it needs only the system bus and its state directory; everything else is taken away
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

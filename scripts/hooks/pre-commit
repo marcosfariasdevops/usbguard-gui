@@ -1,8 +1,15 @@
 #!/bin/sh
 # Scans the staged changes for secrets (gitleaks), the one check that must stop a commit before it exists.
-# The rest of the gate runs in CI (docs/testing.md).
-if ! command -v gitleaks >/dev/null 2>&1; then
-  echo "gitleaks is not installed; skipping the secret scan (CI still runs it)" >&2
-  exit 0
+# The rest of the gate runs in CI (.forgejo/workflows/ci.yml).
+# why: tooling lives in the dev box, so a host without gitleaks scans through the box; it is skipped only when neither exists
+# (inside CI, or a fresh clone before scripts/dev/setup.sh), and only the existing box is used: a commit never waits for an image build
+root=$(git rev-parse --show-toplevel)
+if command -v gitleaks >/dev/null 2>&1; then
+  exec gitleaks git --staged --pre-commit --no-banner --redact "$root"
 fi
-exec gitleaks git --staged --pre-commit --no-banner --redact "$(git rev-parse --show-toplevel)"
+name=$(sed -n 's/^name *= *"\(.*\)"$/\1/p' "$root/.standard.toml" 2>/dev/null)
+if [ -n "$name" ] && command -v toolbox >/dev/null 2>&1 && podman container exists "$name" 2>/dev/null; then
+  exec sh "$root/scripts/dev/box" gitleaks git --staged --pre-commit --no-banner --redact "$root"
+fi
+echo "gitleaks is neither on the host nor in the box (scripts/dev/setup.sh); skipping the secret scan (CI still runs it)" >&2
+exit 0

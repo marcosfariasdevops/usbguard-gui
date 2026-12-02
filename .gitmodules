@@ -1,0 +1,3 @@
+[submodule "third_party/usbguard"]
+	path = third_party/usbguard
+	url = https://github.com/USBGuard/usbguard.git
