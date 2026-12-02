@@ -24,7 +24,7 @@ fn main() {
             log::info!("already running; asked it to show its window");
             return;
         }
-        Claim::First(conn) => desktop::keep(conn),
+        Claim::First(owner) => desktop::keep(owner),
         Claim::Alone => log::info!("no session bus: running without the single-instance guard"),
     }
 

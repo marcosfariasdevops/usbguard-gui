@@ -355,3 +355,65 @@ fn a_second_launch_raises_the_first_with_its_token() {
         ]
     );
 }
+
+#[test]
+fn a_launch_before_the_app_is_ready_is_answered_and_reported_once_it_is() {
+    // the first app serves the interface as soon as it owns its name, before the desktop thread
+    // runs; what a second launch asks in between waits at the gate
+    let (a, b) = UnixStream::pair().unwrap();
+    let gate = instance::Gate::default();
+    let at_gate = gate.clone();
+    let application = instance::Application {
+        report: Arc::new(move |e| at_gate.report(e)),
+    };
+    let server = connection::Builder::unix_stream(a)
+        .server(zbus::Guid::generate())
+        .p2p()
+        .serve_at(instance::OBJECT_PATH, application);
+    let peer = connection::Builder::unix_stream(b).p2p();
+    let (_server, peer) =
+        block_on(async { futures_util::try_join!(server.build(), peer.build()) }).unwrap();
+    let data = HashMap::from([("activation-token", zbus::Variant::from("early"))]);
+    let () = call(
+        &peer,
+        instance::OBJECT_PATH,
+        "org.freedesktop.Application",
+        "Activate",
+        &(data,),
+    );
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let report_to = Arc::clone(&heard);
+    let report: Arc<dyn Fn(Event) + Send + Sync> =
+        Arc::new(move |e| report_to.lock().unwrap().push(e));
+    gate.open(&report);
+    assert_eq!(*heard.lock().unwrap(), [Event::Raise("early".to_owned())]);
+    let () = call(
+        &peer,
+        instance::OBJECT_PATH,
+        "org.freedesktop.Application",
+        "Activate",
+        &(HashMap::<&str, zbus::Variant<'_>>::new(),),
+    );
+    assert_eq!(heard.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_second_launch_gives_up_on_a_first_that_never_answers() {
+    // a peer that never serves the interface: the call is dropped, as zbus does before it serves
+    let (a, b) = UnixStream::pair().unwrap();
+    let server = connection::Builder::unix_stream(a)
+        .server(zbus::Guid::generate())
+        .p2p();
+    let peer = connection::Builder::unix_stream(b).p2p();
+    let (_server, peer) =
+        block_on(async { futures_util::try_join!(server.build(), peer.build()) }).unwrap();
+    let data = HashMap::new();
+    let started = std::time::Instant::now();
+    let asked = block_on(instance::activate(
+        &peer,
+        &data,
+        std::time::Duration::from_millis(200),
+    ));
+    assert!(asked.is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
