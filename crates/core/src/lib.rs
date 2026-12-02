@@ -24,7 +24,7 @@ pub mod store;
 /// The app's identity, shared by the window, the desktop file and the settings.
 pub mod about {
     pub const NAME: &str = "usbguard-gui";
-    pub const TITLE: &str = "USBGuard";
+    pub const TITLE: &str = "USBGuard GUI";
     pub const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
     /// The release version packaging builds set (`APP_VERSION`, from `scripts/release/version.sh`); every other build is a dev one.
     pub const VERSION: &str = match option_env!("APP_VERSION") {
@@ -50,8 +50,7 @@ mod tests {
     #[test]
     fn about_equals_the_packaging() {
         let env = include_str!("../../../packaging/package.env");
-        let metainfo =
-            include_str!("../../../packaging/dev.marcosfarias.UsbguardGui.metainfo.xml");
+        let metainfo = include_str!("../../../packaging/dev.marcosfarias.UsbguardGui.metainfo.xml");
         let public = env
             .lines()
             .find_map(|line| line.strip_prefix("PUBLIC_URL="))

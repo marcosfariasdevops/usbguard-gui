@@ -96,7 +96,7 @@ QtObject {
         const items = [
             {
                 key: "open",
-                label: i18nc("@action:inmenu", "Open USBGuard"),
+                label: i18nc("@action:inmenu", "Open USBGuard GUI"),
                 icon: "window"
             },
             {
@@ -168,7 +168,7 @@ QtObject {
     function update() {
         const look = {
             icon: tray.icon(tray.shown),
-            title: i18nc("@title tray icon, %1 is the protection state", "USBGuard: %1", tray.stateLabel(tray.shown)),
+            title: i18nc("@title tray icon, %1 is the protection state", "USBGuard GUI: %1", tray.stateLabel(tray.shown)),
             tooltip: tray.stateText(tray.shown),
             attention: tray.shown === "paused" || tray.shown === "failed"
         };

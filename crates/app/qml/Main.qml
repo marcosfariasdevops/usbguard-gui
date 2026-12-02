@@ -15,7 +15,7 @@ Kirigami.ApplicationWindow {
     // The page the drawer shows as current: "devices", "rules", "presets", "ports", "settings" or "about".
     property string current: "devices"
 
-    title: i18nc("@title:window", "USBGuard")
+    title: i18nc("@title:window", "USBGuard GUI")
     // shown in Component.onCompleted, unless the session started the app to sit in the tray
     visible: false
     width: Kirigami.Units.gridUnit * 50
@@ -87,7 +87,7 @@ Kirigami.ApplicationWindow {
         if (appConnection.protection === "paused") {
             return i18nc("@info", "Paused ends when you quit: devices that no rule matches are blocked again. You will get no notifications about blocked devices until you start the app again.");
         }
-        return i18nc("@info", "USBGuard keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
+        return i18nc("@info", "The USBGuard service keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
     }
 
     function askQuit() {
@@ -443,7 +443,7 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: quitDialog
 
-        title: i18nc("@title:window", "Quit USBGuard?")
+        title: i18nc("@title:window", "Quit USBGuard GUI?")
         subtitle: root.quitText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
@@ -540,7 +540,7 @@ Kirigami.ApplicationWindow {
     }
 
     globalDrawer: Kirigami.GlobalDrawer {
-        title: i18nc("@title", "USBGuard")
+        title: i18nc("@title", "USBGuard GUI")
         titleIcon: identity.appId
         isMenu: false
 
@@ -650,7 +650,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "About USBGuard")
+                text: i18nc("@action:inmenu", "About USBGuard GUI")
                 icon.name: "help-about"
                 checkable: true
                 checked: root.current === "about"
@@ -760,7 +760,7 @@ Kirigami.ApplicationWindow {
         id: checkingPage
 
         Kirigami.Page {
-            title: i18nc("@title", "USBGuard")
+            title: i18nc("@title", "USBGuard GUI")
 
             Kirigami.LoadingPlaceholder {
                 anchors.centerIn: parent

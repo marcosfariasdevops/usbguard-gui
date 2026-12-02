@@ -175,8 +175,20 @@ msgid "Not connected: this version of USBGuard is not supported (%1)."
 msgstr ""
 
 #: crates/app/qml/ConnectionBanner.qml
+msgctxt "@info"
+msgid ""
+"USBGuard does not let this user list devices and rules. An administrator has "
+"to allow reading them."
+msgstr ""
+
+#: crates/app/qml/ConnectionBanner.qml
 msgctxt "@info %1 is the system's error message"
 msgid "Not connected: %1"
+msgstr ""
+
+#: crates/app/qml/ConnectionBanner.qml
+msgctxt "@info"
+msgid "Not connected: USBGuard did not answer."
 msgstr ""
 
 #: crates/app/qml/ConnectionBanner.qml crates/app/qml/GuidePage.qml
@@ -829,7 +841,7 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
-msgid "USBGuard"
+msgid "USBGuard GUI"
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -865,8 +877,8 @@ msgstr ""
 #: crates/app/qml/Main.qml
 msgctxt "@info"
 msgid ""
-"USBGuard keeps protecting this computer, but you will get no notifications "
-"about blocked devices until you start the app again."
+"The USBGuard service keeps protecting this computer, but you will get no "
+"notifications about blocked devices until you start the app again."
 msgstr ""
 
 #: crates/app/qml/Main.qml crates/app/qml/Notifications.qml
@@ -893,6 +905,18 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@info"
+msgid "Not changed: another change is still running."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
+msgid ""
+"Not changed: the USBGuard GUI helper that turns protection back on without a "
+"password is missing or not allowed."
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info"
 msgid ""
 "Not paused: the app cannot keep a record of when Paused ends. Settings says "
 "why."
@@ -915,7 +939,7 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
-msgid "Quit USBGuard?"
+msgid "Quit USBGuard GUI?"
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -975,7 +999,7 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@title"
-msgid "USBGuard"
+msgid "USBGuard GUI"
 msgstr ""
 
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
@@ -1008,6 +1032,13 @@ msgctxt "@action:inmenu protection state"
 msgid "Protected"
 msgstr ""
 
+#: crates/app/qml/Main.qml
+msgctxt "@info:tooltip"
+msgid ""
+"USBGuard runs with settings this app did not make, so there is nothing to "
+"turn back to"
+msgstr ""
+
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
 msgctxt "@action:inmenu protection state"
 msgid "Locked"
@@ -1025,7 +1056,7 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@action:inmenu"
-msgid "About USBGuard"
+msgid "About USBGuard GUI"
 msgstr ""
 
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
@@ -1041,6 +1072,11 @@ msgstr ""
 #: crates/app/qml/Main.qml
 msgctxt "@info"
 msgid "Review, allow and block USB devices"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@info:credit"
+msgid "Author"
 msgstr ""
 
 #: crates/app/qml/NotInstalledPage.qml
@@ -3232,7 +3268,7 @@ msgstr ""
 
 #: crates/app/qml/Tray.qml
 msgctxt "@action:inmenu"
-msgid "Open USBGuard"
+msgid "Open USBGuard GUI"
 msgstr ""
 
 #: crates/app/qml/Tray.qml
@@ -3262,7 +3298,7 @@ msgstr ""
 
 #: crates/app/qml/Tray.qml
 msgctxt "@title tray icon, %1 is the protection state"
-msgid "USBGuard: %1"
+msgid "USBGuard GUI: %1"
 msgstr ""
 
 #: crates/app/qml/Tray.qml
