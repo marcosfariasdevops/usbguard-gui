@@ -10,7 +10,7 @@
 ![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)
 ![Qt 6 + Kirigami](https://img.shields.io/badge/Qt_6-Kirigami-41cd52.svg)
 
-[Website](https://marcosfarias.dev/usbguard-gui) · [Issues](https://marcosfarias.dev/usbguard-gui/issues) · [Glossary](docs/glossary.md) · [Design decisions](docs/adr/README.md)
+[Releases](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) · [Issues](https://github.com/marcosfariasdevops/usbguard-gui/issues) · [Glossary](docs/glossary.md) · [Design decisions](docs/adr/README.md)
 
 </div>
 
@@ -44,7 +44,7 @@ A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugg
 
 ## Installation
 
-Download the package for your distro from the [latest release](https://marcosfarias.dev/usbguard-gui/releases) and install it with its package manager:
+Download the package for your distro from the [latest release](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) and install it with its package manager:
 
 ```sh
 sudo dnf install ./usbguard-gui-*.rpm        # Fedora
