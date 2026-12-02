@@ -109,7 +109,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci:7
+      image: localhost/usbguard-gui-ci:8
     env:
       CARGO_HOME: /ci-cache/cargo-home
     steps:
