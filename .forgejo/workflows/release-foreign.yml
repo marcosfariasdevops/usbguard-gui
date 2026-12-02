@@ -270,8 +270,14 @@ jobs:
           api='${{ github.server_url }}/api/v1/repos/${{ github.repository }}'
           dir=$(mktemp -d)
           sh scripts/release/fetch.sh "$api" "$CI_COMMIT_TAG" "$dir"
-          files=$(sh scripts/release/checksums.sh "$dir")
-          # why: the file list is one path per word, SHA256SUMS and maybe its signature, split on purpose
+          files=$(sh scripts/release/checksums.sh "$dir" "$PWD/packaging/release/minisign.pub")
+          # why: an earlier run's signature or key must not stay beside sums this run did not sign
+          DELETE_ASSETS=
+          for n in SHA256SUMS.sig minisign.pub; do
+            case "$files" in *"/$n"*) ;; *) DELETE_ASSETS="$DELETE_ASSETS $n" ;; esac
+          done
+          export DELETE_ASSETS
+          # why: the file list is one path per word, SHA256SUMS and maybe its signature and key, split on purpose
           # shellcheck disable=SC2086
           sh scripts/release/upload.sh "$api" "$CI_COMMIT_TAG" $files
           # shellcheck disable=SC2086

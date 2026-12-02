@@ -10,7 +10,7 @@ mkdir -p "$out"
 cleanup() { rm -f crates/*/bom.json; }
 trap cleanup EXIT
 cleanup
-cargo cyclonedx --format json --spec-version 1.5 --override-filename bom
+cargo cyclonedx --format json --override-filename bom
 for crate in app helper; do
   name=usbguard-gui
   [ "$crate" = app ] || name=usbguard-gui-$crate
