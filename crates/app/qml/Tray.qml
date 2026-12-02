@@ -185,7 +185,16 @@ QtObject {
             tray.update();
         }
 
+        // The daemon restarting, or another tool setting the parameters back, ends the failure
+        // without a protectFinished: the state is not what failed any more.
+        function onStateChanged() {
+            tray.failure = "";
+        }
+
         function onProtectionChanged() {
+            if (tray.connection.protection === "protected" || tray.connection.protection === "locked") {
+                tray.failure = "";
+            }
             tray.update();
         }
 
