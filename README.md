@@ -1,16 +1,80 @@
-# usbguard-gui
+<div align="center">
 
-A KDE (Kirigami) GUI for USBGuard: review, allow and block USB devices and edit the rules policy.
+<img src="packaging/dev.marcosfarias.UsbguardGui.svg" alt="" width="96" height="96">
 
-Built with Rust, [CXX-Qt](https://github.com/KDAB/cxx-qt) and [Kirigami](https://develop.kde.org/frameworks/kirigami/).
+# USBGuard GUI
 
-## Run
+**Review, allow and block USB devices on KDE Plasma**
+
+[![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)
+![Qt 6 + Kirigami](https://img.shields.io/badge/Qt_6-Kirigami-41cd52.svg)
+
+[Website](https://marcosfarias.dev/projects/usbguard-gui) · [Releases](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) · [Issues](https://github.com/marcosfariasdevops/usbguard-gui/issues) · [USBGuard](https://github.com/USBGuard/usbguard)
+
+</div>
+
+A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugged into the computer, allow or block each one, and edit the rules that decide what happens to the next one. It drives the USBGuard daemon you already run and never edits its files behind its back.
+
+> [!NOTE]
+> This is a graphical interface for [USBGuard](https://github.com/USBGuard/usbguard), the official project that ships the daemon and its command-line tool. Report problems with the daemon itself there, and problems with this app [here](https://github.com/marcosfariasdevops/usbguard-gui/issues).
+
+![The Devices page: every USB device, with its state and what you can do with it](packaging/screenshots/devices.png)
+
+## Features
+
+- **Every device at a glance**: what it is, where it is plugged in, whether it is allowed or blocked. **Allow** it for now, **Allow always** with a rule, or **Block** it now and next time.
+- **Protection states**: **Protected** (the policy decides, unknown devices are blocked), **Locked** (every new device is blocked) and **Paused** (unknown devices are let in for a set time, then protection turns back on by itself).
+- **A rule editor**: the policy as a list, rules per port, and the raw rule text when you want it, with a guard that warns before a change would lock out your keyboard.
+- **Presets**: named sets of rules such as "Home dock" or "Travel", applied with one password prompt, imported and exported.
+- **A port map**: the computer's USB ports by place, with names and sides you can correct.
+- **A first-run policy** built from the devices connected now, so turning USBGuard on does not lock you out.
+- **Tray icon and notifications**: the state in the panel, and a notification when a device is blocked.
+
+![The Rules page: the rules that decide what happens to the next device](packaging/screenshots/rules.png)
+
+## Requirements
+
+- Linux with Qt 6 and Kirigami; made for KDE Plasma.
+- [USBGuard](https://usbguard.github.io/) 1.1.2 or later, with its D-Bus service running:
+
+  ```sh
+  sudo systemctl enable --now usbguard usbguard-dbus
+  ```
+
+> [!NOTE]
+> Fedora ships the D-Bus service as its own package, `usbguard-dbus`; Debian, Ubuntu and Arch include it in `usbguard`. The app's packages pull in what they need.
+
+## Installation
+
+Download the package for your distro from the [latest release](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) and install it with its package manager:
 
 ```sh
-sh scripts/dev/setup.sh            # once: builds the dev image and its toolbox
-sh scripts/dev/box cargo run -p usbguard-gui
+sudo dnf install ./usbguard-gui-*.rpm        # Fedora
+sudo apt install ./usbguard-gui_*.deb        # Debian, Ubuntu
+sudo pacman -U ./usbguard-gui-*.pkg.tar.zst  # Arch
 ```
 
-## Development
+Packages are built for x86_64, with aarch64 and riscv64 on request. A Flatpak builds from `packaging/flatpak/`; it still needs USBGuard installed on the host ([what the sandbox can reach](docs/adr/0005-flatpak-sandbox.md)).
 
-`sh scripts/dev/setup.sh` once, then run everything in the dev box: `sh scripts/dev/box <command>`. See `AGENTS.md` for the workflow and `docs/` for the decisions behind the project.
+## How it works
+
+- The app talks to `usbguard-daemon` over D-Bus (`org.usbguard1`, served by `usbguard-dbus`). It never runs as root.
+- Every change to the policy, and Paused, asks for your password through polkit, and nothing is cached ([ADR 0004](docs/adr/0004-usbguard-over-dbus.md)).
+- A small root helper, `usbguard-gui-helper`, started on demand, turns protection back on when Paused ends and applies a whole rule change behind a single prompt. On its own it can only tighten ([ADR 0007](docs/adr/0007-protect-helper.md)).
+
+> [!IMPORTANT]
+> USBGuard decides; the app is its interface. Close the app and the daemon keeps protecting the computer with the same policy.
+
+## Building from source
+
+Every build, test and check runs in a toolbox made from the CI job's image, so the host needs only podman and toolbox:
+
+```sh
+sh scripts/dev/setup.sh                       # once: the image, its toolbox and the git hooks
+sh scripts/dev/box cargo run -p usbguard-gui  # run the app
+sh scripts/dev/box sh scripts/check/rust.sh   # the checks CI runs
+sh scripts/package/run.sh fedora-45           # a native package into dist/ (also debian-13, ubuntu-26.04, arch)
+```
+
+The code is a Cargo workspace: `crates/core` holds the logic and its tests with no Qt, `crates/app` the CXX-Qt bridges and the QML, `crates/helper` the root helper ([the stack](docs/adr/0002-stack.md)). [`AGENTS.md`](AGENTS.md) describes the workflow and [`docs/testing.md`](docs/testing.md) what to test and where.
