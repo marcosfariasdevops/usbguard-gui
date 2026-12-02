@@ -16,6 +16,7 @@
 //! The daemon knows nothing of presets: this module reads and writes files and never calls it,
 //! except [`from_connected`], which only lists devices.
 
+mod edit;
 #[cfg(test)]
 mod tests;
 

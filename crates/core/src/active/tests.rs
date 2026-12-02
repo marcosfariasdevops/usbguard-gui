@@ -1,0 +1,879 @@
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use futures_executor::block_on;
+
+use super::*;
+use crate::apply::{ApplyError, Options, Outcome, Request, Resolution};
+use crate::daemon::{
+    Call, DeviceHandle, Events, Failure as Fault, FakeDaemon, InsertedDevicePolicy, PluggedDevice,
+    PolicyRule, Position, Result as DaemonResult, RuleId,
+};
+use crate::protect::{Authority, Details, apply_rules_on};
+use crate::rule::{InterfaceType, parse_rule};
+
+/// A directory that goes away with the test.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "usbguard-gui-active-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        Self(dir)
+    }
+
+    fn presets(&self) -> Presets {
+        Presets::open(Some(self.0.join("presets")))
+    }
+
+    fn state(&self) -> File<State> {
+        File::open(Some(self.0.join("state.toml")))
+    }
+
+    fn journal(&self) -> Store {
+        Store::at(self.0.join("journal"))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn rule(text: &str) -> Rule {
+    parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn rules(texts: &[&str]) -> Vec<Rule> {
+    texts.iter().map(|t| rule(t)).collect()
+}
+
+fn strings(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|t| (*t).to_owned()).collect()
+}
+
+fn lines(texts: &[&str]) -> Vec<RuleLine> {
+    texts
+        .iter()
+        .zip(1..)
+        .map(|(text, id)| RuleLine {
+            id: RuleId(id),
+            text: (*text).to_owned(),
+            rule: parse_rule(text),
+        })
+        .collect()
+}
+
+const KEYBOARD: &str = "allow id 046d:c31c";
+const OLD: [&str; 3] = [KEYBOARD, "allow id dead:beef", "block id 0781:5567"];
+const NEW: [&str; 3] = [KEYBOARD, "allow id 046d:c077", "allow id 0781:5567"];
+
+/// A daemon with the old rules, a keyboard both sets allow, a mouse only the new one allows and a
+/// flash drive the old set blocks and the new one allows.
+fn world() -> FakeDaemon {
+    let fake = FakeDaemon::new().with_rule_file(rules(&OLD));
+    let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+    let mut mouse = PluggedDevice::new(0x046d, 0xc077, "Mouse");
+    mouse.interfaces = vec![InterfaceType::Protocol(3, 1, 2)];
+    let _ = fake.plug(mouse);
+    let mut flash = PluggedDevice::new(0x0781, 0x5567, "Flash");
+    flash.interfaces = vec![InterfaceType::Protocol(8, 6, 80)];
+    let _ = fake.plug(flash);
+    fake
+}
+
+fn live(fake: &FakeDaemon) -> Vec<String> {
+    block_on(fake.list_rules(None))
+        .expect("running")
+        .iter()
+        .map(|r| r.rule.to_string())
+        .collect()
+}
+
+fn live_lines(fake: &FakeDaemon) -> Vec<RuleLine> {
+    block_on(fake.list_rule_lines(None)).expect("running")
+}
+
+fn targets(fake: &FakeDaemon) -> Vec<DeviceTarget> {
+    let mut devices = block_on(fake.list_devices(&Rule::new(Target::Match))).expect("running");
+    devices.sort_by_key(|d| d.handle);
+    devices.iter().map(|d| d.target).collect()
+}
+
+/// The presets "Old" and "New", and the id of "New".
+fn library(dir: &TempDir) -> (Presets, String) {
+    let mut presets = dir.presets();
+    presets
+        .create("Old", &format!("# the old set\n\n{}\n", OLD.join("\n")))
+        .unwrap();
+    let id = presets.create("New", &NEW.join("\n")).unwrap();
+    (presets, id)
+}
+
+/// No helper: the per-write path.
+type NoHelper = InProcess<'static, FakeDaemon>;
+
+fn apply_plain(fake: &FakeDaemon, dir: &TempDir, preset: &Preset) -> Result<Outcome, Failure> {
+    block_on(apply(
+        fake,
+        &dir.journal(),
+        0,
+        (None::<&NoHelper>, "New"),
+        preset,
+        false,
+    ))
+}
+
+mod equality {
+    use super::*;
+
+    #[test]
+    fn comments_and_blank_lines_do_not_count_and_the_form_is_canonical() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create(
+                "Home",
+                "# home\n\nallow  id 1234:5678\n   \nblock id dead:beef\n",
+            )
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        assert_eq!(preset.unparsed_count(), 0);
+        assert!(equals(
+            preset,
+            &lines(&["allow id 1234:5678", "block id dead:beef"])
+        ));
+    }
+
+    #[test]
+    fn order_counts() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create("Home", "allow id 1234:5678\nblock id dead:beef\n")
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        assert!(equals(
+            preset,
+            &lines(&["allow id 1234:5678", "block id dead:beef"])
+        ));
+        assert!(!equals(
+            preset,
+            &lines(&["block id dead:beef", "allow id 1234:5678"])
+        ));
+        assert!(!equals(preset, &lines(&["allow id 1234:5678"])));
+    }
+
+    #[test]
+    fn a_preset_with_a_line_that_does_not_parse_never_equals_and_cannot_be_applied() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create("Odd", "allow id 1234:5678\nallow frobnicate yes\n")
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        assert_eq!(preset.unparsed_count(), 1);
+        assert!(!equals(preset, &lines(&["allow id 1234:5678"])));
+        assert_eq!(applicable(preset), Err(Failure::Unparsed(1)));
+        let fake = world();
+        assert_eq!(apply_plain(&fake, &dir, preset), Err(Failure::Unparsed(1)));
+        assert_eq!(live(&fake), strings(&OLD));
+    }
+}
+
+mod differences {
+    use super::*;
+
+    #[test]
+    fn added_removed_and_moved_rules_are_told_apart() {
+        let found = diff(
+            &strings(&[
+                "allow id 0001:0001",
+                "allow id 0002:0002",
+                "block id 0003:0003",
+                "allow id 0004:0004",
+            ]),
+            &strings(&[
+                "allow id 0002:0002",
+                "allow id 0004:0004",
+                "allow id 0001:0001",
+                "allow id 0005:0005",
+            ]),
+        );
+        assert_eq!(found.added, strings(&["allow id 0005:0005"]));
+        assert_eq!(found.removed, strings(&["block id 0003:0003"]));
+        assert_eq!(found.moved, strings(&["allow id 0001:0001"]));
+    }
+
+    #[test]
+    fn equal_sets_have_no_diff_and_copies_pair_one_by_one() {
+        assert!(diff(&strings(&OLD), &strings(&OLD)).is_empty());
+        let found = diff(
+            &strings(&["allow id 0001:0001", "allow id 0001:0001"]),
+            &strings(&["allow id 0001:0001"]),
+        );
+        assert_eq!(found.removed, strings(&["allow id 0001:0001"]));
+        assert!(found.added.is_empty() && found.moved.is_empty());
+    }
+
+    #[test]
+    fn every_rule_not_in_the_preset_is_a_removal_wherever_it_came_from() {
+        // the daemon lists rules.d's rules with rules.conf's: a complete preset removes them
+        let fake = world();
+        block_on(fake.append_rule(&rule("allow id aaaa:bbbb"), Position::Last, false)).unwrap();
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let review = block_on(review(&fake, presets.get(&id).unwrap(), 0, true)).unwrap();
+        assert_eq!(
+            review.diff.removed,
+            strings(&[
+                "allow id dead:beef",
+                "block id 0781:5567",
+                "allow id aaaa:bbbb"
+            ])
+        );
+        assert_eq!(
+            review.diff.added,
+            strings(&["allow id 046d:c077", "allow id 0781:5567"])
+        );
+        assert_eq!(review.prompts, 1);
+    }
+
+    #[test]
+    fn without_the_helper_the_review_counts_every_write() {
+        let fake = world();
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let review = block_on(review(&fake, presets.get(&id).unwrap(), 0, false)).unwrap();
+        // two appends, two removes, the mouse and the flash drive allowed now
+        assert_eq!(review.prompts, 6);
+        assert_eq!(review.lockout, None);
+    }
+}
+
+mod protection_states {
+    use super::*;
+
+    fn set(fake: &FakeDaemon, value: Parameter) {
+        block_on(fake.set_parameter(value)).unwrap();
+    }
+
+    #[test]
+    fn applying_is_refused_while_paused_with_nothing_written() {
+        let fake = world();
+        set(&fake, Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let preset = presets.get(&id).unwrap();
+        let saves = fake.save_count();
+        assert_eq!(
+            block_on(review(&fake, preset, 0, true)),
+            Err(Failure::Paused)
+        );
+        assert_eq!(apply_plain(&fake, &dir, preset), Err(Failure::Paused));
+        let helper = InProcess::new(&fake);
+        assert_eq!(
+            block_on(apply(
+                &fake,
+                &dir.journal(),
+                0,
+                (Some(&helper), "New"),
+                preset,
+                false
+            )),
+            Err(Failure::Paused)
+        );
+        assert_eq!(helper.polkit.asked(), 0);
+        assert_eq!(live(&fake), strings(&OLD));
+        assert_eq!(fake.save_count(), saves);
+        assert_eq!(dir.journal().read(), Ok(None));
+        let mut tracker = Tracker::new(dir.state());
+        tracker
+            .applied(&id, &apply_plain(&fake, &dir, preset))
+            .unwrap();
+        assert_eq!(tracker.active(), None);
+    }
+
+    #[test]
+    fn applying_works_while_protected() {
+        let fake = world();
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        assert!(apply_plain(&fake, &dir, presets.get(&id).unwrap()).is_ok());
+        assert_eq!(live(&fake), strings(&NEW));
+    }
+
+    #[test]
+    fn applying_works_while_locked() {
+        let fake = world();
+        set(
+            &fake,
+            Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block),
+        );
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let helper = InProcess::new(&fake);
+        let result = block_on(apply(
+            &fake,
+            &dir.journal(),
+            0,
+            (Some(&helper), "New"),
+            presets.get(&id).unwrap(),
+            false,
+        ));
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(live(&fake), strings(&NEW));
+        assert_eq!(helper.polkit.asked(), 1);
+    }
+}
+
+mod applying {
+    use super::*;
+
+    #[test]
+    fn connected_devices_follow_the_new_preset_without_a_replug() {
+        let fake = world();
+        assert_eq!(
+            targets(&fake),
+            [
+                DeviceTarget::Allow,
+                DeviceTarget::Block,
+                DeviceTarget::Block
+            ]
+        );
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let helper = InProcess::new(&fake);
+        block_on(apply(
+            &fake,
+            &dir.journal(),
+            0,
+            (Some(&helper), "New"),
+            presets.get(&id).unwrap(),
+            false,
+        ))
+        .unwrap();
+        assert_eq!(targets(&fake), [DeviceTarget::Allow; 3]);
+        assert_eq!(fake.rule_file(), rules(&NEW));
+    }
+
+    #[test]
+    fn the_active_preset_changes_only_once_an_apply_has_succeeded() {
+        let fake = world();
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let preset = presets.get(&id).unwrap();
+        let mut tracker = Tracker::new(dir.state());
+
+        fake.fail_next(Call::AppendRule, Fault::PolkitDenied);
+        let refused = apply_plain(&fake, &dir, preset);
+        assert!(refused.is_err());
+        tracker.applied(&id, &refused).unwrap();
+        assert_eq!(tracker.active(), None);
+
+        let done = apply_plain(&fake, &dir, preset);
+        assert!(done.is_ok());
+        tracker.applied(&id, &done).unwrap();
+        assert_eq!(tracker.active(), Some(id.as_str()));
+        // kept in the state file
+        assert_eq!(Tracker::new(dir.state()).active(), Some(id.as_str()));
+        tracker.listed(Some(live_lines(&fake)), &mut presets.clone());
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
+    #[test]
+    fn applying_never_writes_the_rule_file_directly() {
+        // the fake's rule file changes only through its own saves, one per append and remove
+        let fake = world();
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let saves = fake.save_count();
+        apply_plain(&fake, &dir, presets.get(&id).unwrap()).unwrap();
+        assert_eq!(fake.save_count(), saves + 4);
+    }
+}
+
+/// polkit that says yes and counts the prompts.
+#[derive(Default)]
+struct Polkit {
+    asked: AtomicUsize,
+}
+
+impl Polkit {
+    fn asked(&self) -> usize {
+        self.asked.load(Ordering::Relaxed)
+    }
+}
+
+impl Authority for Polkit {
+    fn allows(&self, _sender: &str) -> impl Future<Output = DaemonResult<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn authorizes(
+        &self,
+        _sender: &str,
+        _details: &Details,
+        _interactive: bool,
+    ) -> impl Future<Output = DaemonResult<bool>> + Send {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        std::future::ready(Ok(true))
+    }
+}
+
+/// The helper in process, in front of `daemon`, as the service runs it.
+struct InProcess<'a, D> {
+    daemon: &'a D,
+    polkit: Polkit,
+}
+
+impl<'a, D> InProcess<'a, D> {
+    fn new(daemon: &'a D) -> Self {
+        Self {
+            daemon,
+            polkit: Polkit::default(),
+        }
+    }
+}
+
+impl<D: Daemon + Sync> Helper for InProcess<'_, D> {
+    fn apply_rules(
+        &self,
+        label: &str,
+        expected: &[Rule],
+        target: &[Rule],
+        options: Options,
+    ) -> impl Future<Output = std::result::Result<Outcome, ApplyError>> {
+        let request = Request {
+            expected: expected.to_vec(),
+            target: target.to_vec(),
+            options,
+        };
+        async move { apply_rules_on(self.daemon, &self.polkit, ":1.5", true, label, &request).await }
+    }
+}
+
+/// A daemon whose n-th write vanishes, and which records the live rules after every write.
+struct Flaky {
+    inner: FakeDaemon,
+    fail_at: usize,
+    writes: AtomicUsize,
+    seen: Mutex<Vec<Vec<Rule>>>,
+}
+
+impl Flaky {
+    fn new(inner: &FakeDaemon, fail_at: usize) -> Self {
+        Self {
+            inner: inner.clone(),
+            fail_at,
+            writes: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn arm(&self, call: Call) {
+        if self.writes.fetch_add(1, Ordering::Relaxed) == self.fail_at {
+            self.inner.fail_next(call, Fault::DaemonVanished);
+        }
+    }
+
+    fn record(&self) {
+        let now = self.inner.rule_file();
+        self.seen.lock().expect("not poisoned").push(now);
+    }
+}
+
+impl Daemon for Flaky {
+    fn list_devices(&self, query: &Rule) -> impl Future<Output = DaemonResult<Vec<Device>>> + Send {
+        self.inner.list_devices(query)
+    }
+
+    async fn apply_device_policy(
+        &self,
+        device: DeviceHandle,
+        target: DeviceTarget,
+        permanent: bool,
+    ) -> DaemonResult<Option<RuleId>> {
+        self.arm(Call::ApplyDevicePolicy);
+        self.inner
+            .apply_device_policy(device, target, permanent)
+            .await
+    }
+
+    fn list_rules(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = DaemonResult<Vec<PolicyRule>>> + Send {
+        self.inner.list_rules(label)
+    }
+
+    fn list_rule_lines(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = DaemonResult<Vec<RuleLine>>> + Send {
+        self.inner.list_rule_lines(label)
+    }
+
+    async fn append_rule(
+        &self,
+        rule: &Rule,
+        position: Position,
+        temporary: bool,
+    ) -> DaemonResult<RuleId> {
+        self.arm(Call::AppendRule);
+        let result = self.inner.append_rule(rule, position, temporary).await;
+        self.record();
+        result
+    }
+
+    async fn remove_rule(&self, id: RuleId) -> DaemonResult<()> {
+        self.arm(Call::RemoveRule);
+        let result = self.inner.remove_rule(id).await;
+        self.record();
+        result
+    }
+
+    fn get_parameter(
+        &self,
+        name: ParameterName,
+    ) -> impl Future<Output = DaemonResult<Parameter>> + Send {
+        self.inner.get_parameter(name)
+    }
+
+    fn set_parameter(
+        &self,
+        value: Parameter,
+    ) -> impl Future<Output = DaemonResult<Parameter>> + Send {
+        self.inner.set_parameter(value)
+    }
+
+    fn events(&self) -> impl Future<Output = DaemonResult<Events>> + Send {
+        self.inner.events()
+    }
+}
+
+fn allows(rules: &[Rule]) -> usize {
+    rules.iter().filter(|r| r.target() == Target::Allow).count()
+}
+
+/// The old set, the new set, or old rules (in order, some removed) followed by new ones (in order).
+fn old_then_new(now: &[Rule], old: &[Rule], new: &[Rule]) -> bool {
+    let subsequence = |part: &[Rule], of: &[Rule]| {
+        let mut rest = of.iter();
+        part.iter().all(|r| rest.any(|o| o == r))
+    };
+    (0..=now.len()).any(|k| subsequence(&now[..k], old) && subsequence(&now[k..], new))
+}
+
+mod interruptions {
+    use super::*;
+
+    /// Applying "New" over a daemon that vanishes at write `at`, through the helper or not.
+    fn interrupted_at(at: usize, through_helper: bool) {
+        let fake = world();
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let preset = presets.get(&id).unwrap();
+        let flaky = Flaky::new(&fake, at);
+        let helper = InProcess::new(&flaky);
+        let result = block_on(apply(
+            &flaky,
+            &dir.journal(),
+            0,
+            (through_helper.then_some(&helper), "New"),
+            preset,
+            false,
+        ));
+        let (old, new) = (rules(&OLD), rules(&NEW));
+        let mut seen = flaky.seen.lock().expect("not poisoned").clone();
+        seen.push(fake.rule_file());
+        for now in &seen {
+            assert!(
+                old_then_new(now, &old, &new),
+                "write {at}: {now:?} is not old then new"
+            );
+            assert!(
+                allows(now) >= allows(&old).min(allows(&new)),
+                "write {at}: {now:?} has fewer allow rules than either set"
+            );
+        }
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &result).unwrap();
+        let Err(failure) = result else {
+            assert_eq!(tracker.active(), Some(id.as_str()));
+            return;
+        };
+        assert_eq!(tracker.active(), None, "write {at}");
+        fake.start();
+        // the interrupted-change page shows until the journal is settled
+        let left = block_on(first_run::interrupted(
+            &fake,
+            &dir.journal(),
+            &UsbIds::default(),
+            0,
+            through_helper,
+        ))
+        .unwrap();
+        assert_eq!(left.is_some(), failure.unfinished(), "write {at}");
+        if left.is_some() {
+            block_on(first_run::settle(
+                &fake,
+                &dir.journal(),
+                &UsbIds::default(),
+                0,
+                (Some(&InProcess::new(&fake)), "New"),
+                Resolution::FinishTarget,
+                false,
+            ))
+            .unwrap();
+            assert_eq!(live(&fake), strings(&NEW));
+            assert_eq!(
+                block_on(first_run::interrupted(
+                    &fake,
+                    &dir.journal(),
+                    &UsbIds::default(),
+                    0,
+                    true
+                )),
+                Ok(None)
+            );
+        } else {
+            assert_eq!(live(&fake), strings(&OLD));
+        }
+    }
+
+    #[test]
+    fn every_step_leaves_old_new_or_old_then_new_one_prompt_per_write() {
+        for at in 0..7 {
+            interrupted_at(at, false);
+        }
+    }
+
+    #[test]
+    fn every_step_leaves_old_new_or_old_then_new_through_the_helper() {
+        for at in 0..7 {
+            interrupted_at(at, true);
+        }
+    }
+}
+
+mod tracking {
+    use super::*;
+
+    #[test]
+    fn no_active_preset_is_none_and_unknown_live_rules_are_unknown() {
+        let dir = TempDir::new();
+        let (presets, id) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        assert_eq!(tracker.status(&presets), Status::None);
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        assert_eq!(tracker.status(&presets), Status::Unknown);
+    }
+
+    #[test]
+    fn drift_shows_modified_and_save_into_preset_takes_the_live_rules() {
+        let dir = TempDir::new();
+        let (mut presets, id) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+        let mut drifted = NEW.to_vec();
+        drifted.push("reject id 0000:0001");
+        tracker.listed(Some(lines(&drifted)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Modified);
+        let diff = tracker.diff(presets.get(&id).unwrap()).unwrap();
+        assert_eq!(diff.removed, strings(&["reject id 0000:0001"]));
+        tracker.save_into(&mut presets).unwrap();
+        assert_eq!(tracker.status(&presets), Status::Active);
+        assert_eq!(
+            dir.presets().get(&id).unwrap().text(),
+            format!("{}\n", drifted.join("\n"))
+        );
+    }
+
+    #[test]
+    fn a_deleted_or_damaged_active_preset_clears_it() {
+        let dir = TempDir::new();
+        let (mut presets, id) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        assert_eq!(tracker.check(&presets), Ok(false));
+        std::fs::write(
+            dir.0.join("presets").join(format!("{id}.toml")),
+            "not toml [",
+        )
+        .unwrap();
+        let reread = dir.presets();
+        assert_eq!(tracker.check(&reread), Ok(true));
+        assert_eq!(tracker.active(), None);
+        assert_eq!(dir.state().value().active_preset, None);
+
+        let old = presets.presets()[0].id().to_owned();
+        tracker.applied(&old, &Ok::<(), Failure>(())).unwrap();
+        presets.delete(&old).unwrap();
+        assert_eq!(tracker.check(&presets), Ok(true));
+        assert_eq!(tracker.active(), None);
+    }
+
+    #[test]
+    fn saving_the_live_policy_as_a_preset_is_offered_until_one_equals_it() {
+        let dir = TempDir::new();
+        let (mut presets, _) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        assert!(
+            !tracker.offers_save(&presets),
+            "the live rules are not known"
+        );
+        let live = ["allow id 1111:2222"];
+        tracker.listed(Some(lines(&live)), &mut presets);
+        assert!(tracker.offers_save(&presets));
+        let id = presets
+            .create("Now", &tracker.live_text().unwrap())
+            .unwrap();
+        assert_eq!(tracker.adopt(&presets, &id), Ok(true));
+        assert_eq!(tracker.status(&presets), Status::Active);
+        assert!(!tracker.offers_save(&presets));
+        let other = presets
+            .presets()
+            .iter()
+            .find(|p| p.name() == "Old")
+            .unwrap()
+            .id()
+            .to_owned();
+        assert_eq!(tracker.adopt(&presets, &other), Ok(false));
+        assert_eq!(tracker.active(), Some(id.as_str()));
+    }
+}
+
+mod allow_always {
+    use super::*;
+
+    const ADDED: &str = "allow id 1111:2222";
+
+    fn active(dir: &TempDir) -> (Presets, String, Tracker) {
+        let (mut presets, id) = library(dir);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        (presets, id, tracker)
+    }
+
+    #[test]
+    fn its_rule_goes_into_an_active_preset_that_is_not_modified() {
+        let dir = TempDir::new();
+        let (mut presets, id, mut tracker) = active(&dir);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        // a listing made before the rule was written comes first
+        assert_eq!(
+            tracker.listed(Some(lines(&NEW)), &mut presets),
+            Heard::Nothing
+        );
+        let after = [KEYBOARD, ADDED, "allow id 046d:c077", "allow id 0781:5567"];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Absorbed
+        );
+        assert_eq!(tracker.status(&presets), Status::Active);
+        assert!(equals(dir.presets().get(&id).unwrap(), &lines(&after)));
+    }
+
+    #[test]
+    fn a_replaced_block_rule_is_replaced_in_the_preset_too() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create(
+                "Blocks",
+                "block id 9999:9999 hash \"abc\"\nallow id 0001:0001\n",
+            )
+            .unwrap();
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        let before = presets
+            .get(&id)
+            .unwrap()
+            .rules()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        let before: Vec<&str> = before.iter().map(String::as_str).collect();
+        tracker.listed(Some(lines(&before)), &mut presets);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let after = [before[1], "allow id 9999:9999"];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Absorbed
+        );
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
+    #[test]
+    fn a_modified_preset_takes_nothing() {
+        let dir = TempDir::new();
+        let (mut presets, id, mut tracker) = active(&dir);
+        let mut drifted = NEW.to_vec();
+        drifted.push("reject id 0000:0001");
+        tracker.listed(Some(lines(&drifted)), &mut presets);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let mut after = drifted.clone();
+        after.push(ADDED);
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Nothing
+        );
+        assert_eq!(tracker.status(&presets), Status::Modified);
+        assert_eq!(dir.presets().get(&id).unwrap().rule_count(), 3);
+    }
+
+    #[test]
+    fn drift_from_another_tool_is_never_absorbed() {
+        let dir = TempDir::new();
+        let (mut presets, id, mut tracker) = active(&dir);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        // a block rule appended with the CLI meanwhile, not the allow rule
+        let mut after = NEW.to_vec();
+        after.push("block id 0000:0001");
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Nothing
+        );
+        assert_eq!(tracker.status(&presets), Status::Modified);
+        // and with nothing armed, an allow rule from the CLI is drift too
+        let mut presets = dir.presets();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        let mut cli = NEW.to_vec();
+        cli.push(ADDED);
+        assert_eq!(
+            tracker.listed(Some(lines(&cli)), &mut presets),
+            Heard::Nothing
+        );
+        assert_eq!(tracker.status(&presets), Status::Modified);
+        assert_eq!(dir.presets().get(&id).unwrap().rule_count(), 3);
+    }
+
+    #[test]
+    fn an_allow_always_that_changed_nothing_disarms() {
+        let dir = TempDir::new();
+        let (mut presets, _, mut tracker) = active(&dir);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(false);
+        let mut cli = NEW.to_vec();
+        cli.push(ADDED);
+        assert_eq!(
+            tracker.listed(Some(lines(&cli)), &mut presets),
+            Heard::Nothing
+        );
+    }
+}
