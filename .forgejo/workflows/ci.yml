@@ -132,6 +132,7 @@ jobs:
         run: |
           # why: other pull requests' runs hand over packages in sibling run directories; only directories older than two hours are
           # removed (leftovers of runs that never reached their try), never one a running pair may still need
+          mkdir -p "$(dirname "$PACKAGE_DIR")"
           find "$(dirname "$PACKAGE_DIR")" -mindepth 1 -maxdepth 1 -mmin +120 -exec rm -rf {} +
           rm -rf "$PACKAGE_DIR"
           APP_VERSION=0.0.0-ci sh scripts/package/build.sh "$PACKAGE_DIR"
