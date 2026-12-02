@@ -87,8 +87,8 @@ Kirigami.ScrollablePage {
     }
 
     function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. You may not be able to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. You may not be able to allow anything again from this computer.", page.actingLabel);
-        return why + "\n\n" + i18nc("@info the lines that follow are device names", "These would stop working:") + "\n" + page.lockoutNames;
+        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. It may then be impossible to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. It may then be impossible to allow anything again from this computer.", page.actingLabel);
+        return i18nc("@info %1 is why blocking is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
     }
 
     function begin(handle, label, port, scope) {
@@ -289,6 +289,7 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
+                    Accessible.ignored: true
                     source: row.kindIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
@@ -328,6 +329,7 @@ Kirigami.ScrollablePage {
                         spacing: Kirigami.Units.smallSpacing
 
                         Kirigami.Icon {
+                            Accessible.ignored: true
                             source: page.stateIcon(row.deviceState)
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
