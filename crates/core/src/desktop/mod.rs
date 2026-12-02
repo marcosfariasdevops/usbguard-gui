@@ -12,12 +12,15 @@
 pub mod autostart;
 pub mod instance;
 mod notify;
+mod owner;
 mod screen;
 #[cfg(test)]
 mod tests;
 mod tray;
 
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
+use std::time::Duration;
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt;
@@ -31,8 +34,8 @@ pub use tray::{Look, MenuItem};
 /// Something the desktop told the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Whether a tray (a `StatusNotifierWatcher`) shows the icon. False until one does; it can come
-    /// and go with the panel.
+    /// Whether a tray shows the icon: a `StatusNotifierWatcher` took the item and a host draws
+    /// it. False until one does; it can come and go with the panel.
     TrayAvailable(bool),
     /// The icon was clicked.
     Activated,
@@ -180,9 +183,35 @@ impl Desktop {
     }
 }
 
+/// What `future` gives, or `None` when it gives nothing within `limit`.
+pub(crate) async fn within<T>(limit: Duration, future: impl Future<Output = T>) -> Option<T> {
+    let (late, timer) = futures_channel::oneshot::channel::<()>();
+    let (done, waiting) = mpsc::channel::<()>();
+    // why: the crate has no async timer; the thread ends as soon as the future does, when `done` is dropped
+    let spawned = thread::Builder::new()
+        .name("usbguard-timeout".to_owned())
+        .spawn(move || {
+            if waiting.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+                // why: nobody listens once the future is done
+                late.send(()).ok();
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("cannot start a timer, so waiting without one: {error}");
+        return Some(future.await);
+    }
+    futures_util::pin_mut!(future);
+    let out = match future::select(future, timer).await {
+        Either::Left((value, _)) => Some(value),
+        Either::Right(_) => None,
+    };
+    drop(done);
+    out
+}
+
 enum Wake {
     Request(Option<Request>),
-    Watcher(bool),
+    Watcher(tray::Watch),
     Notification(notify::Signal),
     Screen(bool),
 }
@@ -211,14 +240,14 @@ async fn run(
         gate.open(&events);
     }
     let tray_events = std::sync::Arc::clone(&events);
-    let tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
+    let mut tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
         Ok(tray) => Some(tray),
         Err(error) => {
             log::warn!("cannot put up the tray item: {error}");
             None
         }
     };
-    let watcher: BoxStream<'static, bool> = match tray::watcher_owners(&conn).await {
+    let watcher: BoxStream<'static, tray::Watch> = match tray::watcher(&conn).await {
         Ok(owners) => owners,
         Err(error) => {
             log::warn!("cannot follow the tray: {error}");
@@ -233,8 +262,8 @@ async fn run(
         screen.map(Wake::Screen),
     )
     .boxed();
-    if let Some(tray) = &tray {
-        events(Event::TrayAvailable(tray.register().await));
+    if let Some(tray) = &mut tray {
+        tray.watched(tray::Watch::Owner(true)).await;
     }
     loop {
         let wake = match future::select(requests.next(), signals.next()).await {
@@ -255,15 +284,13 @@ async fn run(
             }
             Wake::Request(Some(Request::Notify(key, note))) => notifier.notify(&key, &note).await,
             Wake::Request(Some(Request::Close(key))) => notifier.close(&key).await,
-            Wake::Watcher(present) => {
-                let shown = match &tray {
-                    Some(tray) if present => tray.register().await,
-                    _ => false,
-                };
-                events(Event::TrayAvailable(shown));
+            Wake::Watcher(change) => {
+                if let Some(tray) = &mut tray {
+                    tray.watched(change).await;
+                }
             }
             Wake::Notification(signal) => {
-                if let Some((key, action)) = notifier.invoked(signal) {
+                if let Some((key, action)) = notifier.heard(signal).await {
                     events(Event::NotificationAction { key, action });
                 }
             }

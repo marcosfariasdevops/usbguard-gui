@@ -8,12 +8,13 @@
 use std::collections::HashMap;
 
 use futures_util::StreamExt;
+use futures_util::future;
 use futures_util::stream::{self, BoxStream};
 use serde::Deserialize;
-use zbus::message::Type as MessageType;
 use zbus::proxy::MethodFlags;
-use zbus::{Connection, MatchRule, Message, MessageStream, Variant};
+use zbus::{Connection, Message, Variant};
 
+use super::owner::{self, Guarded};
 use crate::about;
 use crate::daemon::call_on;
 
@@ -22,6 +23,8 @@ const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_NOTIFICATION: &str = "org.freedesktop.portal.Notification";
+/// How long the server has to say what it can do.
+const CAPABILITIES_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A button on a notification. `key` comes back in [`super::Event::NotificationAction`].
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -55,6 +58,9 @@ pub enum Signal {
     Closed(u32),
     /// The portal's `ActionInvoked`: the app's own key and the action.
     PortalInvoked { key: String, action: String },
+    /// `org.freedesktop.Notifications` changed hands, and whether it has an owner now: the ids
+    /// the server before gave mean nothing to the next one.
+    ServerChanged(bool),
 }
 
 /// Escapes the characters the notification markup reads (`&`, `<`, `>`), so a device name is
@@ -117,49 +123,57 @@ pub struct Notifier {
 
 impl Notifier {
     pub async fn new(conn: Connection, portal: bool) -> Self {
-        let markup = if portal {
-            false
-        } else {
-            let capabilities: crate::daemon::Result<Vec<String>> = call_on(
-                &conn,
-                NOTIFICATIONS,
-                NOTIFICATIONS_PATH,
-                NOTIFICATIONS,
-                "GetCapabilities",
-                MethodFlags::empty(),
-                &(),
-            )
-            .await;
-            // a server that cannot say is taken to read markup: escaping is then the safe side
-            capabilities.map_or(true, |c| c.iter().any(|c| c == "body-markup"))
-        };
-        Self {
+        let mut notifier = Self {
             conn,
             portal,
-            markup,
+            markup: false,
             ids: HashMap::new(),
-        }
+        };
+        notifier.markup = notifier.reads_markup().await;
+        notifier
     }
 
-    /// The signals that say a button was chosen or a notification closed.
+    /// Whether the server running now reads markup in the body. It is not started to be asked
+    /// and has [`CAPABILITIES_WITHIN`] to answer, so a server that hangs cannot hold up the rest.
+    async fn reads_markup(&self) -> bool {
+        if self.portal {
+            return false;
+        }
+        let asked = call_on::<_, Vec<String>>(
+            &self.conn,
+            NOTIFICATIONS,
+            NOTIFICATIONS_PATH,
+            NOTIFICATIONS,
+            "GetCapabilities",
+            MethodFlags::NO_AUTO_START,
+            &(),
+        );
+        let capabilities = super::within(CAPABILITIES_WITHIN, asked).await;
+        // a server that cannot say is taken to read markup: escaping is then the safe side
+        capabilities
+            .and_then(Result::ok)
+            .is_none_or(|c| c.iter().any(|c| c == "body-markup"))
+    }
+
+    /// The signals that say a button was chosen or a notification closed, only those the server
+    /// (or the portal) itself sent, and each change of the server.
     pub async fn signals(&self) -> BoxStream<'static, Signal> {
-        let interface = if self.portal {
-            PORTAL_NOTIFICATION
+        let (name, interface) = if self.portal {
+            (PORTAL, PORTAL_NOTIFICATION)
         } else {
-            NOTIFICATIONS
+            (NOTIFICATIONS, NOTIFICATIONS)
         };
-        let rule = MatchRule::builder()
-            .msg_type(MessageType::Signal)
-            .interface(interface)
-            .build();
-        let stream = match rule {
-            Ok(rule) => MessageStream::for_match_rule(rule, &self.conn, None).await,
+        let followed = match owner::rule(name, interface, None) {
+            Ok(rule) => owner::follow(&self.conn, name, rule).await,
             Err(error) => Err(error),
         };
-        match stream {
-            Ok(messages) => messages
-                .filter_map(|message| async move { message.ok().and_then(|m| read_signal(&m)) })
-                .boxed(),
+        match followed {
+            Ok(guarded) => {
+                let portal = self.portal;
+                guarded
+                    .filter_map(move |guarded| future::ready(heard(guarded, portal)))
+                    .boxed()
+            }
             Err(error) => {
                 log::warn!("cannot follow notifications: {error}");
                 stream::pending().boxed()
@@ -253,9 +267,27 @@ impl Notifier {
         closed.ok();
     }
 
+    /// Takes a signal in: the key and action it is about, when it is a button on one of this
+    /// app's notifications. After a change of server, what the new one reads in a body is asked
+    /// again.
+    pub async fn heard(&mut self, signal: Signal) -> Option<(String, String)> {
+        let changed = matches!(signal, Signal::ServerChanged(_));
+        let invoked = self.invoked(signal);
+        if changed {
+            self.markup = self.reads_markup().await;
+        }
+        invoked
+    }
+
     /// The key and action a signal is about, when it is a button on one of this app's notifications.
     pub fn invoked(&mut self, signal: Signal) -> Option<(String, String)> {
         match signal {
+            Signal::ServerChanged(_) => {
+                // the next server numbers from the start: an id kept would replace, and be taken
+                // for, a notification that is not this app's
+                self.ids.clear();
+                None
+            }
             Signal::PortalInvoked { key, action } => Some((key, action)),
             Signal::Invoked { id, action } => self
                 .ids
@@ -267,6 +299,15 @@ impl Notifier {
                 None
             }
         }
+    }
+}
+
+/// What a guarded message says. The portal names a notification by the app's own key, so its
+/// owner changing leaves nothing stale.
+pub fn heard(guarded: Guarded, portal: bool) -> Option<Signal> {
+    match guarded {
+        Guarded::Signal(message) => read_signal(&message),
+        Guarded::Owner(owned) => (!portal).then_some(Signal::ServerChanged(owned)),
     }
 }
 
