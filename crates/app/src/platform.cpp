@@ -1,14 +1,10 @@
 #include "src/platform.h"
 
 #include <QtCore/QByteArray>
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QtGlobal>
 #include <QtQuickControls2/QQuickStyle>
-
-bool engine_has_root(const QQmlApplicationEngine& engine)
-{
-    return !engine.rootObjects().isEmpty();
-}
 
 // why: the style is found by import path and the engine, not Qt, knows the paths; a style that is missing makes the QML fail to load
 void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
@@ -26,9 +22,22 @@ void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 }
 
-// why: Qt 6 has no API to give its Wayland platform a token other than this variable. qputenv takes the lock that Qt's own
-// qgetenv and qEnvironmentVariable take, which Rust's set_var does not, and it is the only write to the environment after
-// start. Only a getenv outside Qt (libc, Mesa, libwayland) on another thread can still race it.
+void exit_when_load_fails(QQmlApplicationEngine& engine)
+{
+    // why: queued, so that the exit is taken by exec() once it runs; the load fails before exec() starts
+    QObject::connect(
+        &engine, &QQmlApplicationEngine::objectCreationFailed, QCoreApplication::instance(),
+        [](const QUrl& url) {
+            qCritical().noquote() << "usbguard-gui:" << url.toString() << "did not load";
+            QCoreApplication::exit(1);
+        },
+        Qt::QueuedConnection);
+}
+
+// why: Qt 6.11 has no API to give its Wayland platform a token other than this variable (QtGui's native interfaces and the
+// KWindowSystem call both end in the same environment write). qputenv holds the lock Qt's own qgetenv takes, but Rust's
+// std::env readers on other threads (the store, presets and autostart paths, the setup and active-state paths) take Rust's
+// lock, not Qt's, so this write can still race them. It is the only write to the environment after start.
 void set_activation_token(const QString& token)
 {
     qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());

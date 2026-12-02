@@ -40,7 +40,7 @@ fn main() {
     }
 
     // why: a QApplication, not a QGuiApplication: the Plasma platform theme picks the org.kde.desktop QtQuick Controls style only
-    // for one, and that style draws with QStyle (ADR 0017)
+    // for one, and that style draws with QStyle (ADR 0018)
     let mut app = QApplication::new();
     if let Some(mut app) = app.as_mut() {
         app.as_mut()
@@ -56,13 +56,10 @@ fn main() {
     if let Some(mut engine) = engine.as_mut() {
         platform::default_style_if_desktop_missing(&engine);
         localization::setup(engine.as_mut(), about::NAME);
-        engine.as_mut().load(&QUrl::from(MAIN_QML));
         // why: without a window and a tray the process would keep the single-instance name and every later launch would
         // talk to nothing; exiting frees the name
-        if !platform::has_root(&engine) {
-            eprintln!("usbguard-gui: {MAIN_QML} did not load; see the Qt messages above");
-            std::process::exit(1);
-        }
+        platform::exit_when_load_fails(engine.as_mut());
+        engine.load(&QUrl::from(MAIN_QML));
     }
 
     if let Some(app) = app.as_mut() {

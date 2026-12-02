@@ -301,6 +301,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/cxx-qt-lib-extras/cxx-qt-lib-extras-0.10.0.crate",
+        "sha256": "a1760564c2d3afbb98961ac76f5606ef1b5324ce3b214dad7cdcffddf5ea021f",
+        "dest": "cargo/vendor/cxx-qt-lib-extras-0.10.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"a1760564c2d3afbb98961ac76f5606ef1b5324ce3b214dad7cdcffddf5ea021f\", \"files\": {}}",
+        "dest": "cargo/vendor/cxx-qt-lib-extras-0.10.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/cxx-qt-macro/cxx-qt-macro-0.10.0.crate",
         "sha256": "cb794f10a4d27bfbd810eb8bf7fd7d9a0b0b5cefcd86a4c7b13ae3f8d4fa0169",
         "dest": "cargo/vendor/cxx-qt-macro-0.10.0"

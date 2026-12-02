@@ -9,10 +9,11 @@
 use core::pin::Pin;
 use std::sync::Mutex;
 
-use crate::platform;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::desktop::{self, Desktop, Event, autostart, instance::Owner};
+
+use crate::platform;
 
 /// The session bus connection that owns the app id, from `main` to the object that serves on it.
 static INSTANCE: Mutex<Option<Owner>> = Mutex::new(None);
