@@ -9,7 +9,8 @@
 //! - `parent-hash` is removed, so the rule still matches behind another hub or dock (upstream's
 //!   `generate-policy` keeps it);
 //! - `via-port` is kept or removed by [`ViaPort`]; by default it stays only for a device with no
-//!   serial, because its hash alone is the same for every unit of that model (upstream's default);
+//!   serial, because its hash alone is the same for every unit of that model (upstream's default).
+//!   The daemon prints `serial ""` for such a device, which [`has_serial`] reads as no serial;
 //! - `with-interface` is always kept, so a device that later shows an extra interface (a keyboard
 //!   on a flash drive) no longer matches. Every other attribute is kept as the daemon sent it.
 //!
@@ -36,7 +37,7 @@ pub enum ViaPort {
 /// What a generated rule lets in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
-    /// One unit: the rule has a serial, which the hash covers.
+    /// One unit: the rule has a serial that is not empty, which the hash covers.
     ThisUnit,
     /// A device with no serial, in this port only.
     ThisPort,
@@ -59,6 +60,16 @@ pub struct GeneratedRule {
     pub devices: Vec<DeviceHandle>,
 }
 
+/// Whether `rule` names a serial number: a `serial` attribute with a value that is not empty. The
+/// daemon sets the serial of every device rule (`DevicePrivate::getDeviceRule`), so a device that
+/// has none is listed with `serial ""`, and a rule made from it carries that too.
+#[must_use]
+pub fn has_serial(rule: &Rule) -> bool {
+    rule.string_bytes(AttributeKind::Serial)
+        .iter()
+        .any(|serial| !serial.is_empty())
+}
+
 /// The rule that allows `device` the way `options` ask, and how wide it is.
 #[must_use]
 pub fn rule_for(device: &Device, options: Options) -> (Rule, Scope) {
@@ -67,7 +78,7 @@ pub fn rule_for(device: &Device, options: Options) -> (Rule, Scope) {
     // why: clearing never fails, only a comment with a line break does
     let _ = rule.set_comment(None);
     rule.remove_attribute(AttributeKind::ParentHash);
-    let has_serial = rule.attribute(AttributeKind::Serial).is_some();
+    let has_serial = has_serial(&rule);
     let keep_port = match options.via_port {
         ViaPort::Always => true,
         ViaPort::WhenNoSerial => !has_serial,

@@ -25,6 +25,9 @@ const WEBCAM: &str = "allow id 0c45:671f name \"Integrated Camera\" hash \"W1\" 
 const TWIN_A: &str = "block id 1234:5678 name \"Token\" hash \"T1\" parent-hash \"P1\" via-port \"1-3\" with-interface 03:01:01 with-connect-type \"hotplug\"";
 const TWIN_B: &str = "block id 1234:5678 name \"Token\" hash \"T1\" parent-hash \"P2\" via-port \"2-1.4\" with-interface 03:01:01 with-connect-type \"hotplug\"";
 
+// A mouse with no serial: the daemon prints the attribute all the same.
+const MOUSE: &str = "block id 046d:c077 serial \"\" name \"USB Optical Mouse\" hash \"M1\" parent-hash \"P1\" via-port \"1-4\" with-interface 03:01:02 with-connect-type \"hotplug\"";
+
 fn laptop() -> Vec<Device> {
     vec![
         device(1, ROOT_HUB),
@@ -53,6 +56,27 @@ fn a_device_without_a_serial_is_tied_to_its_port_by_default() {
         "allow id 0c45:671f name \"Integrated Camera\" hash \"W1\" via-port \"1-5\" with-interface { 0e:01:00 0e:02:00 } with-connect-type \"hardwired\""
     );
     assert_eq!(scope, Scope::ThisPort);
+}
+
+#[test]
+fn an_empty_serial_is_no_serial() {
+    let (r, scope) = rule_for(&device(6, MOUSE), Options::default());
+    assert_eq!(
+        r.to_string(),
+        "allow id 046d:c077 serial \"\" name \"USB Optical Mouse\" hash \"M1\" via-port \"1-4\" with-interface 03:01:02 with-connect-type \"hotplug\""
+    );
+    assert_eq!(scope, Scope::ThisPort);
+
+    let never = Options {
+        via_port: ViaPort::Never,
+    };
+    let (r, scope) = rule_for(&device(6, MOUSE), never);
+    assert!(r.attribute(AttributeKind::ViaPort).is_none());
+    assert_eq!(scope, Scope::AnyOfModel);
+
+    assert!(!has_serial(&rule("allow id 046d:c077")));
+    assert!(!has_serial(&rule("allow serial \"\"")));
+    assert!(has_serial(&rule("allow serial one-of { \"\" \"A1\" }")));
 }
 
 #[test]

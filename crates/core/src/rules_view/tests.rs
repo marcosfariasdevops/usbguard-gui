@@ -72,10 +72,27 @@ mod describing {
     }
 
     #[test]
-    fn without_serial_or_hash_it_is_any_device_of_the_model() {
+    fn without_a_serial_it_is_any_device_of_the_model() {
         let r = row("allow id 046d:c31c name \"Keyboard\"");
         assert_eq!(r.reach, Reach::AnyOfModel);
         assert_eq!(row("block id 046d:c31c").reach, Reach::AnyOfModel);
+    }
+
+    #[test]
+    fn an_empty_serial_or_a_hash_alone_does_not_make_a_unit() {
+        // as the daemon writes the rule of a device with no serial
+        let r = row("allow id 046d:c077 serial \"\" hash \"x\"");
+        assert_eq!((r.reach, r.reach.key()), (Reach::AnyOfModel, "anyOfModel"));
+        assert_eq!(
+            row("allow id 046d:c077 hash \"x\"").reach,
+            Reach::AnyOfModel
+        );
+        assert_eq!(row("allow hash \"x\"").reach, Reach::Narrowed);
+        assert_eq!(row("allow serial \"\"").reach, Reach::EveryDevice);
+        assert_eq!(
+            row("allow id 046d:c077 serial \"A1\" hash \"x\"").reach,
+            Reach::ThisUnit
+        );
     }
 
     #[test]

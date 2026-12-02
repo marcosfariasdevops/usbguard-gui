@@ -70,9 +70,9 @@ Kirigami.ScrollablePage {
         case "everyDevice":
             return i18nc("@info the rule matches every device", "every device");
         case "thisUnit":
-            return i18nc("@info the rule matches one device by its serial number or hash", "this device only");
+            return i18nc("@info the rule matches one device by its serial number", "this device only");
         case "anyOfModel":
-            return i18nc("@info the rule has no serial number or hash", "any device of this model");
+            return i18nc("@info the rule names a model and no serial number", "any device of this model");
         default:
             return i18nc("@info the rule matches devices by something other than a model", "devices that match");
         }
