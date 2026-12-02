@@ -16,7 +16,7 @@ The tray icon (#12), the notification for a blocked device (#14), autostart and 
 ## Consequences
 - One D-Bus stack and one runtime model for the whole app; no tokio, no second `zbus`, no C++ beyond localization.
 - The tray and its menu are ours to keep to the specification; Plasma's and the AppIndicator extension's hosts read the same interfaces.
-- On a desktop without a `StatusNotifierWatcher` (GNOME without the extension) there is no icon and the window stays the main surface, as before.
+- On a desktop without a `StatusNotifierWatcher` (GNOME without the extension), or with a watcher and no host that draws its items (a panel without a system tray), there is no icon and the window stays the main surface, as before.
 - A Locked or Paused found at start is judged against the stored hold, as [ADR 0010](0010-paused-ends-on-its-own.md) says; with no hold, those values are the baseline and read as Custom when they let unknown devices in, as Protected otherwise.
 
 ## Alternatives
