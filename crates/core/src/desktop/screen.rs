@@ -25,17 +25,28 @@ pub fn portal_locked(state: &HashMap<String, Variant<'_>>) -> Option<bool> {
         .and_then(|v| bool::try_from(v).ok())
 }
 
+/// The rule for the signals `member` of `interface` that `sender` sends: the bus delivers only
+/// those of the name's owner, so another session process cannot fake a lock change.
+fn rule(
+    sender: &'static str,
+    interface: &'static str,
+    member: &'static str,
+) -> zbus::Result<MatchRule<'static>> {
+    MatchRule::builder()
+        .msg_type(MessageType::Signal)
+        .sender(sender)
+        .interface(interface)
+        .member(member)
+        .build()
+}
+
 async fn signals(
     conn: &Connection,
-    interface: &str,
+    sender: &'static str,
+    interface: &'static str,
     member: &'static str,
 ) -> zbus::Result<MessageStream> {
-    let rule = MatchRule::builder()
-        .msg_type(MessageType::Signal)
-        .interface(interface.to_owned())
-        .member(member)
-        .build()?;
-    MessageStream::for_match_rule(rule, conn, None).await
+    MessageStream::for_match_rule(rule(sender, interface, member)?, conn, None).await
 }
 
 /// The lock state now, then each change.
@@ -51,8 +62,13 @@ pub async fn follow(conn: &Connection, sandboxed: bool) -> BoxStream<'static, bo
     })
 }
 
+/// The rule for `org.freedesktop.ScreenSaver`'s lock changes.
+pub(super) fn native_rule() -> zbus::Result<MatchRule<'static>> {
+    rule(SCREENSAVER, SCREENSAVER, "ActiveChanged")
+}
+
 async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
-    let changes = signals(conn, SCREENSAVER, "ActiveChanged").await?;
+    let changes = MessageStream::for_match_rule(native_rule()?, conn, None).await?;
     let now: crate::daemon::Result<bool> = call_on(
         conn,
         SCREENSAVER,
@@ -73,7 +89,7 @@ async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
 }
 
 async fn portal(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
-    let changes = signals(conn, INHIBIT, "StateChanged").await?;
+    let changes = signals(conn, PORTAL, INHIBIT, "StateChanged").await?;
     let options = HashMap::from([("handle_token", Variant::from("usbguard_gui_screen"))]);
     let created: crate::daemon::Result<OwnedObjectPath> = call_on(
         conn,

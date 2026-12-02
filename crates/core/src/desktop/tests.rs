@@ -7,7 +7,7 @@ use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedVariant, connection};
 
 use super::notify::{Signal, actions, escape, portal_payload};
-use super::screen::portal_locked;
+use super::screen::{native_rule, portal_locked};
 use super::tray::{ITEM_PATH, MENU_PATH, Tray};
 use super::*;
 use crate::daemon::call_on;
@@ -28,6 +28,10 @@ fn menu() -> Vec<MenuItem> {
 }
 
 /// Serves a tray on a socket pair; returns it, the client end, and what it reported.
+///
+/// The tray is served as the server end is built: served on it afterwards, a call the client
+/// makes at once may reach the server before its object server listens, and is never answered
+/// (#76).
 fn serve() -> (Tray, Connection, Arc<Mutex<Vec<Event>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let (server_end, client_end) = UnixStream::pair().unwrap();
@@ -35,10 +39,9 @@ fn serve() -> (Tray, Connection, Arc<Mutex<Vec<Event>>>) {
         .server(zbus::Guid::generate())
         .p2p();
     let client = connection::Builder::unix_stream(client_end).p2p();
-    let (server, client) =
-        block_on(async { futures_util::try_join!(server.build(), client.build()) }).unwrap();
     let heard = Arc::clone(&seen);
-    let tray = block_on(Tray::serve(&server, move |e| heard.lock().unwrap().push(e))).unwrap();
+    let tray = Tray::build(server, move |e| heard.lock().unwrap().push(e));
+    let (tray, client) = block_on(async { futures_util::try_join!(tray, client.build()) }).unwrap();
     (tray, client, seen)
 }
 
@@ -266,6 +269,19 @@ fn the_portal_monitor_says_when_the_screen_is_locked() {
     let locked = HashMap::from([("screensaver-active".to_owned(), zbus::Variant::from(true))]);
     assert_eq!(portal_locked(&locked), Some(true));
     assert_eq!(portal_locked(&HashMap::new()), None);
+}
+
+#[test]
+fn only_the_screen_savers_own_signal_says_the_screen_locked() {
+    let rule = native_rule().unwrap();
+    assert_eq!(
+        rule.sender().map(ToString::to_string).as_deref(),
+        Some("org.freedesktop.ScreenSaver")
+    );
+    assert_eq!(
+        rule.interface().map(ToString::to_string).as_deref(),
+        Some("org.freedesktop.ScreenSaver")
+    );
 }
 
 #[test]

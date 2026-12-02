@@ -1,6 +1,6 @@
 # 0015: Apply a rule change with one password prompt, through the helper
 
-Status: proposed, 2026-12-01. Amends [ADR 0004](0004-usbguard-over-dbus.md) (one prompt per write) and [ADR 0007](0007-protect-helper.md) (a third helper method, under an action that prompts).
+Status: accepted, 2026-12-02. Amends [ADR 0004](0004-usbguard-over-dbus.md) (one prompt per write) and [ADR 0007](0007-protect-helper.md) (a third helper method, under an action that prompts).
 
 ## Context
 A rule change (a preset, an edit, an import) is a series of `appendRule`, `removeRule` and `applyDevicePolicy` calls, and each is its own `auth_admin` prompt with nothing cached ([ADR 0004](0004-usbguard-over-dbus.md)); `apply::Plan::prompts()` counts them, and switching between two presets of 15 rules is about 30 prompts. That makes #23 to #26 unusable.
@@ -14,7 +14,7 @@ What upstream offers, checked in `third_party/usbguard` (1.1.4):
 ## Decision
 - The helper of [ADR 0007](0007-protect-helper.md) gets a third method, `ApplyRules(label, expected, target, other_inputs, allow_lockout) -> outcome`, under a new polkit action `dev.marcosfarias.UsbguardGui.apply`: `auth_admin` for the active session, `no` for an inactive or remote one. One prompt applies the whole change. Not `auth_admin_keep`: polkit would then let the same caller apply a different rule set without a prompt for a few minutes, and the prompt is where the user sees what is applied.
 - The caller sends rule sets, not a plan. The helper does not trust the caller's diff:
-  - it parses every line of `target` with the app's rule parser (#33) and refuses the call if one does not parse, or if the set exceeds a fixed size; it appends the rule as its own printer writes it, so the daemon stores exactly what was checked;
+  - it parses every line of `target` with the app's rule parser (#33) and refuses the call if one does not parse, or if the set is over 1 MiB or 10 000 rules (the cap presets, raw text and import share, #26); it appends the rule as its own printer writes it, so the daemon stores exactly what was checked;
   - it reads the live rules, devices and `ImplicitPolicyTarget` itself and refuses while Paused is on (`ImplicitPolicyTarget=allow`, #23) or when the live rules are not `expected`, the set the caller journaled;
   - it computes the plan with `core::apply` (append the new rules, then remove the old, then update the connected devices whose outcome changes, allows first), so the policy is old, then old followed by new, then new, and never holds fewer allow rules than either set;
   - it runs the lock-out guard on that plan with the caller's `other_inputs` (non-USB inputs it cannot see) and refuses a lock-out unless `allow_lockout`.

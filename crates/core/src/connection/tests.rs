@@ -70,13 +70,13 @@ impl TestBus {
         }
     }
 
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         self.fake.stop();
         self.bus().running = false;
         self.announce(&Event::DaemonStopped);
     }
 
-    fn start(&self) {
+    pub(crate) fn start(&self) {
         self.fake.start();
         let mut bus = self.bus();
         bus.installed = true;
@@ -1088,7 +1088,7 @@ mod protection {
     }
 
     #[test]
-    fn the_baseline_survives_a_reconnect_but_not_a_daemon_restart() {
+    fn the_baseline_survives_a_reconnect_but_is_taken_again_on_a_new_owner() {
         let mut watch = Watch::new(&bus(Some(true)));
         watch.updates();
         watch.protect(1, Wanted::Locked, true, false);
@@ -1096,7 +1096,9 @@ mod protection {
         assert_eq!(states(&watch.updates()), [Protection::Locked]);
         watch.bus.stop();
         watch.bus.start();
-        // the fake keeps its values across a restart; a real daemon would go back to its configuration
+        // a new owner of org.usbguard1 with no hold: the values found are the baseline. The fake keeps
+        // its values, as the daemon does when only usbguard-dbus restarted, so a Locked chosen by
+        // hand reads as Protected; a daemon that restarted would be back to its configuration.
         assert_eq!(states(&watch.updates()), [Protection::Protected]);
     }
 
@@ -1128,7 +1130,8 @@ mod protection {
         let (heard, owned) = (Rc::clone(&seen), bus.clone());
         pool.spawner()
             .spawn_local(async move {
-                run_from(&owned, receiver, Some(Values::DEFAULT), |u| {
+                let hold = crate::protection::hold_for(Values::DEFAULT, None, false);
+                run_from(&owned, receiver, Some(hold), |u| {
                     heard.borrow_mut().push(u);
                 })
                 .await;

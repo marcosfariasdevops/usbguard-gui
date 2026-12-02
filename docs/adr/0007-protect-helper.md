@@ -1,6 +1,6 @@
 # 0007: Turn protection back on through a helper, loosen through the daemon
 
-Status: accepted, 2026-12-01; amended by [ADR 0011](0011-block-what-paused-let-in.md), which adds `BlockDevice`. Partly supersedes [ADR 0004](0004-usbguard-over-dbus.md) (no write is unattended) and adds a grant to [ADR 0005](0005-flatpak-sandbox.md).
+Status: accepted, 2026-12-01; amended by [ADR 0011](0011-block-what-paused-let-in.md), which adds `BlockDevice`, [ADR 0014](0014-helper-keeps-the-configured-policy.md), which keeps the daemon's configured policy, and [ADR 0015](0015-apply-rules-with-one-prompt.md), which adds `ApplyRules` behind a prompt. Partly supersedes [ADR 0004](0004-usbguard-over-dbus.md) (no write is unattended) and adds a grant to [ADR 0005](0005-flatpak-sandbox.md).
 
 ## Context
 Every write in `usbguard-dbus` 1.1.4 (`appendRule`, `removeRule`, `applyDevicePolicy`, `setParameter`) is `auth_admin` for the active session, so every call is a password prompt and nothing is cached ([ADR 0004](0004-usbguard-over-dbus.md)). Paused has to end on its own (#13) and Locked has to switch on when the screen locks (#16): both are a `setParameter` call with nobody at the keyboard, or with the prompt behind the lock screen.
