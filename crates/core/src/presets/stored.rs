@@ -4,10 +4,17 @@
 //!
 //! A store that is a symbolic link, is not owned by root or is writable by group or others is
 //! refused whole ([`StoreError::Unsafe`]): something other than root could change what a name
-//! stands for. A file is opened without following a link and must be a regular file owned by root
+//! stands for. One that others can only read or enter is made 0700 again. A file is opened without following a link and must be a regular file owned by root
 //! that only root can write; one that is not, or does not read as a preset, is listed as damaged
 //! with the reason, never applied and never rewritten. Writes go to a temporary file in the same
-//! directory, flushed and renamed (ADR 0009). The store holds at most [`MAX_PRESETS`].
+//! directory, flushed and renamed (ADR 0009); one a write left behind is removed before the next.
+//! The store holds at most [`MAX_PRESETS`], and a listing reads no more than that. What it says of
+//! a damaged file never quotes the file: only the kind of problem and where.
+//!
+//! why: the files are reached by path, not with `openat` on a held directory, because no one but
+//! root can swap a part of the path: `/var/lib` is root's, and both directories are checked to be
+//! root's own directories (not links) and closed to everyone else before each use, and a file is
+//! opened with `O_NOFOLLOW`. Only root could race the checks, and root needs no race.
 //!
 //! Who may do what, and the prompts, are the helper's (`crate::protect`); this module only keeps the
 //! files and decides what a save or a rename would write.
@@ -20,7 +27,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -37,6 +44,9 @@ pub const STATE_DIRECTORY: &str = "/var/lib/usbguard-gui";
 pub const MAX_PRESETS: usize = 100;
 /// The cap of a preset file: the shared cap of rule text ([`SET_MAX_BYTES`]).
 const MAX_BYTES: u64 = SET_MAX_BYTES as u64;
+
+/// The end of a write's temporary file name.
+const TEMP_SUFFIX: &str = ".tmp";
 
 /// Makes each write's temporary file name its own.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -200,6 +210,14 @@ impl PresetStore {
                 "{shown} is writable by group or others"
             )));
         }
+        if meta.mode() & 0o077 != 0 {
+            // others may read or enter it: close it, or refuse it
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| {
+                StoreError::Unsafe(format!(
+                    "{shown} is open to others and cannot be closed: {e}"
+                ))
+            })?;
+        }
         Ok(true)
     }
 
@@ -224,7 +242,23 @@ impl PresetStore {
                 return Err(StoreError::Io(format!("{} was not made", path.display())));
             }
         }
+        self.remove_leftovers();
         Ok(())
+    }
+
+    /// Removes the temporary files of writes that never finished (the helper stopped midway).
+    fn remove_leftovers(&self) {
+        let Ok(entries) = fs::read_dir(self.dir()) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') && name.ends_with(TEMP_SUFFIX) {
+                // why: one that cannot be removed is only clutter; the next write uses another name
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
 
     /// Every preset file in the store, by id; an empty list when there is no store yet.
@@ -236,15 +270,17 @@ impl PresetStore {
             return Ok(Vec::new());
         }
         let dir = self.dir();
-        let mut entries = Vec::new();
+        let mut ids = Vec::new();
         for entry in fs::read_dir(&dir).map_err(|e| io_error(&dir, &e))? {
             let entry = entry.map_err(|e| io_error(&dir, &e))?;
             if let Some(id) = id_of(&entry.file_name()) {
-                entries.push(self.entry(&id));
+                ids.push(id);
             }
         }
-        entries.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(entries)
+        // only root writes here, and never more than this; anything past it is not read
+        ids.sort();
+        ids.truncate(MAX_PRESETS);
+        Ok(ids.iter().map(|id| self.entry(id)).collect())
     }
 
     /// The preset file `id`.
@@ -270,7 +306,7 @@ impl PresetStore {
     fn entry(&self, id: &str) -> Entry {
         let preset = self
             .read(&self.path(id))
-            .and_then(|text| parse_file(&text, id));
+            .and_then(|text| parse_file(&text, id).map_err(|p| unquoted(&p)));
         Entry {
             id: id.to_owned(),
             preset,
@@ -332,7 +368,7 @@ impl PresetStore {
         let text = file_text(name, rules).map_err(StoreError::Io)?;
         let dir = self.dir();
         let temp = dir.join(format!(
-            ".{id}.{EXTENSION}.{}.{}.tmp",
+            ".{id}.{EXTENSION}.{}.{}{TEMP_SUFFIX}",
             std::process::id(),
             TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
@@ -374,6 +410,32 @@ impl PresetStore {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Err(StoreError::NotFound),
             Err(e) => Err(io_error(&path, &e)),
+        }
+    }
+}
+
+/// Why a stored file is not a preset, without a word of the file: a parser's message can quote
+/// it, and the helper passes this to any caller. Only where (line and column) is kept.
+fn unquoted(problem: &Problem) -> Problem {
+    match problem {
+        Problem::Newer(version) => Problem::Newer(*version),
+        Problem::Unreadable(why) | Problem::Unwritable(why) => {
+            let at = |word: &str| {
+                why.split(word).nth(1).and_then(|rest| {
+                    let digits: String = rest
+                        .trim_start()
+                        .chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect();
+                    (!digits.is_empty()).then_some(digits)
+                })
+            };
+            let place = match (at("line"), at("column")) {
+                (Some(line), Some(column)) => format!(" (line {line}, column {column})"),
+                (Some(line), None) => format!(" (line {line})"),
+                _ => String::new(),
+            };
+            Problem::Unreadable(format!("it is not a preset file{place}"))
         }
     }
 }

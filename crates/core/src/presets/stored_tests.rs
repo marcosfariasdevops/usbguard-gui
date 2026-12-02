@@ -435,3 +435,95 @@ fn an_error_message_starts_with_its_key() {
     assert_eq!(StoreError::key_of("changed: "), "changed");
     assert_eq!(StoreError::key_of("plain words"), "plain words");
 }
+
+#[test]
+fn a_store_others_can_only_read_or_enter_is_closed_again() {
+    let state = State::new("readable");
+    let store = state.with("home", "Home", KEYBOARD);
+    fs::set_permissions(state.base(), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        state.base().join("presets"),
+        fs::Permissions::from_mode(0o750),
+    )
+    .unwrap();
+    assert_eq!(store.list().unwrap().len(), 1);
+    assert_eq!(mode(&state.base()), 0o700);
+    assert_eq!(mode(&state.base().join("presets")), 0o700);
+}
+
+#[test]
+fn a_listing_reads_at_most_a_hundred_files() {
+    let state = State::new("listcap");
+    let store = state.store();
+    for n in 0..=MAX_PRESETS {
+        store
+            .write(
+                &format!("p{n:03}"),
+                &format!("P{n}"),
+                &parse_rules("").unwrap(),
+            )
+            .unwrap();
+    }
+    let entries = store.list().unwrap();
+    assert_eq!(entries.len(), MAX_PRESETS);
+    assert_eq!(entries.last().map(|e| e.id.as_str()), Some("p099"));
+}
+
+#[test]
+fn what_a_damaged_file_says_never_quotes_the_file() {
+    let state = State::new("unquoted");
+    let store = state.with("home", "Home", KEYBOARD);
+    for (id, text) in [
+        (
+            "broken",
+            r#"version = 1
+name = "secret-name"
+rules = secret-token [
+"#,
+        ),
+        (
+            "named",
+            r#"version = 1
+name = " "
+rules = "secret-token"
+"#,
+        ),
+        (
+            "off",
+            r#"version = 2
+name = "N"
+rules = ""
+[[disabled]]
+line = 0
+rule = "secret-token here"
+"#,
+        ),
+    ] {
+        fs::write(state.file(id), text).unwrap();
+        fs::set_permissions(state.file(id), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let entries = store.list().unwrap();
+    assert_eq!(entries.len(), 4);
+    for entry in entries.iter().filter(|e| e.id != "home") {
+        let Err(problem) = &entry.preset else {
+            panic!("{} reads as a preset", entry.id);
+        };
+        let detail = problem.detail();
+        assert!(!detail.contains("secret"), "{}: {detail}", entry.id);
+        assert!(detail.starts_with("it is not a preset file"), "{detail}");
+    }
+}
+
+#[test]
+fn a_write_removes_the_temporary_files_an_earlier_one_left() {
+    let state = State::new("leftovers");
+    let store = state.with("home", "Home", KEYBOARD);
+    let dir = state.base().join("presets");
+    fs::write(dir.join(".home.toml.1.0.tmp"), "half").unwrap();
+    fs::write(dir.join("notes.txt"), "kept").unwrap();
+    store
+        .write("work", "Work", &parse_rules(STICK).unwrap())
+        .unwrap();
+    assert!(!dir.join(".home.toml.1.0.tmp").exists());
+    assert!(dir.join("notes.txt").exists());
+}
