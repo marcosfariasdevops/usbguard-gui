@@ -10,7 +10,7 @@
 ![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)
 ![Qt 6 + Kirigami](https://img.shields.io/badge/Qt_6-Kirigami-41cd52.svg)
 
-[Website](https://marcosfarias.dev/usbguard-gui) · [Releases](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) · [Issues](https://github.com/marcosfariasdevops/usbguard-gui/issues) · [USBGuard](https://github.com/USBGuard/usbguard)
+[Website](https://marcosfarias.dev/projects/usbguard-gui) · [Releases](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) · [Issues](https://github.com/marcosfariasdevops/usbguard-gui/issues) · [USBGuard](https://github.com/USBGuard/usbguard)
 
 </div>
 
