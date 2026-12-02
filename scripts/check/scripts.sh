@@ -108,6 +108,11 @@ for target in fedora-45 debian-13 ubuntu-26.04 arch; do
   case $image in *@sha256:*) ;; *) fail "image.sh: $image is not pinned by a digest" ;; esac
   grep -q "image: '$image'" .forgejo/workflows/release.yml || fail "release.yml does not use $image for $target"
 done
+# why: the foreign architectures' images (arch-aarch64, arch-riscv64) are not in release.yml's matrix, but are pinned all the same
+for arch in aarch64 riscv64; do
+  image=$(sh scripts/package/image.sh arch "$arch")
+  case $image in *@sha256:*) ;; *) fail "image.sh: $image (arch, $arch) is not pinned by a digest" ;; esac
+done
 unpinned=$(grep -h 'image: ' .forgejo/workflows/*.yml | grep -v 'localhost/' | grep -v 'matrix.image' | grep -v '@sha256:' || true)
 [ -z "$unpinned" ] || fail "a workflow image is not pinned by a digest: $unpinned"
 

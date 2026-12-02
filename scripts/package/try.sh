@@ -24,9 +24,13 @@ case $(sh scripts/package/family.sh) in
     }
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$pkg" >/dev/null ;;
   # why: Fedora ships the D-Bus bridge as its own package, which the RPM has to pull in (ADR 0004)
-  rpm) dnf install -y -q --setopt=install_weak_deps=False "$(sh scripts/package/newest.sh "$dir/$app"-*."$(uname -m)".rpm)" && rpm -q usbguard-dbus ;;
+  rpm)
+    dnf install -y -q --setopt=install_weak_deps=False "$(sh scripts/package/newest.sh "$dir/$app"-*."$(uname -m)".rpm)"
+    rpm -q usbguard-dbus ;;
   # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
-  arch) pacman -Syu --noconfirm --disable-download-timeout >/dev/null && pacman -U --noconfirm --disable-download-timeout "$(sh scripts/package/newest.sh "$dir/$app"-*-"$(uname -m)".pkg.tar.*)" ;;
+  arch)
+    pacman -Syu --noconfirm --disable-download-timeout >/dev/null
+    pacman -U --noconfirm --disable-download-timeout "$(sh scripts/package/newest.sh "$dir/$app"-*-"$(uname -m)".pkg.tar.*)" ;;
 esac
 [ "$(stat -c %a /)" = "$root_mode" ] || { echo "the install changed the mode of / from $root_mode to $(stat -c %a /)" >&2; exit 1; }
 # why: the app runs as a user below, which needs to read and cross /
@@ -36,10 +40,9 @@ case ${perm#???????} in r-x | rwx | r-t | rwt) ;; *) echo "/ ($perm) is not read
 id tester >/dev/null 2>&1 || useradd -m tester
 log=$(mktemp)
 code=0
-# why: runuser comes with util-linux, which Fedora's base image splits so that only sudo is left of the two
-if command -v runuser >/dev/null; then asuser='runuser -u tester --'; else asuser='sudo -u tester'; fi
-# shellcheck disable=SC2086
-(cd / && $asuser env HOME=/home/tester QT_QPA_PLATFORM=offscreen timeout 10 "$app") > "$log" 2>&1 || code=$?
+# why: Fedora's base image has no runuser (util-linux-core has); a test tool, not a dependency of the app
+command -v runuser >/dev/null || dnf install -y -q util-linux-core
+(cd / && runuser -u tester -- env HOME=/home/tester QT_QPA_PLATFORM=offscreen timeout 10 "$app") > "$log" 2>&1 || code=$?
 cat "$log"
 if grep -Eq 'is not installed|failed to load|Cannot load library|error while loading shared libraries' "$log"; then
   echo "the app is missing a runtime dependency" >&2

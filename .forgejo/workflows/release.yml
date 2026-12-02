@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # why: a job container is the target distro itself; keep these images in step with scripts/package/image.sh
+        # why: a job container is the target distro itself; keep these images in step with scripts/package/image.sh (scripts/check/scripts.sh compares the x86_64 ones)
         include:
           - { target: fedora-45, arch: x86_64, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
           - { target: debian-13, arch: x86_64, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }

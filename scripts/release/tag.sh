@@ -98,7 +98,7 @@ fi
 # why: nothing new since the newest tag is a release only as a promotion: the newest tag is a pre-release of this very version
 # and the channel asked for is higher than its own
 if [ -n "$newest" ] && [ "$(log "$newest" | summarize bump)" = 0 ]; then
-  current=$(printf '%s\n' "$newest" | sed -n "s/^v$(printf '%s' "$core" | sed 's/\./\\./g')-\(alpha\|beta\)\.[0-9][0-9]*$/\1/p")
+  current=$(printf '%s\n' "$newest" | sed -n -E "s/^v$(printf '%s' "$core" | sed 's/\./\\./g')-(alpha|beta)\.[0-9]+$/\1/p")
   if [ -z "$current" ] || [ "$(rank "$channel")" -le "$(rank "$current")" ]; then
     echo "nothing to release: no feat, fix, perf or breaking commits since $newest"
     exit 0

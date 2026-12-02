@@ -75,6 +75,9 @@ jobs:
       - name: i18n
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/check/i18n.sh
+      # why: the release and packaging scripts that a build does not exercise: the version check, tag.sh's promotion, the newest package
+      - name: scripts
+        run: sh scripts/check/scripts.sh
       # why: advisories, licences and sources of the crates (deny.toml); the root helper ships with them
       - name: deps
         run: cargo deny --locked check
