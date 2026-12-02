@@ -1,6 +1,6 @@
 # 0022: Preset names as the prompt shows them, where a draft comes from, a new preset's prompt
 
-Status: accepted, 2026-12-02. Amends [ADR 0020](0020-presets-in-a-root-owned-store.md) (the action of a save of a new preset, the moved count in the save prompt, which file is a saved preset's draft, Allow always into a draft, the active preset while the store is read) and [ADR 0012](0012-presets-one-file-each.md) (which names a preset can have).
+Status: accepted, 2026-12-02. Amends [ADR 0020](0020-presets-in-a-root-owned-store.md) (the action of a save of a new preset, the moved count in the save prompt, which file is a saved preset's draft, Allow always into a draft, the active preset while the store is read) and [ADR 0012](0012-presets-one-file-each.md) (which names a preset can have); amended by [ADR 0025](0025-helper-keeps-paused-and-the-active-preset.md): the active preset is always a saved preset, kept by the Helper.
 
 ## Context
 A security review of the store (#30) found three ways the password prompt could say less than it seems to:

@@ -1,6 +1,6 @@
 # 0009: Settings and state in versioned TOML files, one app per session
 
-Status: accepted, 2026-12-01.
+Status: accepted, 2026-12-01; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): directories, the autostart entry and the single instance are per frontend, under its own app id; amended by [ADR 0025](0025-helper-keeps-paused-and-the-active-preset.md): the Paused deadline and the active preset leave the state file for the Helper.
 
 ## Context
 Autostart (#15), Locked while the screen is locked (#16), Paused's deadline (#13), and later presets (#22), the port map (#19, #20) and activity (#27) all keep something between runs, and #15 and #16 need a Settings page to change it. The rule-change journal already lives in the state directory ([ADR 0005](0005-flatpak-sandbox.md) found it writable in the sandbox). KConfig would bring another KDE Framework and C++ into a Cargo build ([ADR 0002](0002-stack.md)); `core` already has `serde`. #15 also asks that the app start with the session and that a second launch raise the first.

@@ -1,6 +1,6 @@
 # 0010: Paused is a hold the app keeps and ends, through the helper
 
-Status: accepted, 2026-12-01; amended by [ADR 0011](0011-block-what-paused-let-in.md), which blocks the devices Paused let in. Builds on [ADR 0007](0007-protect-helper.md) and [ADR 0009](0009-settings-and-state.md).
+Status: superseded by [ADR 0025](0025-helper-keeps-paused-and-the-active-preset.md), 2026-12-02: the Helper keeps the hold and ends Paused at the deadline, and Quit no longer ends it. Was accepted, 2026-12-01; amended by [ADR 0011](0011-block-what-paused-let-in.md), which blocks the devices Paused let in. Builds on [ADR 0007](0007-protect-helper.md) and [ADR 0009](0009-settings-and-state.md).
 
 ## Context
 Paused loosens protection (`ImplicitPolicyTarget=allow`); forgetting it on is the main risk of the feature, and so is a Paused that outlives the app (#13). The daemon has no timer: it keeps a parameter until something sets another. Ending Paused is turning protection back on, so it may go through the helper with nobody at the keyboard ([ADR 0007](0007-protect-helper.md)); starting it is a loosening, so it always asks for a password.

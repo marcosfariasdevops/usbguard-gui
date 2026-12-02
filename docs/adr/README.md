@@ -9,11 +9,11 @@ Each record says what was decided and why. A later record that changes one says 
 | [0003](0003-packaging-and-releases.md) | Native packages per distro, a Flatpak, and releases from tags | Accepted |
 | [0004](0004-usbguard-over-dbus.md) | Talk to USBGuard over D-Bus only, writes through polkit | Accepted, partly superseded |
 | [0005](0005-flatpak-sandbox.md) | What the Flatpak can reach, and the permissions it asks for | Accepted, partly superseded |
-| [0006](0006-translations-with-ki18n.md) | Translate with ki18n, extract with xgettext | Accepted |
+| [0006](0006-translations-with-ki18n.md) | Translate with ki18n, extract with xgettext | Superseded |
 | [0007](0007-protect-helper.md) | Turn protection back on through a helper, loosen through the daemon | Accepted |
 | [0008](0008-desktop-integration.md) | Tray, notifications and screen lock in Rust over zbus, with the text from QML | Accepted |
 | [0009](0009-settings-and-state.md) | Settings and state in versioned TOML files, one app per session | Accepted |
-| [0010](0010-paused-ends-on-its-own.md) | Paused is a hold the app keeps and ends, through the helper | Accepted |
+| [0010](0010-paused-ends-on-its-own.md) | Paused is a hold the app keeps and ends, through the helper | Superseded |
 | [0011](0011-block-what-paused-let-in.md) | The helper blocks what Paused let in, once the policy would not | Accepted |
 | [0012](0012-presets-one-file-each.md) | Presets as one TOML file each in the data directory | Accepted |
 | [0013](0013-ports-from-sysfs.md) | Find the USB ports in sysfs, name them by place, rescan on the daemon's events | Accepted |
@@ -27,3 +27,6 @@ Each record says what was decided and why. A later record that changes one says 
 | [0021](0021-disabled-rules-in-presets.md) | Disabled rules in presets, preset file version 2 | Accepted |
 | [0022](0022-preset-names-and-draft-provenance.md) | Preset names as the prompt shows them, where a draft comes from, a new preset's prompt | Accepted |
 | [0023](0023-github-is-the-public-repository.md) | GitHub is the public repository: releases and CI there too | Accepted |
+| [0024](0024-frontend-boundary-and-identity.md) | Shared crates behind one session, and each frontend its own application | Accepted |
+| [0025](0025-helper-keeps-paused-and-the-active-preset.md) | The Helper keeps the Paused hold and the active preset, and ends Paused at its deadline | Accepted |
+| [0026](0026-user-facing-text-in-core.md) | User-facing text in the shared crates, one gettext catalog translated once | Accepted |

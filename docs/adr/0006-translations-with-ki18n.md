@@ -1,6 +1,6 @@
 # 0006: Translate with ki18n, extract with xgettext
 
-Status: accepted, 2026-12-01.
+Status: superseded by [ADR 0026](0026-user-facing-text-in-core.md), 2026-12-02: all user-facing text lives in the shared crates, in one gettext catalog, and ki18n goes. Was accepted, 2026-12-01.
 
 ## Context
 Issues already used several words for one thing, and a string added without a translation call has to be found and wrapped later, one file at a time. A KDE app is translated by KDE's own tooling and catalogs: gettext `.po` files, `i18n` calls with a context and plural forms, and the `<name>.mo` catalog found under `share/locale`. [ADR 0002](0002-stack.md) gives a Cargo build with no CMake, so the usual `ki18n_install` and `Messages.sh` with `extractrc` are not available.

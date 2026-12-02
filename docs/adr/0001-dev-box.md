@@ -1,6 +1,6 @@
 # 0001: One image for CI and the dev box
 
-Status: accepted, 2026-12-01.
+Status: accepted, 2026-12-01; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): one base image and one image per frontend, with the box built from all of them.
 
 ## Context
 The repo's tools (compilers, libraries, linters) differ by version between machines and between a machine and CI, and installing them on the host mixes them with other projects' versions.
