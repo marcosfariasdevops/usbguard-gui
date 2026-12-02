@@ -809,9 +809,9 @@ Kirigami.ApplicationWindow {
                     desktopFileName: identity.appId,
                     version: identity.version,
                     shortDescription: i18nc("@info", "Review, allow and block USB devices"),
-                    copyrightStatement: "",
-                    homepage: "",
-                    bugAddress: "",
+                    copyrightStatement: identity.copyright,
+                    homepage: identity.homepage,
+                    bugAddress: identity.bugAddress,
                     productName: "",
                     programLogo: identity.appId,
                     licenses: [
@@ -820,7 +820,13 @@ Kirigami.ApplicationWindow {
                             spdx: "GPL-3.0-or-later"
                         }
                     ],
-                    authors: [],
+                    authors: [
+                        {
+                            name: identity.author,
+                            emailAddress: identity.authorEmail,
+                            task: i18nc("@info:credit", "Author")
+                        }
+                    ],
                     credits: [],
                     translators: []
                 })
