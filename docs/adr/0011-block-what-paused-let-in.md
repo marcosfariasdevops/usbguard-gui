@@ -1,6 +1,6 @@
 # 0011: The helper blocks what Paused let in, once the policy would not
 
-Status: accepted, 2026-12-01. Amends [ADR 0007](0007-protect-helper.md) (a second helper method) and [ADR 0010](0010-paused-ends-on-its-own.md) (devices let in stay allowed).
+Status: accepted, 2026-12-01. Amends [ADR 0007](0007-protect-helper.md) (a second helper method) and [ADR 0010](0010-paused-ends-on-its-own.md) (devices let in stay allowed). Amended by [ADR 0017](0017-authorize-before-reading-the-daemon.md): polkit is asked before the daemon is read.
 
 ## Context
 The daemon applies its policy to a device as it appears. Ending Paused changes `ImplicitPolicyTarget` back, so the next unknown device is blocked, but a device Paused let in stays allowed ([ADR 0010](0010-paused-ends-on-its-own.md)): the stick that types keeps typing. Blocking a connected device is `applyDevicePolicy`, an `auth_admin` call, and Paused usually ends with nobody at the keyboard (#61). The helper of [ADR 0007](0007-protect-helper.md) has one method, `SetParameter`, and its value check knows only parameters.

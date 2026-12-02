@@ -20,3 +20,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0014](0014-helper-keeps-the-configured-policy.md) | The helper keeps the daemon's configured policy | Accepted |
 | [0015](0015-apply-rules-with-one-prompt.md) | Apply a rule change with one password prompt, through the helper | Accepted |
 | [0016](0016-port-corrections.md) | Port corrections in their own file, as named layouts keyed by port id | Accepted |
+| [0017](0017-authorize-before-reading-the-daemon.md) | The helper asks polkit before it reads the daemon | Accepted |

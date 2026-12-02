@@ -1,6 +1,6 @@
 # 0015: Apply a rule change with one password prompt, through the helper
 
-Status: accepted, 2026-12-02. Amends [ADR 0004](0004-usbguard-over-dbus.md) (one prompt per write) and [ADR 0007](0007-protect-helper.md) (a third helper method, under an action that prompts).
+Status: accepted, 2026-12-02. Amends [ADR 0004](0004-usbguard-over-dbus.md) (one prompt per write) and [ADR 0007](0007-protect-helper.md) (a third helper method, under an action that prompts). Amended by [ADR 0017](0017-authorize-before-reading-the-daemon.md): polkit is asked before the daemon is read.
 
 ## Context
 A rule change (a preset, an edit, an import) is a series of `appendRule`, `removeRule` and `applyDevicePolicy` calls, and each is its own `auth_admin` prompt with nothing cached ([ADR 0004](0004-usbguard-over-dbus.md)); `apply::Plan::prompts()` counts them, and switching between two presets of 15 rules is about 30 prompts. That makes #23 to #26 unusable.
