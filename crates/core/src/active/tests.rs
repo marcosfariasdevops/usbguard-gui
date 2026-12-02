@@ -354,6 +354,45 @@ mod differences {
     }
 
     #[test]
+    fn the_review_names_the_broad_rules_the_apply_adds() {
+        let fake = world();
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create(
+                "Wide",
+                "allow id 046d:c31c\nallow with-interface 03:*:* # mice\nallow id aaaa:bbbb if true\nblock\n",
+            )
+            .unwrap();
+        let review = block_on(review(&fake, presets.get(&id).unwrap(), 0, true)).unwrap();
+        assert_eq!(
+            review.broad,
+            [
+                BroadRule {
+                    rule: "allow with-interface 03:*:*".to_owned(),
+                    kinds: vec![crate::rule::Broad::InterfaceOnly],
+                },
+                BroadRule {
+                    rule: "allow id aaaa:bbbb if true".to_owned(),
+                    kinds: vec![crate::rule::Broad::Condition],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broad_rule_that_is_already_live_is_not_news() {
+        let fake = FakeDaemon::new().with_rule_file(rules(&["allow with-interface 03:*:*"]));
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create("Same", "allow with-interface 03:*:*\nallow id 1111:2222\n")
+            .unwrap();
+        let review = block_on(review(&fake, presets.get(&id).unwrap(), 0, true)).unwrap();
+        assert_eq!(review.broad, Vec::new());
+    }
+
+    #[test]
     fn without_the_helper_the_review_counts_every_write() {
         let fake = world();
         let dir = TempDir::new();
@@ -868,6 +907,80 @@ mod tracking {
             dir.presets().get(&id).unwrap().text(),
             format!("{}\n", drifted.join("\n"))
         );
+    }
+
+    #[test]
+    fn an_imported_preset_is_not_reviewed_until_its_first_apply() {
+        let dir = TempDir::new();
+        let (_, id) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        assert_eq!(tracker.unreviewed(), &[] as &[String]);
+        tracker.mark_unreviewed(&id).unwrap();
+        tracker.mark_unreviewed(&id).unwrap();
+        assert_eq!(tracker.unreviewed(), std::slice::from_ref(&id));
+        assert_eq!(
+            dir.state().value().unreviewed_presets,
+            std::slice::from_ref(&id)
+        );
+
+        let failed: Result<(), Failure> = Err(Failure::Paused);
+        tracker.applied(&id, &failed).unwrap();
+        assert_eq!(
+            tracker.unreviewed(),
+            std::slice::from_ref(&id),
+            "a failed apply reviews nothing"
+        );
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        assert_eq!(tracker.unreviewed(), &[] as &[String]);
+        assert_eq!(dir.state().value().unreviewed_presets, Vec::<String>::new());
+    }
+
+    #[test]
+    fn finishing_an_interrupted_apply_reviews_the_preset_and_undoing_it_does_not() {
+        let dir = TempDir::new();
+        let (_, id) = library(&dir);
+        for (resolution, marked) in [
+            (Resolution::FinishTarget, false),
+            (Resolution::RestoreOld, true),
+        ] {
+            let mut tracker = Tracker::new(dir.state());
+            tracker.mark_unreviewed(&id).unwrap();
+            tracker.applying(&id).unwrap();
+            tracker.settled(resolution, true).unwrap();
+            assert_eq!(!tracker.unreviewed().is_empty(), marked);
+        }
+    }
+
+    #[test]
+    fn the_mark_goes_with_a_deleted_preset_and_moves_with_an_id() {
+        let dir = TempDir::new();
+        let (mut presets, id) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.mark_unreviewed(&id).unwrap();
+        tracker.moved(&id, "other").unwrap();
+        assert_eq!(tracker.unreviewed(), ["other".to_owned()]);
+        tracker.moved("other", &id).unwrap();
+        assert_eq!(tracker.unreviewed(), std::slice::from_ref(&id));
+        assert_eq!(tracker.check(&presets), Ok(false));
+        assert_eq!(tracker.unreviewed(), std::slice::from_ref(&id));
+        presets.delete(&id).unwrap();
+        assert_eq!(tracker.check(&presets), Ok(false));
+        assert_eq!(tracker.unreviewed(), &[] as &[String]);
+    }
+
+    #[test]
+    fn a_damaged_preset_keeps_its_mark() {
+        let dir = TempDir::new();
+        let (_, id) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.mark_unreviewed(&id).unwrap();
+        std::fs::write(
+            dir.0.join("presets").join(format!("{id}.toml")),
+            "not toml [",
+        )
+        .unwrap();
+        assert_eq!(tracker.check(&dir.presets()), Ok(false));
+        assert_eq!(tracker.unreviewed(), [id]);
     }
 
     #[test]

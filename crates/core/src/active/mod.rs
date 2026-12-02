@@ -53,7 +53,7 @@ use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterNam
 use crate::devices::{UsbIds, lockout_names};
 use crate::first_run;
 use crate::presets::{self, Preset, Presets};
-use crate::rule::{Document, Line, Rule, Target};
+use crate::rule::{BroadRule, Document, Line, Rule, Target, broad_rules};
 use crate::store::{File, Problem, State};
 
 /// How the live policy stands against the active preset.
@@ -389,6 +389,50 @@ impl Tracker {
                 .is_some_and(|live| !presets.presets().iter().any(|p| equals(p, live)))
     }
 
+    /// The ids of the presets imported and not applied since (#72).
+    #[must_use]
+    pub fn unreviewed(&self) -> &[String] {
+        &self.file.value().unreviewed_presets
+    }
+
+    /// Marks the preset `id` "not reviewed": it was just imported.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn mark_unreviewed(&mut self, id: &str) -> Result<(), Problem> {
+        if self.unreviewed().iter().any(|u| u == id) {
+            return Ok(());
+        }
+        let id = id.to_owned();
+        self.file.update(|state| {
+            if !state.unreviewed_presets.contains(&id) {
+                state.unreviewed_presets.push(id);
+            }
+        })
+    }
+
+    /// The preset `from` is now called `to` (its id changed): its mark goes with it.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn moved(&mut self, from: &str, to: &str) -> Result<(), Problem> {
+        if !self.unreviewed().iter().any(|u| u == from) {
+            return Ok(());
+        }
+        let (from, to) = (from.to_owned(), to.to_owned());
+        self.file.update(|state| {
+            for id in &mut state.unreviewed_presets {
+                if *id == from {
+                    id.clone_from(&to);
+                }
+            }
+        })
+    }
+
+    fn reviewed(state: &mut State, id: &str) {
+        state.unreviewed_presets.retain(|u| u != id);
+    }
+
     fn set(&mut self, id: Option<String>) -> Result<(), Problem> {
         self.file.update(|state| state.active_preset = id)
     }
@@ -399,6 +443,14 @@ impl Tracker {
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn check(&mut self, presets: &Presets) -> Result<bool, Problem> {
+        // a damaged file keeps its id and may be repaired, so its mark stays
+        let gone = |id: &String| {
+            presets.get(id).is_none() && !presets.damaged().iter().any(|d| d.id == *id)
+        };
+        if presets.problem().is_none() && self.unreviewed().iter().any(gone) {
+            self.file
+                .update(|state| state.unreviewed_presets.retain(|id| !gone(id)))?;
+        }
         match self.active() {
             Some(id) if presets.problem().is_none() && presets.get(id).is_none() => {
                 self.set(None)?;
@@ -428,6 +480,7 @@ impl Tracker {
         let id = id.to_owned();
         match result {
             Ok(_) => self.file.update(|state| {
+                Self::reviewed(state, &id);
                 state.active_preset = Some(id);
                 state.applying_preset = None;
             }),
@@ -448,6 +501,9 @@ impl Tracker {
         self.file.update(|state| {
             let target = state.applying_preset.take();
             if resolution == Resolution::FinishTarget && target.is_some() {
+                if let Some(id) = &target {
+                    Self::reviewed(state, id);
+                }
                 state.active_preset = target;
             }
         })
@@ -655,6 +711,9 @@ pub struct Review {
     /// The input devices that would stop working, when that leaves none: applying then needs the
     /// user's confirmation.
     pub lockout: Option<Vec<String>>,
+    /// The broad rules among those the apply adds or moves ([`broad_rules`]), in the preset's
+    /// order, to be shown apart in the review.
+    pub broad: Vec<BroadRule>,
 }
 
 /// The dry run of [`apply`]; `helper`: the helper is installed.
@@ -673,8 +732,14 @@ pub async fn review<D: Daemon>(
     let live = keys(live.iter().map(|r| &r.rule));
     let devices = devices_of(daemon).await?;
     let plan = apply::plan(daemon, &target, options(other_inputs, false, helper)).await?;
+    let diff = diff(&live, &keys(&target));
+    let broad = broad_rules(&target)
+        .into_iter()
+        .filter(|b| diff.added.contains(&b.rule) || diff.moved.contains(&b.rule))
+        .collect();
     Ok(Review {
-        diff: diff(&live, &keys(&target)),
+        diff,
+        broad,
         prompts: plan.prompts(),
         lockout: plan
             .lockout_to_confirm()

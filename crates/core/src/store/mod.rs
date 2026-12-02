@@ -133,6 +133,9 @@ pub struct State {
     /// The id of the preset an apply was moving to when it was left unfinished: it becomes the
     /// active preset if the change is finished, and is dropped if it is undone.
     pub applying_preset: Option<String>,
+    /// The ids of the presets imported (#72) and not applied since: shown as "not reviewed". Kept
+    /// here, not in the preset file, and dropped with the preset.
+    pub unreviewed_presets: Vec<String>,
 }
 
 impl Default for State {
@@ -142,6 +145,7 @@ impl Default for State {
             hold: None,
             active_preset: None,
             applying_preset: None,
+            unreviewed_presets: Vec::new(),
         }
     }
 }

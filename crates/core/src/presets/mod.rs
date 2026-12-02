@@ -125,6 +125,12 @@ impl Preset {
         self.rules.rules().count()
     }
 
+    /// The broad rules among the enabled ones (#72), in order.
+    #[must_use]
+    pub fn broad_rules(&self) -> Vec<rule::BroadRule> {
+        rule::broad_rules(self.rules())
+    }
+
     /// How many rules are disabled: kept in the preset, never applied.
     #[must_use]
     pub fn disabled_count(&self) -> usize {
