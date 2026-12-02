@@ -110,5 +110,5 @@ printf '%s\n' "$notes"
 branch=$(git symbolic-ref --short -q HEAD || true)
 [ "$branch" = master ] || { echo "release from master (on ${branch:-a detached HEAD})" >&2; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "the working tree has uncommitted changes" >&2; exit 1; }
-printf '%s\n\n%s\n' "$tag" "$notes" | git tag -a "$tag" -F -
+printf '%s\n\n%s\n' "$tag" "$notes" | git tag -a --cleanup=whitespace "$tag" -F -
 if [ "$push" = 1 ]; then git push origin "$tag"; else echo "tagged $tag; push it with git push origin $tag"; fi
