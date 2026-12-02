@@ -12,8 +12,11 @@
 //! tests run it against the fake daemon; [`Service`] puts it on D-Bus; [`installed`], [`set`] and
 //! [`block_device`] are the app's side.
 
+mod config;
 #[cfg(test)]
 mod tests;
+
+pub use config::{Configured, PATH as CONFIG_PATH};
 
 use std::future::Future;
 
@@ -59,6 +62,13 @@ pub const fn protective(change: Parameter, implicit: DeviceTarget) -> bool {
     }
 }
 
+/// Whether the helper sets `change`: [`protective`], and no looser than what the administrator
+/// `configured` (ADR 0014).
+#[must_use]
+pub const fn permitted(change: Parameter, implicit: DeviceTarget, configured: Configured) -> bool {
+    protective(change, implicit) && configured.permits(change)
+}
+
 /// Whether blocking `device` only brings it in line with the policy: Paused is not on
 /// (`implicit` is not `allow`) and the rules, evaluated as the daemon would for a device plugged in
 /// now, are certain to block or reject it. A device a rule allows, or may allow under a condition
@@ -81,13 +91,17 @@ pub trait Reach {
     type Daemon: Daemon + Send + Sync;
 
     fn daemon(&self) -> impl Future<Output = Result<Self::Daemon>> + Send;
+
+    /// The daemon's configured policy, read anew for every call ([`Configured::STRICTEST`] when
+    /// it cannot be read).
+    fn configured(&self) -> Configured;
 }
 
 /// Sets `change` for `sender` when it is protective and polkit allows the caller, and returns the
 /// value the parameter had.
 ///
 /// # Errors
-/// [`Error::Refused`] for a value that is not protective, checked first so a refusal costs no
+/// [`Error::Refused`] for a value that is not protective or looser than configured, checked first so a refusal costs no
 /// authorization; [`Error::NotAuthorized`] when polkit says no; the daemon's own errors.
 pub async fn protect<R: Reach, A: Authority>(
     reach: &R,
@@ -115,9 +129,9 @@ pub async fn protect<R: Reach, A: Authority>(
     } else {
         DeviceTarget::Block
     };
-    if !protective(change, implicit) {
+    if !permitted(change, implicit, reach.configured()) {
         return Err(Error::Refused(format!(
-            "{}={} would loosen protection",
+            "{}={} would loosen protection or the daemon's configured policy",
             change.name().name(),
             change.value()
         )));
@@ -356,7 +370,7 @@ pub async fn installed(conn: &Connection) -> Result<bool> {
 /// parameter had. Never prompts.
 ///
 /// # Errors
-/// [`Error::Refused`] for a value that would loosen protection; [`Error::NotAuthorized`] when
+/// [`Error::Refused`] for a value that would loosen protection or the daemon's configured policy; [`Error::NotAuthorized`] when
 /// polkit does not allow this session; [`Error::NotRunning`] when the helper is not installed or
 /// the daemon is not running.
 pub async fn set(conn: &Connection, change: Parameter) -> Result<Parameter> {

@@ -2,7 +2,7 @@
 //! the screen lock goes when it unlocks. The [`Hold`] is kept in the state file (ADR 0009) so a
 //! Paused outlives neither the app nor its deadline.
 
-use super::{Protection, Values};
+use super::{Protection, Values, Wanted};
 use crate::daemon::{DeviceTarget, InsertedDevicePolicy, Parameter, ParameterName};
 use crate::store::Hold;
 
@@ -10,6 +10,9 @@ use crate::store::Hold;
 pub const PAUSE_CHOICES: [u64; 3] = [5, 15, 60];
 /// The one chosen unless the user picks another, and the one a Paused made elsewhere gets.
 pub const PAUSE_DEFAULT: u64 = 15;
+/// The longest of [`PAUSE_CHOICES`] (they are in order): no Paused has more time left than this,
+/// even when the clock is set back.
+pub const PAUSE_LONGEST: u64 = PAUSE_CHOICES[PAUSE_CHOICES.len() - 1];
 
 /// The hold for going back to `baseline` later: until `paused_until` (seconds since the epoch)
 /// for Paused, at unlock for the screen lock.
@@ -39,6 +42,29 @@ pub fn values_of(hold: &Hold) -> Option<Values> {
         .then_some(Values { inserted, implicit })
 }
 
+/// The values the daemon has while `hold` is on: Locked over its baseline for the screen lock's,
+/// Paused for the others.
+#[must_use]
+pub fn held_values(hold: &Hold) -> Option<Values> {
+    let wanted = if hold.screen_lock {
+        Wanted::Locked
+    } else {
+        Wanted::Paused
+    };
+    values_of(hold).map(|baseline| wanted.values(baseline))
+}
+
+/// The baseline once `org.usbguard1` has a new owner and the daemon's values are `found`. When
+/// they are the ones `hold` made, only the bridge restarted and the daemon kept them: the hold's
+/// baseline stays. Otherwise the daemon restarted with its configuration, which is the baseline
+/// (and the hold no longer applies).
+#[must_use]
+pub fn baseline_after_restart(hold: Option<&Hold>, found: Values) -> Values {
+    hold.filter(|hold| held_values(hold) == Some(found))
+        .and_then(values_of)
+        .unwrap_or(found)
+}
+
 /// What to do about the hold, given the state now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Due {
@@ -49,6 +75,8 @@ pub enum Due {
     EndPaused { late: bool },
     /// Paused was made elsewhere while the app runs: give it the default length from now.
     Adopt { paused_until: u64 },
+    /// More time is left than [`PAUSE_LONGEST`] (the clock was set back): end at `paused_until`.
+    Shorten { paused_until: u64 },
     /// The hold no longer applies (the state moved on, or the daemon restarted): forget it.
     Forget,
 }
@@ -59,6 +87,9 @@ pub enum Due {
 pub fn due(protection: Protection, hold: Option<&Hold>, now: u64, starting: bool) -> Due {
     let deadline = hold.and_then(|h| h.paused_until);
     match (protection, deadline) {
+        (Protection::Paused, Some(until)) if until > now + PAUSE_LONGEST * 60 => Due::Shorten {
+            paused_until: now + PAUSE_LONGEST * 60,
+        },
         (Protection::Paused, Some(until)) if until > now => Due::Wait,
         (Protection::Paused, Some(_)) => Due::EndPaused { late: starting },
         (Protection::Paused, None) if starting => Due::EndPaused { late: true },

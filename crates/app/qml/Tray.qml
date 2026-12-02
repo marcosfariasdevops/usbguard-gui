@@ -120,7 +120,7 @@ QtObject {
             items.push({
                 label: i18nc("@action:inmenu protection state", "Paused"),
                 icon: "security-low",
-                enabled: connected && tray.connection.helper,
+                enabled: connected && tray.connection.helper && tray.connection.stateProblem.length === 0,
                 children: [
                     {
                         key: "pause:5",
@@ -186,6 +186,10 @@ QtObject {
         }
 
         function onProtectionChanged() {
+            tray.update();
+        }
+
+        function onStateProblemChanged() {
             tray.update();
         }
 

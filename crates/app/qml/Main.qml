@@ -265,12 +265,13 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // While Paused, and in the grace period after it, once a second: the countdown, and the deadlines
-    // checked against the clock, so they still hold after the computer slept.
+    // While Paused, in the grace period after it, and while a switch for the screen lock waits to be
+    // asked again, once a second: the countdown, and the deadlines checked against the clock, so they
+    // still hold after the computer slept.
     Timer {
         interval: 1000
         repeat: true
-        running: connection.state === "connected" && (connection.pausedUntil > 0 || connection.blockLetInAt > 0)
+        running: connection.state === "connected" && (connection.pausedUntil > 0 || connection.blockLetInAt > 0 || connection.screenRetryAt > 0)
         onTriggered: {
             root.clock = Date.now() / 1000;
             connection.tick();
@@ -308,11 +309,15 @@ Kirigami.ApplicationWindow {
 
         function onProtectFinished(wanted, result, detail, names) {
             if (root.quitAfterEnding && wanted === "protected") {
+                // busy: the app asks again on its own, and quits once that one is done
+                if (result === "busy") {
+                    return;
+                }
                 root.quitAfterEnding = false;
                 if (result === "done") {
                     root.quitting = true;
                     Qt.quit();
-                } else if (result !== "busy") {
+                } else {
                     root.quitFailure = result === "noHelper" ? i18nc("@info", "the USBGuard GUI helper that turns protection back on without a password is missing or not allowed") : detail;
                     root.raiseWindow();
                     quitFailedDialog.open();
@@ -330,6 +335,9 @@ Kirigami.ApplicationWindow {
                 break;
             case "notRunning":
                 root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard service is not running."));
+                break;
+            case "noState":
+                root.showPassiveNotification(i18nc("@info", "Not paused: the app cannot keep a record of when Paused ends. Settings says why."));
                 break;
             case "error":
                 root.showPassiveNotification(i18nc("@info %1 is the system's error message", "Not changed: %1", detail));
@@ -401,7 +409,7 @@ Kirigami.ApplicationWindow {
         id: pauseDialog
 
         title: i18nc("@title:window", "Pause USBGuard")
-        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, and when you quit the app.")
+        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, when the screen locks, and when you quit the app.")
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -525,7 +533,8 @@ Kirigami.ApplicationWindow {
                 checkable: true
                 checked: connection.protection === "paused"
                 // Paused ends on its own through the helper; without it, it is not offered (ADR 0007)
-                enabled: connection.state === "connected" && connection.helper && connection.protection !== "paused" && connection.protection !== "custom"
+                // and only while the state file can keep its deadline (ADR 0010)
+                enabled: connection.state === "connected" && connection.helper && connection.stateProblem.length === 0 && connection.protection !== "paused" && connection.protection !== "custom"
                 onTriggered: {
                     pauseDialog.open();
                     checked = Qt.binding(() => connection.protection === "paused");
