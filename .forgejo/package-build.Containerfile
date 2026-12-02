@@ -2,7 +2,7 @@
 # the one target CI builds; the base is pinned by digest. package-try and the release builds stay on the bare distro images (a runtime
 # dependency the package forgets must fail there). scripts/package/ci-image.sh builds it on the runner's host with the list
 # scripts/package/deps.sh prints, and build.sh fails when that list changes without a rebuild: bump the tag in .forgejo/workflows/ci.yml.
-FROM registry.fedoraproject.org/fedora:45@sha256:e45cc3250bf26af66b6a0a7b357c6618b693280d90fde22324151a5a7dba9a36
+FROM registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
 ARG BUILD_DEPS
 # why: rpm-build pulls selinux-policy-targeted, whose %posttrans fails in an unprivileged container, so its closure installs without
 # scriptlets first (the same two steps as scripts/package/build.sh)

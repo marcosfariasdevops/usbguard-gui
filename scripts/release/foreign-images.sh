@@ -9,9 +9,12 @@ cd "$(dirname "$0")/../.."
 matrix=$(sh scripts/release/foreign-matrix.sh "$@")
 printf '%s' "$matrix" | jq -r '.include[] | [.image, .source, .platform] | @tsv' | while IFS=$(printf '\t') read -r image source platform; do
   arch=${platform#linux/}
+  # why: a pinned source is <repo>:<tag>@sha256:<digest>; the per-architecture manifest is pulled by its own digest from <repo>
+  repo=${source%%@*}
+  repo=${repo%:*}
   digest=$(podman manifest inspect "$source" | jq -r --arg a "$arch" '[.manifests[] | select(.platform.architecture == $a)][0].digest // empty')
   [ -n "$digest" ] || { echo "$source has no $platform manifest" >&2; exit 1; }
-  podman pull -q --platform "$platform" "${source%:*}@$digest" >/dev/null
-  podman tag "${source%:*}@$digest" "$image"
+  podman pull -q --platform "$platform" "$repo@$digest" >/dev/null
+  podman tag "$repo@$digest" "$image"
   echo "$image <- $source ($platform)"
 done

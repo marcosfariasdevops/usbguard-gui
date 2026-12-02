@@ -27,7 +27,7 @@ jobs:
     container:
       # why: also the dev toolbox's image (scripts/dev/box); built on the runner's host by scripts/ci/image.sh. Bump the tag with
       # any change to .forgejo/ci.Containerfile (and the one in release.yml)
-      image: localhost/usbguard-gui-ci:5
+      image: localhost/usbguard-gui-ci:6
     env:
       # standard:begin rust-env
       # why: the runner's cache volume keeps the registry and the build between jobs; one target dir per repo
@@ -80,6 +80,12 @@ jobs:
       - name: i18n
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/check/i18n.sh
+      # why: the release and packaging scripts that a build does not exercise: the version check, tag.sh's promotion, the newest package
+      - name: scripts
+        run: sh scripts/check/scripts.sh
+      # why: advisories, licences and sources of the crates (deny.toml); the root helper ships with them
+      - name: deps
+        run: cargo deny --locked check
 
   # why: the packaging path (build.sh, stage.sh, native.sh, the helper's files) otherwise runs first on release day. One target, the
   # box's own distro, with the release's scripts; a pull request runs it when it touches what the package is made of, a push always
@@ -91,7 +97,7 @@ jobs:
       # why: Fedora 45 with git and the build dependencies of scripts/package/deps.sh, built on the runner's host by
       # scripts/package/ci-image.sh from .forgejo/package-build.Containerfile. Bump the tag with any change to that file or to deps.sh
       # (build.sh fails on a stale image). package-try below stays on the bare image
-      image: localhost/usbguard-gui-package-build:1
+      image: localhost/usbguard-gui-package-build:2
     outputs:
       run: ${{ steps.changes.outputs.run }}
     env:
@@ -145,7 +151,7 @@ jobs:
     runs-on: docker
     timeout-minutes: 15
     container:
-      image: registry.fedoraproject.org/fedora:45
+      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
     env:
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist/${{ github.run_id }}
     steps:

@@ -23,6 +23,8 @@ case $format in
     arch=$(dpkg --print-architecture)
     mkdir -p "$work/root/DEBIAN" "$work/src/debian"
     cp -a "$stage/." "$work/root/"
+    # why: cp -a copies the staging directory's mode onto the package root (./, the installed /); dpkg-deb packs it as it finds it
+    chmod 755 "$work/root"
     # why: dpkg-shlibdeps reads debian/control from the directory it runs in, so it gets a minimal one
     printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$NAME" "$NAME" > "$work/src/debian/control"
     libs=$(cd "$work/src" && dpkg-shlibdeps -O "$work/root/usr/bin/$NAME" | sed -n 's/^shlibs:Depends=//p')
