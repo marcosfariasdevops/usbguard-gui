@@ -37,7 +37,7 @@ jobs:
     container:
       # why: also the dev toolbox's image (scripts/dev/box); built on the runner's host by scripts/ci/image.sh. Bump the tag with
       # any change to .forgejo/ci.Containerfile (and the one in release.yml)
-      image: localhost/usbguard-gui-ci:8
+      image: localhost/usbguard-gui-ci:9
     env:
       # standard:begin rust-env
       # why: the runner's cache volume keeps the registry and the build between jobs; one target dir per repo
@@ -86,6 +86,10 @@ jobs:
         # rust.sh from running each other's test binaries or reading each other's target/cxxqt QML module
         run: flock "$CARGO_TARGET_DIR.lock" sh scripts/check/rust.sh
       # standard:end rust-steps
+      # why: line coverage of crates/core with a floor (docs/testing.md); the same lock as rust, for the shared target dir
+      - name: coverage
+        if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
+        run: flock "$CARGO_TARGET_DIR.lock" sh scripts/check/coverage.sh
       # why: the packaging files that need no build: the desktop file, the helper's unit, polkit policy and D-Bus configuration
       - name: packaging
         run: sh scripts/check/packaging.sh
@@ -109,7 +113,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci:8
+      image: localhost/usbguard-gui-ci:9
     env:
       CARGO_HOME: /ci-cache/cargo-home
     steps:
@@ -215,9 +219,12 @@ jobs:
 
   # why: a bare distro image, where build.sh never ran, so an undeclared runtime dependency fails the try (ADR 0003). The unpinned
   # fedora:45 is on purpose: the try follows the distro as users get it, where the build image is pinned for a stable build
+  # why: it runs on every pull request that is not WIP, so the check "ci / package-try (pull_request)" can be required in branch
+  # protection without a skipped job blocking the merge (a skipped required check may not count as passed); when no package was
+  # built it only says so
   package-try:
     needs: package-build
-    if: ${{ needs.package-build.outputs.run == 'true' }}
+    if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
     runs-on: docker
     timeout-minutes: 15
     container:
@@ -225,9 +232,14 @@ jobs:
     env:
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist/${{ github.run_id }}
     steps:
+      - name: nothing to try
+        if: ${{ needs.package-build.outputs.run != 'true' }}
+        run: echo "no package was built, nothing to try"
       - name: tools
+        if: ${{ needs.package-build.outputs.run == 'true' }}
         run: dnf install -y -q git
       - name: checkout
+        if: ${{ needs.package-build.outputs.run == 'true' }}
         # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
         env:
           JOB_TOKEN: ${{ github.token }}
@@ -241,7 +253,8 @@ jobs:
           git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/pull/*'
           git checkout -q --detach '${{ github.sha }}'
       - name: try
+        if: ${{ needs.package-build.outputs.run == 'true' }}
         run: sh scripts/package/try.sh "$PACKAGE_DIR"
       - name: clean
-        if: ${{ always() }}
+        if: ${{ always() && needs.package-build.outputs.run == 'true' }}
         run: rm -rf "$PACKAGE_DIR"

@@ -15,6 +15,9 @@ The gate is `scripts/check/rust.sh`, run by CI in the dev box's image; run it wi
 | The crates' advisories, licences and sources | `sh scripts/dev/box cargo deny --locked check` (CI runs it; the rules are in `deny.toml`) | `deny.toml` |
 | A package's runtime dependencies | `sh scripts/package/smoke.sh <target> [arch]` after `run.sh`: installs it in a fresh container and starts the app | `scripts/package/deps.sh`, `packaging/package.env` |
 
+## Coverage
+`scripts/check/coverage.sh` (CI runs it after `rust.sh`, skipped while the pull request is `WIP:`) measures the line coverage of `crates/core` with cargo-llvm-cov and fails below a floor, 85% (87.4% when it was set). `app` is bridges and `helper` is thin, so neither counts. Run it with `sh scripts/dev/box sh scripts/check/coverage.sh`; the per-file table shows where the lines are untested. Raise the floor when coverage grows; a change that lowers it needs the tests that bring it back.
+
 No mocking libraries: write a fake that behaves like the real thing.
 
 A fake on a socket pair serves its interfaces as its connection is built (`serve_at` on the builder, as `crates/core/src/desktop/tests/fake.rs` does): served afterwards, a call that comes first is dropped and the test waits for its answer forever. A test that waits for a signal bounds the wait (`within` there), so a signal that never comes fails the test instead of hanging the run.
