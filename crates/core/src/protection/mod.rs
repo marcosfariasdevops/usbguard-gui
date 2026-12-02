@@ -179,7 +179,7 @@ impl Outcome {
     }
 }
 
-/// Moves the daemon from `now` to `request.wanted`: each change that is protective goes through
+/// Moves the daemon from `now` (its values as just read, not as last heard) to `request.wanted`: each change that is protective goes through
 /// `helper` (no prompt), the others to the daemon (a prompt), except unattended, where they stop
 /// the request. When the helper fails an attended change, the daemon gets it.
 pub async fn perform<D: Daemon, T: Tightener>(

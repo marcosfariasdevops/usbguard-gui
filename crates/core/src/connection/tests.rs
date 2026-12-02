@@ -1553,6 +1553,81 @@ mod protection {
         assert_eq!(states(&watch.updates()), [Protection::Paused]);
     }
 
+    // #117: what the signals brought so far can be behind the daemon
+    #[test]
+    fn a_request_starts_from_the_daemons_values_not_the_last_ones_heard() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        // Locked, set elsewhere, and its signal has not arrived
+        watch.bus.fake.hold_signals();
+        watch.set(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block));
+        assert_eq!(states(&watch.updates()), [], "not heard yet");
+
+        let back = watch.protect(1, Wanted::Protected, false, false);
+        assert_eq!(outcome(&back), Outcome::Done);
+        assert_eq!(values(&watch.bus), Values::DEFAULT, "back at the baseline");
+    }
+
+    #[test]
+    fn two_requests_back_to_back_leave_the_daemon_where_the_second_asked() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        // the first ends before the signal for its own change is taken in
+        watch.bus.fake.hold_signals();
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Locked, true, false)),
+            Outcome::Done
+        );
+        assert_eq!(
+            outcome(&watch.protect(2, Wanted::Protected, false, false)),
+            Outcome::Done
+        );
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+        watch.bus.fake.release_signals();
+        assert_eq!(
+            states(&watch.updates()),
+            [Protection::Locked, Protection::Protected]
+        );
+    }
+
+    #[test]
+    fn a_request_whose_read_fails_fails_with_that_error_and_writes_nothing() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.bus.fake.fail_next(
+            crate::daemon::Call::GetParameter,
+            crate::daemon::Failure::PolkitDenied,
+        );
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Locked, true, false)),
+            Outcome::Failed(Error::NotAuthorized)
+        );
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn a_check_only_request_still_writes_nothing() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.bus.fake.hold_signals();
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        let paused = values(&watch.bus);
+        for wanted in [Wanted::Protected, Wanted::Locked] {
+            watch
+                .commands
+                .unbounded_send(Command::Protect(Request {
+                    ticket: 1,
+                    wanted,
+                    confirmed: false,
+                    unattended: false,
+                    check_only: true,
+                }))
+                .unwrap();
+            assert_eq!(outcome(&watch.updates()), Outcome::Done);
+            assert_eq!(values(&watch.bus), paused);
+        }
+    }
+
     #[test]
     fn locked_and_back_work_unattended_through_the_helper() {
         let mut watch = Watch::new(&bus(Some(true)));
