@@ -13,7 +13,8 @@ import dev.marcosfarias.usbguardgui
 // The user's presets: named, complete rule sets kept as files in the data directory. Here they are made (empty, from
 // the text of rules, from the devices that are allowed now, or imported from a rule file), renamed, copied, exported
 // and deleted. A preset
-// file that cannot be used is listed with the reason and left as it is. Apply shows what changes, then moves the
+// file that cannot be used is listed with the reason and left as it is. With the helper's store (ADR 0020) the files
+// are drafts: Save puts one in the store behind a password, and only a saved preset is applied. Apply shows what changes, then moves the
 // rules USBGuard has to the preset; the active preset shows modified when they drift apart.
 Kirigami.ScrollablePage {
     id: page
@@ -130,6 +131,8 @@ Kirigami.ScrollablePage {
             return i18ncp("@info", "Not applied: %1 line of this preset is not understood. Fix or remove it first.", "Not applied: %1 lines of this preset are not understood. Fix or remove them first.", Number(detail));
         case "notFound":
             return i18nc("@info", "That preset no longer exists.");
+        case "notSaved":
+            return i18nc("@info", "Not applied: this preset is not saved yet. Save it first.");
         case "denied":
             return i18nc("@info", "Nothing was changed: the password prompt was refused or cancelled.");
         case "notRunning":
@@ -239,9 +242,40 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // A change through the helper's store that was refused, or "" for a key it does not give.
+    function storeErrorText(key, detail) {
+        switch (key) {
+        case "noHelper":
+            return i18nc("@info", "Nothing was changed: the helper that keeps the saved presets is not running.");
+        case "unsafeStore":
+            return i18nc("@info", "Nothing was changed: the folder of the saved presets is not safe (not owned by the system, or open to other users). An administrator has to fix it.");
+        case "damaged":
+            return i18nc("@info", "Nothing was changed: the saved copy of this preset cannot be read.");
+        case "nameDiffers":
+        case "changed":
+            return i18nc("@info", "Nothing was changed: the saved presets changed while the password prompt was open. Look at the list again, then try once more.");
+        case "full":
+            return i18nc("@info", "Not saved: there are already 100 saved presets. Delete one first.");
+        case "invalidRules":
+            return i18nc("@info %1 is the system's error message", "Not saved: a line of this preset is not a rule USBGuard reads (%1). Fix it first.", detail);
+        case "invalidId":
+            return i18nc("@info", "Not saved: the preset's file name cannot be used for a saved preset.");
+        default:
+            return "";
+        }
+    }
+
     function finished(action, id, key, detail) {
         const name = page.actingName;
         page.importedBroad = "[]";
+        if (page.storeErrorText(key, detail) !== "") {
+            page.show(Kirigami.MessageType.Error, page.storeErrorText(key, detail));
+            return;
+        }
+        if (key === "denied" && action !== "generate") {
+            page.show(Kirigami.MessageType.Error, i18nc("@info", "Nothing was changed: the password prompt was refused or cancelled."));
+            return;
+        }
         if (action === "import" && key !== "") {
             page.show(Kirigami.MessageType.Error, page.importErrorText(key, detail));
             return;
@@ -257,6 +291,10 @@ Kirigami.ScrollablePage {
                 page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "“%1” is exported as a USBGuard rule file.", page.targetName));
             } else if (action === "generate") {
                 page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "Preset “%1” allows the devices that are allowed now. The rules USBGuard has now are unchanged.", name));
+            } else if (action === "save") {
+                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "“%1” is saved. Only a password can change it now.", page.library.nameOf(id)));
+            } else if (action === "saveAll") {
+                page.show(Kirigami.MessageType.Positive, i18ncp("@info", "%1 preset is saved.", "%1 presets are saved.", Number(detail)));
             }
             break;
         case "notFound":
@@ -307,6 +345,17 @@ Kirigami.ScrollablePage {
             icon.name: "drive-removable-media-usb"
             enabled: page.connection.state === "connected" && !page.library.busy
             onTriggered: page.openDialog("generate", "", "")
+        },
+        Kirigami.Action {
+            text: i18nc("@action:button", "Save All")
+            icon.name: "document-save-all"
+            tooltip: i18nc("@info:tooltip", "Save every preset with unsaved changes. Each one asks for your password.")
+            visible: page.library.unsavedCount > 0
+            enabled: !page.library.waiting
+            onTriggered: {
+                message.visible = false;
+                page.library.saveAll();
+            }
         }
     ]
 
@@ -375,6 +424,22 @@ Kirigami.ScrollablePage {
             text: i18nc("@info", "Reading the connected devices…")
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.library.waiting
+            type: Kirigami.MessageType.Information
+            text: i18nc("@info", "Working… a password prompt may be waiting.")
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !page.library.store && page.library.count > 0
+            type: Kirigami.MessageType.Information
+            text: i18nc("@info", "These presets are files in your home folder: they are not protected against other programs you run. Install the app's helper to keep presets where only a password can change them.")
         }
 
         Kirigami.InlineMessage {
@@ -740,6 +805,8 @@ Kirigami.ScrollablePage {
             required property bool damaged
             required property string problem
             required property string detail
+            required property bool saved
+            required property bool unsaved
 
             readonly property bool isActive: !damaged && presetId === page.active.activeId
             readonly property bool notReviewed: !damaged && page.active.unreviewed.split("\n").indexOf(presetId) >= 0
@@ -751,6 +818,9 @@ Kirigami.ScrollablePage {
                 const parts = [];
                 if (row.isActive) {
                     parts.push(page.active.status === "modified" ? i18nc("@info the active preset no longer matches the rules", "Active, modified") : i18nc("@info the preset USBGuard's rules were last moved to", "Active"));
+                }
+                if (row.unsaved) {
+                    parts.push(row.saved ? i18nc("@info the preset has changes that are not in its saved copy", "Unsaved changes") : i18nc("@info the preset is a draft the helper's store does not hold", "Not saved yet"));
                 }
                 if (row.notReviewed) {
                     parts.push(i18nc("@info the preset was imported and has not been applied yet", "Not reviewed"));
@@ -818,35 +888,64 @@ Kirigami.ScrollablePage {
 
                 Kirigami.ActionToolBar {
                     Layout.alignment: Qt.AlignVCenter
-                    visible: !row.damaged
+                    visible: !row.damaged || row.saved
                     alignment: Qt.AlignRight
                     actions: [
                         Kirigami.Action {
+                            text: i18nc("@action:button", "Save")
+                            icon.name: "document-save"
+                            visible: row.unsaved
+                            enabled: !page.library.waiting
+                            tooltip: i18nc("@info:tooltip", "Keep these rules where only a password can change them. Asks for your password.")
+                            onTriggered: {
+                                message.visible = false;
+                                page.library.save(row.presetId);
+                            }
+                        },
+                        Kirigami.Action {
                             text: row.isActive ? i18nc("@action:button", "Re-apply…") : i18nc("@action:button", "Apply…")
                             icon.name: "dialog-ok-apply"
-                            enabled: page.canApply && row.unreadableLines === 0 && !(row.isActive && page.active.status === "active")
-                            tooltip: page.connection.protection === "paused" ? i18nc("@info:tooltip", "End Paused first") : row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : ""
+                            visible: !row.damaged
+                            // with the store only the saved copy is applied: a draft never saved cannot be
+                            enabled: page.canApply && row.unreadableLines === 0 && !(page.library.store && !row.saved) && !(row.isActive && page.active.status === "active")
+                            tooltip: page.connection.protection === "paused" ? i18nc("@info:tooltip", "End Paused first") : row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : page.library.store && !row.saved ? i18nc("@info:tooltip", "Save this preset first") : row.unsaved ? i18nc("@info:tooltip", "Applies the saved copy, without the unsaved changes") : ""
                             onTriggered: page.askApply(row.presetId, row.name)
+                        },
+                        Kirigami.Action {
+                            text: i18nc("@action:button", "Discard Changes")
+                            icon.name: "edit-undo"
+                            visible: row.unsaved && row.saved
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            tooltip: i18nc("@info:tooltip", "Go back to the saved copy")
+                            onTriggered: {
+                                message.visible = false;
+                                page.library.discard(row.presetId);
+                            }
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Edit Rules")
                             icon.name: "document-edit"
+                            visible: !row.damaged
                             onTriggered: page.editRules(row.presetId)
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Edit as Text")
                             icon.name: "text-plain"
+                            visible: !row.damaged
                             displayHint: Kirigami.DisplayHint.AlwaysHide
                             onTriggered: page.editText(row.presetId)
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Rename…")
                             icon.name: "edit-rename"
+                            visible: !row.damaged
+                            enabled: !page.library.waiting
                             onTriggered: page.openDialog("rename", row.presetId, row.name)
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Export…")
                             icon.name: "document-export"
+                            visible: !row.damaged
                             displayHint: Kirigami.DisplayHint.AlwaysHide
                             enabled: row.unreadableLines === 0
                             tooltip: row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : i18nc("@info:tooltip", "Save this preset as a USBGuard rule file")
@@ -855,11 +954,13 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: i18nc("@action:button", "Duplicate…")
                             icon.name: "edit-copy"
+                            visible: !row.damaged
                             onTriggered: page.openDialog("duplicate", row.presetId, row.name)
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Delete…")
                             icon.name: "edit-delete"
+                            enabled: !page.library.waiting
                             onTriggered: {
                                 page.targetId = row.presetId;
                                 page.targetName = row.name;

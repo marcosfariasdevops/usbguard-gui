@@ -2419,7 +2419,7 @@ msgctxt "@info:tooltip"
 msgid "Save the text in the preset"
 msgstr ""
 
-#: crates/app/qml/PresetTextPage.qml
+#: crates/app/qml/PresetTextPage.qml crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "Discard Changes"
 msgstr ""
@@ -2527,6 +2527,11 @@ msgid_plural ""
 "first."
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Not applied: this preset is not saved yet. Save it first."
+msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
@@ -2672,6 +2677,48 @@ msgid "Not imported: the preset cannot be saved: %1"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Nothing was changed: the helper that keeps the saved presets is not running."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Nothing was changed: the folder of the saved presets is not safe (not owned "
+"by the system, or open to other users). An administrator has to fix it."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Nothing was changed: the saved copy of this preset cannot be read."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Nothing was changed: the saved presets changed while the password prompt was "
+"open. Look at the list again, then try once more."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Not saved: there are already 100 saved presets. Delete one first."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"Not saved: a line of this preset is not a rule USBGuard reads (%1). Fix it "
+"first."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Not saved: the preset's file name cannot be used for a saved preset."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info %1 is the name of a preset"
 msgid ""
 "Imported as “%1”. Nothing is applied: Apply shows what would change first."
@@ -2688,6 +2735,18 @@ msgid ""
 "Preset “%1” allows the devices that are allowed now. The rules USBGuard has "
 "now are unchanged."
 msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid "“%1” is saved. Only a password can change it now."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "%1 preset is saved."
+msgid_plural "%1 presets are saved."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
@@ -2737,6 +2796,17 @@ msgid "From Connected Devices…"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Save All"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Save every preset with unsaved changes. Each one asks for your password."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info %1 is the name of a preset"
 msgid ""
 "“%1” is applied: USBGuard has its rules, and the connected devices follow "
@@ -2770,6 +2840,14 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "Reading the connected devices…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"These presets are files in your home folder: they are not protected against "
+"other programs you run. Install the app's helper to keep presets where only "
+"a password can change them."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -2962,6 +3040,16 @@ msgid "Active, modified"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@info the preset is a draft the helper's store does not hold"
+msgid "Not saved yet"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info the preset has changes that are not in its saved copy"
+msgid "Unsaved changes"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info the preset was imported and has not been applied yet"
 msgid "Not reviewed"
 msgstr ""
@@ -3013,8 +3101,20 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Keep these rules where only a password can change them. Asks for your "
+"password."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "Re-apply…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Applies the saved copy, without the unsaved changes"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -3025,6 +3125,16 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info:tooltip"
 msgid "Lines of this preset are not understood"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Save this preset first"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Go back to the saved copy"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
