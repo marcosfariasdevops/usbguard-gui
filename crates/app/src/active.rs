@@ -18,7 +18,7 @@ use std::thread;
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::active::{self, Failure, Heard, Review, Tracker};
-use usbguard_gui_core::apply::{Outcome, Store};
+use usbguard_gui_core::apply::{Outcome, Resolution, Store};
 use usbguard_gui_core::connection::Connector;
 use usbguard_gui_core::daemon::{Error, RuleLine, SystemBus};
 use usbguard_gui_core::first_run;
@@ -152,6 +152,11 @@ mod ffi {
         /// Save into preset: the active preset's rules become the live ones.
         #[qinvokable]
         fn save_into_preset(self: Pin<&mut ActivePreset>);
+
+        /// An unfinished change was settled: `finished` the change, else the old rules were put
+        /// back. Finishing an apply makes its preset the active one.
+        #[qinvokable]
+        fn settled(self: Pin<&mut ActivePreset>, finished: bool);
 
         /// Makes a preset of the live rules, which becomes the active one.
         #[qinvokable]
@@ -361,6 +366,9 @@ impl ffi::ActivePreset {
             );
             return;
         };
+        if let Err(problem) = self.as_mut().rust_mut().tracker.applying(&id) {
+            log::warn!("the preset being applied is not noted: {}", problem.key());
+        }
         self.as_mut().set_busy(true);
         let gui = self.qt_thread();
         let started = spawn("usbguard-preset-apply", move || {
@@ -420,6 +428,18 @@ impl ffi::ActivePreset {
             &QString::from(names.as_str()),
             unfinished,
         );
+    }
+
+    fn settled(mut self: Pin<&mut Self>, finished: bool) {
+        let resolution = if finished {
+            Resolution::FinishTarget
+        } else {
+            Resolution::RestoreOld
+        };
+        if let Err(problem) = self.as_mut().rust_mut().tracker.settled(resolution, true) {
+            log::warn!("active preset not saved: {}", problem.key());
+        }
+        self.show();
     }
 
     fn save_into_preset(mut self: Pin<&mut Self>) {

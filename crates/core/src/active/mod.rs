@@ -11,7 +11,9 @@
 //! # The active preset
 //!
 //! Its id is the optional `active-preset` key of the state file (ADR 0009): missing means none. It
-//! changes only when an apply has succeeded ([`Tracker::applied`]), or when the user saves the live
+//! changes only when an apply has succeeded ([`Tracker::applied`]), when an apply left unfinished
+//! is settled by finishing it ([`Tracker::settled`]; the preset it was for is noted in the state
+//! file as `applying-preset` until then), or when the user saves the live
 //! policy as a new preset that equals it ([`Tracker::adopt`]). A preset that was deleted or became
 //! damaged clears it ([`Tracker::check`]).
 //!
@@ -41,7 +43,7 @@ mod tests;
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::apply::{self, Helper, Store};
+use crate::apply::{self, Helper, Resolution, Store};
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleLine};
 use crate::devices::{UsbIds, lockout_names};
 use crate::first_run;
@@ -336,15 +338,49 @@ impl Tracker {
         }
     }
 
-    /// An apply of the preset `id` ended: it becomes the active preset only if it succeeded.
+    /// An apply of the preset `id` is about to start: it is noted, so a change left unfinished
+    /// still knows which preset it was for after the app restarts.
+    ///
+    /// # Errors
+    /// The state file's problem when the note cannot be written.
+    pub fn applying(&mut self, id: &str) -> Result<(), Problem> {
+        let id = id.to_owned();
+        self.file.update(|state| state.applying_preset = Some(id))
+    }
+
+    /// An apply of the preset `id` ended: it becomes the active preset only if it succeeded. If it
+    /// was left unfinished the note of [`Tracker::applying`] stays for [`Tracker::settled`];
+    /// otherwise it goes.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn applied<T>(&mut self, id: &str, result: &Result<T, Failure>) -> Result<(), Problem> {
-        if result.is_ok() && self.active() != Some(id) {
-            self.set(Some(id.to_owned()))?;
+        let id = id.to_owned();
+        match result {
+            Ok(_) => self.file.update(|state| {
+                state.active_preset = Some(id);
+                state.applying_preset = None;
+            }),
+            Err(failure) if failure.unfinished() => Ok(()),
+            Err(_) => self.file.update(|state| state.applying_preset = None),
         }
-        Ok(())
+    }
+
+    /// An unfinished change was settled (`done`) the way `resolution` says: finishing it makes the
+    /// preset it was moving to active, restoring the old rules keeps the active preset as it was.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn settled(&mut self, resolution: Resolution, done: bool) -> Result<(), Problem> {
+        if !done || self.file.value().applying_preset.is_none() {
+            return Ok(());
+        }
+        self.file.update(|state| {
+            let target = state.applying_preset.take();
+            if resolution == Resolution::FinishTarget && target.is_some() {
+                state.active_preset = target;
+            }
+        })
     }
 
     /// Makes `id` the active preset when it equals the live policy, as a preset just made from it

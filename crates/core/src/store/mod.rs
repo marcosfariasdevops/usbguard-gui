@@ -120,6 +120,9 @@ pub struct State {
     /// The id of the preset last applied (#23), or none. A key older files lack, so they stay at
     /// version 1.
     pub active_preset: Option<String>,
+    /// The id of the preset an apply was moving to when it was left unfinished: it becomes the
+    /// active preset if the change is finished, and is dropped if it is undone.
+    pub applying_preset: Option<String>,
 }
 
 impl Default for State {
@@ -128,6 +131,7 @@ impl Default for State {
             version: Self::VERSION,
             hold: None,
             active_preset: None,
+            applying_preset: None,
         }
     }
 }

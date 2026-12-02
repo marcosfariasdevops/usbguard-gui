@@ -688,6 +688,7 @@ Kirigami.ApplicationWindow {
             connection: connection
             setup: setup
             unreadable: root.journalError
+            onChangeSettled: restored => activePreset.settled(!restored)
         }
     }
 

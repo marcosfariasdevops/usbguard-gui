@@ -650,6 +650,66 @@ mod interruptions {
         }
     }
 
+    /// "Old" is active; applying "New" stops after its two appends; the change is then settled.
+    fn settle_unfinished(resolution: Resolution) -> (Tracker, String, String) {
+        let fake = world();
+        let dir = TempDir::new();
+        let (presets, new) = library(&dir);
+        let old = presets
+            .presets()
+            .iter()
+            .find(|p| p.name() == "Old")
+            .unwrap()
+            .id()
+            .to_owned();
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&old, &Ok::<(), Failure>(())).unwrap();
+        tracker.applying(&new).unwrap();
+        let flaky = Flaky::new(&fake, 2);
+        let result = block_on(apply(
+            &flaky,
+            &dir.journal(),
+            0,
+            (None::<&NoHelper>, "New"),
+            presets.get(&new).unwrap(),
+            false,
+        ));
+        assert!(
+            result.as_ref().is_err_and(Failure::unfinished),
+            "{result:?}"
+        );
+        tracker.applied(&new, &result).unwrap();
+        assert_eq!(tracker.active(), Some(old.as_str()));
+        fake.start();
+        // a restart of the app in between: the note is in the state file
+        let mut tracker = Tracker::new(dir.state());
+        let settled = block_on(first_run::settle(
+            &fake,
+            &dir.journal(),
+            &UsbIds::default(),
+            0,
+            (None::<&NoHelper>, "New"),
+            resolution,
+            false,
+        ));
+        assert!(settled.is_ok(), "{settled:?}");
+        tracker.settled(resolution, settled.is_ok()).unwrap();
+        assert_eq!(dir.state().value().applying_preset, None);
+        (Tracker::new(dir.state()), old, new)
+    }
+
+    #[test]
+    fn finishing_an_unfinished_apply_makes_its_preset_active() {
+        let (tracker, _, new) = settle_unfinished(Resolution::FinishTarget);
+        assert_eq!(tracker.active(), Some(new.as_str()));
+    }
+
+    #[test]
+    fn restoring_after_an_unfinished_apply_keeps_the_active_preset() {
+        let (tracker, old, _) = settle_unfinished(Resolution::RestoreOld);
+        assert_eq!(tracker.active(), Some(old.as_str()));
+    }
+
     #[test]
     fn every_step_leaves_old_new_or_old_then_new_one_prompt_per_write() {
         for at in 0..7 {
