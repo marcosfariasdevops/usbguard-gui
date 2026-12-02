@@ -3,7 +3,8 @@
 //! A preset is one TOML file, `<id>.toml`, in the `presets` directory of the app's data directory
 //! (`$XDG_DATA_HOME/usbguard-gui`, else `~/.local/share/usbguard-gui`; ADR 0009 names the
 //! directory, ADR 0012 the layout). It carries a `version` like every file the app keeps, the
-//! preset's `name` and its `rules` as the text of a rule file. The text goes through
+//! preset's `name` and its `rules` as the text of a rule file. Version 2 (ADR 0021) adds `disabled`,
+//! the disabled rules, which stay in the preset and are never applied. The text goes through
 //! [`crate::rule::Document`], so a comment or a line the model does not understand (a clause a newer
 //! `USBGuard` added) is kept as written, and the rules come out in canonical form.
 //!
@@ -63,11 +64,27 @@ pub fn presets_dir() -> Option<PathBuf> {
 struct PresetFile {
     version: i64,
     name: String,
+    /// The enabled lines of the rule file; a disabled rule is not in it.
     rules: String,
+    /// Version 2: the disabled rules, each with its place among all the lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    disabled: Vec<DisabledRule>,
 }
 
+/// A disabled rule in a preset file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct DisabledRule {
+    /// The line it has when the disabled rules are put back, from 0.
+    line: usize,
+    rule: String,
+}
+
+/// The version a preset file without disabled rules has: older apps read it.
+const VERSION_PLAIN: i64 = 1;
+
 impl store::Document for PresetFile {
-    const VERSION: i64 = 1;
+    /// The newest version this one reads: 2 added `disabled` ([ADR 0021](../../../docs/adr/0021-disabled-rules-in-presets.md)).
+    const VERSION: i64 = 2;
 }
 
 /// A named, complete rule set.
@@ -96,14 +113,28 @@ impl Preset {
         &self.rules
     }
 
-    /// The rules the model understands, in order.
+    /// The rules the model understands, in order, without the disabled ones: what applying the
+    /// preset writes.
     pub fn rules(&self) -> impl Iterator<Item = &Rule> {
         self.rules.rules()
     }
 
+    /// How many rules are enabled, which is what applying the preset writes.
     #[must_use]
     pub fn rule_count(&self) -> usize {
         self.rules.rules().count()
+    }
+
+    /// How many rules are disabled: kept in the preset, never applied.
+    #[must_use]
+    pub fn disabled_count(&self) -> usize {
+        self.rules.disabled_count()
+    }
+
+    /// Enabled and disabled rules.
+    #[must_use]
+    pub fn entry_count(&self) -> usize {
+        self.rules.entries().count()
     }
 
     /// How many lines the model does not understand: they are kept and written back as they are.
@@ -112,7 +143,8 @@ impl Preset {
         self.rules.unparsed().count()
     }
 
-    /// The rule file as text, as it is stored.
+    /// The rule file as text, a disabled rule as a `# off: ` comment ([`rule::DISABLED_MARKER`]):
+    /// what the text view shows and an export writes.
     #[must_use]
     pub fn text(&self) -> String {
         self.rules.to_string()
@@ -295,7 +327,7 @@ impl Presets {
         let preset = Preset {
             id: self.free_id(&name),
             name,
-            rules: rule::Document::parse(rules),
+            rules: rule::Document::parse_marked(rules),
         };
         self.write(&preset)?;
         let id = preset.id.clone();
@@ -392,10 +424,22 @@ impl Presets {
 
     fn write(&self, preset: &Preset) -> Result<(), Error> {
         let path = self.path_of(&preset.id)?;
+        let (enabled, disabled) = preset.rules.split_disabled();
         let file = PresetFile {
-            version: <PresetFile as store::Document>::VERSION,
+            version: if disabled.is_empty() {
+                VERSION_PLAIN
+            } else {
+                <PresetFile as store::Document>::VERSION
+            },
             name: preset.name.clone(),
-            rules: preset.text(),
+            rules: enabled.to_string(),
+            disabled: disabled
+                .into_iter()
+                .map(|(line, rule)| DisabledRule {
+                    line,
+                    rule: rule.to_string(),
+                })
+                .collect(),
         };
         let text = toml::to_string(&file).map_err(|e| Error::Unwritable(e.to_string()))?;
         write_atomically(&path, &text)
@@ -425,7 +469,33 @@ fn load(path: &Path, id: &str) -> Result<Preset, Problem> {
         return Err(Problem::Unreadable("the name is not usable".to_owned()));
     }
     check_text(&file.rules).map_err(|e| Problem::Unreadable(e.to_string()))?;
-    let rules = rule::Document::parse(&file.rules);
+    let mut rules = rule::Document::parse(&file.rules);
+    if file.version >= 2 && !file.disabled.is_empty() {
+        // the cap comes before any parsing of the disabled rules: the helper reads this file as root
+        let enabled = rules
+            .lines
+            .iter()
+            .filter(|l| !matches!(l, rule::Line::Blank(_) | rule::Line::Comment(_)))
+            .count();
+        if file.disabled.len().saturating_add(enabled) > rule::SET_MAX_RULES {
+            return Err(Problem::Unreadable(ImportError::TooManyRules.to_string()));
+        }
+        let mut disabled = Vec::new();
+        for (n, d) in file.disabled.iter().enumerate() {
+            if d.rule.contains(['\n', '\r']) {
+                return Err(Problem::Unreadable(format!(
+                    "disabled rule {} is more than one line",
+                    n + 1
+                )));
+            }
+            let rule = rule::parse_rule(&d.rule).map_err(|e| {
+                Problem::Unreadable(format!("disabled rule {} is not a rule: {e}", n + 1))
+            })?;
+            disabled.push((d.line, rule));
+        }
+        rules = rules.with_disabled(disabled);
+        check_text(&rules.to_string()).map_err(|e| Problem::Unreadable(e.to_string()))?;
+    }
     check_rule_count(&rules).map_err(|e| Problem::Unreadable(e.to_string()))?;
     Ok(Preset {
         id: id.to_owned(),

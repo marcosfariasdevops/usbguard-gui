@@ -716,6 +716,7 @@ Kirigami.ScrollablePage {
             required property string name
             required property int ruleCount
             required property int unreadableLines
+            required property int disabledCount
             required property bool damaged
             required property string problem
             required property string detail
@@ -731,6 +732,9 @@ Kirigami.ScrollablePage {
                     parts.push(page.active.status === "modified" ? i18nc("@info the active preset no longer matches the rules", "Active, modified") : i18nc("@info the preset USBGuard's rules were last moved to", "Active"));
                 }
                 parts.push(i18ncp("@info", "%1 rule", "%1 rules", ruleCount));
+                if (disabledCount > 0) {
+                    parts.push(i18ncp("@info %1 is a number of disabled rules in the preset", "%1 rule disabled", "%1 rules disabled", disabledCount));
+                }
                 if (unreadableLines > 0) {
                     parts.push(i18ncp("@info", "%1 line is not understood and kept as written", "%1 lines are not understood and kept as written", unreadableLines));
                 }

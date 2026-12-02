@@ -228,7 +228,10 @@ mod editing {
         let document = Document::parse(
             "# kept\nblock id 0781:5581 via-port \"1-3\"\nallow with-interface 03:01:01\n",
         );
-        let rows = rows(&document, &UsbIds::default());
+        let rows: Vec<Row> = rows(&document, &UsbIds::default())
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].id, RuleId(0));
         assert_eq!(rows[0].target_key(), "block");
@@ -587,6 +590,182 @@ mod guarded {
     }
 }
 
+mod disabled {
+    use super::*;
+
+    fn set(at: usize, enabled: bool, expected: &str) -> Edit {
+        let _ = expected;
+        Edit::SetEnabled { at, enabled }
+    }
+
+    #[test]
+    fn a_rule_turned_off_stays_in_its_place_and_is_not_applied() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(
+            &dir,
+            "# home\nallow id 0001:0001\nallow id 0002:0002\nallow id 0003:0003\n",
+        );
+        apply_edit(
+            &mut presets,
+            &request(&id, set(1, false, ""), "allow id 0002:0002"),
+            &Surroundings::default(),
+        )
+        .expect("turned off");
+        let preset = presets.get(&id).unwrap();
+        assert_eq!(
+            texts(&presets, &id),
+            ["allow id 0001:0001", "allow id 0003:0003"]
+        );
+        assert_eq!(preset.disabled_count(), 1);
+        assert_eq!(preset.entry_count(), 3);
+        let listed = rows(preset.document(), &UsbIds::default());
+        assert_eq!(
+            listed.iter().map(|(_, off)| *off).collect::<Vec<_>>(),
+            [false, true, false]
+        );
+        // the position and the state survive a restart
+        let reopened = dir.presets();
+        assert_eq!(
+            reopened.get(&id).unwrap().text(),
+            "# home\nallow id 0001:0001\n# off: allow id 0002:0002\nallow id 0003:0003\n"
+        );
+        apply_edit(
+            &mut presets,
+            &request(&id, set(1, true, ""), "allow id 0002:0002"),
+            &Surroundings::default(),
+        )
+        .expect("turned on");
+        assert_eq!(presets.get(&id).unwrap().disabled_count(), 0);
+        assert_eq!(texts(&presets, &id).len(), 3);
+    }
+
+    #[test]
+    fn a_disabled_rule_can_be_moved_retargeted_and_deleted() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\n# off: allow id 0002:0002\n");
+        let around = Surroundings::default();
+        apply_edit(
+            &mut presets,
+            &request(
+                &id,
+                Edit::SetTarget {
+                    at: 1,
+                    target: Target::Block,
+                },
+                "allow id 0002:0002",
+            ),
+            &around,
+        )
+        .expect("retargeted");
+        apply_edit(
+            &mut presets,
+            &request(&id, Edit::MoveUp { at: 1 }, "block id 0002:0002"),
+            &around,
+        )
+        .expect("moved");
+        assert_eq!(
+            presets.get(&id).unwrap().text(),
+            "# off: block id 0002:0002\nallow id 0001:0001\n"
+        );
+        apply_edit(
+            &mut presets,
+            &request(&id, Edit::Delete { at: 0 }, "block id 0002:0002"),
+            &around,
+        )
+        .expect("deleted");
+        assert_eq!(presets.get(&id).unwrap().disabled_count(), 0);
+    }
+
+    #[test]
+    fn turning_off_the_only_keyboard_rule_is_guarded_and_a_disabled_one_never_guards() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, &format!("{KEYBOARD_ID}\n"));
+        let off = request(&id, set(0, false, ""), KEYBOARD_ID);
+        assert!(matches!(
+            apply_edit(&mut presets, &off, &computer()),
+            Err(EditError::Lockout { .. })
+        ));
+        assert_eq!(presets.get(&id).unwrap().disabled_count(), 0);
+        let mut confirmed = off;
+        confirmed.confirmed = true;
+        apply_edit(&mut presets, &confirmed, &computer()).expect("confirmed");
+        // turned on again, the rule keeps the keyboard working: nothing to warn about
+        apply_edit(
+            &mut presets,
+            &request(&id, set(0, true, ""), KEYBOARD_ID),
+            &computer(),
+        )
+        .expect("on");
+    }
+
+    #[test]
+    fn only_the_exact_marker_makes_a_disabled_rule() {
+        let document =
+            parse_text("  # off: allow id 0001:0001\n#off: allow id 0002:0002\n# off:allow id 0003:0003\n# off: nonsense\n# off: allow id 0005:0005\n")
+                .expect("text");
+        assert_eq!(document.disabled_count(), 1);
+        assert_eq!(document.rules().count(), 0);
+        assert_eq!(
+            document
+                .lines
+                .iter()
+                .filter(|l| matches!(l, Line::Comment(_)))
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn an_unrelated_edit_leaves_a_marker_like_comment_a_comment() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\nallow id 0002:0002\n");
+        // as an older file would hold it: the comment is a plain comment line
+        let mut document = presets.get(&id).unwrap().document().clone();
+        document
+            .lines
+            .insert(0, Line::Comment("# off: allow id 0009:0009".to_owned()));
+        presets.set_document(&id, document).unwrap();
+        apply_edit(
+            &mut presets,
+            &request(&id, Edit::Delete { at: 1 }, "allow id 0002:0002"),
+            &Surroundings::default(),
+        )
+        .expect("deleted");
+        assert_eq!(presets.get(&id).unwrap().disabled_count(), 0);
+        assert_eq!(dir.presets().get(&id).unwrap().disabled_count(), 0);
+    }
+
+    #[test]
+    fn an_edit_made_on_a_stale_list_is_refused() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\n");
+        let result = apply_edit(
+            &mut presets,
+            &request(&id, set(0, false, ""), "allow id 0009:0009"),
+            &Surroundings::default(),
+        );
+        assert_eq!(result, Err(EditError::Changed));
+    }
+
+    #[test]
+    fn the_text_view_keeps_disabled_rules_and_reads_them_back() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\n# off: allow id 0002:0002\n");
+        let shown = presets.get(&id).unwrap().text();
+        assert_eq!(shown, "allow id 0001:0001\n# off: allow id 0002:0002\n");
+        let edited = parse_text(&format!("{shown}allow id 0003:0003\n")).expect("text");
+        apply_edit(
+            &mut presets,
+            &request(&id, Edit::Text(edited), &shown),
+            &Surroundings::default(),
+        )
+        .expect("saved");
+        let preset = presets.get(&id).unwrap();
+        assert_eq!(preset.disabled_count(), 1);
+        assert_eq!(preset.rule_count(), 2);
+    }
+}
+
 mod text {
     use super::*;
 
@@ -702,7 +881,7 @@ mod text {
 
         // the list: the conditional rule is described as such, and edits keep its clauses
         let listed = rows(presets.get(&id).unwrap().document(), &UsbIds::default());
-        assert!(listed[0].conditional);
+        assert!(listed[0].0.conditional);
         apply_edit(
             &mut presets,
             &request(

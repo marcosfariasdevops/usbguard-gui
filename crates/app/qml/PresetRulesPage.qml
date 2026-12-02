@@ -130,6 +130,9 @@ Kirigami.ScrollablePage {
         case "target":
             page.rules.setTarget(page.pendingPosition, page.pendingText, page.pendingTarget, confirmed);
             break;
+        case "enabled":
+            page.rules.setEnabled(page.pendingPosition, page.pendingText, page.pendingTarget === "on", confirmed);
+            break;
         case "delete":
             page.rules.removeRule(page.pendingPosition, page.pendingText, confirmed);
             break;
@@ -217,6 +220,8 @@ Kirigami.ScrollablePage {
         switch (page.pendingAction) {
         case "delete":
             return i18nc("@title:window", "Delete the Rule for a Keyboard or Mouse?");
+        case "enabled":
+            return page.pendingTarget === "on" ? i18nc("@title:window", "Enable the Rule for a Keyboard or Mouse?") : i18nc("@title:window", "Disable the Rule for a Keyboard or Mouse?");
         case "target":
             return i18nc("@title:window", "Stop a Keyboard or Mouse?");
         default:
@@ -228,6 +233,8 @@ Kirigami.ScrollablePage {
         switch (page.pendingAction) {
         case "delete":
             return i18nc("@action:button", "Delete Anyway");
+        case "enabled":
+            return page.pendingTarget === "on" ? i18nc("@action:button", "Enable Anyway") : i18nc("@action:button", "Disable Anyway");
         case "moveUp":
         case "moveDown":
             return i18nc("@action:button", "Move Anyway");
@@ -514,6 +521,7 @@ Kirigami.ScrollablePage {
             required property bool conditional
             required property string comment
             required property string label
+            required property bool disabled
 
             property bool expanded: false
 
@@ -527,6 +535,9 @@ Kirigami.ScrollablePage {
             readonly property string decision: i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", page.targetLabel(target), page.reachLabel(reach))
             readonly property string details: {
                 const parts = [];
+                if (disabled) {
+                    parts.push(i18nc("@info the rule is disabled: kept in the preset, not applied", "Disabled, not applied"));
+                }
                 if (port.length > 0) {
                     parts.push(i18nc("@info %1 is a port name", "Port %1", port));
                 }
@@ -548,7 +559,7 @@ Kirigami.ScrollablePage {
             highlighted: ListView.isCurrentItem
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: i18nc("@info accessible name of a rule: %1 position, %2 device, %3 what it does", "Rule %1, %2, %3", index + 1, title, decision)
+            Accessible.name: i18nc("@info accessible name of a rule: %1 position, %2 device, %3 what it does", "Rule %1, %2, %3", index + 1, title, disabled ? i18nc("@info %1 is what the rule does, the rule is disabled", "%1, disabled", decision) : decision)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -578,6 +589,7 @@ Kirigami.ScrollablePage {
                     Kirigami.Heading {
                         Layout.fillWidth: true
                         level: 4
+                        color: row.disabled ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
                         text: row.title
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
@@ -589,6 +601,7 @@ Kirigami.ScrollablePage {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         font.bold: true
+                        color: row.disabled ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
                     }
 
                     QQC2.Label {
@@ -621,6 +634,17 @@ Kirigami.ScrollablePage {
                         font: Kirigami.Theme.fixedWidthFont
                         Accessible.name: i18nc("@label accessible name of the rule's text", "Rule text")
                     }
+                }
+
+                QQC2.Switch {
+                    Layout.alignment: Qt.AlignVCenter
+                    checked: !row.disabled
+                    enabled: page.canEdit
+                    Accessible.name: i18nc("@option:check accessible name, %1 is a device name", "Rule enabled: %1", page.nameOf(row.label))
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: checked ? i18nc("@info:tooltip", "Enabled: USBGuard gets this rule when the preset is applied. Disable it to keep it in the preset without applying it.") : i18nc("@info:tooltip", "Disabled: kept in the preset, not applied. Enable it to apply it.")
+                    onToggled: page.begin("enabled", row.index, row.rawText, checked ? "on" : "off", row.label)
+                    // every edit, a refused one too, rebuilds the list, so the switch shows what is stored
                 }
 
                 Kirigami.ActionToolBar {

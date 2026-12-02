@@ -27,7 +27,7 @@ use usbguard_gui_core::presets::{
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 7] = [
+const ROLES: [&str; 8] = [
     "presetId",
     "name",
     "ruleCount",
@@ -35,6 +35,7 @@ const ROLES: [&str; 7] = [
     "damaged",
     "problem",
     "detail",
+    "disabledCount",
 ];
 
 #[cxx_qt::bridge]
@@ -161,6 +162,7 @@ struct Row {
     name: String,
     rule_count: i32,
     unreadable_lines: i32,
+    disabled_count: i32,
     damaged: bool,
     problem: &'static str,
     detail: String,
@@ -216,6 +218,7 @@ fn rows(presets: &Presets) -> Vec<Row> {
         name: p.name().to_owned(),
         rule_count: index_of(p.rule_count()),
         unreadable_lines: index_of(p.unparsed_count()),
+        disabled_count: index_of(p.disabled_count()),
         damaged: false,
         problem: "",
         detail: String::new(),
@@ -225,6 +228,7 @@ fn rows(presets: &Presets) -> Vec<Row> {
         name: d.path.display().to_string(),
         rule_count: 0,
         unreadable_lines: 0,
+        disabled_count: 0,
         damaged: true,
         problem: d.problem.key(),
         detail: d.problem.detail(),
@@ -248,6 +252,7 @@ impl ffi::PresetLibrary {
             4 => QVariant::from(&row.damaged),
             5 => text(row.problem),
             6 => text(&row.detail),
+            7 => QVariant::from(&row.disabled_count),
             _ => QVariant::default(),
         }
     }

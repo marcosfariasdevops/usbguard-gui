@@ -541,8 +541,8 @@ impl Tracker {
         let Some(allowed) = allow_always_of(&keys(preset.rules()), live) else {
             return Heard::Nothing;
         };
-        let text = allowed.made_in(preset.document()).to_string();
-        match presets.set_rules(&id, &text) {
+        let document = allowed.made_in(preset.document());
+        match presets.set_document(&id, document) {
             Ok(()) => Heard::Absorbed,
             Err(error) => Heard::NotAbsorbed(error),
         }

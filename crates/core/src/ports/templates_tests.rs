@@ -133,6 +133,31 @@ fn the_template_goes_first_and_replaces_the_ports_old_one() {
 }
 
 #[test]
+fn a_disabled_template_rule_is_found_by_regenerate_and_not_counted_by_applied() {
+    use crate::rule::Line;
+    let names = via(&["1-1", "2-2"]);
+    let doc = write(
+        &Document::default(),
+        &id(),
+        rules(&Template::BlockAll, &id(), &names),
+    );
+    let mut lines = doc.lines.clone();
+    let Line::Rule(first) = lines[0].clone() else {
+        panic!("a rule");
+    };
+    lines[0] = Line::Disabled(first);
+    let off = Document {
+        lines,
+        final_newline: true,
+    };
+    assert_eq!(applied(&off, &id(), &names), None);
+    let renamed = regenerate(&off, &id(), &via(&["3-3"]));
+    assert!(matches!(renamed.lines[0], Line::Disabled(_)));
+    assert!(renamed.to_string().contains("3-3"), "{renamed}");
+    assert_eq!(remove(&off, &id()).lines.len(), 0);
+}
+
+#[test]
 fn a_template_is_told_apart_and_another_ports_is_left_alone() {
     let names = via(&["1-1", "2-2"]);
     let doc = write(

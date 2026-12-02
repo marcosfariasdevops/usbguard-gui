@@ -127,7 +127,7 @@ pub fn check_rule_count(document: &Document) -> Result<(), ImportError> {
     let count = document
         .lines
         .iter()
-        .filter(|l| matches!(l, Line::Rule(_) | Line::Unparsed { .. }))
+        .filter(|l| matches!(l, Line::Rule(_) | Line::Disabled(_) | Line::Unparsed { .. }))
         .count();
     if count > SET_MAX_RULES {
         Err(ImportError::TooManyRules)
@@ -168,7 +168,7 @@ pub fn read_text(path: &Path) -> Result<String, ImportError> {
 /// # Errors
 /// [`ImportError::Invalid`] for the first line that is not, [`ImportError::TooManyRules`].
 pub fn parse_strict(text: &str) -> Result<Document, ImportError> {
-    let document = Document::parse(text);
+    let document = Document::parse_marked(text);
     if let Some((_, error)) = document.unparsed().next() {
         return Err(ImportError::Invalid(error.clone()));
     }
