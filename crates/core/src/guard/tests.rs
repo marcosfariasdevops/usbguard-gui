@@ -126,16 +126,61 @@ fn first_matching_rule_wins_then_the_implicit_target() {
     );
 }
 
+// The daemon takes the first rule that applies, whatever its target, and then cannot apply
+// `match` or `device`: the device is not authorized.
 #[test]
-fn match_and_device_rules_never_decide() {
+fn a_match_or_device_rule_that_applies_first_leaves_the_device_unauthorized() {
     let kb = keyboard(1);
+    let allow = DeviceTarget::Allow;
+    assert_eq!(
+        fate_of(&kb, &["match id 046d:*", "allow id 046d:c31c"], allow),
+        Fate::Lost
+    );
+    assert_eq!(
+        fate_of(&kb, &["device id 046d:c31c", "allow id 046d:c31c"], allow),
+        Fate::Lost
+    );
+    // One that does not apply is passed over like any other rule.
     assert_eq!(
         fate_of(
             &kb,
-            &["match id 046d:c31c", "device id 046d:c31c"],
+            &["match id 1234:*", "allow id 046d:c31c"],
             DeviceTarget::Block
         ),
-        Fate::Lost
+        Fate::Stays
+    );
+    // An allow rule before it decides.
+    assert_eq!(
+        fate_of(
+            &kb,
+            &["allow id 046d:c31c", "match id 046d:*"],
+            DeviceTarget::Block
+        ),
+        Fate::Stays
+    );
+    // One that may apply leaves the outcome open.
+    assert_eq!(
+        fate_of(
+            &kb,
+            &["match id 046d:* if random", "allow id 046d:c31c"],
+            DeviceTarget::Block
+        ),
+        Fate::Unsure
+    );
+}
+
+#[test]
+fn a_match_rule_before_the_allow_rule_is_a_lockout() {
+    let devices = [keyboard(1)];
+    let shadowed = rules(&["match id 046d:*", "allow id 046d:c31c"]);
+    let lockout = after_rules(&devices, &shadowed, DeviceTarget::Block, 0).expect("locked out");
+    assert_eq!(lockout.certainty, Certainty::Certain);
+    assert_eq!(
+        lockout.devices,
+        [AtRisk {
+            device: DeviceHandle(1),
+            fate: Fate::Lost
+        }]
     );
 }
 

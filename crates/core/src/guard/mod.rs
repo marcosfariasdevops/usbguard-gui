@@ -27,7 +27,11 @@
 //!
 //! The first rule that applies decides, then the implicit target (the daemon's
 //! `RuleSet::getFirstMatchingRule`); see [`matching`] for the attribute and set-operator
-//! semantics. Rules whose target is `match` or `device` never decide a device and are skipped.
+//! semantics. That rule is taken whatever its target: the daemon does not pass over a `match`
+//! or `device` rule to the next one. It cannot apply such a target
+//! (`DeviceManagerBase::sysfsApplyTarget` throws "Unknown rule target"), so the device is not
+//! authorized, and a `match` or `device` rule that applies counts as [`Fate::Lost`]: with
+//! `match id 046d:*` before `allow id 046d:c31c`, that keyboard is lost.
 //! A condition in `if` that cannot be known offline (everything but `true` and `false`) makes
 //! the rule "maybe": a device that such a rule may decide ends as [`Fate::Unsure`] when the
 //! outcomes differ. The guard is conservative: a device is only counted as remaining when it is
@@ -48,9 +52,10 @@ pub use matching::{Subject, Verdict, applies};
 pub enum Fate {
     /// Every outcome is allow.
     Stays,
-    /// Every outcome is block or reject.
+    /// Every outcome leaves the device not authorized: block, reject, or a `match` or `device`
+    /// rule, which the daemon cannot apply.
     Lost,
-    /// A condition that cannot be evaluated offline decides between allow and block or reject.
+    /// A condition that cannot be evaluated offline decides between allow and not authorized.
     Unsure,
 }
 
@@ -122,9 +127,6 @@ pub fn fate(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Fate {
     };
     let mut decided = false;
     for rule in rules {
-        if matches!(rule.target(), Target::Match | Target::Device) {
-            continue;
-        }
         match applies(rule, &subject) {
             Verdict::No => {}
             Verdict::Yes => {
