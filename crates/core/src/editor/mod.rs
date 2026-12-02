@@ -133,7 +133,8 @@ impl Surroundings {
     /// # Errors
     /// What the reads fail with.
     pub async fn read<D: Daemon>(daemon: &D, other_inputs: usize) -> DaemonResult<Self> {
-        let mut devices = daemon.list_devices(&Rule::new(Target::Match)).await?;
+        let mut devices =
+            crate::daemon::readable(daemon.list_devices(&Rule::new(Target::Match)).await?)?;
         devices.sort_by_key(|d| d.handle);
         let implicit = match daemon
             .get_parameter(ParameterName::ImplicitPolicyTarget)

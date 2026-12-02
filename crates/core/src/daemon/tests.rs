@@ -270,10 +270,67 @@ fn a_rule_that_cannot_be_parsed_is_a_line_not_an_error() {
         let fake = build();
         let client = peer::connect(&fake).await.unwrap();
         assert!(
-            matches!(client.list_rules(None).await, Err(Error::Incompatible(_))),
-            "list_rules stays strict: it hands out rules, not text"
+            matches!(
+                client.list_rules(None).await,
+                Err(Error::Unreadable(ref why)) if why.contains("allow frobnicate 3")
+            ),
+            "list_rules stays strict: it hands out rules, not text, and names the one it cannot read"
+        );
+        assert_eq!(
+            build().list_rules(None).await,
+            client.list_rules(None).await,
+            "the fake is as strict"
         );
         unparsed_behaviour(&client).await;
+    });
+}
+
+// A device's name and serial are its own words, and the daemon lists them as they are (#128).
+async fn odd_device_behaviour<D: Daemon>(d: &D, [keyboard, lossy, odd]: [DeviceHandle; 3]) {
+    let all = d.list_devices(&rule("match")).await.unwrap();
+    let of = |handle| all.iter().find(|x| x.handle == handle).expect("listed");
+    assert_eq!(all.len(), 3, "every device is listed");
+    assert!(of(keyboard).unreadable.is_none());
+
+    // bytes that are not UTF-8 read with loss and go back to the daemon as they came
+    assert!(of(lossy).unreadable.is_none());
+    assert_eq!(
+        of(lossy).rule.to_string(),
+        r#"block id 1234:5678 serial "\xfe" name "\xff" hash "h""#
+    );
+
+    // one this client cannot read keeps its handle, its state and the daemon's words
+    assert_eq!(of(odd).target, DeviceTarget::Block);
+    assert_eq!(
+        of(odd).unreadable.as_deref(),
+        Some("block id 1234:5679 frobnicate 3")
+    );
+    assert_eq!(of(odd).rule.to_string(), "block if false");
+    let refused = readable(all.clone()).unwrap_err();
+    assert!(
+        matches!(&refused, Error::Unreadable(why) if why.contains("block id 1234:5679 frobnicate 3")),
+        "{refused:?}"
+    );
+    assert_eq!(readable(vec![of(keyboard).clone()]).unwrap().len(), 1);
+}
+
+#[test]
+fn one_device_that_cannot_be_read_does_not_hide_the_others() {
+    block_on(async {
+        let build = || {
+            let fake = FakeDaemon::new();
+            let handles = [
+                fake.plug(keyboard()),
+                fake.plug_described(r#"id 1234:5678 serial "\xfe" name "\xff" hash "h""#),
+                fake.plug_described("id 1234:5679 frobnicate 3"),
+            ];
+            (fake, handles)
+        };
+        let (fake, handles) = build();
+        odd_device_behaviour(&fake, handles).await;
+        let (fake, handles) = build();
+        let client = peer::connect(&fake).await.unwrap();
+        odd_device_behaviour(&client, handles).await;
     });
 }
 

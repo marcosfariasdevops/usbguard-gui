@@ -487,5 +487,5 @@ pub fn rules_for_devices(devices: &[Device]) -> Vec<Rule> {
 /// # Errors
 /// What `list_devices` fails with.
 pub async fn from_connected<D: Daemon>(daemon: &D) -> DaemonResult<Vec<Device>> {
-    daemon.list_devices(&Rule::new(Target::Match)).await
+    crate::daemon::readable(daemon.list_devices(&Rule::new(Target::Match)).await?)
 }

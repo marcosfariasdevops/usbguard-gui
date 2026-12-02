@@ -17,6 +17,7 @@ fn device(handle: u32, rule: &str) -> Device {
         handle: DeviceHandle(handle),
         target: DeviceTarget::Allow,
         rule: parse_rule(rule).expect("a device rule"),
+        unreadable: None,
     }
 }
 

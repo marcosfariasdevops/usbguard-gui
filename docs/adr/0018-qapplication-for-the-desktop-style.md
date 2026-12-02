@@ -1,4 +1,4 @@
-# 0017: A QApplication, so Plasma's own QtQuick Controls style applies
+# 0018: A QApplication, so Plasma's own QtQuick Controls style applies
 
 Status: accepted, 2026-12-02; amends [ADR 0002](0002-stack.md) and [ADR 0008](0008-desktop-integration.md).
 

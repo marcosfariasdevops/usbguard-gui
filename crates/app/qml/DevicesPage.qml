@@ -332,8 +332,10 @@ Kirigami.ScrollablePage {
             required property string scope
             required property bool input
             required property string label
+            // the daemon describes it in words this app cannot read: deviceName is that text
+            required property bool unreadable
 
-            readonly property string title: page.nameOf(label)
+            readonly property string title: unreadable ? i18nc("@label a device this app cannot read", "Unreadable device") : page.nameOf(label)
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property string kindText: alsoKinds.length > 0 ? i18nc("@info %1 is the kind of device, %2 more kinds", "%1, also %2", page.kindLabel(kind), page.alsoLabel(alsoKinds)) : page.kindLabel(kind)
 
@@ -371,7 +373,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
+                        text: row.unreadable ? row.deviceName : row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -401,7 +403,7 @@ Kirigami.ScrollablePage {
                         }
 
                         QQC2.Label {
-                            visible: row.scope === "anyOfModel"
+                            visible: !row.unreadable && row.scope === "anyOfModel"
                             text: i18nc("@info next to the Allow Always button", "Allow Always: any device of this model")
                             color: Kirigami.Theme.disabledTextColor
                         }
@@ -433,6 +435,8 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: i18nc("@action:button", "Allow Always…")
                             icon.name: "list-add"
+                            // a rule cannot be written from a description that cannot be read
+                            visible: !row.unreadable
                             enabled: !page.connection.busy
                             onTriggered: {
                                 page.begin(row.handle, row.label, row.port, row.scope);

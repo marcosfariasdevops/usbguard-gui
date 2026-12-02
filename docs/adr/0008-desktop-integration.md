@@ -1,6 +1,6 @@
 # 0008: Tray, notifications and screen lock in Rust over zbus, with the text from QML
 
-Status: accepted, 2026-12-01; the app is a `QApplication` since [ADR 0017](0017-qapplication-for-the-desktop-style.md).
+Status: accepted, 2026-12-01; the app is a `QApplication` since [ADR 0018](0018-qapplication-for-the-desktop-style.md).
 
 ## Context
 The tray icon (#12), the notification for a blocked device (#14), autostart and a single instance (#15) and Locked while the screen is locked (#16) all talk to the desktop rather than to USBGuard. KDE's own classes for this (`KStatusNotifierItem`, `KNotification`) are C++ and want a `QApplication` with widgets; the app is a `QGuiApplication` built by Cargo ([ADR 0002](0002-stack.md)). The `ksni` crate implements the tray in Rust, but on `zbus` 5 and tokio, while `core` already uses `zbus` 6 with its own runtime. In the Flatpak the services differ: notifications and the screen lock have portals that cost no permission, the tray needs `--talk-name=org.kde.StatusNotifierWatcher` ([ADR 0005](0005-flatpak-sandbox.md)).

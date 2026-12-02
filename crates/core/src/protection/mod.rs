@@ -172,16 +172,17 @@ impl Outcome {
             Self::NeedsConfirmation { .. } => "confirm",
             Self::NoHelper => "noHelper",
             Self::Failed(Error::NotAuthorized) => "denied",
-            Self::Failed(Error::NotRunning) => "notRunning",
+            Self::Failed(Error::NotRunning | Error::NotReady) => "notRunning",
             Self::Failed(_) => "error",
             Self::Busy => "busy",
         }
     }
 }
 
-/// Moves the daemon from `now` to `request.wanted`: each change that is protective goes through
-/// `helper` (no prompt), the others to the daemon (a prompt), except unattended, where they stop
-/// the request. When the helper fails an attended change, the daemon gets it.
+/// Moves the daemon from `now` (its values as just read, not as last heard) to `request.wanted`:
+/// each change that is protective goes through `helper` (no prompt), the others to the daemon (a
+/// prompt), except unattended, where they stop the request. When the helper fails an attended
+/// change, the daemon gets it.
 pub async fn perform<D: Daemon, T: Tightener>(
     daemon: &D,
     helper: Option<&T>,

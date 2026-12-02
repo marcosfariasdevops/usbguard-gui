@@ -560,7 +560,9 @@ async fn not_paused<D: Daemon>(daemon: &D) -> Result<(), Failure> {
 }
 
 async fn devices_of<D: Daemon>(daemon: &D) -> Result<Vec<Device>, Failure> {
-    Ok(daemon.list_devices(&Rule::new(Target::Match)).await?)
+    Ok(crate::daemon::readable(
+        daemon.list_devices(&Rule::new(Target::Match)).await?,
+    )?)
 }
 
 const fn options(other_inputs: usize, allow_lockout: bool, helper: bool) -> apply::Options {

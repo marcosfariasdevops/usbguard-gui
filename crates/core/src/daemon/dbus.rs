@@ -12,6 +12,8 @@
 //!   missing.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -24,7 +26,7 @@ use super::{
     ParameterName, PolicyRule, Position, Presence, Result, RuleId, RuleLine,
 };
 use crate::connection::Connector;
-use crate::rule::{Rule, parse_rule};
+use crate::rule::{ParseError, Rule, Target, parse_rule};
 
 const SERVICE: &str = "org.usbguard1";
 const BUS_SERVICE: &str = "org.freedesktop.DBus";
@@ -157,7 +159,10 @@ impl DBusDaemon {
                 )
                 .await
                 .map_err(|e| match e {
-                    Error::Other(_) | Error::NotRunning | Error::NotAuthorized => e,
+                    Error::Other(_)
+                    | Error::NotRunning
+                    | Error::NotReady
+                    | Error::NotAuthorized => e,
                     other => Error::Incompatible(format!("{}: {other}", interface.path)),
                 })?;
             verify_interface(&xml, &interface).map_err(Error::Incompatible)?;
@@ -267,9 +272,9 @@ fn classify(name: &str, message: &str) -> Error {
     };
     match name.strip_prefix(PREFIX) {
         Some("AccessDenied" | "InteractiveAuthorizationRequired") => Error::NotAuthorized,
-        Some("ServiceUnknown" | "NameHasNoOwner" | "NoServer" | "Disconnected" | "NoReply") => {
-            Error::NotRunning
-        }
+        Some("ServiceUnknown" | "NameHasNoOwner" | "Disconnected" | "NoReply") => Error::NotRunning,
+        // what usbguard-dbus answers every call with while it has no connection to the daemon
+        Some("NoServer") => Error::NotReady,
         Some(
             "UnknownMethod" | "UnknownInterface" | "UnknownObject" | "UnknownProperty"
             | "InvalidArgs" | "InvalidSignature",
@@ -316,8 +321,50 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Error {
     Error::Incompatible(format!("{what}: {why}"))
 }
 
+/// What a caller that has to understand every rule gets for one this client cannot parse.
+pub(crate) fn unreadable_rule(text: &str, why: &ParseError) -> Error {
+    Error::Unreadable(format!("this app cannot read the rule `{text}`: {why}"))
+}
+
 fn rule_from_wire(text: &str) -> Result<Rule> {
-    parse_rule(text).map_err(|e| unreadable(&format!("rule `{text}`"), e))
+    parse_rule(text).map_err(|e| unreadable_rule(text, &e))
+}
+
+/// A listed device. A description that does not parse keeps the device, with the target the
+/// daemon wrote first and the text (#128): the name and the serial in it are the device's own.
+fn device_from_wire(handle: DeviceHandle, text: &str) -> Result<Device> {
+    let known = |target: Target| {
+        DeviceTarget::from_target(target)
+            .ok_or_else(|| unreadable("device rule target", target.keyword()))
+    };
+    if let Ok(rule) = parse_rule(text) {
+        return Ok(Device {
+            handle,
+            target: known(rule.target())?,
+            rule,
+            unreadable: None,
+        });
+    }
+    let word = text.split([' ', '\t']).next().unwrap_or_default();
+    let target = Target::from_keyword(word)
+        .ok_or_else(|| unreadable("device rule", text))
+        .and_then(known)?;
+    Ok(Device::unread(handle, target, text))
+}
+
+/// The device a signal describes. The signal has the target as a number, so a description that
+/// does not parse still tells which device and what was decided: it is kept as
+/// [`Device::unread`], not dropped with the signal (#128).
+fn device_in_signal(handle: DeviceHandle, target: DeviceTarget, text: &str) -> Device {
+    match parse_rule(text) {
+        Ok(rule) => Device {
+            handle,
+            target,
+            rule,
+            unreadable: None,
+        },
+        Err(_) => Device::unread(handle, target, text),
+    }
 }
 
 fn target_from_wire(code: u32) -> Result<DeviceTarget> {
@@ -336,16 +383,7 @@ impl Daemon for DBusDaemon {
             .await?;
         reply
             .into_iter()
-            .map(|(id, text)| {
-                let rule = rule_from_wire(&text)?;
-                let target = DeviceTarget::from_target(rule.target())
-                    .ok_or_else(|| unreadable("device rule target", rule.target().keyword()))?;
-                Ok(Device {
-                    handle: DeviceHandle(id),
-                    target,
-                    rule,
-                })
-            })
+            .map(|(id, text)| device_from_wire(DeviceHandle(id), &text))
             .collect()
     }
 
@@ -525,6 +563,19 @@ impl Connector for SystemBus {
     fn other_inputs(&self) -> usize {
         crate::inputs::count(std::path::Path::new("/sys"))
     }
+
+    fn sleep(&self, time: Duration) -> impl Future<Output = ()> + Send {
+        // why: the loop has no runtime of its own to ask for a timer (see the module of `Daemon`)
+        let (done, wait) = futures_channel::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            std::thread::sleep(time);
+            // the loop may have stopped waiting
+            let _ = done.send(());
+        });
+        async move {
+            let _ = wait.await;
+        }
+    }
 }
 
 fn owner_event(message: &Message) -> Event {
@@ -574,32 +625,37 @@ fn decode_signal(signal: &str, message: &Message) -> Result<Event> {
         "DevicePresenceChanged" => {
             let (id, event, target, rule, _): (u32, u32, u32, String, Attributes) =
                 body.deserialize().map_err(wrong)?;
+            let target = target_from_wire(target)?;
+            let described = device_in_signal(DeviceHandle(id), target, &rule);
             Event::DevicePresenceChanged {
                 device: DeviceHandle(id),
                 presence: Presence::from_code(event)
                     .ok_or_else(|| unreadable("presence event", event))?,
-                target: target_from_wire(target)?,
-                rule: rule_from_wire(&rule)?,
+                target,
+                rule: described.rule,
+                unreadable: described.unreadable,
             }
         }
         "DevicePolicyChanged" => {
             let (id, old, new, rule, matched, _): (u32, u32, u32, String, u32, Attributes) =
                 body.deserialize().map_err(wrong)?;
+            let new = target_from_wire(new)?;
             Event::DevicePolicyChanged {
                 device: DeviceHandle(id),
                 old: target_from_wire(old)?,
-                new: target_from_wire(new)?,
-                rule: rule_from_wire(&rule)?,
+                new,
+                rule: device_in_signal(DeviceHandle(id), new, &rule).rule,
                 matched: MatchedRule::from_wire(matched),
             }
         }
         "DevicePolicyApplied" => {
             let (id, target, rule, matched, _): (u32, u32, String, u32, Attributes) =
                 body.deserialize().map_err(wrong)?;
+            let target = target_from_wire(target)?;
             Event::DevicePolicyApplied {
                 device: DeviceHandle(id),
-                target: target_from_wire(target)?,
-                rule: rule_from_wire(&rule)?,
+                target,
+                rule: device_in_signal(DeviceHandle(id), target, &rule).rule,
                 matched: MatchedRule::from_wire(matched),
             }
         }
@@ -647,9 +703,16 @@ mod tests {
             classify(&fdo("AccessDenied"), "Not authorized."),
             Error::NotAuthorized
         );
-        for gone in ["ServiceUnknown", "NameHasNoOwner", "NoServer", "NoReply"] {
+        for gone in ["ServiceUnknown", "NameHasNoOwner", "NoReply"] {
             assert_eq!(classify(&fdo(gone), "x"), Error::NotRunning, "{gone}");
         }
+        assert_eq!(
+            classify(
+                &fdo("NoServer"),
+                "USBGuard DBus service is not connected to the daemon"
+            ),
+            Error::NotReady
+        );
         assert!(matches!(
             classify(&fdo("UnknownMethod"), ""),
             Error::Incompatible(_)
@@ -700,6 +763,7 @@ mod tests {
                 presence: Presence::Remove,
                 target: DeviceTarget::Block,
                 rule: parse_rule("block id 046d:c31c").unwrap(),
+                unreadable: None,
             }
         );
         assert_eq!(
@@ -739,8 +803,56 @@ mod tests {
         let event = signal(
             "org.usbguard.Devices1",
             "DevicePolicyApplied",
-            &(1_u32, 0_u32, "not a rule", 1_u32, Attributes::new()),
+            &(1_u32, 9_u32, "allow", 1_u32, Attributes::new()),
         );
         assert!(matches!(event, Event::Unreadable { .. }));
+    }
+
+    #[test]
+    fn a_device_signal_with_a_description_that_does_not_parse_keeps_the_device() {
+        let none = Attributes::new();
+        let odd = "block id 1234:5679 frobnicate 3";
+        let unread = Device::unread(DeviceHandle(7), DeviceTarget::Block, odd);
+        assert_eq!(
+            signal(
+                "org.usbguard.Devices1",
+                "DevicePresenceChanged",
+                &(7_u32, 1_u32, 1_u32, odd, none.clone())
+            ),
+            Event::DevicePresenceChanged {
+                device: DeviceHandle(7),
+                presence: Presence::Insert,
+                target: DeviceTarget::Block,
+                rule: unread.rule.clone(),
+                unreadable: Some(odd.to_owned()),
+            }
+        );
+        assert_eq!(
+            signal(
+                "org.usbguard.Devices1",
+                "DevicePolicyChanged",
+                &(7_u32, 1_u32, 0_u32, odd, 3_u32, none.clone())
+            ),
+            Event::DevicePolicyChanged {
+                device: DeviceHandle(7),
+                old: DeviceTarget::Block,
+                new: DeviceTarget::Allow,
+                rule: Device::unread(DeviceHandle(7), DeviceTarget::Allow, odd).rule,
+                matched: MatchedRule::Rule(RuleId(3)),
+            }
+        );
+        assert_eq!(
+            signal(
+                "org.usbguard.Devices1",
+                "DevicePolicyApplied",
+                &(7_u32, 1_u32, odd, u32::MAX - 1, none)
+            ),
+            Event::DevicePolicyApplied {
+                device: DeviceHandle(7),
+                target: DeviceTarget::Block,
+                rule: unread.rule,
+                matched: MatchedRule::Implicit,
+            }
+        );
     }
 }

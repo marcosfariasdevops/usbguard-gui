@@ -118,7 +118,58 @@ fn unsupported_escapes_are_rejected_like_upstream() {
         r#"allow name "a\0""#,
         r#"allow name "\x4""#,
         r#"allow name "\xzz""#,
-        r#"allow name "\xff""#,
+    ] {
+        assert!(parse_rule(text).is_err(), "{text}");
+    }
+}
+
+// A device reports any bytes as its name or serial, and the daemon lists them (#128).
+#[test]
+fn a_string_that_is_not_utf8_reads_lossily_and_prints_back_unchanged() {
+    let text = r#"block id 1234:5678 serial "\xff" name { "ok" "a\xfe\xffb" } hash "h""#;
+    let r = rule(text);
+    let Some(Attribute::Name(names)) = r.attribute(AttributeKind::Name) else {
+        panic!("no name");
+    };
+    assert_eq!(names.values(), ["ok", "a\u{fffd}\u{fffd}b"]);
+    let Some(Attribute::Serial(serial)) = r.attribute(AttributeKind::Serial) else {
+        panic!("no serial");
+    };
+    assert_eq!(serial.values(), ["\u{fffd}"]);
+    assert_eq!(r.to_string(), text);
+    assert_eq!(rule(&r.to_string()), r);
+    assert_ne!(r, rule(&text.replace("\\xfe", "\\xfd")), "other bytes");
+
+    // the bytes go with their attribute
+    let mut without = r.clone();
+    without.remove_attribute(AttributeKind::Name);
+    assert_eq!(
+        without.to_string(),
+        r#"block id 1234:5678 serial "\xff" hash "h""#
+    );
+    // on its own an attribute has only its text
+    assert_eq!(
+        r.attribute(AttributeKind::Serial).unwrap().to_string(),
+        r#"serial "\xef\xbf\xbd""#
+    );
+}
+
+#[test]
+fn conditions_are_read_as_upstream_reads_them() {
+    // an empty end is the begin time; the probability is not range-checked
+    for text in [
+        "allow if localtime(08:00-)",
+        "allow if !localtime(8:00:30-)",
+        "allow if random(2)",
+        "allow if random(-0.5)",
+    ] {
+        assert_eq!(canonical(text), text);
+    }
+    for text in [
+        "allow if localtime(-08:00)",
+        "allow if localtime(-)",
+        "allow if localtime(09:00-08:00)",
+        "allow if random(often)",
     ] {
         assert!(parse_rule(text).is_err(), "{text}");
     }

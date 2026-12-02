@@ -3,8 +3,8 @@
 use std::fmt;
 
 use super::{
-    Attribute, AttributeKind, Condition, ConditionName, DeviceId, InterfaceType, Multi, Rule,
-    SetOp, Target,
+    Attribute, AttributeKind, Condition, ConditionName, DeviceId, InterfaceType, Multi, RawString,
+    Rule, SetOp, Target,
 };
 
 /// Why a rule was rejected, and where.
@@ -43,7 +43,13 @@ impl std::error::Error for ParseError {}
 /// A [`ParseError`] for anything `USBGuard` 1.1.4 rejects (see the module documentation for the
 /// few differences), including a blank or comment-only line.
 pub fn parse_rule(input: &str) -> Result<Rule, ParseError> {
-    Parser { src: input, pos: 0 }.rule()
+    Parser {
+        src: input,
+        pos: 0,
+        index: 0,
+        raw: Vec::new(),
+    }
+    .rule()
 }
 
 type Res<T> = Result<T, ParseError>;
@@ -51,6 +57,10 @@ type Res<T> = Result<T, ParseError>;
 struct Parser<'a> {
     src: &'a str,
     pos: usize,
+    /// Where the value being read stands in its attribute's list.
+    index: usize,
+    /// The strings of the attribute being read whose bytes are not UTF-8: the index, the bytes.
+    raw: Vec<(usize, Vec<u8>)>,
 }
 
 const fn is_blank(c: char) -> bool {
@@ -138,8 +148,12 @@ impl<'a> Parser<'a> {
                 self.attribute()?
             };
             first = false;
+            let kind = attribute.kind();
             if let Err(e) = rule.push_attribute(attribute) {
                 return self.fail(at, e.to_string());
+            }
+            for (at, bytes) in self.raw.drain(..) {
+                rule.raw.push(RawString { kind, at, bytes });
             }
         }
         Ok(rule)
@@ -192,6 +206,7 @@ impl<'a> Parser<'a> {
                 self.pos = save;
             }
         }
+        self.index = 0;
         if !braced {
             return Ok(Multi::one(value(self)?));
         }
@@ -205,6 +220,7 @@ impl<'a> Parser<'a> {
                 Some('}') => return self.fail(self.pos, "expected a value, the list is empty"),
                 Some(_) => {}
             }
+            self.index = values.len();
             values.push(value(self)?);
             if !self.skip_blanks() && self.peek() != Some('}') {
                 return self.fail(self.pos, "expected whitespace or }");
@@ -273,6 +289,8 @@ impl<'a> Parser<'a> {
     }
 
     /// A quoted string; only `\"`, `\\` and `\xHH` are escapes (what `USBGuard`'s unescaping accepts).
+    /// Bytes that are not UTF-8 (a device's name or serial can hold any) read as U+FFFD, and are
+    /// kept in [`Self::raw`] so the rule prints them back.
     fn string(&mut self) -> Res<String> {
         let start = self.pos;
         if self.peek() != Some('"') {
@@ -315,10 +333,12 @@ impl<'a> Parser<'a> {
             }
         }
         self.pos = i + 1;
-        match String::from_utf8(out) {
-            Ok(s) => Ok(s),
-            Err(_) => self.fail(start, "the string is not valid UTF-8"),
-        }
+        Ok(String::from_utf8(out).unwrap_or_else(|e| {
+            let bytes = e.into_bytes();
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            self.raw.push((self.index, bytes));
+            text
+        }))
     }
 
     fn condition(&mut self) -> Res<Condition> {

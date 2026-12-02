@@ -4,7 +4,8 @@
 //! It follows the semantics of `USBGuard` 1.1.4 that surprise (see the [module](super) documentation),
 //! and a test can script it: [`FakeDaemon::plug`] and [`FakeDaemon::unplug`] move devices,
 //! [`FakeDaemon::fail_next`] makes a call fail with a polkit denial or a vanished daemon,
-//! [`FakeDaemon::stop`], [`FakeDaemon::start`] and [`FakeDaemon::restart`] play the daemon going away,
+//! [`FakeDaemon::stop`], [`FakeDaemon::start`] and [`FakeDaemon::restart`] play the daemon going away
+//! ([`FakeDaemon::set_bridge_connected`] and [`FakeDaemon::restart_behind_bridge`] under a bridge that stays),
 //! and a start hands out new device ids (the fake never reuses one, so a stale id is always caught;
 //! the real daemon may number again from 1).
 //!
@@ -16,6 +17,7 @@ use std::future::{Future, ready};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
+use futures_channel::oneshot;
 
 use super::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, InsertedDevicePolicy,
@@ -84,12 +86,41 @@ struct Plugged {
     handle: DeviceHandle,
     spec: PluggedDevice,
     target: DeviceTarget,
+    /// What the daemon says about it after the target, when a test gave the words.
+    described: Option<String>,
 }
 
 impl Plugged {
     /// `getDeviceRule(with_port=true, with_parent_hash=true)`.
     fn rule(&self, target: DeviceTarget) -> Rule {
         build_device_rule(&self.spec, target.target(), true, true)
+    }
+
+    /// The device as `listDevices` gives it.
+    fn listed(&self) -> Device {
+        self.listed_as(self.target)
+    }
+
+    /// The device as the daemon describes it with `target`, in a listing or a signal.
+    fn listed_as(&self, target: DeviceTarget) -> Device {
+        let Some(described) = &self.described else {
+            return Device {
+                handle: self.handle,
+                target,
+                rule: self.rule(target),
+                unreadable: None,
+            };
+        };
+        let text = format!("{} {described}", target.target().keyword());
+        match parse_rule(&text) {
+            Ok(rule) => Device {
+                handle: self.handle,
+                target,
+                rule,
+                unreadable: None,
+            },
+            Err(_) => Device::unread(self.handle, target, &text),
+        }
     }
 }
 
@@ -108,6 +139,16 @@ struct State {
     implicit: DeviceTarget,
     rules_with_port: bool,
     failures: VecDeque<(Call, Failure)>,
+    /// `usbguard-dbus` has no connection to the daemon: every call answers [`Error::NotReady`].
+    bridge_down: bool,
+    /// How many of the next calls answer [`Error::NotReady`], as the bridge does when it has just
+    /// started.
+    unready: usize,
+    /// The kind of call to hold back next, and the calls held back.
+    hold: Option<Call>,
+    held: Vec<oneshot::Sender<()>>,
+    /// The signals not sent yet, while a test holds them back.
+    unsent: Option<Vec<Event>>,
     /// Rules `appendRule` refuses, with the reason.
     rejected: Vec<(Rule, &'static str)>,
     subscribers: Vec<UnboundedSender<Event>>,
@@ -146,6 +187,11 @@ impl FakeDaemon {
                 implicit: DeviceTarget::Block,
                 rules_with_port: false,
                 failures: VecDeque::new(),
+                bridge_down: false,
+                unready: 0,
+                hold: None,
+                held: Vec::new(),
+                unsent: None,
                 rejected: Vec::new(),
                 subscribers: Vec::new(),
             })),
@@ -205,6 +251,19 @@ impl FakeDaemon {
         self.lock().failures.push_back((call, failure));
     }
 
+    /// Makes the next `calls` calls of any kind answer [`Error::NotReady`], then work: a
+    /// `usbguard-dbus` that owns its name and connects to the daemon a moment later. Nobody is
+    /// told when it is ready.
+    pub fn not_ready_for(&self, calls: usize) {
+        self.lock().unready = calls;
+    }
+
+    /// Whether `usbguard-dbus` is connected to the daemon. While it is not, every call answers
+    /// [`Error::NotReady`]; nothing else changes and no event says so.
+    pub fn set_bridge_connected(&self, connected: bool) {
+        self.lock().bridge_down = !connected;
+    }
+
     /// The rules the daemon would have on disk: what the last save wrote.
     #[must_use]
     pub fn rule_file(&self) -> Vec<Rule> {
@@ -226,6 +285,28 @@ impl FakeDaemon {
             handle,
             spec: device,
             target: DeviceTarget::Block,
+            described: None,
+        });
+        if state.running {
+            state.on_insert(handle);
+        }
+        handle
+    }
+
+    /// Plugs in a device the daemon describes with `description` (what follows the target in its
+    /// device rule): for the descriptions this client reads with loss (`name "\xff"`) or not at
+    /// all. No rule of the policy names it, so the implicit target decides.
+    #[must_use]
+    pub fn plug_described(&self, description: &str) -> DeviceHandle {
+        let mut state = self.lock();
+        let handle = state.new_device_handle();
+        let mut spec = PluggedDevice::new(0, 0, "");
+        spec.hash = format!("hash-described-{handle}");
+        state.devices.push(Plugged {
+            handle,
+            spec,
+            target: DeviceTarget::Block,
+            described: Some(description.to_owned()),
         });
         if state.running {
             state.on_insert(handle);
@@ -241,12 +322,13 @@ impl FakeDaemon {
         };
         let gone = state.devices.remove(at);
         if state.running {
-            let rule = gone.rule(gone.target);
+            let last = gone.listed();
             state.emit(&Event::DevicePresenceChanged {
                 device: handle,
                 presence: Presence::Remove,
                 target: gone.target,
-                rule,
+                rule: last.rule,
+                unreadable: last.unreadable,
             });
         }
     }
@@ -267,17 +349,59 @@ impl FakeDaemon {
             return;
         }
         state.running = true;
-        state.reload_rules();
-        let handles: Vec<DeviceHandle> = state.devices.iter().map(|d| d.handle).collect();
-        for (at, old) in handles.into_iter().enumerate() {
-            let new = state.new_device_handle();
-            debug_assert_ne!(old, new);
-            state.devices[at].handle = new;
-            state.devices[at].target = DeviceTarget::Block;
-            let target = state.insertion_target(&state.devices[at]).0;
-            state.devices[at].target = target;
-        }
+        state.boot();
         state.emit(&Event::DaemonStarted);
+    }
+
+    /// The daemon restarts under a `usbguard-dbus` that keeps running: as [`Self::restart`] for the
+    /// policy and the handles, and the two parameters are the configured ones again (`USBGuard`'s
+    /// defaults). `org.usbguard1` keeps its owner, so nobody is told. Use
+    /// [`Self::set_bridge_connected`] for the time the daemon is away.
+    pub fn restart_behind_bridge(&self) {
+        let mut state = self.lock();
+        state.inserted = InsertedDevicePolicy::ApplyPolicy;
+        state.implicit = DeviceTarget::Block;
+        state.boot();
+    }
+
+    /// Holds back the next call of kind `call`, as a write waits for its password prompt: it
+    /// answers once [`Self::release`] is called. For `applyDevicePolicy` and `setParameter`.
+    pub fn hold_next(&self, call: Call) {
+        self.lock().hold = Some(call);
+    }
+
+    /// Lets the calls [`Self::hold_next`] held back go on.
+    pub fn release(&self) {
+        for held in self.lock().held.drain(..) {
+            // the caller may have given up on the call
+            let _ = held.send(());
+        }
+    }
+
+    /// The wait of a call that is held back, when `call` is the one.
+    fn held(&self, call: Call) -> Option<oneshot::Receiver<()>> {
+        let mut state = self.lock();
+        if state.hold != Some(call) {
+            return None;
+        }
+        state.hold = None;
+        let (release, wait) = oneshot::channel();
+        state.held.push(release);
+        Some(wait)
+    }
+
+    /// Keeps the signals from now on to itself until [`Self::release_signals`], as a client that
+    /// has not read them yet sees it: the daemon has changed, the signal has not arrived.
+    pub fn hold_signals(&self) {
+        self.lock().unsent.get_or_insert_with(Vec::new);
+    }
+
+    /// Sends the signals [`Self::hold_signals`] kept, in order.
+    pub fn release_signals(&self) {
+        let mut state = self.lock();
+        for event in state.unsent.take().unwrap_or_default() {
+            state.emit(&event);
+        }
     }
 
     /// [`Self::stop`] then [`Self::start`].
@@ -291,6 +415,13 @@ impl FakeDaemon {
         let mut state = self.lock();
         if !state.running {
             return Err(Error::NotRunning);
+        }
+        if state.bridge_down {
+            return Err(Error::NotReady);
+        }
+        if state.unready > 0 {
+            state.unready -= 1;
+            return Err(Error::NotReady);
         }
         if let Some(at) = state.failures.iter().position(|(c, _)| *c == call) {
             let (_, failure) = state.failures.remove(at).expect("position is in range");
@@ -317,7 +448,25 @@ impl State {
         handle
     }
 
+    /// What a start does: the policy from the rule file, new handles, the policy applied.
+    fn boot(&mut self) {
+        self.reload_rules();
+        let handles: Vec<DeviceHandle> = self.devices.iter().map(|d| d.handle).collect();
+        for (at, old) in handles.into_iter().enumerate() {
+            let new = self.new_device_handle();
+            debug_assert_ne!(old, new);
+            self.devices[at].handle = new;
+            self.devices[at].target = DeviceTarget::Block;
+            let target = self.insertion_target(&self.devices[at]).0;
+            self.devices[at].target = target;
+        }
+    }
+
     fn emit(&mut self, event: &Event) {
+        if let Some(unsent) = self.unsent.as_mut() {
+            unsent.push(event.clone());
+            return;
+        }
         self.subscribers
             .retain(|tx| tx.unbounded_send(event.clone()).is_ok());
     }
@@ -404,12 +553,13 @@ impl State {
 
     fn on_insert(&mut self, handle: DeviceHandle) {
         let at = self.position(handle).expect("just plugged");
-        let rule = self.devices[at].rule(DeviceTarget::Block);
+        let new = self.devices[at].listed_as(DeviceTarget::Block);
         self.emit(&Event::DevicePresenceChanged {
             device: handle,
             presence: Presence::Insert,
             target: DeviceTarget::Block,
-            rule,
+            rule: new.rule,
+            unreadable: new.unreadable,
         });
         let (target, matched) = self.insertion_target(&self.devices[at]);
         self.set_target(at, target, matched);
@@ -421,7 +571,7 @@ impl State {
         let old = self.devices[at].target;
         self.devices[at].target = target;
         let handle = self.devices[at].handle;
-        let rule = self.devices[at].rule(target);
+        let rule = self.devices[at].listed_as(target).rule;
         if old != target || matched == MatchedRule::Implicit {
             self.emit(&Event::DevicePolicyChanged {
                 device: handle,
@@ -598,11 +748,7 @@ impl Daemon for FakeDaemon {
                 .iter()
                 .filter(|d| wanted.is_none_or(|t| t == d.target))
                 .filter(|d| applies(query, &d.spec, false))
-                .map(|d| Device {
-                    handle: d.handle,
-                    target: d.target,
-                    rule: d.rule(d.target),
-                })
+                .map(Plugged::listed)
                 .collect())
         })())
     }
@@ -613,8 +759,12 @@ impl Daemon for FakeDaemon {
         target: DeviceTarget,
         permanent: bool,
     ) -> impl Future<Output = Result<Option<RuleId>>> + Send {
-        ready((|| {
-            let mut state = self.enter(Call::ApplyDevicePolicy)?;
+        let (this, held) = (self.clone(), self.held(Call::ApplyDevicePolicy));
+        async move {
+            if let Some(held) = held {
+                let _ = held.await;
+            }
+            let mut state = this.enter(Call::ApplyDevicePolicy)?;
             let Some(at) = state.position(device) else {
                 return refused("device id doesn't exist");
             };
@@ -629,14 +779,27 @@ impl Daemon for FakeDaemon {
                 rule.map_or(MatchedRule::None, MatchedRule::Rule),
             );
             Ok(rule)
-        })())
+        }
     }
 
     fn list_rules(
         &self,
         label: Option<&str>,
     ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
-        ready((|| Ok(self.enter(Call::ListRules)?.with_label(label)))())
+        ready((|| {
+            let state = self.enter(Call::ListRules)?;
+            // as the D-Bus client: this listing hands out rules, so it cannot hold a line that is not one
+            if label.is_none_or(str::is_empty)
+                && let Some(error) = state.foreign.iter().find_map(|(_, text)| {
+                    parse_rule(text)
+                        .err()
+                        .map(|why| super::unreadable_rule(text, &why))
+                })
+            {
+                return Err(error);
+            }
+            Ok(state.with_label(label))
+        })())
     }
 
     fn list_rule_lines(
@@ -732,8 +895,12 @@ impl Daemon for FakeDaemon {
     }
 
     fn set_parameter(&self, value: Parameter) -> impl Future<Output = Result<Parameter>> + Send {
-        ready((|| {
-            let mut state = self.enter(Call::SetParameter)?;
+        let (this, held) = (self.clone(), self.held(Call::SetParameter));
+        async move {
+            if let Some(held) = held {
+                let _ = held.await;
+            }
+            let mut state = this.enter(Call::SetParameter)?;
             let previous = match value {
                 Parameter::InsertedDevicePolicy(p) => {
                     Parameter::InsertedDevicePolicy(std::mem::replace(&mut state.inserted, p))
@@ -748,7 +915,7 @@ impl Daemon for FakeDaemon {
                 new: value.value().to_owned(),
             });
             Ok(previous)
-        })())
+        }
     }
 
     fn events(&self) -> impl Future<Output = Result<Events>> + Send {
