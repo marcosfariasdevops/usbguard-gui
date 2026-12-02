@@ -197,7 +197,7 @@ Kirigami.ScrollablePage {
         id: confirm
 
         title: i18nc("@title:window", "Write These Rules?")
-        subtitle: i18np("%1 rule will be written. ", "%1 rules will be written. ", page.setup.ruleCount) + i18np("You will be asked for your password once. ", "You will be asked for your password %1 times. ", page.setup.prompts) + i18nc("@info", "The devices that are ticked are allowed now. The others get no rule and stay blocked.")
+        subtitle: i18nc("@info %1 says how many rules are written, %2 how many password prompts follow", "%1 %2 The devices that are ticked are allowed now. The others get no rule and stay blocked.", i18np("%1 rule will be written.", "%1 rules will be written.", page.setup.ruleCount), i18np("The password is asked for once.", "The password is asked for %1 times.", page.setup.prompts))
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -296,6 +296,7 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Icon {
+                    Accessible.ignored: true
                     source: row.kindIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
@@ -336,6 +337,7 @@ Kirigami.ScrollablePage {
                         spacing: Kirigami.Units.smallSpacing
 
                         Kirigami.Icon {
+                            Accessible.ignored: true
                             source: row.always ? "dialog-information" : "dialog-warning"
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
@@ -377,7 +379,7 @@ Kirigami.ScrollablePage {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18np("%1 rule. ", "%1 rules. ", page.setup.ruleCount) + i18np("Writing them asks for your password once.", "Writing them asks for your password %1 times.", page.setup.prompts)
+                text: i18nc("@info %1 says how many rules there are, %2 how many password prompts writing them takes", "%1 %2", i18np("%1 rule.", "%1 rules.", page.setup.ruleCount), i18np("Writing them asks for the password once.", "Writing them asks for the password %1 times.", page.setup.prompts))
             }
         }
     }

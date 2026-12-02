@@ -178,7 +178,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: i18np("Go back to the %1 rule USBGuard had before the change. ", "Go back to the %1 rules USBGuard had before the change. ", page.setup.pendingOld) + i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.restorePrompts)
+                    text: i18nc("@info %1 says how many rules come back, %2 how many password prompts it takes", "%1 %2", i18np("Go back to the %1 rule USBGuard had before the change.", "Go back to the %1 rules USBGuard had before the change.", page.setup.pendingOld), i18np("The password is asked for once.", "The password is asked for %1 times.", page.setup.restorePrompts))
                 }
 
                 QQC2.Label {
@@ -213,7 +213,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: i18np("Make the rules the %1 rule the change was going to write, and allow its devices. ", "Make the rules the %1 rules the change was going to write, and allow its devices. ", page.setup.pendingTarget) + i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.finishPrompts)
+                    text: i18nc("@info %1 says how many rules are written, %2 how many password prompts it takes", "%1 %2", i18np("Make the rules the %1 rule the change was going to write, and allow its devices.", "Make the rules the %1 rules the change was going to write, and allow its devices.", page.setup.pendingTarget), i18np("The password is asked for once.", "The password is asked for %1 times.", page.setup.finishPrompts))
                 }
 
                 QQC2.Label {
