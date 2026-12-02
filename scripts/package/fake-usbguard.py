@@ -1,7 +1,6 @@
 #!/usr/bin/python3
 # A stand-in for usbguard-dbus on the bus DBUS_SYSTEM_BUS_ADDRESS names, with a few made-up devices and rules, for
 # scripts/package/screenshots.sh. It answers the calls the app makes at start and keeps no state.
-import sys
 from gi.repository import Gio, GLib
 XML = """<node>
 <interface name='org.usbguard1'>
