@@ -286,6 +286,12 @@ impl Allowed {
     }
 }
 
+/// The copy of the preset `id` the live policy is compared with: the one applying writes, or the
+/// draft of a preset never saved.
+fn compared<'a>(presets: &'a Presets, id: &str) -> Option<&'a Preset> {
+    presets.saved_copy(id).or_else(|| presets.get(id))
+}
+
 /// What [`Tracker::listed`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -357,6 +363,9 @@ impl Tracker {
         })
     }
 
+    /// How the live policy stands against the active preset: against the copy that applying it
+    /// writes ([`Presets::saved_copy`]), so unsaved changes show as modified; a preset never saved
+    /// (a draft, ADR 0020) is compared as it is.
     #[must_use]
     pub fn status(&self, presets: &Presets) -> Status {
         let Some(id) = self.active() else {
@@ -365,10 +374,30 @@ impl Tracker {
         let Some(live) = &self.live else {
             return Status::Unknown;
         };
-        match presets.get(id) {
+        match compared(presets, id) {
             Some(preset) if equals(preset, live) => Status::Active,
             _ => Status::Modified,
         }
+    }
+
+    /// The preset `old` was saved into the store as `new` (ADR 0020): the active preset, and one
+    /// an unfinished apply was moving to, follow it.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn moved(&mut self, old: &str, new: &str) -> Result<(), Problem> {
+        let state = self.file.value();
+        let follows = |id: &Option<String>| id.as_deref() == Some(old);
+        if old == new || !(follows(&state.active_preset) || follows(&state.applying_preset)) {
+            return Ok(());
+        }
+        self.file.update(|state| {
+            for id in [&mut state.active_preset, &mut state.applying_preset] {
+                if id.as_deref() == Some(old) {
+                    *id = Some(new.to_owned());
+                }
+            }
+        })
     }
 
     /// The diff from the live rules to `preset`, when they are known.
@@ -460,7 +489,7 @@ impl Tracker {
     /// The state file's problem when the change cannot be written.
     pub fn adopt(&mut self, presets: &Presets, id: &str) -> Result<bool, Problem> {
         let equal =
-            matches!((presets.get(id), &self.live), (Some(p), Some(live)) if equals(p, live));
+            matches!((compared(presets, id), &self.live), (Some(p), Some(live)) if equals(p, live));
         if equal {
             self.set(Some(id.to_owned()))?;
         }
@@ -518,11 +547,11 @@ impl Tracker {
             self.absorb = Absorb::Off;
             return Heard::Nothing;
         };
-        let Some(preset) = presets.get(&id) else {
+        let Some(preset) = compared(presets, &id).cloned() else {
             self.absorb = Absorb::Off;
             return Heard::Nothing;
         };
-        if equals(preset, live) {
+        if equals(&preset, live) {
             // a listing made before the rule was written may still come; after two, give up
             self.absorb = if listings >= 1 {
                 Absorb::Off
@@ -541,7 +570,9 @@ impl Tracker {
         let Some(allowed) = allow_always_of(&keys(preset.rules()), live) else {
             return Heard::Nothing;
         };
-        let document = allowed.made_in(preset.document());
+        // with a store the rule goes into the draft, which Save then takes in (ADR 0020)
+        let base = presets.get(&id).map_or(preset.document(), Preset::document);
+        let document = allowed.made_in(base);
         match presets.set_document(&id, document) {
             Ok(()) => Heard::Absorbed,
             Err(error) => Heard::NotAbsorbed(error),

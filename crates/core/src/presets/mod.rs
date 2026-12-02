@@ -235,13 +235,23 @@ impl Error {
     }
 }
 
-/// The presets of one user, read from a directory.
+/// The presets of one user, read from a directory, and with the helper's store the machine's saved
+/// presets (ADR 0020).
+///
+/// Without a store the files are the presets (ADR 0012). With one, a file is a **draft**: unsaved
+/// changes to the saved preset of the same id, or a preset that was never saved. The list then
+/// holds each saved preset, as its draft when it has one, and the drafts of presets not saved yet;
+/// what is applied is always the saved copy ([`Presets::saved_copy`]).
 #[derive(Clone, Debug)]
 pub struct Presets {
     dir: Option<PathBuf>,
     items: Vec<Preset>,
     damaged: Vec<Damaged>,
     problem: Option<Problem>,
+    /// The store's presets; `None` without a store.
+    saved: Option<Vec<Preset>>,
+    /// The ids that have a file in the data directory.
+    drafts: Vec<String>,
 }
 
 impl Presets {
@@ -254,6 +264,8 @@ impl Presets {
             items: Vec::new(),
             damaged: Vec::new(),
             problem: None,
+            saved: None,
+            drafts: Vec::new(),
         };
         let Some(dir) = this.dir.clone() else {
             this.problem = Some(Problem::Unwritable("no home directory".to_owned()));
@@ -276,10 +288,119 @@ impl Presets {
                 this.problem = Some(Problem::Unreadable(format!("{}: {e}", dir.display())));
             }
         }
-        this.items
-            .sort_by_cached_key(|p| (p.name.to_lowercase(), p.id.clone()));
-        this.damaged.sort_by(|a, b| a.id.cmp(&b.id));
+        this.drafts = this.items.iter().map(|p| p.id.clone()).collect();
+        this.sort();
         this
+    }
+
+    /// Reads the drafts in `dir` over the store's presets `saved` (ADR 0020); `None` is no
+    /// store, as [`Presets::open`]. A draft of a saved preset keeps the stored name: a rename goes
+    /// through the store.
+    #[must_use]
+    pub fn open_with(dir: Option<PathBuf>, saved: Option<Saved>) -> Self {
+        let mut this = Self::open(dir);
+        let Some(saved) = saved else {
+            return this;
+        };
+        let drafts = std::mem::take(&mut this.items);
+        for preset in &saved.presets {
+            let shown = drafts.iter().find(|d| d.id == preset.id).map_or_else(
+                || preset.clone(),
+                |draft| Preset {
+                    name: preset.name.clone(),
+                    ..draft.clone()
+                },
+            );
+            this.items.push(shown);
+        }
+        this.items.extend(
+            drafts
+                .into_iter()
+                .filter(|d| !saved.presets.iter().any(|p| p.id == d.id)),
+        );
+        this.damaged.extend(saved.damaged);
+        this.saved = Some(saved.presets);
+        this.sort();
+        this
+    }
+
+    /// As [`Presets::open_with`] with a store whose presets cannot be read now: none is saved,
+    /// none can be applied, and `problem` says why.
+    #[must_use]
+    pub fn open_unreadable(dir: Option<PathBuf>, problem: Problem) -> Self {
+        let mut this = Self::open_with(dir, Some(Saved::default()));
+        this.problem = Some(problem);
+        this
+    }
+
+    fn sort(&mut self) {
+        self.items
+            .sort_by_cached_key(|p| (p.name.to_lowercase(), p.id.clone()));
+        self.damaged.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+
+    /// Whether the helper's store holds the saved presets, so a file here is a draft (ADR 0020).
+    #[must_use]
+    pub const fn has_store(&self) -> bool {
+        self.saved.is_some()
+    }
+
+    /// Whether the store holds the preset `id`.
+    #[must_use]
+    pub fn is_saved(&self, id: &str) -> bool {
+        self.saved
+            .as_ref()
+            .is_some_and(|saved| saved.iter().any(|p| p.id == id))
+    }
+
+    /// Whether the preset `id` has a draft: changes not saved yet, or it was never saved. Never
+    /// without a store.
+    #[must_use]
+    pub fn unsaved(&self, id: &str) -> bool {
+        self.has_store() && self.drafts.iter().any(|d| d == id)
+    }
+
+    /// The copy of the preset `id` that applying writes: the store's with a store (none for a
+    /// preset never saved), else the file.
+    #[must_use]
+    pub fn saved_copy(&self, id: &str) -> Option<&Preset> {
+        match &self.saved {
+            Some(saved) => saved.iter().find(|p| p.id == id),
+            None => self.get(id),
+        }
+    }
+
+    /// The presets [`Presets::saved_copy`] gives: what can be applied.
+    pub fn saved_copies(&self) -> impl Iterator<Item = &Preset> {
+        self.items.iter().filter_map(|p| self.saved_copy(&p.id))
+    }
+
+    /// What Save sends to the store for the draft `id`: the id (empty for a preset never saved),
+    /// the name and the rule text with disabled rules as `# off: ` comments (ADR 0021).
+    #[must_use]
+    pub fn save_request(&self, id: &str) -> Option<(String, String, String)> {
+        let draft = self.get(id).filter(|_| self.unsaved(id))?;
+        let sent = if self.is_saved(id) { id } else { "" };
+        Some((sent.to_owned(), draft.name.clone(), draft.text()))
+    }
+
+    /// Removes the draft of `id`, after Save took it into the store or to drop its changes. A
+    /// preset that is saved stays listed as stored; one that is not goes.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] when it has no draft, [`Error::Unwritable`] when the file cannot be
+    /// removed.
+    pub fn discard(&mut self, id: &str) -> Result<(), Error> {
+        if !self.drafts.iter().any(|d| d == id) {
+            return Err(Error::NotFound);
+        }
+        self.remove_file(id)?;
+        self.drafts.retain(|d| d != id);
+        self.remove_entry(id);
+        if let Some(copy) = self.saved_copy(id).cloned() {
+            self.insert(copy);
+        }
+        Ok(())
     }
 
     fn read(&mut self, path: &Path) {
@@ -404,14 +525,22 @@ impl Presets {
     /// [`Error::NotFound`] or [`Error::Unwritable`].
     pub fn delete(&mut self, id: &str) -> Result<(), Error> {
         self.get(id).ok_or(Error::NotFound)?;
+        self.remove_file(id)?;
+        self.drafts.retain(|d| d != id);
+        self.remove_entry(id);
+        if let Some(saved) = &mut self.saved {
+            saved.retain(|p| p.id != id);
+        }
+        Ok(())
+    }
+
+    fn remove_file(&self, id: &str) -> Result<(), Error> {
         let path = self.path_of(id)?;
         match fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(Error::Unwritable(format!("{}: {e}", path.display()))),
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(Error::Unwritable(format!("{}: {e}", path.display()))),
         }
-        self.remove_entry(id);
-        Ok(())
     }
 
     fn checked_name(&self, name: &str, except: Option<&str>) -> Result<String, Error> {
@@ -437,11 +566,15 @@ impl Presets {
         })
     }
 
-    fn write(&self, preset: &Preset) -> Result<(), Error> {
+    fn write(&mut self, preset: &Preset) -> Result<(), Error> {
         let path = self.path_of(&preset.id)?;
         let text = file_text(&preset.name, &preset.rules).map_err(Error::Unwritable)?;
         write_atomically(&path, &text)
-            .map_err(|e| Error::Unwritable(format!("{}: {e}", path.display())))
+            .map_err(|e| Error::Unwritable(format!("{}: {e}", path.display())))?;
+        if !self.drafts.contains(&preset.id) {
+            self.drafts.push(preset.id.clone());
+        }
+        Ok(())
     }
 
     fn insert(&mut self, preset: Preset) {

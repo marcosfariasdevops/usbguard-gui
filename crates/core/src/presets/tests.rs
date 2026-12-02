@@ -868,3 +868,151 @@ mod disabled {
         assert_eq!(presets.get(&copy).unwrap().text(), TEXT);
     }
 }
+
+/// Drafts over the helper's store (ADR 0020).
+mod drafts {
+    use super::*;
+
+    fn saved(presets: &[(&str, &str, &str)]) -> Saved {
+        Saved {
+            presets: presets
+                .iter()
+                .map(|(id, name, rules)| Preset::from_text(id, name, rules))
+                .collect(),
+            damaged: vec![Damaged {
+                id: "broken".to_owned(),
+                path: PathBuf::from("/var/lib/usbguard-gui/presets/broken.toml"),
+                problem: Problem::Unreadable("not TOML".to_owned()),
+                saved: true,
+            }],
+        }
+    }
+
+    fn store() -> Saved {
+        saved(&[("home", "Home", KEYBOARD), ("travel", "Travel", STICK)])
+    }
+
+    #[test]
+    fn without_a_store_every_file_is_a_preset_that_applies_as_it_is() {
+        let dir = Dir::new("drafts-none");
+        let id = dir.open().create("Home", KEYBOARD).unwrap();
+        let presets = Presets::open_with(Some(dir.presets()), None);
+        assert!(!presets.has_store());
+        assert!(!presets.unsaved(&id));
+        assert_eq!(presets.saved_copy(&id), presets.get(&id));
+        assert_eq!(presets.save_request(&id), None);
+    }
+
+    #[test]
+    fn a_saved_preset_without_a_draft_is_the_store_s_copy() {
+        let dir = Dir::new("drafts-saved");
+        let presets = Presets::open_with(Some(dir.presets()), Some(store()));
+        assert!(presets.has_store());
+        let names: Vec<&str> = presets.presets().iter().map(Preset::name).collect();
+        assert_eq!(names, ["Home", "Travel"]);
+        assert!(presets.is_saved("home"));
+        assert!(!presets.unsaved("home"));
+        assert_eq!(presets.saved_copy("home"), presets.get("home"));
+        assert_eq!(presets.save_request("home"), None, "nothing to save");
+        assert_eq!(presets.damaged().len(), 1);
+        assert!(presets.damaged()[0].saved);
+    }
+
+    #[test]
+    fn an_edit_of_a_saved_preset_is_a_draft_until_it_is_saved() {
+        let dir = Dir::new("drafts-edit");
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(store()));
+        presets
+            .set_document(
+                "home",
+                rule::Document::parse(&format!("{KEYBOARD}\n{STICK}\n")),
+            )
+            .unwrap();
+        assert!(presets.unsaved("home"));
+        assert_eq!(presets.get("home").unwrap().rule_count(), 2);
+        assert_eq!(
+            presets.saved_copy("home").unwrap().rule_count(),
+            1,
+            "the store's copy"
+        );
+        // read again: the draft is the file, the name the store's
+        let presets = Presets::open_with(Some(dir.presets()), Some(store()));
+        assert!(presets.unsaved("home"));
+        assert_eq!(presets.get("home").unwrap().name(), "Home");
+        assert_eq!(
+            presets.save_request("home"),
+            Some((
+                "home".to_owned(),
+                "Home".to_owned(),
+                format!("{KEYBOARD}\n{STICK}\n")
+            ))
+        );
+    }
+
+    #[test]
+    fn a_draft_whose_saved_preset_was_renamed_shows_the_stored_name() {
+        let dir = Dir::new("drafts-renamed");
+        dir.put(
+            "home",
+            b"version = 1\nname = \"Old name\"\nrules = \"allow\"\n",
+        );
+        let presets = Presets::open_with(Some(dir.presets()), Some(store()));
+        assert_eq!(presets.get("home").unwrap().name(), "Home");
+        assert_eq!(presets.save_request("home").unwrap().1, "Home");
+    }
+
+    #[test]
+    fn a_preset_never_saved_is_a_draft_that_cannot_be_applied() {
+        let dir = Dir::new("drafts-new");
+        let id = dir.open().create("Office", KEYBOARD).unwrap();
+        let presets = Presets::open_with(Some(dir.presets()), Some(store()));
+        assert!(presets.unsaved(&id));
+        assert!(!presets.is_saved(&id));
+        assert_eq!(presets.saved_copy(&id), None);
+        assert_eq!(
+            presets.save_request(&id),
+            Some((String::new(), "Office".to_owned(), KEYBOARD.to_owned()))
+        );
+        assert_eq!(presets.saved_copies().count(), 2);
+    }
+
+    #[test]
+    fn new_drafts_take_neither_a_saved_name_nor_a_saved_id() {
+        let dir = Dir::new("drafts-ids");
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(store()));
+        assert_eq!(presets.name_problem("home", None), Some(NameProblem::Taken));
+        let id = presets.create("Home!", "").unwrap();
+        assert_eq!(id, "home-2");
+        let id = presets.create("Broken", "").unwrap();
+        assert_eq!(id, "broken-2", "a damaged saved file keeps its id");
+    }
+
+    #[test]
+    fn discarding_a_draft_goes_back_to_the_store_s_copy_or_drops_a_new_preset() {
+        let dir = Dir::new("drafts-discard");
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(store()));
+        presets.set_rules("home", STICK).unwrap();
+        let id = presets.create("Office", KEYBOARD).unwrap();
+        presets.discard("home").unwrap();
+        assert!(!presets.unsaved("home"));
+        assert_eq!(presets.get("home"), presets.saved_copy("home"));
+        assert!(!dir.file("home").exists());
+        presets.discard(&id).unwrap();
+        assert_eq!(presets.get(&id), None);
+        assert_eq!(presets.discard("travel"), Err(Error::NotFound), "no draft");
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_read_saves_and_applies_nothing_and_says_why() {
+        let dir = Dir::new("drafts-unreadable");
+        let id = dir.open().create("Home", KEYBOARD).unwrap();
+        let presets = Presets::open_unreadable(
+            Some(dir.presets()),
+            Problem::Unreadable("denied".to_owned()),
+        );
+        assert!(presets.has_store());
+        assert!(presets.unsaved(&id));
+        assert_eq!(presets.saved_copy(&id), None);
+        assert!(presets.problem().is_some());
+    }
+}
