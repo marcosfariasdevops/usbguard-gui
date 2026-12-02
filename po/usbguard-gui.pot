@@ -368,6 +368,11 @@ msgid "Block Anyway"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid "“%1” was not blocked and stays allowed."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
 msgctxt "@title:window"
 msgid "Allow Always"
 msgstr ""
@@ -857,6 +862,11 @@ msgctxt "@info"
 msgid ""
 "USBGuard keeps protecting this computer, but you will get no notifications "
 "about blocked devices until you start the app again."
+msgstr ""
+
+#: crates/app/qml/Main.qml crates/app/qml/Notifications.qml
+msgctxt "@info"
+msgid "Another change is waiting for the password. Try again when it is done."
 msgstr ""
 
 #: crates/app/qml/Main.qml
