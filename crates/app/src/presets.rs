@@ -1,20 +1,27 @@
 //! The presets as a `QAbstractListModel` for the Presets page, from `usbguard_gui_core::presets`
 //! (ADR 0012). The list holds the presets by name and then the files that are not used (damaged), so
 //! none is hidden. Each change is saved at once and answered by [`finished`](ffi::PresetLibrary)
-//! signal; this file only converts and forwards. Generating from the connected devices reads the
+//! signal; this file only converts and forwards. Import and export take the file the page's file
+//! dialog chose (through the portal under Flatpak) and go to `presets::transfer`; an import only
+//! makes a preset, it never applies one. Generating from the connected devices reads the
 //! daemon on a thread of its own, the way the first-run assistant does, and never writes to it.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
 #![allow(clippy::unnecessary_box_returns)]
 
 use core::pin::Pin;
+use std::path::PathBuf;
 use std::thread;
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+use cxx_qt_lib::{
+    QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
+};
 use usbguard_gui_core::daemon::{Device, SystemBus};
 use usbguard_gui_core::first_run::{self, Failure};
-use usbguard_gui_core::presets::{self, Error, Presets, presets_dir};
+use usbguard_gui_core::presets::{
+    self, Error, ImportError, Presets, export_file_name, presets_dir,
+};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -41,6 +48,8 @@ mod ffi {
         type QVariant = cxx_qt_lib::QVariant;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/qurl.h");
+        type QUrl = cxx_qt_lib::QUrl;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
     }
@@ -77,10 +86,13 @@ mod ffi {
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetLibrary>);
 
-        /// A change ended. `action` is `create`, `generate`, `rename`, `duplicate` or
-        /// `remove`; `key` is empty when it was made, else `emptyName`, `invalidName`, `nameTaken`,
-        /// `notFound`, `unwritable`, `denied`, `notRunning` or `error` (`detail` has the system's
-        /// words); `id` is the preset it made or changed.
+        /// A change ended. `action` is `create`, `generate`, `rename`, `duplicate`, `remove`,
+        /// `import` or `export`; `key` is empty when it was made, else `emptyName`, `invalidName`,
+        /// `nameTaken`, `notFound`, `unwritable`, `unparsed` (`detail`: how many lines), `denied`,
+        /// `notRunning` or `error` (`detail` has the system's words); for `import` also
+        /// `unreadable`, `notRegular`, `tooLarge`, `tooManyRules`, `notUtf8`, `nul`, `invalidRule`
+        /// (`detail`: the parser's words with the line, column and token) or `preset`. `id` is the
+        /// preset it made or changed.
         #[qsignal]
         fn finished(
             self: Pin<&mut PresetLibrary>,
@@ -104,6 +116,27 @@ mod ffi {
         /// A copy of a preset under another name.
         #[qinvokable]
         fn duplicate(self: Pin<&mut PresetLibrary>, id: &QString, name: &QString);
+
+        /// Makes a preset from the rule file at `file` (a local file URL), named after the file. It
+        /// is never applied.
+        #[qinvokable]
+        fn import_file(self: Pin<&mut PresetLibrary>, file: &QUrl);
+
+        /// Writes the preset `id` to `file` (a local file URL) as `USBGuard` rule text.
+        #[qinvokable]
+        fn export_preset(self: Pin<&mut PresetLibrary>, id: &QString, file: &QUrl);
+
+        /// The file name to offer when exporting a preset named `name`.
+        #[qinvokable]
+        fn export_name(self: &PresetLibrary, name: &QString) -> QString;
+
+        /// The name of the preset `id`, or empty.
+        #[qinvokable]
+        fn name_of(self: &PresetLibrary, id: &QString) -> QString;
+
+        /// The row of the preset `id`, or -1.
+        #[qinvokable]
+        fn row_of(self: &PresetLibrary, id: &QString) -> i32;
 
         /// Reads the presets again, after a preset file was changed elsewhere in the app.
         #[qinvokable]
@@ -169,6 +202,12 @@ fn index_of(value: usize) -> i32 {
 
 fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
+}
+
+/// The local path of a file URL from the file dialog; `None` for any other URL.
+fn local(file: &QUrl) -> Option<PathBuf> {
+    file.is_local_file()
+        .then(|| PathBuf::from(file.to_local_file_or_default().to_string()))
 }
 
 fn rows(presets: &Presets) -> Vec<Row> {
@@ -295,6 +334,60 @@ impl ffi::PresetLibrary {
         let id = id.to_string();
         let result = self.as_mut().rust_mut().presets.delete(&id).map(|()| id);
         self.done("remove", result);
+    }
+
+    fn import_file(mut self: Pin<&mut Self>, file: &QUrl) {
+        // the file may have been made by another copy of the app meanwhile: import into what is on disk
+        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        let result = match local(file) {
+            Some(path) => self.as_mut().rust_mut().presets.import(&path),
+            None => Err(ImportError::Unreadable(file.to_string())),
+        };
+        let (id, key, detail) = match result {
+            Ok(id) => (id, "", String::new()),
+            Err(error) => {
+                log::warn!("presets: import: {}", error.key());
+                (String::new(), error.key(), error.detail())
+            }
+        };
+        self.as_mut().show();
+        self.finished(
+            &QString::from("import"),
+            &QString::from(id.as_str()),
+            &QString::from(key),
+            &QString::from(detail.as_str()),
+        );
+    }
+
+    fn export_preset(mut self: Pin<&mut Self>, id: &QString, file: &QUrl) {
+        let id = id.to_string();
+        let result = match local(file) {
+            Some(path) => self.rust().presets.export(&id, &path).map(|()| id),
+            None => Err(Error::Unwritable(file.to_string())),
+        };
+        self.as_mut().done("export", result);
+    }
+
+    // why: a QML invokable has to take self, though the name is the same for every list
+    #[allow(clippy::unused_self)]
+    fn export_name(&self, name: &QString) -> QString {
+        QString::from(export_file_name(&name.to_string()).as_str())
+    }
+
+    fn name_of(&self, id: &QString) -> QString {
+        self.rust()
+            .presets
+            .get(&id.to_string())
+            .map_or_else(QString::default, |p| QString::from(p.name()))
+    }
+
+    fn row_of(&self, id: &QString) -> i32 {
+        let id = id.to_string();
+        self.rust()
+            .rows
+            .iter()
+            .position(|row| !row.damaged && row.id == id)
+            .map_or(-1, index_of)
     }
 
     fn reload(mut self: Pin<&mut Self>) {
