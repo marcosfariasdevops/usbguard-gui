@@ -4,7 +4,11 @@
 # .forgejo/workflows/release.yml.
 #   sh scripts/release/tag.sh [--dry-run] [--push] [--channel alpha|beta|stable]
 # The version: feat bumps the minor, fix and perf the patch, a breaking change the major (the minor while below 1.0),
-# from the last stable tag; alpha and beta add -<channel>.N, counting up from the tags of that version.
+# from the last stable tag; alpha and beta add -<channel>.N, counting up from the tags of that version. With no new commit,
+# the newest pre-release of that version is promoted to a higher channel (alpha, beta, stable), or the script says there is
+# nothing to release.
+# It fetches master and the tags from origin first, and tags only a clean HEAD that is origin/master. --dry-run fetches
+# nothing (it works offline): it reads the tags and branches this clone already has, and says so.
 set -eu
 cd "$(dirname "$0")/../.."
 dry=0 push=0 channel=alpha
@@ -18,6 +22,21 @@ while [ $# -gt 0 ]; do
   shift
 done
 case $channel in alpha | beta | stable) ;; *) echo "channel must be alpha, beta or stable" >&2; exit 2 ;; esac
+
+if [ "$dry" = 0 ]; then
+  branch=$(git symbolic-ref --short -q HEAD || true)
+  [ "$branch" = master ] || { echo "release from master (on ${branch:-a detached HEAD})" >&2; exit 1; }
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "the working tree has uncommitted changes" >&2; exit 1; }
+  # why: a stale or diverged local master must not be tagged, and a tag that exists only on the remote counts for the next version
+  git fetch --quiet --tags origin master || { echo "cannot fetch origin master: release needs the remote's state" >&2; exit 1; }
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || {
+    echo "HEAD is not origin/master (fetched just now): pull or push master first, then tag" >&2
+    exit 1
+  }
+fi
+
+# why: the order of the channels, for promoting a pre-release (alpha < beta < stable)
+rank() { case $1 in alpha) echo 1 ;; beta) echo 2 ;; *) echo 3 ;; esac; }
 
 tags() { git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname; }
 newest=$(tags | head -n 1)
@@ -61,10 +80,6 @@ summarize() {
     }'
 }
 
-if [ -n "$newest" ] && [ "$(log "$newest" | summarize bump)" = 0 ]; then
-  echo "nothing to release: no feat, fix, perf or breaking commits since $newest"
-  exit 0
-fi
 bump=$(log "$stable" | summarize bump)
 base=${stable#v}
 base=${base:-0.0.0}
@@ -79,6 +94,15 @@ else
     1) core=$major.$minor.$((patch + 1)) ;;
     *) echo "nothing to release: no feat, fix, perf or breaking commits since $stable"; exit 0 ;;
   esac
+fi
+# why: nothing new since the newest tag is a release only as a promotion: the newest tag is a pre-release of this very version
+# and the channel asked for is higher than its own
+if [ -n "$newest" ] && [ "$(log "$newest" | summarize bump)" = 0 ]; then
+  current=$(printf '%s\n' "$newest" | sed -n "s/^v$(printf '%s' "$core" | sed 's/\./\\./g')-\(alpha\|beta\)\.[0-9][0-9]*$/\1/p")
+  if [ -z "$current" ] || [ "$(rank "$channel")" -le "$(rank "$current")" ]; then
+    echo "nothing to release: no feat, fix, perf or breaking commits since $newest"
+    exit 0
+  fi
 fi
 if [ "$channel" = stable ]; then
   version=$core
@@ -105,10 +129,10 @@ $notes"; fi
 echo "next release $tag (channel $channel, previous ${newest:-none})"
 echo
 printf '%s\n' "$notes"
-[ "$dry" = 1 ] && exit 0
-
-branch=$(git symbolic-ref --short -q HEAD || true)
-[ "$branch" = master ] || { echo "release from master (on ${branch:-a detached HEAD})" >&2; exit 1; }
-[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "the working tree has uncommitted changes" >&2; exit 1; }
+if [ "$dry" = 1 ]; then
+  echo
+  echo "dry run: nothing fetched, nothing tagged; the tags and origin/master are as this clone last saw them"
+  exit 0
+fi
 printf '%s\n\n%s\n' "$tag" "$notes" | git tag -a --cleanup=whitespace "$tag" -F -
 if [ "$push" = 1 ]; then git push origin "$tag"; else echo "tagged $tag; push it with git push origin $tag"; fi
