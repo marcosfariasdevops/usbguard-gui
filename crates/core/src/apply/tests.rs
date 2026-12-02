@@ -964,7 +964,16 @@ mod one_prompt {
     }
 
     /// polkit that lets the rules change while its prompt is open.
-    struct Meddling<'a>(&'a FakeDaemon);
+    /// What changes while the prompt is open.
+    #[derive(Clone, Copy)]
+    enum Meddle {
+        AppendRule,
+        Pause,
+        PlugMouse,
+    }
+
+    /// polkit that lets something change while its prompt is open, then says yes.
+    struct Meddling<'a>(&'a FakeDaemon, Meddle);
 
     impl Authority for Meddling<'_> {
         fn allows(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
@@ -977,12 +986,27 @@ mod one_prompt {
             _details: &Details,
             _interactive: bool,
         ) -> impl Future<Output = Result<bool>> + Send {
-            let fake = self.0.clone();
+            let (fake, meddle) = (self.0.clone(), self.1);
             async move {
-                let meddled = rule("allow id 1234:5678");
-                fake.append_rule(&meddled, Position::Last, false)
-                    .await
-                    .expect("appends");
+                match meddle {
+                    Meddle::AppendRule => {
+                        let meddled = rule("allow id 1234:5678");
+                        fake.append_rule(&meddled, Position::Last, false)
+                            .await
+                            .expect("appends");
+                    }
+                    Meddle::Pause => {
+                        fake.set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow))
+                            .await
+                            .expect("pauses");
+                    }
+                    Meddle::PlugMouse => {
+                        // blocked now, allowed by the target: one more device update
+                        let mut mouse = PluggedDevice::new(0x046d, 0xc077, "Second Mouse");
+                        mouse.interfaces = vec![InterfaceType::Protocol(3, 1, 2)];
+                        let _ = fake.plug(mouse);
+                    }
+                }
                 Ok(true)
             }
         }
@@ -993,7 +1017,7 @@ mod one_prompt {
         let fake = world();
         let result = block_on(apply_rules_on(
             &fake,
-            &Meddling(&fake),
+            &Meddling(&fake, Meddle::AppendRule),
             ":1.5",
             true,
             "Office",
@@ -1005,6 +1029,40 @@ mod one_prompt {
             OLD.len() + 1,
             "only the meddling write"
         );
+    }
+
+    #[test]
+    fn pausing_while_the_prompt_is_open_writes_nothing() {
+        let fake = world();
+        let result = block_on(apply_rules_on(
+            &fake,
+            &Meddling(&fake, Meddle::Pause),
+            ":1.5",
+            true,
+            "Office",
+            &request(&OLD, &TARGET),
+        ));
+        assert!(refused_unchanged(&result), "{result:?}");
+        assert_eq!(live(&fake), rules(&OLD));
+        assert_eq!(fake.save_count(), 0);
+    }
+
+    #[test]
+    fn a_device_plugged_in_while_the_prompt_is_open_writes_nothing() {
+        let fake = world();
+        let before = states(&fake);
+        let result = block_on(apply_rules_on(
+            &fake,
+            &Meddling(&fake, Meddle::PlugMouse),
+            ":1.5",
+            true,
+            "Office",
+            &request(&OLD, &TARGET),
+        ));
+        assert!(refused_unchanged(&result), "{result:?}");
+        assert_eq!(live(&fake), rules(&OLD));
+        assert_eq!(fake.save_count(), 0);
+        assert_eq!(states(&fake)[..before.len()], before[..]);
     }
 
     #[test]

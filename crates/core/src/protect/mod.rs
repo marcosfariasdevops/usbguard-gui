@@ -263,7 +263,8 @@ fn unchanged(cause: Error) -> ApplyError {
 
 /// Applies `request` for `sender` on `daemon`: [`apply::check`] first, so a refusal costs no
 /// prompt; then polkit about [`APPLY_ACTION`] with the [`Details`], prompting only when
-/// `interactive`; then [`apply::still_expected`], since the rules may have changed while the prompt
+/// `interactive`; then [`apply::recheck`], since the rules, Paused or the devices may have changed
+/// while the prompt
 /// was open; then [`apply::write`]. A change with nothing to write asks nobody.
 ///
 /// # Errors
@@ -290,7 +291,7 @@ pub async fn apply_rules_on<D: Daemon, A: Authority>(
     {
         return Err(unchanged(Error::NotAuthorized));
     }
-    apply::still_expected(daemon, &request.expected).await?;
+    let plan = apply::recheck(daemon, request, &plan).await?;
     apply::write(daemon, &plan).await
 }
 

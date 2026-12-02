@@ -48,7 +48,8 @@
 //! journal as above but hand the writes to it in one call ([`Helper::apply_rules`]), behind one
 //! password prompt. The helper sends rule sets, not a plan: [`check`] is what it runs before polkit
 //! is asked (the sets parse and are within the caps, Paused is off, the live rules are the ones the
-//! caller journaled, the plan computed here, the guard), [`still_expected`] what it runs after, and
+//! caller journaled, the plan computed here, the guard), [`recheck`] the same again after (the plan
+//! must not have changed while the prompt was open), and
 //! [`write`] the writes, whose failure says whether anything was written.
 
 mod checked;
@@ -65,7 +66,7 @@ use crate::daemon::{
 use crate::guard::{self, Lockout, Subject, Verdict};
 use crate::rule::{Rule, Target};
 
-pub use checked::{Request, check, still_expected, write};
+pub use checked::{Request, check, recheck, write};
 pub use journal::{FILE_NAME, Journal, Store};
 
 /// What the caller knows that the daemon does not, and what it has already confirmed.
@@ -554,7 +555,7 @@ async fn write_all<D: Daemon>(daemon: &D, plan: &Plan, outcome: &mut Outcome) ->
 /// The helper of ADR 0015 as the app reaches it: one call applies a whole change, behind one
 /// password prompt.
 pub trait Helper {
-    /// Moves the live rules from `expected` to `target`, as [`check`], [`still_expected`] and
+    /// Moves the live rules from `expected` to `target`, as [`check`], [`recheck`] and
     /// [`write`] say, and returns what it did. `label` names the change in the prompt.
     ///
     /// # Errors

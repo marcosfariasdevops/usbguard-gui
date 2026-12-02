@@ -81,19 +81,25 @@ pub async fn check<D: Daemon>(daemon: &D, request: &Request) -> Result<Plan, App
 }
 
 fn changed_meanwhile() -> Error {
-    Error::Refused("the rules changed since the change was prepared".to_owned())
+    Error::Refused("the rules or the devices changed since the change was prepared".to_owned())
 }
 
-/// The check the helper runs once polkit has answered: the live rules are still the expected
-/// ones, so nothing changed while the prompt was open.
+/// The check the helper runs once polkit has answered: [`check`] again against the live daemon,
+/// since the rules, Paused or the connected devices may have changed while the prompt was open,
+/// and the new plan must write exactly what the prompt was shown for (`shown`: the same appends,
+/// removes and device updates).
 ///
 /// # Errors
-/// [`ApplyError::Daemon`] with [`Left::Unchanged`]: [`Error::Refused`] when they changed, or what
-/// the read fails with.
-pub async fn still_expected<D: Daemon>(daemon: &D, expected: &[Rule]) -> Result<(), ApplyError> {
-    let live = daemon.list_rules(None).await.map_err(unchanged)?;
-    if live.iter().map(|r| &r.rule).eq(expected.iter()) {
-        Ok(())
+/// As [`check`]; [`ApplyError::Daemon`] with [`Left::Unchanged`] and [`Error::Refused`] when the
+/// plan differs.
+pub async fn recheck<D: Daemon>(
+    daemon: &D,
+    request: &Request,
+    shown: &Plan,
+) -> Result<Plan, ApplyError> {
+    let now = check(daemon, request).await?;
+    if now.append == shown.append && now.remove == shown.remove && now.devices == shown.devices {
+        Ok(now)
     } else {
         Err(unchanged(changed_meanwhile()))
     }
