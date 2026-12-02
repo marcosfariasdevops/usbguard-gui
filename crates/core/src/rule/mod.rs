@@ -69,6 +69,7 @@
 //!   none is meaningful) and an empty condition argument are rejected.
 //! - A line ending in `\r` is not understood and stays unparsed in a [`Document`].
 
+mod broad;
 mod condition;
 mod file;
 mod parse;
@@ -77,6 +78,7 @@ mod print;
 use std::fmt;
 use std::str::FromStr;
 
+pub use broad::{Broad, BroadRule, broad_json, broad_kinds, broad_rules};
 pub use condition::{Condition, ConditionError, ConditionName};
 pub use file::{DISABLED_MARKER, Document, Line};
 pub use parse::{ParseError, parse_rule};

@@ -129,6 +129,50 @@ msgctxt ""
 msgid "%1, %2, %3"
 msgstr ""
 
+#: crates/app/qml/BroadRules.qml
+msgctxt "@info why a rule is broad"
+msgid "Allows every device."
+msgstr ""
+
+#: crates/app/qml/BroadRules.qml
+msgctxt "@info why a rule is broad"
+msgid "Allows any device with this kind of interface, whoever made it."
+msgstr ""
+
+#: crates/app/qml/BroadRules.qml
+msgctxt "@info why a rule is broad"
+msgid "Names neither a vendor nor a device, so it can fit many devices."
+msgstr ""
+
+#: crates/app/qml/BroadRules.qml
+msgctxt "@info why a rule is broad"
+msgid "Depends on a condition that the preset does not show."
+msgstr ""
+
+#: crates/app/qml/BroadRules.qml
+msgctxt "@info why a rule is broad"
+msgid "USBGuard cannot apply a match or device rule."
+msgstr ""
+
+#: crates/app/qml/BroadRules.qml
+msgctxt "@title"
+msgid "%1 broad rule"
+msgid_plural "%1 broad rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/BroadRules.qml
+msgctxt "@info a broad rule the policy has already"
+msgid "Already in the policy."
+msgstr ""
+
+#: crates/app/qml/BroadRules.qml
+msgctxt "@info %1 is a number of rules not listed"
+msgid "and %1 more broad rule"
+msgid_plural "and %1 more broad rules"
+msgstr[0] ""
+msgstr[1] ""
+
 #: crates/app/qml/CommandBox.qml
 msgctxt "@info:accessible"
 msgid "Command"
@@ -2770,6 +2814,13 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid ""
+"The preset is not reviewed. Apply shows these rules again, so you can check "
+"them before they take effect."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
 "The preset gets one rule for each USB device that is allowed now. Devices "
 "that are blocked now get none."
 msgstr ""
@@ -2814,6 +2865,13 @@ msgctxt "@info %1 is a list of device names, one per line"
 msgid ""
 "No keyboard or mouse would work after the change. These would stop working:\n"
 "%1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Check these rules before you apply, those the policy has already included: "
+"each can let in more than the one device you have in mind."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -2904,9 +2962,21 @@ msgid "Active, modified"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@info the preset was imported and has not been applied yet"
+msgid "Not reviewed"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "%1 rule"
 msgid_plural "%1 rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is a number of broad rules in the preset"
+msgid "%1 broad rule"
+msgid_plural "%1 broad rules"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2933,6 +3003,13 @@ msgstr ""
 msgctxt ""
 "@info accessible name of a preset file that cannot be used: %1 its path"
 msgid "Unusable preset file %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid ""
+"This preset was imported and has not been applied yet. Applying it shows its "
+"rules first."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
