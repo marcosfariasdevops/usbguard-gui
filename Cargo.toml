@@ -4,6 +4,9 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
+# why: the Rust toolchain the Debian and Ubuntu packages build with (RUST_TOOLCHAIN in packaging/package.env); that release build is the
+# test of this version, and scripts/check/scripts.sh keeps the two equal. CXX-Qt needs 1.88 at least, which nothing here builds with.
+rust-version = "1.100.0"
 publish = false
 
 [workspace.dependencies]
