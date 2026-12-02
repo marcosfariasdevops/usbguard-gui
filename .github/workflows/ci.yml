@@ -1,0 +1,77 @@
+name: ci
+
+# The gate of .forgejo/workflows/ci.yml's check job, on the public GitHub mirror, where contributors open pull requests
+# (ADR 0023). The steps run the same scripts in the same image (.forgejo/ci.Containerfile), built here with a layer cache.
+# The package build and try stay on Forgejo, whose runner holds their images.
+on:
+  pull_request:
+  push:
+    branches: [dev, master]
+
+# why: a newer push makes the running job's result stale
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # why: the run's cargo registry and build, outside the workspace so no check walks into them; actions/cache keeps them
+      CACHE: ${{ runner.temp }}/ci-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # why: commits.sh and gitleaks read the range from the base branch
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .forgejo
+          file: .forgejo/ci.Containerfile
+          tags: usbguard-gui-ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ci-cache
+          key: cargo-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ hashFiles('.forgejo/ci.Containerfile') }}-
+      # why: one container for the job, as Forgejo's job container; each step runs in it with docker exec
+      - name: box
+        run: |
+          mkdir -p "$CACHE"
+          docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
+            -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci sleep infinity
+          docker exec box git config --global --add safe.directory "$PWD"
+      - name: commits
+        if: ${{ github.event_name == 'pull_request' }}
+        run: docker exec -e BASE_REF='${{ github.base_ref }}' box sh -c 'sh scripts/check/commits.sh "origin/$BASE_REF..HEAD"'
+      - name: secrets
+        if: ${{ github.event_name == 'pull_request' }}
+        run: docker exec -e BASE_REF='${{ github.base_ref }}' box sh -c 'gitleaks git --no-banner --redact --log-opts="origin/$BASE_REF..HEAD" .'
+      - name: docs
+        run: docker exec box sh scripts/check/docs.sh
+      - name: rust
+        run: docker exec box sh scripts/check/rust.sh
+      - name: packaging
+        run: docker exec box sh scripts/check/packaging.sh
+      - name: flatpak
+        run: docker exec box sh scripts/check/flatpak.sh
+      - name: i18n
+        run: docker exec box sh scripts/check/i18n.sh
+      - name: scripts
+        run: docker exec box sh scripts/check/scripts.sh
+      - name: deps
+        run: docker exec box cargo deny --locked check
+      # why: the cache step saves the directory after the job as the runner's user; the container wrote it as root
+      - name: own
+        if: ${{ always() }}
+        run: docker exec box chown -R "$(id -u):$(id -g)" /ci-cache || true
