@@ -1,6 +1,6 @@
 # 0002: Rust, CXX-Qt and Kirigami
 
-Status: accepted, 2026-12-01.
+Status: accepted, 2026-12-01; amended by [ADR 0017](0017-qapplication-for-the-desktop-style.md), which links Qt Widgets.
 
 ## Context
 USBGuard is a KDE desktop app. KDE apps use Qt Quick with Kirigami for their UI; the logic needs a language that is safe around parsing untrusted input and running other programs.
