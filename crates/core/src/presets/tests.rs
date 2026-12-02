@@ -465,7 +465,7 @@ fn import_names_the_line_column_and_token_of_a_bad_rule() {
     assert_eq!(error.line, 2);
     assert!(error.column > 1);
     assert_eq!(error.token, "zzzz");
-    assert!(presets.presets().is_empty());
+    assert_eq!(presets.presets(), []);
     let text = ImportError::Invalid(error).to_string();
     assert!(text.contains("line 2") && text.contains("zzzz"), "{text}");
 }
@@ -554,7 +554,7 @@ fn an_oversize_preset_file_is_damaged_not_dropped() {
     bytes.resize(SET_MAX_BYTES + 10, b'x');
     dir.put("big", &bytes);
     let presets = dir.open();
-    assert!(presets.presets().is_empty());
+    assert_eq!(presets.presets(), []);
     let [damaged] = presets.damaged() else {
         panic!("not listed");
     };

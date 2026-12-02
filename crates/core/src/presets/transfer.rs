@@ -167,8 +167,7 @@ fn canonical(document: &Document) -> String {
 fn name_from(path: &Path) -> String {
     let stem = path
         .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let cleaned: String = stem
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -214,7 +213,7 @@ impl Presets {
             .unwrap_or_else(|| base.to_owned())
     }
 
-    /// Writes a preset to `path` as USBGuard rule text, atomically: its rules in canonical form,
+    /// Writes a preset to `path` as `USBGuard` rule text, atomically: its rules in canonical form,
     /// one per line, with its comments.
     ///
     /// # Errors
