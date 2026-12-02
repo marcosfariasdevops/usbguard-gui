@@ -10,7 +10,8 @@ on:
 
 # why: a newer push or retitle makes the running job's result stale, so it cancels the older run of the same pull request (or, for a
 # push, of the same branch: dev, master). Pull requests run side by side; the rust step holds a lock on the shared target dir. A body
-# edit starts a run whose jobs are all skipped (see the jobs' if): it takes its own group, so it never cancels a real run
+# edit starts a run whose jobs are all skipped (see the jobs' if): it takes its own group, so it never cancels a real run. A second push
+# to dev cancels the first push's post-merge run (if pushes to dev trigger a run at all): the newer commit contains the older
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title.from && '-body' || '' }}
   cancel-in-progress: true
@@ -98,7 +99,7 @@ jobs:
       CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/target
       # why: the try job, a clean container, reads the package from the cache volume of this runner host (the distro images have no node
       # for upload-artifact), see ADR 0003. The -ci directory is this job's own, so it never races a release build's cargo, target or dist
-      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist/${{ github.run_id }}
     steps:
       - name: checkout
         # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
@@ -129,10 +130,14 @@ jobs:
       - name: build
         if: ${{ steps.changes.outputs.run == 'true' }}
         run: |
+          # why: other pull requests' runs hand over packages in sibling run directories; only directories older than two hours are
+          # removed (leftovers of runs that never reached their try), never one a running pair may still need
+          find "$(dirname "$PACKAGE_DIR")" -mindepth 1 -maxdepth 1 -mmin +120 -exec rm -rf {} +
           rm -rf "$PACKAGE_DIR"
           APP_VERSION=0.0.0-ci sh scripts/package/build.sh "$PACKAGE_DIR"
 
-  # why: a bare distro image, where build.sh never ran, so an undeclared runtime dependency fails the try (ADR 0003)
+  # why: a bare distro image, where build.sh never ran, so an undeclared runtime dependency fails the try (ADR 0003). The unpinned
+  # fedora:45 is on purpose: the try follows the distro as users get it, where the build image is pinned for a stable build
   package-try:
     needs: package-build
     if: ${{ needs.package-build.outputs.run == 'true' }}
@@ -141,7 +146,7 @@ jobs:
     container:
       image: registry.fedoraproject.org/fedora:45
     env:
-      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist/${{ github.run_id }}
     steps:
       - name: tools
         run: dnf install -y -q git
@@ -160,3 +165,6 @@ jobs:
           git checkout -q --detach '${{ github.sha }}'
       - name: try
         run: sh scripts/package/try.sh "$PACKAGE_DIR"
+      - name: clean
+        if: ${{ always() }}
+        run: rm -rf "$PACKAGE_DIR"
