@@ -2420,7 +2420,7 @@ msgctxt "@info:tooltip"
 msgid "Save the text in the preset"
 msgstr ""
 
-#: crates/app/qml/PresetTextPage.qml crates/app/qml/PresetsPage.qml
+#: crates/app/qml/PresetTextPage.qml
 msgctxt "@action:button"
 msgid "Discard Changes"
 msgstr ""
@@ -2462,7 +2462,7 @@ msgid ""
 "The rule text was changed and not saved. Going back discards the changes."
 msgstr ""
 
-#: crates/app/qml/PresetTextPage.qml
+#: crates/app/qml/PresetTextPage.qml crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "Discard"
 msgstr ""
@@ -2634,7 +2634,7 @@ msgstr ""
 msgctxt "@info"
 msgid ""
 "A name has at most 100 characters, single spaces between words, and no line "
-"breaks or invisible characters."
+"breaks, invisible characters, double quotes or parentheses."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -3132,6 +3132,18 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
+msgid "Discard Unsaved Changes?"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid ""
+"The changes to “%1” since it was last saved are lost. Its saved copy stays "
+"as it is."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "There are no presets"
 msgstr ""
@@ -3249,6 +3261,11 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info:tooltip"
 msgid "The saved presets are not read yet"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Discard Changes…"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml

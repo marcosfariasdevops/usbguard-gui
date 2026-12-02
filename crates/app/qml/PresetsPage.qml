@@ -256,7 +256,7 @@ Kirigami.ScrollablePage {
         case "nameTaken":
             return i18nc("@info", "Another preset already has this name.");
         case "invalidName":
-            return i18nc("@info", "A name has at most 100 characters, single spaces between words, and no line breaks or invisible characters.");
+            return i18nc("@info", "A name has at most 100 characters, single spaces between words, and no line breaks, invisible characters, double quotes or parentheses.");
         default:
             return "";
         }
@@ -958,6 +958,26 @@ Kirigami.ScrollablePage {
         ]
     }
 
+    KirigamiDialogs.PromptDialog {
+        id: discardDialog
+
+        title: i18nc("@title:window", "Discard Unsaved Changes?")
+        subtitle: i18nc("@info %1 is the name of a preset", "The changes to “%1” since it was last saved are lost. Its saved copy stays as it is.", page.targetName)
+        dialogType: KirigamiDialogs.PromptDialog.Warning
+        standardButtons: KirigamiDialogs.PromptDialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Discard")
+                icon.name: "edit-delete-remove"
+                onTriggered: {
+                    discardDialog.close();
+                    message.visible = false;
+                    page.library.discard(page.targetId);
+                }
+            }
+        ]
+    }
+
     ListView {
         id: list
 
@@ -1097,14 +1117,15 @@ Kirigami.ScrollablePage {
                             onTriggered: page.askApply(row.presetId, row.name)
                         },
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Discard Changes")
+                            text: i18nc("@action:button", "Discard Changes…")
                             icon.name: "edit-undo"
                             visible: row.unsaved && row.saved
                             displayHint: Kirigami.DisplayHint.AlwaysHide
                             tooltip: i18nc("@info:tooltip", "Go back to the saved copy")
                             onTriggered: {
-                                message.visible = false;
-                                page.library.discard(row.presetId);
+                                page.targetId = row.presetId;
+                                page.targetName = row.name;
+                                discardDialog.open();
                             }
                         },
                         Kirigami.Action {
