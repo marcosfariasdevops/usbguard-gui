@@ -7,7 +7,8 @@
 //! - an empty policy, with the daemon running: [`load`] lists the connected devices as
 //!   [`Candidate`]s, [`review`] shows the rules a choice would write and what it costs, and
 //!   [`generate`] writes them with [`crate::apply`] (D-Bus, never `rules.conf`), which then allows
-//!   the chosen devices that are connected now.
+//!   the chosen devices that are connected now. With the helper installed (ADR 0015) the whole
+//!   change is one password prompt; without it, one per write.
 //! - a journal left by an interrupted change: [`interrupted`] says what is live and what each way
 //!   out costs, [`settle`] takes one.
 //!
@@ -233,10 +234,11 @@ fn names_of(handles: &[DeviceHandle], devices: &[Device], ids: &UsbIds) -> Vec<S
         .collect()
 }
 
-const fn options(other_inputs: usize, allow_lockout: bool) -> apply::Options {
+const fn options(other_inputs: usize, allow_lockout: bool, helper: bool) -> apply::Options {
     apply::Options {
         other_inputs,
         allow_lockout,
+        through_helper: helper,
     }
 }
 
@@ -329,7 +331,7 @@ pub struct Review {
     pub lockout: Option<Vec<String>>,
 }
 
-/// The dry run of [`generate`].
+/// The dry run of [`generate`]; `helper`: the helper is installed, so writing is one prompt.
 ///
 /// # Errors
 /// As [`load`].
@@ -337,10 +339,11 @@ pub async fn review<D: Daemon>(
     daemon: &D,
     ids: &UsbIds,
     other_inputs: usize,
+    helper: bool,
     checked: &[DeviceHandle],
 ) -> Result<Review, Failure> {
     let (devices, target) = prepare(daemon, checked).await?;
-    let plan = apply::plan(daemon, &target, options(other_inputs, false)).await?;
+    let plan = apply::plan(daemon, &target, options(other_inputs, false, helper)).await?;
     let lockout = input_lockout(
         &devices,
         &target,
@@ -357,18 +360,20 @@ pub async fn review<D: Daemon>(
     })
 }
 
-/// Writes the rules for `checked` (and the root hubs) over D-Bus, one password prompt each, then
-/// allows those devices now. Only while the policy is empty, and never with a lock-out.
+/// Writes the rules for `checked` (and the root hubs), then allows those devices now: through the
+/// `helper` in one password prompt that names `label`, or without it over D-Bus, one prompt per
+/// write. Only while the policy is empty, and never with a lock-out.
 ///
 /// # Errors
 /// [`Failure::NotEmpty`], [`Failure::NothingChosen`], [`Failure::Lockout`] (all before any write);
 /// [`Failure::Pending`]; a failed call, whose [`Failure::unfinished`] says whether to settle the
 /// journal.
-pub async fn generate<D: Daemon>(
+pub async fn generate<D: Daemon, H: apply::Helper>(
     daemon: &D,
     store: &Store,
     ids: &UsbIds,
     other_inputs: usize,
+    (helper, label): (Option<&H>, &str),
     checked: &[DeviceHandle],
 ) -> Result<apply::Outcome, Failure> {
     let (devices, target) = prepare(daemon, checked).await?;
@@ -383,9 +388,12 @@ pub async fn generate<D: Daemon>(
     ) {
         return Err(Failure::Lockout(names_of(&handles, &devices, ids)));
     }
-    apply::apply(daemon, store, &target, options(other_inputs, false))
-        .await
-        .map_err(|e| Failure::from_apply(e, &devices, ids))
+    let options = options(other_inputs, false, helper.is_some());
+    match helper {
+        Some(helper) => apply::apply_through(daemon, helper, store, label, &target, options).await,
+        None => apply::apply(daemon, store, &target, options).await,
+    }
+    .map_err(|e| Failure::from_apply(e, &devices, ids))
 }
 
 /// What one way of settling a journal costs.
@@ -427,17 +435,23 @@ async fn choice<D: Daemon>(
     resolution: Resolution,
     devices: &[Device],
     ids: &UsbIds,
-    other_inputs: usize,
+    (other_inputs, helper): (usize, bool),
 ) -> Result<Choice, Failure> {
-    let plan =
-        apply::plan_resolution(daemon, journal, resolution, options(other_inputs, false)).await?;
+    let plan = apply::plan_resolution(
+        daemon,
+        journal,
+        resolution,
+        options(other_inputs, false, helper),
+    )
+    .await?;
     Ok(Choice {
         prompts: plan.prompts(),
         lockout: plan.lockout_to_confirm().map(|l| names(l, devices, ids)),
     })
 }
 
-/// The journal an interrupted change left, or `None`.
+/// The journal an interrupted change left, or `None`; `helper`: the helper is installed, so each
+/// way out is one prompt.
 ///
 /// # Errors
 /// [`Failure::Journal`] for an unreadable journal; what the reads fail with.
@@ -446,6 +460,7 @@ pub async fn interrupted<D: Daemon>(
     store: &Store,
     ids: &UsbIds,
     other_inputs: usize,
+    helper: bool,
 ) -> Result<Option<Interrupted>, Failure> {
     let Some(pending) = apply::pending(daemon, store)
         .await
@@ -465,7 +480,7 @@ pub async fn interrupted<D: Daemon>(
             Resolution::RestoreOld,
             &devices,
             ids,
-            other_inputs,
+            (other_inputs, helper),
         )
         .await?,
         finish: choice(
@@ -474,21 +489,23 @@ pub async fn interrupted<D: Daemon>(
             Resolution::FinishTarget,
             &devices,
             ids,
-            other_inputs,
+            (other_inputs, helper),
         )
         .await?,
     }))
 }
 
-/// Settles the journal the way the user chose; `confirmed`: they saw the lock-out.
+/// Settles the journal the way the user chose, through the `helper` in one prompt that names
+/// `label` or without it one prompt per write; `confirmed`: they saw the lock-out.
 ///
 /// # Errors
 /// [`Failure::Lockout`] (nothing written) unless `confirmed`; a failed call, which keeps the journal.
-pub async fn settle<D: Daemon>(
+pub async fn settle<D: Daemon, H: apply::Helper>(
     daemon: &D,
     store: &Store,
     ids: &UsbIds,
     other_inputs: usize,
+    (helper, label): (Option<&H>, &str),
     resolution: Resolution,
     confirmed: bool,
 ) -> Result<apply::Outcome, Failure> {
@@ -496,13 +513,13 @@ pub async fn settle<D: Daemon>(
         return Ok(apply::Outcome::default());
     };
     let devices = devices_of(daemon).await?;
-    apply::resolve(
-        daemon,
-        store,
-        &journal,
-        resolution,
-        options(other_inputs, confirmed),
-    )
-    .await
+    let options = options(other_inputs, confirmed, helper.is_some());
+    match helper {
+        Some(helper) => {
+            apply::resolve_through(daemon, helper, store, &journal, resolution, label, options)
+                .await
+        }
+        None => apply::resolve(daemon, store, &journal, resolution, options).await,
+    }
     .map_err(|e| Failure::from_apply(e, &devices, ids))
 }

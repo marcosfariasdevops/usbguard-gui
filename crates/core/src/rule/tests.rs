@@ -312,3 +312,29 @@ fn crlf_lines_stay_unparsed() {
     assert_eq!(d.unparsed().count(), 2);
     assert_eq!(d.to_string(), "allow\r\nblock\r\n");
 }
+
+#[test]
+fn a_rule_set_parses_line_by_line_and_names_the_first_bad_line() {
+    let set = parse_set(&["allow id 1d6b:0002", "block"]).unwrap();
+    assert_eq!(set.len(), 2);
+    for bad in [
+        &["allow", "allow id"][..],
+        &["allow", ""],
+        &["allow", "# a comment"],
+    ] {
+        match parse_set(bad) {
+            Err(SetError::Unparsed { line, .. }) => assert_eq!(line, 2, "{bad:?}"),
+            other => panic!("{bad:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_rule_set_over_the_caps_is_refused_before_parsing() {
+    let many = vec!["allow"; SET_MAX_RULES];
+    assert_eq!(parse_set(&many).map(|s| s.len()), Ok(SET_MAX_RULES));
+    let too_many = vec!["not a rule"; SET_MAX_RULES + 1];
+    assert_eq!(parse_set(&too_many), Err(SetError::TooLarge));
+    let long = format!("allow label \"{}\"", "x".repeat(SET_MAX_BYTES));
+    assert_eq!(parse_set(&[long]), Err(SetError::TooLarge));
+}

@@ -717,3 +717,420 @@ mod interruptions {
         assert_eq!(outcome.devices_updated, 1);
     }
 }
+
+/// One prompt through the helper (ADR 0015): the helper's checks, run in process against the fake
+/// daemon, and the app's journal around them.
+mod one_prompt {
+    use super::*;
+    use crate::protect::{Authority, Details, apply_rules_on};
+
+    /// polkit as a test sets it: yes or no to every prompt, and what each prompt named.
+    #[derive(Default)]
+    struct Polkit {
+        deny: bool,
+        asked: Mutex<Vec<(Details, bool)>>,
+    }
+
+    impl Polkit {
+        fn denying() -> Self {
+            Self {
+                deny: true,
+                ..Self::default()
+            }
+        }
+
+        fn asked(&self) -> Vec<(Details, bool)> {
+            self.asked.lock().expect("not poisoned").clone()
+        }
+    }
+
+    impl Authority for Polkit {
+        fn allows(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
+            std::future::ready(Ok(false))
+        }
+
+        fn authorizes(
+            &self,
+            _sender: &str,
+            details: &Details,
+            interactive: bool,
+        ) -> impl Future<Output = Result<bool>> + Send {
+            self.asked
+                .lock()
+                .expect("not poisoned")
+                .push((details.clone(), interactive));
+            std::future::ready(Ok(!self.deny))
+        }
+    }
+
+    /// The helper in process: it reaches `daemon` and asks `polkit`, as the service does.
+    struct InProcess<'a, D> {
+        daemon: &'a D,
+        polkit: Polkit,
+    }
+
+    impl<'a, D> InProcess<'a, D> {
+        fn new(daemon: &'a D) -> Self {
+            Self {
+                daemon,
+                polkit: Polkit::default(),
+            }
+        }
+    }
+
+    impl<D: Daemon + Sync> Helper for InProcess<'_, D> {
+        fn apply_rules(
+            &self,
+            label: &str,
+            expected: &[Rule],
+            target: &[Rule],
+            options: Options,
+        ) -> impl Future<Output = std::result::Result<Outcome, ApplyError>> {
+            let request = Request {
+                expected: expected.to_vec(),
+                target: target.to_vec(),
+                options,
+            };
+            async move { apply_rules_on(self.daemon, &self.polkit, ":1.5", true, label, &request).await }
+        }
+    }
+
+    fn request(expected: &[&str], target: &[&str]) -> Request {
+        Request {
+            expected: rules(expected),
+            target: rules(target),
+            options: Options::default(),
+        }
+    }
+
+    fn refused_unchanged(result: &std::result::Result<Outcome, ApplyError>) -> bool {
+        matches!(
+            result,
+            Err(ApplyError::Daemon {
+                cause: Error::Refused(_),
+                left: Left::Unchanged,
+                ..
+            })
+        )
+    }
+
+    #[test]
+    fn a_whole_change_is_one_prompt_that_names_it_and_counts_it() {
+        let fake = world();
+        let helper = InProcess::new(&fake);
+        let dir = TempDir::new();
+        let options = Options {
+            through_helper: true,
+            ..Options::default()
+        };
+        let plan = block_on(plan(&fake, &rules(&TARGET), options)).expect("plans");
+        assert_eq!((plan.writes(), plan.prompts()), (6, 1));
+        let outcome = block_on(apply_through(
+            &fake,
+            &helper,
+            &dir.store(),
+            "Office",
+            &rules(&TARGET),
+            options,
+        ))
+        .expect("applies");
+        assert_eq!(
+            (outcome.prompts, outcome.appended, outcome.removed),
+            (1, 2, 2)
+        );
+        assert_eq!(outcome.devices_updated, 2);
+        assert_eq!(live(&fake), rules(&TARGET));
+        assert_eq!(
+            states(&fake),
+            [(0xc31c, ALLOW), (0xc077, ALLOW), (0x5567, ALLOW)]
+        );
+        let details = Details {
+            label: "Office".to_owned(),
+            added: 2,
+            removed: 2,
+            devices: 2,
+        };
+        assert_eq!(helper.polkit.asked(), [(details, true)]);
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    #[test]
+    fn rule_text_that_does_not_parse_or_is_too_large_is_refused() {
+        let good = ["allow id 046d:c31c"];
+        let bad = Request::parse(
+            &good,
+            &["allow id 046d:c31c", "allow id"],
+            Options::default(),
+        );
+        assert!(matches!(bad, Err(Error::Refused(_))), "{bad:?}");
+        let comment = Request::parse(&good, &["# only a comment"], Options::default());
+        assert!(matches!(comment, Err(Error::Refused(_))), "{comment:?}");
+        let many = vec!["allow"; crate::rule::SET_MAX_RULES + 1];
+        let large = Request::parse(&good, &many, Options::default());
+        assert!(matches!(large, Err(Error::Refused(_))), "{large:?}");
+        let fine = Request::parse(&good, &["allow  id 046D:C31C"], Options::default());
+        assert_eq!(
+            fine.map(|r| r.target),
+            Ok(rules(&["allow id 046d:c31c"])),
+            "the helper writes the rule as its own printer prints it"
+        );
+    }
+
+    #[test]
+    fn nothing_is_applied_while_paused_and_polkit_is_not_asked() {
+        let fake = world();
+        block_on(fake.set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)))
+            .expect("sets");
+        let polkit = Polkit::default();
+        let result = block_on(apply_rules_on(
+            &fake,
+            &polkit,
+            ":1.5",
+            true,
+            "Office",
+            &request(&OLD, &TARGET),
+        ));
+        assert!(refused_unchanged(&result), "{result:?}");
+        assert_eq!(polkit.asked(), Vec::new());
+        assert_eq!(live(&fake), rules(&OLD));
+    }
+
+    #[test]
+    fn live_rules_other_than_the_expected_ones_are_refused_before_polkit() {
+        let fake = world();
+        let polkit = Polkit::default();
+        let result = block_on(apply_rules_on(
+            &fake,
+            &polkit,
+            ":1.5",
+            true,
+            "Office",
+            &request(&[KEYBOARD], &TARGET),
+        ));
+        assert!(refused_unchanged(&result), "{result:?}");
+        assert_eq!(polkit.asked(), Vec::new());
+        assert_eq!(fake.save_count(), 0);
+    }
+
+    #[test]
+    fn a_lockout_is_refused_before_polkit_unless_allowed() {
+        let fake = FakeDaemon::new().with_rule_file(rules(&[KEYBOARD]));
+        let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+        let polkit = Polkit::default();
+        let mut locking = request(&[KEYBOARD], &["block id 046d:c31c"]);
+        let result = block_on(apply_rules_on(
+            &fake, &polkit, ":1.5", true, "Lock", &locking,
+        ));
+        assert!(matches!(result, Err(ApplyError::Lockout(_))), "{result:?}");
+        assert_eq!(polkit.asked(), Vec::new());
+        locking.options.allow_lockout = true;
+        block_on(apply_rules_on(
+            &fake, &polkit, ":1.5", true, "Lock", &locking,
+        ))
+        .expect("applies once the user allowed it");
+        assert_eq!(live(&fake), rules(&["block id 046d:c31c"]));
+    }
+
+    #[test]
+    fn a_dismissed_prompt_writes_nothing_and_drops_the_journal() {
+        let fake = world();
+        let helper = InProcess {
+            daemon: &fake,
+            polkit: Polkit::denying(),
+        };
+        let dir = TempDir::new();
+        let result = block_on(apply_through(
+            &fake,
+            &helper,
+            &dir.store(),
+            "Office",
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        assert!(
+            matches!(
+                result,
+                Err(ApplyError::Daemon {
+                    cause: Error::NotAuthorized,
+                    left: Left::Unchanged,
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+        assert_eq!(helper.polkit.asked().len(), 1);
+        assert_eq!(fake.save_count(), 0);
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    /// polkit that lets the rules change while its prompt is open.
+    struct Meddling<'a>(&'a FakeDaemon);
+
+    impl Authority for Meddling<'_> {
+        fn allows(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
+            std::future::ready(Ok(false))
+        }
+
+        fn authorizes(
+            &self,
+            _sender: &str,
+            _details: &Details,
+            _interactive: bool,
+        ) -> impl Future<Output = Result<bool>> + Send {
+            let fake = self.0.clone();
+            async move {
+                let meddled = rule("allow id 1234:5678");
+                fake.append_rule(&meddled, Position::Last, false)
+                    .await
+                    .expect("appends");
+                Ok(true)
+            }
+        }
+    }
+
+    #[test]
+    fn rules_that_change_while_the_prompt_is_open_are_refused() {
+        let fake = world();
+        let result = block_on(apply_rules_on(
+            &fake,
+            &Meddling(&fake),
+            ":1.5",
+            true,
+            "Office",
+            &request(&OLD, &TARGET),
+        ));
+        assert!(refused_unchanged(&result), "{result:?}");
+        assert_eq!(
+            fake.rule_file().len(),
+            OLD.len() + 1,
+            "only the meddling write"
+        );
+    }
+
+    #[test]
+    fn a_change_with_nothing_to_write_asks_nobody() {
+        let fake = world();
+        let polkit = Polkit::default();
+        let outcome = block_on(apply_rules_on(
+            &fake,
+            &polkit,
+            ":1.5",
+            true,
+            "Same",
+            &request(&OLD, &OLD),
+        ))
+        .expect("nothing to do");
+        assert_eq!(outcome, Outcome::default());
+        assert_eq!(polkit.asked(), Vec::new());
+    }
+
+    #[test]
+    fn a_failure_half_way_keeps_the_journal_and_one_more_call_resolves_it() {
+        let fake = world();
+        // the two appends go through, the first remove fails
+        let flaky = Flaky::new(&fake, Some((2, Failure::PolkitDenied)));
+        let helper = InProcess::new(&flaky);
+        let dir = TempDir::new();
+        let result = block_on(apply_through(
+            &flaky,
+            &helper,
+            &dir.store(),
+            "Office",
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        assert!(
+            matches!(
+                result,
+                Err(ApplyError::Daemon {
+                    left: Left::Interrupted,
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+        let found = block_on(pending(&fake, &dir.store()))
+            .expect("reads")
+            .expect("a journal");
+        assert_eq!(found.live, Live::Mixed);
+
+        let helper = InProcess::new(&fake);
+        let outcome = block_on(resolve_through(
+            &fake,
+            &helper,
+            &dir.store(),
+            &found.journal,
+            Resolution::FinishTarget,
+            "Office",
+            Options::default(),
+        ))
+        .expect("resolves");
+        assert_eq!(outcome.prompts, 1);
+        assert_eq!(helper.polkit.asked().len(), 1);
+        assert_eq!(live(&fake), rules(&TARGET));
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    #[test]
+    fn restoring_through_the_helper_puts_the_old_rules_back() {
+        let fake = world();
+        let flaky = Flaky::new(&fake, Some((2, Failure::PolkitDenied)));
+        let dir = TempDir::new();
+        let _ = block_on(apply_through(
+            &flaky,
+            &InProcess::new(&flaky),
+            &dir.store(),
+            "Office",
+            &rules(&TARGET),
+            Options::default(),
+        ));
+        let journal = dir.store().read().expect("reads").expect("kept");
+        block_on(resolve_through(
+            &fake,
+            &InProcess::new(&fake),
+            &dir.store(),
+            &journal,
+            Resolution::RestoreOld,
+            "Office",
+            Options::default(),
+        ))
+        .expect("resolves");
+        assert_eq!(live(&fake), rules(&OLD));
+        assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    #[test]
+    fn a_refused_resolution_keeps_the_journal() {
+        let fake = world();
+        let dir = TempDir::new();
+        let journal = Journal {
+            old: rules(&OLD),
+            target: rules(&TARGET),
+        };
+        dir.store().write(&journal).expect("writes");
+        let helper = InProcess {
+            daemon: &fake,
+            polkit: Polkit::denying(),
+        };
+        let result = block_on(resolve_through(
+            &fake,
+            &helper,
+            &dir.store(),
+            &journal,
+            Resolution::FinishTarget,
+            "Office",
+            Options::default(),
+        ));
+        assert!(
+            matches!(
+                result,
+                Err(ApplyError::Daemon {
+                    left: Left::Interrupted,
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+        assert_eq!(dir.store().read(), Ok(Some(journal)));
+    }
+}
