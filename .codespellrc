@@ -1,0 +1,3 @@
+# why: crates/core/tests/data holds rules files with deliberately mangled words (a fuzz corpus for the parser)
+[codespell]
+skip = crates/core/tests/data/*
