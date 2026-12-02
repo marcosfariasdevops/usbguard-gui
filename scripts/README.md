@@ -22,5 +22,5 @@ Packaging and releases ([ADR 0003](../docs/adr/0003-packaging-and-releases.md)):
 
 | Folder | What | Scripts |
 | --- | --- | --- |
-| `scripts/package` | Packages | `run.sh <target> [arch]` (a native package in a podman container of that distro, into `dist/`), `smoke.sh <target> [arch]` (installs it in a fresh one and starts the app), `flatpak.sh` (the Flatpak); inside the container: `build.sh`, `stage.sh`, `native.sh`, `try.sh`; helpers: `image.sh`, `family.sh`, `deps.sh`, `metainfo.sh` |
+| `scripts/package` | Packages | `run.sh <target> [arch]` (a native package in a podman container of that distro, into `dist/`), `smoke.sh <target> [arch]` (installs it in a fresh one and starts the app), `flatpak.sh` (the Flatpak); inside the container: `build.sh`, `stage.sh`, `native.sh`, `try.sh`; helpers: `image.sh`, `family.sh`, `deps.sh`, `metainfo.sh`, `cargo-sources.sh` (the Flatpak's crate list from Cargo.lock), `screenshots.sh` (the metainfo's screenshots, in the box) |
 | `scripts/release` | Releases | `tag.sh` (tags the next version on `master`), `version.sh` (the version a build carries), `upload.sh` (attaches files to the Forgejo release) |

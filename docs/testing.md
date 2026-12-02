@@ -8,6 +8,7 @@ The gate is `scripts/check/rust.sh`, run by CI in the dev box's image; run it wi
 | Calling the tool (a command, D-Bus, a socket) | A test against a fake that behaves like the tool, behind a trait `core` owns | `crates/core` |
 | A bridge | Nothing beyond `core`'s tests while it only converts and forwards; if it holds logic, move the logic to `core` | |
 | The UI | Run the app in the box and look; `qmllint` catches type and import errors | `crates/app/qml` |
+| The Flatpak's crate list, manifest and metainfo | `sh scripts/dev/box sh scripts/check/flatpak.sh` (CI runs it); `sh scripts/package/flatpak.sh --bundle` builds it offline | `scripts/check/flatpak.sh`, `packaging/flatpak/` |
 | A package's runtime dependencies | `sh scripts/package/smoke.sh <target> [arch]` after `run.sh`: installs it in a fresh container and starts the app | `scripts/package/deps.sh`, `packaging/package.env` |
 
 No mocking libraries: write a fake that behaves like the real thing.
