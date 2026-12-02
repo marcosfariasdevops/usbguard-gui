@@ -655,9 +655,34 @@ pub struct Review {
     /// The input devices that would stop working, when that leaves none: applying then needs the
     /// user's confirmation.
     pub lockout: Option<Vec<String>>,
-    /// The devices the change leaves as they are because the rules do not settle them for sure:
-    /// the hub one is plugged into is not allowed, or a condition decides it.
-    pub held_back: Vec<String>,
+    /// The devices the change leaves as they are, by reason.
+    pub held_back: HeldBack,
+}
+
+/// The names of the devices [`apply::Plan::undetermined`] lists, by [`apply::Why`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldBack {
+    /// The rules allow them, but not the hub they are plugged into: they stay blocked.
+    pub hub: Vec<String>,
+    /// A condition the app cannot evaluate decides them.
+    pub condition: Vec<String>,
+    /// The first rule that applies is a `match` or `device` rule, which the daemon cannot apply.
+    pub unapplicable: Vec<String>,
+}
+
+impl HeldBack {
+    fn of(devices: &[crate::daemon::Device], held: &[apply::Held]) -> Self {
+        let mut out = Self::default();
+        for one in held {
+            let list = match one.why {
+                apply::Why::BehindBlockedHub => &mut out.hub,
+                apply::Why::Condition => &mut out.condition,
+                apply::Why::Unapplicable => &mut out.unapplicable,
+            };
+            list.extend(device_names(devices, &[one.device]));
+        }
+        out
+    }
 }
 
 /// The dry run of [`apply`]; `helper`: the helper is installed.
@@ -682,7 +707,7 @@ pub async fn review<D: Daemon>(
         lockout: plan
             .lockout_to_confirm()
             .map(|lockout| lockout_names(&devices, lockout)),
-        held_back: device_names(&devices, &plan.undetermined),
+        held_back: HeldBack::of(&devices, &plan.undetermined),
     })
 }
 

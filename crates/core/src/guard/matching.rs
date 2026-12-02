@@ -159,7 +159,8 @@ fn id_subset(source: DeviceId, target: DeviceId) -> bool {
 /// ids in lower case and the daemon compares them as text, so a value with an upper-case digit
 /// covers no device's id. With `one-of` every value must be such a one; with `none-of` the rule
 /// still fits. `match-all` compares the other way round (a device's id must be a subset of a
-/// value), so a value with a wildcard fits no device either: `match-all { 046d:* }` matches none. Such a rule decides nothing, whatever else it says.
+/// value), so a value with a wildcard fits no device either: `match-all { 046d:* }` matches none.
+/// Such a rule decides nothing, whatever else it says.
 #[must_use]
 pub fn id_fits_no_device(rule: &Rule) -> bool {
     let Some(Attribute::Id(ids)) = rule.attribute(AttributeKind::Id) else {
@@ -169,6 +170,7 @@ pub fn id_fits_no_device(rule: &Rule) -> bool {
     match ids.op() {
         SetOp::NoneOf => false,
         SetOp::OneOf => dead.all(|d| d),
+        // why: not `dead`: here a wildcard value is dead too, and `dead` only knows upper case
         SetOp::MatchAll => ids
             .values()
             .iter()

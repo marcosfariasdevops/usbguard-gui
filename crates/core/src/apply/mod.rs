@@ -106,6 +106,25 @@ pub enum Resolution {
     FinishTarget,
 }
 
+/// Why a device is left as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The rules allow the device, but not the hub it is plugged into (or a condition decides the
+    /// hub), so the daemon never gets to it.
+    BehindBlockedHub,
+    /// A condition (`if`) that cannot be evaluated here decides it.
+    Condition,
+    /// The first rule that applies is a `match` or `device` rule, which the daemon cannot apply.
+    Unapplicable,
+}
+
+/// A device [`Plan::undetermined`] leaves as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub device: DeviceHandle,
+    pub why: Why,
+}
+
 /// What a change would do, from reads only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -115,11 +134,10 @@ pub struct Plan {
     pub remove: Vec<PolicyRule>,
     /// Devices to authorize or block now: allows first.
     pub devices: Vec<DeviceChange>,
-    /// Devices whose outcome is not a target the app can set: it depends on a condition (`if`)
-    /// that cannot be evaluated here, or the first rule that applies is a `match` or `device`
-    /// rule, which the daemon cannot apply either; and devices the rules allow behind a hub they
-    /// do not allow (or that a condition decides), which the rules never get to. Left as they are.
-    pub undetermined: Vec<DeviceHandle>,
+    /// Devices left as they are, each with the reason ([`Why`]): the rules allow it but not the hub
+    /// it is plugged into, a condition (`if`) that cannot be evaluated here decides it, or the
+    /// first rule that applies is a `match` or `device` rule, which the daemon cannot apply.
+    pub undetermined: Vec<Held>,
     /// What the new set does at the next enumeration (re-plug, resume, boot).
     pub lockout: Option<Lockout>,
     /// What blocking `devices` does right now.
@@ -353,16 +371,22 @@ fn unchanged(cause: Error) -> ApplyError {
 /// apply it, so at the next plug the device is rejected: the plan must not allow it now.
 /// It does not block it either, since the rules name no target for it; the device stays as it
 /// is and the [guard](crate::guard) counts it as lost.
-fn decision(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Option<DeviceTarget> {
+fn decision(
+    device: &Device,
+    rules: &[Rule],
+    implicit: DeviceTarget,
+) -> std::result::Result<DeviceTarget, Why> {
     let subject = Subject::from_rule(&device.rule);
     for rule in rules {
         match guard::applies(rule, &subject) {
             Verdict::No => {}
-            Verdict::Yes => return DeviceTarget::from_target(rule.target()),
-            Verdict::Maybe => return None,
+            Verdict::Yes => {
+                return DeviceTarget::from_target(rule.target()).ok_or(Why::Unapplicable);
+            }
+            Verdict::Maybe => return Err(Why::Condition),
         }
     }
-    Some(implicit)
+    Ok(implicit)
 }
 
 /// The rules to remove and append to turn `live` into `to`, appends first (see the module
@@ -404,8 +428,11 @@ fn compute(
     for (device, reached) in snapshot.devices.iter().zip(fates) {
         let before = decision(device, &journal.old, snapshot.implicit);
         let after = decision(device, &journal.target, snapshot.implicit);
-        let (Some(before), Some(after)) = (before, after) else {
-            undetermined.push(device.handle);
+        let (Ok(before), Ok(after)) = (before, after) else {
+            undetermined.push(Held {
+                device: device.handle,
+                why: after.err().or(before.err()).unwrap_or(Why::Condition),
+            });
             continue;
         };
         let wanted = if resolution == Resolution::FinishTarget {
@@ -413,20 +440,28 @@ fn compute(
         } else {
             before
         };
+        // why: an allow here is certain, so a fate that is not Stays comes from a hub in the way
+        // that the rules block or a condition decides; the device is not reached, so it is not
+        // authorized (the module documentation, step 3). Checked before the shortcut below: a
+        // blocked device the old and the new rules both allow stays blocked all the same.
+        if wanted == DeviceTarget::Allow && device.target != wanted && reached != Fate::Stays {
+            undetermined.push(Held {
+                device: device.handle,
+                why: if reached == Fate::Unsure {
+                    Why::Condition
+                } else {
+                    Why::BehindBlockedHub
+                },
+            });
+            continue;
+        }
         if before == after || device.target == wanted {
             continue;
         }
-        // why: an allow here is certain, so a fate that is not Stays comes from a hub in the way
-        // that the rules block or a condition decides; the device is not reached, so it is not
-        // authorized (the module documentation, step 3)
-        if wanted == DeviceTarget::Allow && reached != Fate::Stays {
-            undetermined.push(device.handle);
-        } else {
-            devices.push(DeviceChange {
-                device: device.handle,
-                target: wanted,
-            });
-        }
+        devices.push(DeviceChange {
+            device: device.handle,
+            target: wanted,
+        });
     }
     // why: authorize before blocking, so a replacement works before the device it replaces stops
     devices.sort_by_key(|c| c.target != DeviceTarget::Allow);

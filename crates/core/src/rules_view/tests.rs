@@ -130,6 +130,16 @@ mod describing {
         assert_eq!(row("allow id 046d:c31c").reach, Reach::AnyOfModel);
     }
 
+    // match-all compares a device's id with the rule's value, so a wildcard value fits no device
+    #[test]
+    fn a_match_all_id_with_a_wildcard_matches_no_device() {
+        assert_eq!(row("allow id match-all { 046d:* }").reach, Reach::NoDevice);
+        assert_eq!(
+            row("allow id match-all { 046d:c31c }").reach,
+            Reach::AnyOfModel
+        );
+    }
+
     #[test]
     fn the_comment_and_every_target_are_kept() {
         assert_eq!(

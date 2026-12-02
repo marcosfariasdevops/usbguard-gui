@@ -373,13 +373,13 @@ mod differences {
         let mut presets = dir.presets();
         let id = presets.create("Flash only", "allow id 0781:5567").unwrap();
         let first = block_on(review(&fake, presets.get(&id).unwrap(), 0, false)).unwrap();
-        assert_eq!(first.held_back, ["Flash"]);
+        assert_eq!(first.held_back.hub, ["Flash"]);
 
         let id = presets
             .create("Hub and flash", "allow id 05e3:0610\nallow id 0781:5567")
             .unwrap();
         let second = block_on(review(&fake, presets.get(&id).unwrap(), 0, false)).unwrap();
-        assert!(second.held_back.is_empty(), "{:?}", second.held_back);
+        assert_eq!(second.held_back, HeldBack::default());
     }
 
     #[test]
