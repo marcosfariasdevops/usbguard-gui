@@ -1,4 +1,6 @@
 # The helper (crates/helper), started by the system bus on its first call; it exits after a minute with no call.
+# Before it exits it sends STOPPING=1 and releases its bus name, then answers the calls already on their way; a call
+# made meanwhile is a start job that waits for the exit.
 [Unit]
 Description=USBGuard GUI helper: turns USB protection back on, applies rule changes in one prompt
 Documentation=https://github.com/USBGuard/usbguard
@@ -8,6 +10,8 @@ After=dbus.service
 [Service]
 Type=dbus
 BusName=dev.marcosfarias.UsbguardGui.Helper1
+# why: without STOPPING=1 a released name is a SIGTERM (systemd.service(5), Type=dbus), which would end a call half-way
+NotifyAccess=main
 ExecStart=/usr/libexec/usbguard-gui-helper
 # why: it needs only the system bus; everything else is taken away
 CapabilityBoundingSet=

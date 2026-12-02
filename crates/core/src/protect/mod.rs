@@ -21,10 +21,14 @@
 //! [`installed`], [`set`], [`block_device`] and [`HelperClient`] are the app's side.
 
 mod config;
+mod idle;
 #[cfg(test)]
 mod tests;
 
 pub use config::{Configured, PATH as CONFIG_PATH};
+pub use idle::{Calls, Idle, Step};
+
+use idle::Busy;
 
 use std::future::Future;
 
@@ -357,7 +361,8 @@ pub async fn apply_rules<R: Reach, A: Authority>(
 pub struct Service<R, A> {
     reach: R,
     authority: A,
-    /// Called as each call starts and ends, so the helper knows when it is idle.
+    /// Called as each call starts and ends, also one that is dropped or panics, so the helper
+    /// knows when it is idle ([`Calls::note`]).
     activity: Box<dyn Fn(bool) + Send + Sync>,
 }
 
@@ -445,7 +450,7 @@ where
         name: String,
         value: String,
     ) -> fdo::Result<String> {
-        (self.activity)(true);
+        let _busy = Busy::new(&*self.activity);
         let sender = header.sender().map_or_default(ToString::to_string);
         let result = match ParameterName::from_name(&name).and_then(|n| Parameter::parse(n, &value))
         {
@@ -454,16 +459,14 @@ where
             ))),
             Some(change) => protect(&self.reach, &self.authority, &sender, change).await,
         };
-        (self.activity)(false);
         result.map(|old| old.value().to_owned()).map_err(to_fdo)
     }
 
     /// Blocks a connected device that the policy would not let in, until it is unplugged.
     async fn block_device(&self, #[zbus(header)] header: Header<'_>, id: u32) -> fdo::Result<()> {
-        (self.activity)(true);
+        let _busy = Busy::new(&*self.activity);
         let sender = header.sender().map_or_default(ToString::to_string);
         let result = block(&self.reach, &self.authority, &sender, DeviceHandle(id)).await;
-        (self.activity)(false);
         result.map_err(to_fdo)
     }
 
@@ -477,7 +480,7 @@ where
         other_inputs: u32,
         allow_lockout: bool,
     ) -> fdo::Result<(u32, u32, u32, Vec<u32>)> {
-        (self.activity)(true);
+        let _busy = Busy::new(&*self.activity);
         let sender = header.sender().map_or_default(ToString::to_string);
         let interactive = header
             .primary()
@@ -502,7 +505,6 @@ where
                 .await
             }
         };
-        (self.activity)(false);
         result.map_err(apply_to_fdo).map(|o| {
             (
                 wire_count(o.appended),

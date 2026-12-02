@@ -5,24 +5,36 @@
 //! on the system bus.
 //!
 //! The system bus starts it as root on the first call (through systemd where there is one) and it
-//! exits after a minute with no call, so nothing runs while nobody uses it.
+//! exits after a minute with no call, so nothing runs while nobody uses it. Before it exits it
+//! gives up its bus name and serves the calls that were already on their way
+//! (`usbguard_gui_core::protect::Idle`), so the bus starts a new helper for the next call instead
+//! of handing it to one that is leaving.
 
+use std::ffi::OsStr;
+use std::io;
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use usbguard_gui_core::daemon::{DBusDaemon, Result};
 use usbguard_gui_core::protect::{
-    BUS_NAME, CONFIG_PATH, Configured, OBJECT_PATH, Polkit, Reach, Service,
+    BUS_NAME, CONFIG_PATH, Calls, Configured, Idle, OBJECT_PATH, Polkit, Reach, Service, Step,
 };
 use zbus::{Connection, connection};
 
 /// How long the helper waits for another call before it exits.
 const IDLE: Duration = Duration::from_secs(60);
+/// How often it looks at its calls while it holds the bus name.
+const LOOK: Duration = Duration::from_secs(5);
+/// How often it looks once it has released the name: long enough for a call the bus delivered
+/// before the release to start.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// `usbguard-dbus` on the system bus, connected anew for each call.
 struct SystemDaemon;
@@ -50,33 +62,60 @@ fn serve(activity: impl Fn(bool) + Send + Sync + 'static) -> zbus::Result<Connec
     })
 }
 
+/// Tells the service manager at `socket` (`NOTIFY_SOCKET`, a path or `@` and an abstract name)
+/// that the helper is stopping.
+fn notify_stopping(socket: &OsStr) -> io::Result<()> {
+    let datagram = UnixDatagram::unbound()?;
+    let message = b"STOPPING=1";
+    match socket.as_bytes().strip_prefix(b"@") {
+        Some(name) => {
+            datagram.send_to_addr(message, &SocketAddr::from_abstract_name(name)?)?;
+        }
+        None => {
+            datagram.send_to(message, socket)?;
+        }
+    }
+    Ok(())
+}
+
+/// Gives up the bus name, so the bus starts a new helper for the next call. systemd stops a
+/// `Type=dbus` service whose name is gone, so it is told first that the helper is stopping: it
+/// then waits for the exit instead of sending SIGTERM, and starts the helper anew for a call made
+/// meanwhile.
+fn release(conn: &Connection) {
+    if let Some(socket) = std::env::var_os("NOTIFY_SOCKET")
+        && let Err(error) = notify_stopping(&socket)
+    {
+        eprintln!("warning: cannot tell the service manager the helper is stopping: {error}");
+    }
+    if let Err(error) = block_on(conn.release_name(BUS_NAME)) {
+        eprintln!("warning: cannot release {BUS_NAME}: {error}");
+    }
+}
+
 fn main() -> ExitCode {
     let started = Instant::now();
-    let since = move || started.elapsed().as_secs();
-    let busy = Arc::new(AtomicUsize::new(0));
-    let last = Arc::new(AtomicU64::new(0));
-    let (busy_call, last_call) = (Arc::clone(&busy), Arc::clone(&last));
-    let served = serve(move |starting| {
-        if starting {
-            busy_call.fetch_add(1, Ordering::SeqCst);
-        } else {
-            busy_call.fetch_sub(1, Ordering::SeqCst);
-        }
-        last_call.store(since(), Ordering::SeqCst);
-    });
+    let calls = Arc::new(Calls::new());
+    let counted = Arc::clone(&calls);
     // why: the connection serves for as long as it lives, so it is kept until the helper exits
-    let _conn = match served {
+    let conn = match serve(move |starting| counted.note(starting)) {
         Ok(conn) => conn,
         Err(error) => {
             eprintln!("error: cannot serve {BUS_NAME} on the system bus: {error}");
             return ExitCode::FAILURE;
         }
     };
+    let mut idle = Idle::new(IDLE, started.elapsed());
+    let mut pause = LOOK;
     loop {
-        thread::sleep(Duration::from_secs(5));
-        let quiet = since().saturating_sub(last.load(Ordering::SeqCst));
-        if busy.load(Ordering::SeqCst) == 0 && quiet >= IDLE.as_secs() {
-            return ExitCode::SUCCESS;
+        thread::sleep(pause);
+        match idle.step(&calls, started.elapsed()) {
+            Step::Wait => {}
+            Step::Release => {
+                release(&conn);
+                pause = SETTLE;
+            }
+            Step::Exit => return ExitCode::SUCCESS,
         }
     }
 }
