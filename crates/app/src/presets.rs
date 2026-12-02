@@ -20,14 +20,15 @@ use cxx_qt_lib::{
 use usbguard_gui_core::daemon::{Device, SystemBus};
 use usbguard_gui_core::first_run::{self, Failure};
 use usbguard_gui_core::presets::{
-    self, Error, ImportError, Presets, export_file_name, presets_dir,
+    self, Error, ImportError, Preset, Presets, export_file_name, presets_dir,
 };
+use usbguard_gui_core::rule::broad_json;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 8] = [
+const ROLES: [&str; 9] = [
     "presetId",
     "name",
     "ruleCount",
@@ -36,6 +37,7 @@ const ROLES: [&str; 8] = [
     "problem",
     "detail",
     "disabledCount",
+    "broadCount",
 ];
 
 #[cxx_qt::bridge]
@@ -131,6 +133,11 @@ mod ffi {
         #[qinvokable]
         fn export_name(self: &PresetLibrary, name: &QString) -> QString;
 
+        /// The broad rules among the enabled ones of the preset `id` as JSON, `[{rule, kinds}]`
+        /// (kinds: `bare`, `interfaceOnly`, `noId`, `condition`, `unappliable`); `[]` for none.
+        #[qinvokable]
+        fn broad_rules(self: &PresetLibrary, id: &QString) -> QString;
+
         /// The name of the preset `id`, or empty.
         #[qinvokable]
         fn name_of(self: &PresetLibrary, id: &QString) -> QString;
@@ -163,6 +170,7 @@ struct Row {
     rule_count: i32,
     unreadable_lines: i32,
     disabled_count: i32,
+    broad_count: i32,
     damaged: bool,
     problem: &'static str,
     detail: String,
@@ -219,6 +227,7 @@ fn rows(presets: &Presets) -> Vec<Row> {
         rule_count: index_of(p.rule_count()),
         unreadable_lines: index_of(p.unparsed_count()),
         disabled_count: index_of(p.disabled_count()),
+        broad_count: index_of(p.broad_rules().len()),
         damaged: false,
         problem: "",
         detail: String::new(),
@@ -229,6 +238,7 @@ fn rows(presets: &Presets) -> Vec<Row> {
         rule_count: 0,
         unreadable_lines: 0,
         disabled_count: 0,
+        broad_count: 0,
         damaged: true,
         problem: d.problem.key(),
         detail: d.problem.detail(),
@@ -253,6 +263,7 @@ impl ffi::PresetLibrary {
             5 => text(row.problem),
             6 => text(&row.detail),
             7 => QVariant::from(&row.disabled_count),
+            8 => QVariant::from(&row.broad_count),
             _ => QVariant::default(),
         }
     }
@@ -377,6 +388,15 @@ impl ffi::PresetLibrary {
     #[allow(clippy::unused_self)]
     fn export_name(&self, name: &QString) -> QString {
         QString::from(export_file_name(&name.to_string()).as_str())
+    }
+
+    fn broad_rules(&self, id: &QString) -> QString {
+        let broad = self
+            .rust()
+            .presets
+            .get(&id.to_string())
+            .map_or_default(Preset::broad_rules);
+        QString::from(broad_json(&broad).as_str())
     }
 
     fn name_of(&self, id: &QString) -> QString {

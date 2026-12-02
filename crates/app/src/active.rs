@@ -23,6 +23,7 @@ use usbguard_gui_core::connection::Connector;
 use usbguard_gui_core::daemon::{Error, RuleLine, SystemBus};
 use usbguard_gui_core::first_run;
 use usbguard_gui_core::presets::{Presets, presets_dir};
+use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_core::store::{File, State, state_path};
 
 static LINK: Mutex<Option<CxxQtThread<ffi::ActivePreset>>> = Mutex::new(None);
@@ -92,6 +93,10 @@ mod ffi {
         /// with their counts; `prompts` is how many password prompts applying costs (one with the
         /// helper); `lockout` names the input devices that would stop working, one per line.
         ///
+        /// `broad` is the broad rules the last review found among those the apply adds or moves,
+        /// as JSON `[{rule, kinds}]`. `unreviewed` is the ids of the imported presets not applied
+        /// since, one per line.
+        ///
         /// The last apply: `rejectedRule` is the rule USBGuard refused, empty when none.
         #[qobject]
         #[qml_element]
@@ -109,6 +114,8 @@ mod ffi {
         #[qproperty(i32, prompts)]
         #[qproperty(QString, lockout)]
         #[qproperty(QString, rejected_rule)]
+        #[qproperty(QString, broad)]
+        #[qproperty(QString, unreviewed)]
         type ActivePreset = super::ActivePresetRust;
 
         /// A review ended: `key` is `ok`, `notFound`, `unparsed` (`detail`: how many lines),
@@ -148,6 +155,10 @@ mod ffi {
         #[qinvokable]
         fn review(self: Pin<&mut ActivePreset>, id: &QString);
 
+        /// The preset `id` was just imported: it is "not reviewed" until its first apply.
+        #[qinvokable]
+        fn mark_unreviewed(self: Pin<&mut ActivePreset>, id: &QString);
+
         /// Moves the live policy to the preset; `confirmed`: the user saw the lock-out. Answered by
         /// `applyDone`.
         #[qinvokable]
@@ -186,6 +197,8 @@ pub struct ActivePresetRust {
     prompts: i32,
     lockout: QString,
     rejected_rule: QString,
+    broad: QString,
+    unreviewed: QString,
     tracker: Tracker,
     presets: Presets,
 }
@@ -211,6 +224,8 @@ impl Default for ActivePresetRust {
             prompts: 0,
             lockout: QString::default(),
             rejected_rule: QString::default(),
+            broad: QString::from("[]"),
+            unreviewed: QString::default(),
             tracker,
             presets: Presets::open(presets_dir()),
         }
@@ -257,10 +272,24 @@ impl ffi::ActivePreset {
             .map_or_else(String::new, |p| p.name().to_owned());
         let status = rust.tracker.status(&rust.presets);
         let offer = rust.tracker.offers_save(&rust.presets);
+        let unreviewed = lines(rust.tracker.unreviewed());
         self.as_mut().set_active_id(QString::from(id.as_str()));
         self.as_mut().set_active_name(QString::from(name.as_str()));
         self.as_mut().set_status(QString::from(status.key()));
-        self.set_offer_save(offer);
+        self.as_mut().set_offer_save(offer);
+        self.set_unreviewed(unreviewed);
+    }
+
+    fn mark_unreviewed(mut self: Pin<&mut Self>, id: &QString) {
+        if let Err(problem) = self
+            .as_mut()
+            .rust_mut()
+            .tracker
+            .mark_unreviewed(&id.to_string())
+        {
+            log::warn!("the preset is not marked not reviewed: {}", problem.key());
+        }
+        self.show();
     }
 
     /// Clears an active preset that is gone, then shows.
@@ -341,6 +370,8 @@ impl ffi::ActivePreset {
                 self.as_mut().set_removed_count(count(diff.removed.len()));
                 self.as_mut().set_moved_count(count(diff.moved.len()));
                 self.as_mut().set_prompts(count(review.prompts));
+                self.as_mut()
+                    .set_broad(QString::from(broad_json(&review.broad).as_str()));
                 self.as_mut()
                     .set_lockout(lines(&review.lockout.unwrap_or_default()));
                 ("ok", String::new())
