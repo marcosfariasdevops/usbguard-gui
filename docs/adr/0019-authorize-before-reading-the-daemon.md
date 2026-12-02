@@ -1,4 +1,4 @@
-# 0017: The helper asks polkit before it reads the daemon
+# 0019: The helper asks polkit before it reads the daemon
 
 Status: accepted, 2026-12-02. Amends [ADR 0007](0007-protect-helper.md), [ADR 0011](0011-block-what-paused-let-in.md) and [ADR 0015](0015-apply-rules-with-one-prompt.md) (the order of the value check and the authorization).
 

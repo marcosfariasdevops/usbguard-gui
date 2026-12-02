@@ -8,20 +8,23 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_util::StreamExt;
+use futures_util::future;
 use futures_util::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use zbus::object_server::SignalEmitter;
 use zbus::proxy::MethodFlags;
 use zbus::wire::StructureBuilder;
-use zbus::{Connection, OwnedObjectPath, Type, Variant, fdo, interface};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Type, Variant, fdo, interface};
 
 use super::Event;
+use super::owner::{self, Guarded};
 use crate::about;
 use crate::daemon::call_on;
 
 pub const ITEM_PATH: &str = "/StatusNotifierItem";
 pub const MENU_PATH: &str = "/MenuBar";
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 
 /// How the icon looks: a themed icon name (its shape tells the state, not its colour), the title,
 /// and the tooltip's text. `attention` asks the panel to show it even when it hides quiet items.
@@ -70,31 +73,102 @@ struct Node {
     children: Vec<Node>,
 }
 
-fn number(items: &[MenuItem], next: &mut i32) -> Vec<Node> {
-    items
-        .iter()
-        .map(|item| {
-            let id = *next;
-            *next += 1;
-            Node {
-                id,
-                item: MenuItem {
-                    children: Vec::new(),
-                    ..item.clone()
-                },
-                children: number(&item.children, next),
-            }
-        })
-        .collect()
+/// Where the ids of the items without a key start: separators and submenu headers, which
+/// trigger nothing, are numbered by their position from here on in every menu.
+const UNKEYED: i32 = 1 << 30;
+
+/// The id of each key shown since the app started. A panel sends the id of the row it drew, from
+/// the layout it fetched, which may be older than the menu shown now: an id that stood for one
+/// key never stands for another, so a click on a stale menu reaches the item that was clicked or
+/// nothing.
+#[derive(Default)]
+struct Ids {
+    /// By the key and which of the items with that key in one menu it is (0 for the first).
+    // why: only the keys of the menu shown now are kept ([`Ids::keep`]): a key names a device by
+    // its handle, and every device plugged in while the app runs would add one for good
+    given: HashMap<(String, usize), i32>,
+    /// The last id given. It only grows, so an id is never given twice.
+    last: i32,
+}
+
+impl Ids {
+    /// The id of the `nth` of the items that share `key` in one menu (0 for the first; each has
+    /// an id of its own): the one it has had since it was first shown, or the next unused one.
+    /// `None` when the range of the keyed ids is used up.
+    fn of(&mut self, key: &str, nth: usize) -> Option<i32> {
+        let entry = (key.to_owned(), nth);
+        if let Some(id) = self.given.get(&entry) {
+            return Some(*id);
+        }
+        let id = self.last.checked_add(1).filter(|id| *id < UNKEYED)?;
+        self.last = id;
+        self.given.insert(entry, id);
+        Some(id)
+    }
+
+    /// Forgets the keys a menu no longer has, `seen` being how many items with each key it has.
+    /// Their ids stay used up: a key that comes back gets a new one.
+    fn keep(&mut self, seen: &HashMap<String, usize>) {
+        self.given
+            .retain(|(key, nth), _| seen.get(key).is_some_and(|count| nth < count));
+    }
+}
+
+/// The numbering of one menu.
+struct Numbering<'a> {
+    ids: &'a mut Ids,
+    /// How many items with each key the menu has so far.
+    seen: HashMap<String, usize>,
+    /// The id of the next item without a key.
+    unkeyed: i32,
+}
+
+impl Numbering<'_> {
+    fn number(&mut self, items: &[MenuItem]) -> Vec<Node> {
+        items.iter().map(|item| self.node(item)).collect()
+    }
+
+    fn node(&mut self, item: &MenuItem) -> Node {
+        let keyed = if item.key.is_empty() {
+            None
+        } else {
+            let nth = self.seen.entry(item.key.clone()).or_default();
+            let id = self.ids.of(&item.key, *nth);
+            *nth += 1;
+            id
+        };
+        let id = keyed.unwrap_or_else(|| {
+            let id = self.unkeyed;
+            self.unkeyed = self.unkeyed.saturating_add(1);
+            id
+        });
+        Node {
+            id,
+            item: MenuItem {
+                // an item that got no id of its own triggers nothing: its id is its position
+                key: keyed.map_or_else(String::new, |_| item.key.clone()),
+                children: Vec::new(),
+                ..item.clone()
+            },
+            children: self.number(&item.children),
+        }
+    }
 }
 
 impl Node {
-    fn root(items: &[MenuItem]) -> Self {
-        let mut next = 1;
+    fn root(items: &[MenuItem], ids: &mut Ids) -> Self {
+        let mut numbering = Numbering {
+            ids,
+            seen: HashMap::new(),
+            unkeyed: UNKEYED,
+        };
+        let children = numbering.number(items);
+        let seen = numbering.seen;
+        ids.keep(&seen);
         Self {
             id: 0,
             item: MenuItem::default(),
-            children: number(items, &mut next),
+            children,
         }
     }
 
@@ -194,6 +268,7 @@ struct Shown {
     look: Look,
     root: Node,
     revision: u32,
+    ids: Ids,
 }
 
 type Shared = Arc<Mutex<Shown>>;
@@ -470,6 +545,21 @@ impl Menu {
 pub struct Tray {
     conn: Connection,
     shown: Shared,
+    report: Report,
+    /// The bus name the watcher finds the item by.
+    name: Option<String>,
+    /// Whether the watcher running now took the item.
+    registered: bool,
+}
+
+/// What the watcher told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Watch {
+    /// `org.kde.StatusNotifierWatcher` changed hands, and whether it has an owner now: a panel
+    /// restart.
+    Owner(bool),
+    /// A host, the part of a panel that draws the icons, came or went.
+    Hosts,
 }
 
 impl Tray {
@@ -481,13 +571,29 @@ impl Tray {
         conn: &Connection,
         report: impl Fn(Event) + Send + Sync + 'static,
     ) -> zbus::Result<Self> {
-        let (shown, item, menu) = Self::interfaces(report);
+        let name = conn.unique_name().map(ToString::to_string);
+        Self::serve_as(conn, name, report).await
+    }
+
+    /// [`Tray::serve`] for an item the watcher is to find by `name`.
+    ///
+    /// # Errors
+    /// The bus's own errors.
+    pub(super) async fn serve_as(
+        conn: &Connection,
+        name: Option<String>,
+        report: impl Fn(Event) + Send + Sync + 'static,
+    ) -> zbus::Result<Self> {
+        let (shown, report, item, menu) = Self::interfaces(report);
         let server = conn.object_server();
         server.at(ITEM_PATH, item).await?;
         server.at(MENU_PATH, menu).await?;
         Ok(Self {
             conn: conn.clone(),
             shown,
+            report,
+            name,
+            registered: false,
         })
     }
 
@@ -499,16 +605,22 @@ impl Tray {
         builder: zbus::connection::Builder<'_>,
         report: impl Fn(Event) + Send + Sync + 'static,
     ) -> zbus::Result<Self> {
-        let (shown, item, menu) = Self::interfaces(report);
+        let (shown, report, item, menu) = Self::interfaces(report);
         let conn = builder
             .serve_at(ITEM_PATH, item)
             .serve_at(MENU_PATH, menu)
             .build()
             .await?;
-        Ok(Self { conn, shown })
+        Ok(Self {
+            conn,
+            shown,
+            report,
+            name: None,
+            registered: false,
+        })
     }
 
-    fn interfaces(report: impl Fn(Event) + Send + Sync + 'static) -> (Shared, Item, Menu) {
+    fn interfaces(report: impl Fn(Event) + Send + Sync + 'static) -> (Shared, Report, Item, Menu) {
         let shown: Shared = Arc::default();
         let report: Report = Arc::new(report);
         let item = Item {
@@ -517,20 +629,20 @@ impl Tray {
         };
         let menu = Menu {
             shown: Arc::clone(&shown),
-            report,
+            report: Arc::clone(&report),
         };
-        (shown, item, menu)
+        (shown, report, item, menu)
     }
 
-    /// Asks the watcher to show the item; `false` when there is no watcher (no tray).
-    pub async fn register(&self) -> bool {
-        let Some(name) = self.conn.unique_name() else {
+    /// Asks the watcher to take the item; `false` when there is no watcher.
+    async fn register(&self) -> bool {
+        let Some(name) = &self.name else {
             return false;
         };
         let registered: crate::daemon::Result<()> = call_on(
             &self.conn,
             WATCHER,
-            "/StatusNotifierWatcher",
+            WATCHER_PATH,
             WATCHER,
             "RegisterStatusNotifierItem",
             MethodFlags::NO_AUTO_START,
@@ -540,11 +652,40 @@ impl Tray {
         registered.is_ok()
     }
 
+    /// Whether a host draws the watcher's items. A watcher can run with none (outside its own
+    /// desktop, or in a panel without a system tray); one that cannot say counts as having none.
+    async fn hosted(&self) -> bool {
+        let hosted: crate::daemon::Result<OwnedVariant> = call_on(
+            &self.conn,
+            WATCHER,
+            WATCHER_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            MethodFlags::NO_AUTO_START,
+            &(WATCHER, "IsStatusNotifierHostRegistered"),
+        )
+        .await;
+        hosted.is_ok_and(|value| bool::try_from(value).unwrap_or(false))
+    }
+
+    /// Takes in what the watcher told and reports [`Event::TrayAvailable`]: whether the icon is
+    /// shown, which takes a watcher that took the item and a host that draws it. A watcher that
+    /// came is asked to take the item, and so is one that did not take it before when its hosts
+    /// change; `Watch::Owner(true)` is also how the item is put up first.
+    pub async fn watched(&mut self, change: Watch) {
+        self.registered = match change {
+            Watch::Owner(owned) => owned && self.register().await,
+            Watch::Hosts => self.registered || self.register().await,
+        };
+        let shown = self.registered && self.hosted().await;
+        (self.report)(Event::TrayAvailable(shown));
+    }
+
     /// Shows `look` and `menu`, and tells the panel what changed.
     pub async fn update(&self, look: Look, menu: Vec<MenuItem>) {
         let (look_changed, menu_changed, revision) = {
             let mut shown = lock(&self.shown);
-            let root = Node::root(&menu);
+            let root = Node::root(&menu, &mut shown.ids);
             let look_changed = shown.look != look;
             let menu_changed = shown.root != root;
             shown.look = look;
@@ -580,18 +721,30 @@ impl Item {
     }
 }
 
-/// `true` each time a `StatusNotifierWatcher` appears and `false` when it goes: a panel restart.
+/// What a guarded message of the watcher says.
+fn watch_of(guarded: Guarded) -> Option<Watch> {
+    match guarded {
+        Guarded::Owner(owned) => Some(Watch::Owner(owned)),
+        Guarded::Signal(message) => {
+            let header = message.header();
+            matches!(
+                header.member()?.as_str(),
+                "StatusNotifierHostRegistered" | "StatusNotifierHostUnregistered"
+            )
+            .then_some(Watch::Hosts)
+        }
+    }
+}
+
+/// Each time a `StatusNotifierWatcher` comes or goes, and each time the one running says a host
+/// did (only the watcher's own word counts).
 ///
 /// # Errors
 /// The bus's own errors.
-pub async fn watcher_owners(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
-    let bus = fdo::DBusProxy::new(conn).await?;
-    let changes = bus
-        .receive_name_owner_changed_with_args(&[(0, WATCHER)])
-        .await?;
-    Ok(changes
-        .filter_map(
-            |signal| async move { signal.args().ok().map(|args| args.new_owner().is_some()) },
-        )
+pub async fn watcher(conn: &Connection) -> zbus::Result<BoxStream<'static, Watch>> {
+    let rule = owner::rule(WATCHER, WATCHER, None)?;
+    Ok(owner::follow(conn, WATCHER, rule)
+        .await?
+        .filter_map(|guarded| future::ready(watch_of(guarded)))
         .boxed())
 }

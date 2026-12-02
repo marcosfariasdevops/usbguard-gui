@@ -20,6 +20,7 @@ fn row(handle: u32, name: &str, port: &str, state: DeviceTarget) -> Row {
         state,
         scope: Scope::ThisUnit,
         input: false,
+        unreadable: false,
     }
 }
 

@@ -417,6 +417,11 @@ msgid "No USB devices are connected"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
+msgctxt "@label a device this app cannot read"
+msgid "Unreadable device"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
 msgctxt "@info %1 is the kind of device, %2 more kinds"
 msgid "%1, also %2"
 msgstr ""

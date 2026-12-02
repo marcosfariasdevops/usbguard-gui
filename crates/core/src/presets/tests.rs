@@ -59,6 +59,7 @@ fn device(handle: u32, target: DeviceTarget, text: &str) -> Device {
         handle: DeviceHandle(handle),
         target,
         rule,
+        unreadable: None,
     }
 }
 

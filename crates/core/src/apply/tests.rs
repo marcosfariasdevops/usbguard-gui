@@ -288,6 +288,47 @@ mod happy_path {
         assert_eq!(live(&fake), rules(&OLD));
     }
 
+    // #128: a change is computed from every live rule and every device, so one that cannot be read
+    // stops it, by name, before anything is written
+    #[test]
+    fn a_live_rule_or_a_device_that_cannot_be_read_stops_the_change_by_name() {
+        let with_device = world();
+        let _ = with_device.plug_described("id 1234:5679 frobnicate 3");
+        let cases = [
+            (
+                world().with_unparsed_rule("allow frobnicate 3"),
+                "the rule `allow frobnicate 3`",
+            ),
+            (
+                with_device,
+                "the connected device `block id 1234:5679 frobnicate 3`",
+            ),
+        ];
+        for (fake, named) in cases {
+            let (saves, dir) = (fake.save_count(), TempDir::new());
+            let flaky = Flaky::new(&fake, None);
+            let result = block_on(apply(
+                &flaky,
+                &dir.store(),
+                &rules(&TARGET),
+                Options::default(),
+            ));
+            let Err(ApplyError::Daemon {
+                cause: Error::Unreadable(why),
+                left: Left::Unchanged,
+                ..
+            }) = &result
+            else {
+                panic!("{named}: {result:?}");
+            };
+            assert!(why.contains(named), "{why}");
+            assert!(result.unwrap_err().to_string().contains(named));
+            assert_eq!(flaky.writes(), [] as [&str; 0]);
+            assert_eq!(fake.save_count(), saves);
+            assert_eq!(dir.store().read(), Ok(None), "no journal is left");
+        }
+    }
+
     #[test]
     fn connected_devices_follow_the_new_policy_without_a_replug() {
         let fake = world();

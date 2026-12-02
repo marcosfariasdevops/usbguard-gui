@@ -109,7 +109,8 @@ pub fn generate_from(devices: &[Device], options: Options) -> Vec<GeneratedRule>
 /// # Errors
 /// What `list_devices` fails with.
 pub async fn generate<D: Daemon>(daemon: &D, options: Options) -> Result<Vec<GeneratedRule>> {
-    let mut devices = daemon.list_devices(&Rule::new(Target::Match)).await?;
+    let mut devices =
+        crate::daemon::readable(daemon.list_devices(&Rule::new(Target::Match)).await?)?;
     devices.sort_by_key(|d| d.handle);
     Ok(generate_from(&devices, options))
 }

@@ -149,16 +149,9 @@ pub(crate) async fn activate(
         MethodFlags::empty(),
         &body,
     );
-    let (wake, woken) = futures_channel::oneshot::channel::<()>();
-    // why: the crate has no async timer, and this one runs once at start-up
-    std::thread::spawn(move || {
-        std::thread::sleep(within);
-        wake.send(()).ok();
-    });
-    futures_util::pin_mut!(call);
-    match futures_util::future::select(call, woken).await {
-        futures_util::future::Either::Left((answer, _)) => answer.map_err(|e| e.to_string()),
-        futures_util::future::Either::Right(_) => Err(format!("no answer in {within:?}")),
+    match super::within(within, call).await {
+        Some(answer) => answer.map_err(|e| e.to_string()),
+        None => Err(format!("no answer in {within:?}")),
     }
 }
 
