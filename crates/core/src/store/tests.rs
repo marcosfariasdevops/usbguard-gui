@@ -143,3 +143,56 @@ fn without_a_home_nothing_is_saved() {
         Err(Problem::Unwritable(_))
     ));
 }
+
+#[test]
+fn an_older_state_file_has_no_active_preset_and_stays_at_version_one() {
+    let state: State = parse("version = 1\n").unwrap();
+    assert_eq!(state.active_preset, None);
+    let with = State {
+        active_preset: Some("home-dock".to_owned()),
+        ..State::default()
+    };
+    let text = toml::to_string(&with).unwrap();
+    assert!(text.contains("version = 1"), "{text}");
+    assert!(text.contains("active-preset = \"home-dock\""), "{text}");
+    assert_eq!(parse::<State>(&text), Ok(with));
+}
+
+#[test]
+fn two_holders_of_the_state_file_keep_each_others_changes() {
+    let dir = Dir::new("update");
+    let path = dir.0.join(STATE_FILE);
+    let mut hold = File::<State>::open(Some(path.clone()));
+    let mut active = File::<State>::open(Some(path.clone()));
+    active
+        .update(|s| s.active_preset = Some("travel".to_owned()))
+        .unwrap();
+    hold.update(|s| {
+        s.hold = Some(Hold {
+            inserted: "apply-policy".to_owned(),
+            implicit: "block".to_owned(),
+            paused_until: None,
+            screen_lock: true,
+        });
+    })
+    .unwrap();
+    active.update(|_| {}).unwrap();
+    let read = File::<State>::open(Some(path));
+    assert_eq!(read.value().active_preset.as_deref(), Some("travel"));
+    assert!(read.value().hold.as_ref().is_some_and(|h| h.screen_lock));
+    assert_eq!(active.value(), read.value());
+}
+
+#[test]
+fn an_update_leaves_a_file_that_became_unreadable_alone() {
+    let dir = Dir::new("update-corrupt");
+    let path = dir.0.join(STATE_FILE);
+    let mut file = File::<State>::open(Some(path.clone()));
+    file.update(|_| {}).unwrap();
+    fs::write(&path, "not toml [").unwrap();
+    assert!(matches!(
+        file.update(|s| s.active_preset = Some("x".to_owned())),
+        Err(Problem::Unreadable(_))
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "not toml [");
+}
