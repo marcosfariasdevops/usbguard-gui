@@ -49,12 +49,22 @@ struct World {
     flash: DeviceHandle,
 }
 
+/// A root hub as the daemon lists one: its serial is the controller's address, its parent hash the
+/// hash of the controller's sysfs path (no device has it), its connect type empty. The other
+/// devices of [`PluggedDevice::new`] are behind it.
+fn root_hub() -> PluggedDevice {
+    let mut hub = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+    hub.serial = "0000:00:14.0".to_owned();
+    hub.hash = "hash-root-hub".to_owned();
+    hub.parent_hash = "hash-of-the-controller-path".to_owned();
+    hub.port = "usb1".to_owned();
+    hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+    hub.connect_type = String::new();
+    hub
+}
+
 fn world() -> World {
     let fake = FakeDaemon::new();
-    let mut hub = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
-    hub.parent_hash = String::new();
-    hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
-    hub.connect_type = "unknown".to_owned();
     let mut keyboard = PluggedDevice::new(0x0001, 0x0001, "Built-in Keyboard");
     keyboard.connect_type = "hardwired".to_owned();
     let mut camera = PluggedDevice::new(0x0002, 0x0002, "Built-in Camera");
@@ -65,7 +75,7 @@ fn world() -> World {
     let mut flash = PluggedDevice::new(0x0781, 0x5567, "Flash");
     flash.interfaces = vec![InterfaceType::Protocol(8, 6, 80)];
     World {
-        hub: fake.plug(hub),
+        hub: fake.plug(root_hub()),
         keyboard: fake.plug(keyboard),
         camera: fake.plug(camera),
         mouse: fake.plug(mouse),
@@ -147,6 +157,53 @@ fn an_unchecked_device_gets_no_rule_and_a_root_hub_always_does() {
     assert!(!texts.iter().any(|t| t.contains("046d:c077")));
     // a handle that is not connected is no choice at all
     assert_eq!(rules_for(&devices, &[DeviceHandle(999)]).len(), 1);
+}
+
+#[test]
+fn a_root_hub_is_the_hub_whose_parent_is_no_listed_device() {
+    let fake = FakeDaemon::new();
+    let root = fake.plug(root_hub());
+    let mut behind = PluggedDevice::new(0x05e3, 0x0608, "USB2.0 Hub");
+    behind.interfaces = vec![InterfaceType::Protocol(9, 0, 1)];
+    behind.hash = "hash-desk-hub".to_owned();
+    let behind = fake.plug(behind);
+    let mut keyboard = PluggedDevice::new(0x0001, 0x0001, "Keyboard");
+    keyboard.parent_hash = "hash-desk-hub".to_owned();
+    let keyboard = fake.plug(keyboard);
+    let devices = listed(&fake);
+    // as the daemon prints it: a parent hash that is the hash of no device
+    assert!(
+        devices[0]
+            .rule
+            .to_string()
+            .contains("parent-hash \"hash-of-the-controller-path\"")
+    );
+
+    let found = candidates(&devices, &ids());
+    let by = |h: DeviceHandle| found.iter().find(|c| c.row.handle == h).unwrap();
+    let hub = by(root);
+    assert!(hub.required && !hub.external && hub.checked_by_default());
+    // a hub in a port is a choice like any other device
+    let desk = by(behind);
+    assert!(!desk.required && desk.external && !desk.checked_by_default());
+    assert!(!by(keyboard).required);
+
+    // nothing ticked: the root hub alone
+    let texts: Vec<String> = rules_for(&devices, &[])
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(texts.len(), 1);
+    assert!(texts[0].starts_with("allow id 1d6b:0002 serial \"0000:00:14.0\""));
+}
+
+#[test]
+fn a_hub_whose_device_rule_has_no_parent_hash_is_a_root_hub_too() {
+    let mut hub = root_hub();
+    hub.parent_hash = String::new();
+    let fake = FakeDaemon::new();
+    let _ = fake.plug(hub);
+    assert!(candidates(&listed(&fake), &ids())[0].required);
 }
 
 #[test]

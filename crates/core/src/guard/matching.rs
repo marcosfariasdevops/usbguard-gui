@@ -17,9 +17,9 @@ pub enum Verdict {
 
 /// A device as rules see it: the values of its device rule, each a set.
 ///
-/// The daemon's own device rule always carries a value for every attribute (an empty string
-/// when the device has none), while the rule listed over D-Bus leaves empty ones out; so a text
-/// attribute that is missing is the one empty string.
+/// The daemon's device rule carries a value for every text attribute, over D-Bus too: an empty
+/// string when the device has none (`serial ""`). A text attribute that is missing all the same
+/// (a rule written by hand) is read as that one empty string.
 ///
 /// Texts are bytes, as the daemon compares them: a name or serial need not be UTF-8, and two that
 /// differ only there read as the same text ([`Rule::string_bytes`]).

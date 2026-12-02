@@ -6,13 +6,15 @@ use zbus::connection;
 
 use super::*;
 use crate::daemon::FakeDaemon;
-use crate::daemon::{Call, Failure};
+use crate::daemon::{Call, Events, Failure, PolicyRule, Position, RuleId, RuleLine};
 use crate::rule::{Rule, Target};
 
 /// polkit as a test sets it: yes or no for everyone, and the senders it was asked about.
 #[derive(Clone)]
 struct FakeAuthority {
     allow: bool,
+    /// Whether the caller is one polkit would never allow: no prompt is offered either.
+    never: bool,
     asked: Arc<Mutex<Vec<String>>>,
     /// What each rule change asked with, and whether it could prompt.
     prompts: Arc<Mutex<Vec<(Details, bool)>>>,
@@ -22,8 +24,17 @@ impl FakeAuthority {
     fn new(allow: bool) -> Self {
         Self {
             allow,
+            never: false,
             asked: Arc::default(),
             prompts: Arc::default(),
+        }
+    }
+
+    /// polkit for an inactive or remote session, or a system user: no to both actions, no prompt.
+    fn refusing() -> Self {
+        Self {
+            never: true,
+            ..Self::new(false)
         }
     }
 
@@ -36,6 +47,11 @@ impl Authority for FakeAuthority {
     fn allows(&self, sender: &str) -> impl Future<Output = Result<bool>> {
         self.asked.lock().unwrap().push(sender.to_owned());
         std::future::ready(Ok(self.allow))
+    }
+
+    fn may_apply(&self, sender: &str) -> impl Future<Output = Result<bool>> {
+        self.asked.lock().unwrap().push(sender.to_owned());
+        std::future::ready(Ok(!self.never))
     }
 
     fn authorizes(
@@ -70,6 +86,104 @@ const LOOSEST: Configured = Configured {
     implicit: DeviceTarget::Allow,
     inserted: InsertedDevicePolicy::Keep,
 };
+
+/// A daemon that counts how often the helper reached for it.
+struct Watched(FakeDaemon, Arc<Mutex<usize>>);
+
+impl Watched {
+    fn new(daemon: FakeDaemon) -> Self {
+        Self(daemon, Arc::default())
+    }
+
+    fn reached(&self) -> usize {
+        *self.1.lock().unwrap()
+    }
+}
+
+impl Reach for Watched {
+    type Daemon = FakeDaemon;
+
+    fn daemon(&self) -> impl Future<Output = Result<FakeDaemon>> {
+        *self.1.lock().unwrap() += 1;
+        std::future::ready(Ok(self.0.clone()))
+    }
+
+    fn configured(&self) -> Configured {
+        LOOSEST
+    }
+}
+
+/// A daemon that counts every call made to it, reads and writes.
+struct Counted(FakeDaemon, Arc<Mutex<usize>>);
+
+impl Counted {
+    fn new(daemon: FakeDaemon) -> Self {
+        Self(daemon, Arc::default())
+    }
+
+    fn calls(&self) -> usize {
+        *self.1.lock().unwrap()
+    }
+
+    fn count(&self) -> &FakeDaemon {
+        *self.1.lock().unwrap() += 1;
+        &self.0
+    }
+}
+
+impl Daemon for Counted {
+    fn list_devices(&self, query: &Rule) -> impl Future<Output = Result<Vec<Device>>> + Send {
+        self.count().list_devices(query)
+    }
+
+    fn apply_device_policy(
+        &self,
+        device: DeviceHandle,
+        target: DeviceTarget,
+        permanent: bool,
+    ) -> impl Future<Output = Result<Option<RuleId>>> + Send {
+        self.count().apply_device_policy(device, target, permanent)
+    }
+
+    fn list_rules(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
+        self.count().list_rules(label)
+    }
+
+    fn list_rule_lines(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<RuleLine>>> + Send {
+        self.count().list_rule_lines(label)
+    }
+
+    fn append_rule(
+        &self,
+        rule: &Rule,
+        position: Position,
+        temporary: bool,
+    ) -> impl Future<Output = Result<RuleId>> + Send {
+        self.count().append_rule(rule, position, temporary)
+    }
+
+    fn remove_rule(&self, id: RuleId) -> impl Future<Output = Result<()>> + Send {
+        self.count().remove_rule(id)
+    }
+
+    fn get_parameter(&self, name: ParameterName) -> impl Future<Output = Result<Parameter>> + Send {
+        self.count().get_parameter(name)
+    }
+
+    fn set_parameter(&self, value: Parameter) -> impl Future<Output = Result<Parameter>> + Send {
+        self.count().set_parameter(value)
+    }
+
+    fn events(&self) -> impl Future<Output = Result<Events>> + Send {
+        self.count().events()
+    }
+}
 
 /// A daemon whose configuration file says `configured`.
 struct Configure(FakeDaemon, Configured);
@@ -155,7 +269,7 @@ fn locking_and_leaving_locked_are_protective_while_unknown_devices_stay_out() {
 }
 
 #[test]
-fn loosening_is_refused_before_polkit_is_asked() {
+fn loosening_is_refused_and_changes_nothing() {
     let daemon = FakeDaemon::new();
     let authority = FakeAuthority::new(true);
     let paused = block_on(protect(
@@ -172,7 +286,6 @@ fn loosening_is_refused_before_polkit_is_asked() {
         inserted(InsertedDevicePolicy::Keep),
     ));
     assert!(matches!(keep, Err(Error::Refused(_))), "{keep:?}");
-    assert_eq!(authority.asked(), Vec::<String>::new());
     assert_eq!(
         value(&daemon, ParameterName::ImplicitPolicyTarget),
         implicit(DeviceTarget::Block)
@@ -313,14 +426,13 @@ fn a_device_the_policy_would_not_let_in_is_blocked_without_a_prompt() {
 }
 
 #[test]
-fn a_device_a_rule_allows_is_refused_before_polkit_is_asked() {
+fn a_device_a_rule_allows_is_refused() {
     let (daemon, handle) = let_in();
     block_on(daemon.apply_device_policy(handle, DeviceTarget::Allow, true)).unwrap();
     let authority = FakeAuthority::new(true);
     let refused = block_on(block(&daemon, &authority, ":1.7", handle));
     assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
     assert_eq!(target_of(&daemon, handle), DeviceTarget::Allow);
-    assert_eq!(authority.asked(), Vec::<String>::new());
 }
 
 #[test]
@@ -333,7 +445,6 @@ fn nothing_is_blocked_while_paused_or_for_a_device_that_is_gone() {
     daemon.unplug(handle);
     let gone = block_on(block(&daemon, &authority, ":1.7", handle));
     assert!(matches!(gone, Err(Error::Refused(_))), "{gone:?}");
-    assert_eq!(authority.asked(), Vec::<String>::new());
 }
 
 #[test]
@@ -359,7 +470,7 @@ fn the_app_blocks_a_device_through_the_bus() {
 }
 
 #[test]
-fn a_value_looser_than_the_configured_one_is_refused_before_polkit_is_asked() {
+fn a_value_looser_than_the_configured_one_is_refused() {
     use DeviceTarget::{Block, Reject};
     let authority = FakeAuthority::new(true);
     let strict = Configure(
@@ -380,7 +491,6 @@ fn a_value_looser_than_the_configured_one_is_refused_before_polkit_is_asked() {
             "{change:?}: {result:?}"
         );
     }
-    assert_eq!(authority.asked(), Vec::<String>::new());
     assert_eq!(
         value(&strict.0, ParameterName::ImplicitPolicyTarget),
         implicit(Block)
@@ -591,5 +701,173 @@ fn the_bus_names_the_rule_the_daemon_rejected_and_why() {
             left: Left::Interrupted,
             prompts: 1,
         })
+    );
+}
+
+/// The states a refused caller could tell apart before ADR 0019: Paused on or off, Locked, the
+/// daemon gone.
+fn daemons_in_every_state() -> Vec<FakeDaemon> {
+    let paused = FakeDaemon::new();
+    block_on(paused.set_parameter(implicit(DeviceTarget::Allow))).unwrap();
+    let locked = FakeDaemon::new();
+    block_on(locked.set_parameter(inserted(InsertedDevicePolicy::Block))).unwrap();
+    let gone = FakeDaemon::new();
+    gone.stop();
+    vec![FakeDaemon::new(), paused, locked, gone]
+}
+
+#[test]
+fn a_caller_polkit_would_never_allow_learns_nothing_from_set_parameter() {
+    for daemon in daemons_in_every_state() {
+        let reach = Watched::new(daemon);
+        let authority = FakeAuthority::refusing();
+        for change in [
+            inserted(InsertedDevicePolicy::ApplyPolicy),
+            inserted(InsertedDevicePolicy::Block),
+            inserted(InsertedDevicePolicy::Keep),
+            implicit(DeviceTarget::Block),
+            implicit(DeviceTarget::Allow),
+        ] {
+            assert_eq!(
+                block_on(protect(&reach, &authority, ":1.9", change)),
+                Err(Error::NotAuthorized),
+                "{change:?}"
+            );
+        }
+        assert_eq!(reach.reached(), 0, "the daemon was not asked anything");
+    }
+}
+
+#[test]
+fn a_caller_polkit_would_never_allow_learns_nothing_from_block_device() {
+    let (daemon, let_in) = let_in();
+    let blocked = daemon.plug(stick());
+    assert_eq!(target_of(&daemon, blocked), DeviceTarget::Block);
+    let by_rule = daemon.plug(stick());
+    block_on(daemon.apply_device_policy(by_rule, DeviceTarget::Allow, true)).unwrap();
+    let reach = Watched::new(daemon.clone());
+    let authority = FakeAuthority::refusing();
+    for device in [let_in, blocked, by_rule, DeviceHandle(9999)] {
+        assert_eq!(
+            block_on(block(&reach, &authority, ":1.9", device)),
+            Err(Error::NotAuthorized),
+            "{device}"
+        );
+    }
+    daemon.stop();
+    assert_eq!(
+        block_on(block(&reach, &authority, ":1.9", let_in)),
+        Err(Error::NotAuthorized)
+    );
+    assert_eq!(reach.reached(), 0, "the daemon was not asked anything");
+}
+
+#[test]
+fn a_caller_polkit_would_never_allow_learns_nothing_from_apply_rules() {
+    let live = rules(&["allow id 1111:1111"]);
+    let other = rules(&["allow id 2222:2222"]);
+    let daemon = FakeDaemon::new().with_rule_file(live.clone());
+    let reach = Watched::new(daemon.clone());
+    let counted = Counted::new(daemon.clone());
+    let authority = FakeAuthority::refusing();
+    let not_authorized = Err(ApplyError::Daemon {
+        cause: Error::NotAuthorized,
+        left: Left::Unchanged,
+        prompts: 0,
+    });
+    // a right guess of the live rules, a wrong one, and a change with nothing to write
+    for (expected, target) in [(&live, &other), (&other, &live), (&live, &live)] {
+        let request = apply::Request {
+            expected: expected.clone(),
+            target: target.clone(),
+            options: Options::default(),
+        };
+        for interactive in [true, false] {
+            let result = block_on(apply_rules(
+                &reach,
+                &authority,
+                ":1.9",
+                interactive,
+                "Office",
+                &request,
+            ));
+            assert_eq!(result, not_authorized);
+            let on = block_on(apply_rules_on(
+                &counted,
+                &authority,
+                ":1.9",
+                interactive,
+                "Office",
+                &request,
+            ));
+            assert_eq!(on, not_authorized);
+        }
+    }
+    assert_eq!(reach.reached(), 0, "the daemon was not reached");
+    assert_eq!(counted.calls(), 0, "the daemon was not asked anything");
+    assert!(authority.prompts.lock().unwrap().is_empty(), "no prompt");
+    assert_eq!(daemon.rule_file(), live);
+}
+
+#[test]
+fn a_refused_rule_change_costs_a_caller_polkit_could_allow_no_prompt() {
+    let daemon = FakeDaemon::new().with_rule_file(rules(&["allow id 1111:1111"]));
+    let authority = FakeAuthority::new(true);
+    let stale = apply::Request {
+        expected: rules(&["allow id 2222:2222"]),
+        target: rules(&["allow id 3333:3333"]),
+        options: Options::default(),
+    };
+    let result = block_on(apply_rules(
+        &daemon, &authority, ":1.5", true, "Office", &stale,
+    ));
+    assert!(
+        matches!(
+            result,
+            Err(ApplyError::Daemon {
+                cause: Error::Refused(_),
+                left: Left::Unchanged,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert!(authority.prompts.lock().unwrap().is_empty(), "no prompt");
+}
+
+#[test]
+fn the_bus_tells_a_refused_caller_only_that_it_is_refused() {
+    let (daemon, let_in) = let_in();
+    let blocked = daemon.plug(stick());
+    block_on(daemon.set_parameter(implicit(DeviceTarget::Allow))).unwrap();
+    let (conn, _) = serve(&daemon, FakeAuthority::refusing());
+    assert_eq!(
+        block_on(set(&conn, inserted(InsertedDevicePolicy::ApplyPolicy))),
+        Err(Error::NotAuthorized)
+    );
+    for device in [let_in, blocked, DeviceHandle(9999)] {
+        assert_eq!(
+            block_on(block_device(&conn, device)),
+            Err(Error::NotAuthorized),
+            "{device}"
+        );
+    }
+    let stale = block_on(apply_rules_through(
+        &conn,
+        "Office",
+        &rules(&["allow id 2222:2222"]),
+        &rules(&["allow id 3333:3333"]),
+        Options::default(),
+    ));
+    assert!(
+        matches!(
+            stale,
+            Err(ApplyError::Daemon {
+                cause: Error::NotAuthorized,
+                left: Left::Unchanged,
+                ..
+            })
+        ),
+        "{stale:?}"
     );
 }
