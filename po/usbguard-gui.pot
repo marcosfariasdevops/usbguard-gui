@@ -2030,6 +2030,11 @@ msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
 msgctxt "@title:window"
+msgid "Enable the Rule for a Keyboard or Mouse?"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@title:window"
 msgid "Stop a Keyboard or Mouse?"
 msgstr ""
 
@@ -2046,6 +2051,11 @@ msgstr ""
 #: crates/app/qml/PresetRulesPage.qml
 msgctxt "@action:button"
 msgid "Disable Anyway"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Enable Anyway"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
@@ -2215,7 +2225,7 @@ msgid "%1 %2"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info the rule is turned off: kept in the preset, not applied"
+msgctxt "@info the rule is disabled: kept in the preset, not applied"
 msgid "Disabled, not applied"
 msgstr ""
 
@@ -2225,7 +2235,7 @@ msgid "Only under a condition"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info %1 is what the rule does, the rule is turned off"
+msgctxt "@info %1 is what the rule does, the rule is disabled"
 msgid "%1, disabled"
 msgstr ""
 
@@ -2246,13 +2256,20 @@ msgid "Rule text"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@option:check turns a rule on or off"
-msgid "Enabled"
+msgctxt "@option:check accessible name, %1 is a device name"
+msgid "Rule enabled: %1"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@option:check accessible name, %1 is a device name"
-msgid "Rule enabled: %1"
+msgctxt "@info:tooltip"
+msgid "Disabled: kept in the preset, not applied. Enable it to apply it."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Enabled: USBGuard gets this rule when the preset is applied. Disable it to "
+"keep it in the preset without applying it."
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
@@ -2894,7 +2911,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is a number of rules turned off in the preset"
+msgctxt "@info %1 is a number of disabled rules in the preset"
 msgid "%1 rule disabled"
 msgid_plural "%1 rules disabled"
 msgstr[0] ""

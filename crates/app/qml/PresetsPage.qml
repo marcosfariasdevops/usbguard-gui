@@ -733,7 +733,7 @@ Kirigami.ScrollablePage {
                 }
                 parts.push(i18ncp("@info", "%1 rule", "%1 rules", ruleCount));
                 if (disabledCount > 0) {
-                    parts.push(i18ncp("@info %1 is a number of rules turned off in the preset", "%1 rule disabled", "%1 rules disabled", disabledCount));
+                    parts.push(i18ncp("@info %1 is a number of disabled rules in the preset", "%1 rule disabled", "%1 rules disabled", disabledCount));
                 }
                 if (unreadableLines > 0) {
                     parts.push(i18ncp("@info", "%1 line is not understood and kept as written", "%1 lines are not understood and kept as written", unreadableLines));

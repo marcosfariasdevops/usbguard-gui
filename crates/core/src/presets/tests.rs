@@ -694,6 +694,134 @@ mod disabled {
     }
 
     #[test]
+    fn a_version_1_comment_that_looks_like_the_marker_stays_a_comment_through_an_edit() {
+        let dir = Dir::new("disabled-comment");
+        dir.put(
+            "old",
+            b"version = 1\nname = \"Old\"\nrules = \"# off: allow id 0001:0001\\nallow id 0002:0002\\nallow id 0003:0003\\n\"\n",
+        );
+        let mut presets = dir.open();
+        assert_eq!(presets.get("old").unwrap().disabled_count(), 0);
+        let mut document = presets.get("old").unwrap().document().clone();
+        document.lines.remove(1);
+        presets.set_document("old", document).unwrap();
+        let again = dir.open();
+        let preset = again.get("old").unwrap();
+        assert_eq!(preset.disabled_count(), 0);
+        assert_eq!(
+            preset.text(),
+            "# off: allow id 0001:0001\nallow id 0003:0003\n"
+        );
+        assert!(
+            fs::read_to_string(dir.file("old"))
+                .unwrap()
+                .contains("version = 1")
+        );
+    }
+
+    #[test]
+    fn more_disabled_entries_than_the_cap_are_refused_before_they_are_parsed() {
+        let dir = Dir::new("disabled-many");
+        let file = PresetFile {
+            version: 2,
+            name: "Many".to_owned(),
+            rules: String::new(),
+            disabled: (0..=SET_MAX_RULES)
+                .map(|_| DisabledRule {
+                    line: 0,
+                    rule: "not even a rule".to_owned(),
+                })
+                .collect(),
+        };
+        dir.put("many", toml::to_string(&file).unwrap().as_bytes());
+        let presets = dir.open();
+        let [damaged] = presets.damaged() else {
+            panic!("not damaged");
+        };
+        // the cap, not the first entry, is the reason
+        assert!(
+            damaged.problem.detail().contains("more than"),
+            "{:?}",
+            damaged.problem
+        );
+    }
+
+    #[test]
+    fn disabled_and_enabled_rules_together_are_held_to_the_cap() {
+        let dir = Dir::new("disabled-sum");
+        let file = PresetFile {
+            version: 2,
+            name: "Sum".to_owned(),
+            rules: "allow\n".repeat(SET_MAX_RULES),
+            disabled: vec![DisabledRule {
+                line: 0,
+                rule: "block".to_owned(),
+            }],
+        };
+        dir.put("sum", toml::to_string(&file).unwrap().as_bytes());
+        assert_eq!(dir.open().damaged().len(), 1);
+    }
+
+    #[test]
+    fn a_cap_sized_set_of_disabled_rules_loads_in_place() {
+        let dir = Dir::new("disabled-cap");
+        let file = PresetFile {
+            version: 2,
+            name: "Cap".to_owned(),
+            rules: String::new(),
+            disabled: (0..SET_MAX_RULES)
+                .map(|n| DisabledRule {
+                    line: n,
+                    rule: "allow".to_owned(),
+                })
+                .collect(),
+        };
+        dir.put("cap", toml::to_string(&file).unwrap().as_bytes());
+        let presets = dir.open();
+        assert_eq!(presets.get("cap").unwrap().disabled_count(), SET_MAX_RULES);
+    }
+
+    #[test]
+    fn a_disabled_rule_that_is_a_comment_or_has_a_line_break_makes_the_file_damaged() {
+        for (n, rule) in [
+            "# a comment",
+            "allow id 0001:0001\nallow id 0002:0002",
+            "allow id 1:1\r",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let dir = Dir::new(&format!("disabled-shape-{n}"));
+            let file = PresetFile {
+                version: 2,
+                name: "Bad".to_owned(),
+                rules: String::new(),
+                disabled: vec![DisabledRule {
+                    line: 0,
+                    rule: rule.to_owned(),
+                }],
+            };
+            dir.put("bad", toml::to_string(&file).unwrap().as_bytes());
+            assert_eq!(dir.open().damaged().len(), 1, "{rule:?}");
+        }
+    }
+
+    #[test]
+    fn disabled_rules_are_put_back_in_their_places_by_one_merge() {
+        let doc = rule::Document::parse("a\nb\nc\n");
+        let r = |t: &str| parse_rule(t).unwrap();
+        let merged = doc.with_disabled(vec![
+            (4, r("allow id 0004:0004")),
+            (0, r("allow id 0001:0001")),
+            (9, r("allow id 0009:0009")),
+        ]);
+        assert_eq!(
+            merged.to_string(),
+            "# off: allow id 0001:0001\na\nb\nc\n# off: allow id 0004:0004\n# off: allow id 0009:0009\n"
+        );
+    }
+
+    #[test]
     fn a_newer_version_is_still_damaged() {
         let dir = Dir::new("disabled-v3");
         dir.put("new", b"version = 3\nname = \"New\"\nrules = \"\"\n");

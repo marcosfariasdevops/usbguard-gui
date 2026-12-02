@@ -187,7 +187,7 @@ fn labels(rule: &Rule) -> &[String] {
 
 fn is_for(line: &Line, id: &PortId) -> bool {
     let wanted = label(id);
-    matches!(line, Line::Rule(rule) if labels(rule).contains(&wanted))
+    matches!(line, Line::Rule(rule) | Line::Disabled(rule) if labels(rule).contains(&wanted))
 }
 
 /// `document` with the port's template, if it has one, replaced by `rules` at the top.
@@ -221,7 +221,7 @@ pub fn regenerate(document: &Document, id: &PortId, via: &[String]) -> Document 
     let mut out = document.clone();
     for line in &mut out.lines {
         if is_for(line, id)
-            && let Line::Rule(rule) = line
+            && let Line::Rule(rule) | Line::Disabled(rule) = line
         {
             mark(rule, id, via);
         }
@@ -250,6 +250,7 @@ pub fn applied(document: &Document, id: &PortId, via: &[String]) -> Option<Appli
         .lines
         .iter()
         .filter(|l| is_for(l, id))
+        // a disabled template rule is not part of the template that applies
         .filter_map(|l| match l {
             Line::Rule(rule) => Some(rule),
             _ => None,

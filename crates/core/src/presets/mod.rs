@@ -4,7 +4,7 @@
 //! (`$XDG_DATA_HOME/usbguard-gui`, else `~/.local/share/usbguard-gui`; ADR 0009 names the
 //! directory, ADR 0012 the layout). It carries a `version` like every file the app keeps, the
 //! preset's `name` and its `rules` as the text of a rule file. Version 2 (ADR 0021) adds `disabled`,
-//! the rules the user turned off, which stay in the preset and are never applied. The text goes through
+//! the disabled rules, which stay in the preset and are never applied. The text goes through
 //! [`crate::rule::Document`], so a comment or a line the model does not understand (a clause a newer
 //! `USBGuard` added) is kept as written, and the rules come out in canonical form.
 //!
@@ -119,7 +119,7 @@ impl Preset {
         self.rules.rules()
     }
 
-    /// How many rules are on, which is what applying the preset writes.
+    /// How many rules are enabled, which is what applying the preset writes.
     #[must_use]
     pub fn rule_count(&self) -> usize {
         self.rules.rules().count()
@@ -131,7 +131,7 @@ impl Preset {
         self.rules.disabled_count()
     }
 
-    /// Rules on and off.
+    /// Enabled and disabled rules.
     #[must_use]
     pub fn entry_count(&self) -> usize {
         self.rules.entries().count()
@@ -471,8 +471,23 @@ fn load(path: &Path, id: &str) -> Result<Preset, Problem> {
     check_text(&file.rules).map_err(|e| Problem::Unreadable(e.to_string()))?;
     let mut rules = rule::Document::parse(&file.rules);
     if file.version >= 2 && !file.disabled.is_empty() {
+        // the cap comes before any parsing of the disabled rules: the helper reads this file as root
+        let enabled = rules
+            .lines
+            .iter()
+            .filter(|l| !matches!(l, rule::Line::Blank(_) | rule::Line::Comment(_)))
+            .count();
+        if file.disabled.len().saturating_add(enabled) > rule::SET_MAX_RULES {
+            return Err(Problem::Unreadable(ImportError::TooManyRules.to_string()));
+        }
         let mut disabled = Vec::new();
         for (n, d) in file.disabled.iter().enumerate() {
+            if d.rule.contains(['\n', '\r']) {
+                return Err(Problem::Unreadable(format!(
+                    "disabled rule {} is more than one line",
+                    n + 1
+                )));
+            }
             let rule = rule::parse_rule(&d.rule).map_err(|e| {
                 Problem::Unreadable(format!("disabled rule {} is not a rule: {e}", n + 1))
             })?;

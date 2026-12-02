@@ -13,7 +13,7 @@ pub enum Line {
     Comment(String),
     /// A rule, printed in canonical form.
     Rule(Rule),
-    /// A rule the user turned off: kept in its place, not part of the policy. Printed as the
+    /// A disabled rule: kept in its place, not part of the policy. Printed as the
     /// comment [`DISABLED_MARKER`] followed by the rule; [`Document::parse_marked`] reads it back.
     Disabled(Rule),
     /// Text the model does not understand, kept as written with the reason.
@@ -148,10 +148,22 @@ impl Document {
             self.final_newline = true;
         }
         disabled.sort_by_key(|(at, _)| *at);
-        for (at, rule) in disabled {
-            let at = at.min(self.lines.len());
-            self.lines.insert(at, Line::Disabled(rule));
+        let mut base = std::mem::take(&mut self.lines).into_iter();
+        let mut disabled = disabled.into_iter().peekable();
+        let mut merged = Vec::with_capacity(base.len() + disabled.len());
+        loop {
+            let next = if disabled.peek().is_some_and(|(at, _)| *at <= merged.len()) {
+                disabled.next().map(|(_, rule)| Line::Disabled(rule))
+            } else {
+                base.next()
+                    .or_else(|| disabled.next().map(|(_, rule)| Line::Disabled(rule)))
+            };
+            match next {
+                Some(line) => merged.push(line),
+                None => break,
+            }
         }
+        self.lines = merged;
         self
     }
 

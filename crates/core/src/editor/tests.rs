@@ -699,6 +699,43 @@ mod disabled {
     }
 
     #[test]
+    fn only_the_exact_marker_makes_a_disabled_rule() {
+        let document =
+            parse_text("  # off: allow id 0001:0001\n#off: allow id 0002:0002\n# off:allow id 0003:0003\n# off: nonsense\n# off: allow id 0005:0005\n")
+                .expect("text");
+        assert_eq!(document.disabled_count(), 1);
+        assert_eq!(document.rules().count(), 0);
+        assert_eq!(
+            document
+                .lines
+                .iter()
+                .filter(|l| matches!(l, Line::Comment(_)))
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn an_unrelated_edit_leaves_a_marker_like_comment_a_comment() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\nallow id 0002:0002\n");
+        // as an older file would hold it: the comment is a plain comment line
+        let mut document = presets.get(&id).unwrap().document().clone();
+        document
+            .lines
+            .insert(0, Line::Comment("# off: allow id 0009:0009".to_owned()));
+        presets.set_document(&id, document).unwrap();
+        apply_edit(
+            &mut presets,
+            &request(&id, Edit::Delete { at: 1 }, "allow id 0002:0002"),
+            &Surroundings::default(),
+        )
+        .expect("deleted");
+        assert_eq!(presets.get(&id).unwrap().disabled_count(), 0);
+        assert_eq!(dir.presets().get(&id).unwrap().disabled_count(), 0);
+    }
+
+    #[test]
     fn an_edit_made_on_a_stale_list_is_refused() {
         let dir = TempDir::new();
         let (mut presets, id) = home(&dir, "allow id 0001:0001\n");

@@ -938,6 +938,32 @@ mod allow_always {
     }
 
     #[test]
+    fn a_disabled_rule_stays_disabled_when_its_rule_goes_in() {
+        use crate::rule::{Line, parse_rule};
+        let dir = TempDir::new();
+        let (mut presets, id, mut tracker) = active(&dir);
+        let mut document = presets.get(&id).unwrap().document().clone();
+        document
+            .lines
+            .insert(1, Line::Disabled(parse_rule("allow id 9999:9999").unwrap()));
+        presets.set_document(&id, document).unwrap();
+        // a disabled rule does not make the preset modified
+        assert_eq!(tracker.status(&presets), Status::Active);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let after = [KEYBOARD, ADDED, "allow id 046d:c077", "allow id 0781:5567"];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Absorbed
+        );
+        let saved = dir.presets();
+        let preset = saved.get(&id).unwrap();
+        assert_eq!(preset.disabled_count(), 1);
+        assert_eq!(preset.rule_count(), 4);
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
+    #[test]
     fn its_rule_goes_into_an_active_preset_that_is_not_modified() {
         let dir = TempDir::new();
         let (mut presets, id, mut tracker) = active(&dir);

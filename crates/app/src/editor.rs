@@ -105,9 +105,8 @@ mod ffi {
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
-        /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`, `text` or
-        /// `portTemplate`; `key` is
-        /// empty when it was saved, else `lockout` (`names`: the input devices that would stop
+        /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`,
+        /// `text` or `portTemplate`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
         /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule` (`detail`: the parser's words with the line, column
         /// and token), `nul`, `notDeciding`,
@@ -199,7 +198,8 @@ mod ffi {
             confirmed: bool,
         );
 
-        /// Turns the rule at `position` on or off (kept in the preset, not applied), as `setTarget` names it.
+        /// Enables or disables the rule at `position` (a disabled rule stays in the preset and is not
+        /// applied), as `setTarget` names it.
         #[qinvokable]
         fn set_enabled(
             self: Pin<&mut PresetRules>,

@@ -16,21 +16,22 @@
 //! meanwhile) is refused with [`EditError::Changed`]. Every edit is checked before anything is
 //! written: a typed rule must be one rule that parses and decides (allow, block or reject), and the
 //! preset must stay within the cap presets, raw text and import share ([`crate::rule::SET_MAX_BYTES`],
-//! [`crate::rule::SET_MAX_RULES`]). It is then saved with [`Presets::set_rules`], so the rules are
+//! [`crate::rule::SET_MAX_RULES`]). It is then saved with [`Presets::set_document`], so the rules are
 //! stored in canonical form.
 //!
 //! # Disabled rules
 //!
-//! A rule can be turned off ([`Edit::SetEnabled`]): it stays in the preset, in its place, and is
-//! not applied. The list shows rules on and off, and `at` counts both. A disabled rule is left out
+//! A rule can be disabled ([`Edit::SetEnabled`]): it stays in the preset, in its place, and is
+//! not applied. The list shows enabled and disabled rules, and `at` counts both. A disabled rule is left out
 //! of everything that decides what the policy is: the lock-out guard, the apply plan and the
-//! active preset's Modified comparison all read [`Document::rules`]. Turning a rule off or on is
+//! active preset's Modified comparison all read [`Document::rules`]. Disabling or enabling a rule is
 //! guarded like any edit, since it can leave no keyboard working.
 //!
 //! # Rule text
 //!
 //! [`Edit::Text`] replaces the whole preset with text the user wrote ([`parse_text`]): it must be
-//! within the shared cap, hold no NUL, and every line must be a rule, a comment or blank (a comment `# off: ` and a rule is a disabled rule, as the view shows it); the first
+//! within the shared cap, hold no NUL, and every line must be a rule, a comment or blank. A comment that is exactly `# off: ` and a rule is a
+//! disabled rule, as the view shows it; `  # off: ` or `#off: ` is an ordinary comment. The first
 //! line that is not is refused with the parser's line, column and token ([`EditError::Invalid`]).
 //! Its `expected` is the preset's text as the view showed it. Rules are kept as the parser reads
 //! them, so a clause the list does not describe (a condition, a label, a hash) survives an edit
@@ -74,7 +75,7 @@ pub enum Edit {
     Delete {
         at: usize,
     },
-    /// Turns a rule off (kept in the preset, not applied) or on again.
+    /// Disables a rule (kept in the preset, not applied) or enables it again.
     SetEnabled {
         at: usize,
         enabled: bool,
@@ -315,7 +316,7 @@ pub fn rule_for_device(
     Ok(rule_for(device, Options { via_port }).0)
 }
 
-/// The preset's rules, on and off, as rows of the list, in plain terms as the rules page shows
+/// The preset's rules, enabled and disabled, as rows of the list, in plain terms as the rules page shows
 /// them, each with whether it is disabled; a row's `id` is its place, from 0.
 #[must_use]
 pub fn rows(document: &Document, ids: &UsbIds) -> Vec<(Row, bool)> {
@@ -457,6 +458,6 @@ pub fn apply_edit(
         let names = lockout_names(&around.devices, &lockout);
         return Err(EditError::Lockout { lockout, names });
     }
-    presets.set_rules(&request.preset, &text)?;
+    presets.set_document(&request.preset, after)?;
     Ok(())
 }
