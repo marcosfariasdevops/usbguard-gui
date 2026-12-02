@@ -9,7 +9,11 @@ format=$(sh scripts/package/family.sh)
 build=$(sh scripts/package/deps.sh build "$format")
 case $format in
   deb) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $build >/dev/null ;;
-  rpm) dnf install -y -q --setopt=install_weak_deps=False $build ;;
+  # why: rpm-build pulls selinux-policy-targeted, whose %posttrans loads the policy and fails (`Permission denied`, which fails the
+  # whole transaction) in an unprivileged runner container. Its closure installs first without scriptlets; the rest installs normally
+  rpm)
+    dnf install -y -q --setopt=install_weak_deps=False --setopt=tsflags=noscripts rpm-build
+    dnf install -y -q --setopt=install_weak_deps=False $build ;;
   # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
   arch) pacman -Syu --noconfirm --needed --disable-download-timeout $build ;;
 esac

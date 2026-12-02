@@ -1,12 +1,16 @@
 name: ci
 
 on:
-  # why: dev and master take only pull requests, so a push there was already checked; edited reruns a retitled WIP: pull request
+  # why: dev and master take pull requests, but each head was checked alone: two green pull requests can break dev together, so a push
+  # (a merge) there runs the gate again on the merge commit; edited reruns a retitled WIP: pull request
   pull_request:
     types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [dev, master]
 
 # why: the repository's runs share one CARGO_TARGET_DIR, so they queue one at a time; a newer push or edit waits for the older run
-# (Forgejo's concurrency is per workflow: a group cannot both cancel a stale run and queue behind another pull request's)
+# (Forgejo's concurrency is per workflow: a group cannot both cancel a stale run and queue behind another pull request's). The group
+# names no pull request number, so a push to dev queues in the same line
 concurrency:
   group: ci
   cancel-in-progress: false
@@ -19,7 +23,7 @@ jobs:
     timeout-minutes: 20
     container:
       # why: also the dev toolbox's image (scripts/dev/box); built on the runner's host by scripts/ci/image.sh. Bump the tag with
-      # any change to .forgejo/ci.Containerfile
+      # any change to .forgejo/ci.Containerfile (and the one in release.yml)
       image: localhost/usbguard-gui-ci:5
     env:
       # standard:begin rust-env
@@ -29,21 +33,27 @@ jobs:
       # standard:end rust-env
     steps:
       # standard:begin common-steps
-      # why: drop the job token from .git/config once fetched, so the scripts a pull request changes run without it
       - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
         run: |
           server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
           git init -q .
-          git remote add origin "${server%%://*}://ci:${{ github.token }}@${server#*://}/${{ github.repository }}.git"
+          git remote add origin "${server}/${{ github.repository }}.git"
           git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/pull/*'
-          git remote set-url origin "${server}/${{ github.repository }}.git"
           git checkout -q --detach '${{ github.sha }}'
-      # why: the checks that take seconds run first
+      # why: the checks that take seconds run first; a push to dev or master holds commits that a pull request already linted
       - name: commits
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: sh scripts/check/commits.sh "origin/$BASE_REF..HEAD"
       - name: secrets
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: gitleaks git --no-banner --redact --log-opts="origin/$BASE_REF..HEAD" .
@@ -55,6 +65,9 @@ jobs:
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/check/rust.sh
       # standard:end rust-steps
+      # why: the packaging files that need no build: the desktop file, the helper's unit, polkit policy and D-Bus configuration
+      - name: packaging
+        run: sh scripts/check/packaging.sh
       # why: Flathub builds without network, so the Flatpak's crate list has to follow Cargo.lock, see ADR 0003
       - name: flatpak
         run: sh scripts/check/flatpak.sh
@@ -62,3 +75,83 @@ jobs:
       - name: i18n
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/check/i18n.sh
+
+  # why: the packaging path (build.sh, stage.sh, native.sh, the helper's files) otherwise runs first on release day. One target, the
+  # box's own distro, with the release's scripts; a pull request runs it when it touches what the package is made of, a push always
+  package-build:
+    if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
+    runs-on: docker
+    timeout-minutes: 30
+    container:
+      image: registry.fedoraproject.org/fedora:45
+    outputs:
+      run: ${{ steps.changes.outputs.run }}
+    env:
+      CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/cargo
+      CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/target
+      # why: the try job, a clean container, reads the package from the cache volume of this runner host (the distro images have no node
+      # for upload-artifact), see ADR 0003. The -ci directory is this job's own, so it never races a release build's cargo, target or dist
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist
+    steps:
+      - name: tools
+        run: dnf install -y -q git
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/pull/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: changes
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != pull_request ] || git diff --name-only "origin/$BASE_REF...HEAD" |
+            grep -Eq '^(scripts/package/|packaging/|Cargo\.lock$|crates/app/qml/|crates/helper/|\.forgejo/workflows/)'; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+            echo "no packaging file changed: no package is built"
+          fi
+      - name: build
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        run: |
+          rm -rf "$PACKAGE_DIR"
+          APP_VERSION=0.0.0-ci sh scripts/package/build.sh "$PACKAGE_DIR"
+
+  # why: a bare distro image, where build.sh never ran, so an undeclared runtime dependency fails the try (ADR 0003)
+  package-try:
+    needs: package-build
+    if: ${{ needs.package-build.outputs.run == 'true' }}
+    runs-on: docker
+    timeout-minutes: 15
+    container:
+      image: registry.fedoraproject.org/fedora:45
+    env:
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist
+    steps:
+      - name: tools
+        run: dnf install -y -q git
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/pull/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: try
+        run: sh scripts/package/try.sh "$PACKAGE_DIR"
