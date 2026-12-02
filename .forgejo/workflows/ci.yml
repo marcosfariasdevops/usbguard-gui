@@ -87,7 +87,10 @@ jobs:
     runs-on: docker
     timeout-minutes: 30
     container:
-      image: registry.fedoraproject.org/fedora:45
+      # why: Fedora 45 with git and the build dependencies of scripts/package/deps.sh, built on the runner's host by
+      # scripts/package/ci-image.sh from .forgejo/package-build.Containerfile. Bump the tag with any change to that file or to deps.sh
+      # (build.sh fails on a stale image). package-try below stays on the bare image
+      image: localhost/usbguard-gui-package-build:1
     outputs:
       run: ${{ steps.changes.outputs.run }}
     env:
@@ -97,8 +100,6 @@ jobs:
       # for upload-artifact), see ADR 0003. The -ci directory is this job's own, so it never races a release build's cargo, target or dist
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist
     steps:
-      - name: tools
-        run: dnf install -y -q git
       - name: checkout
         # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
         env:
