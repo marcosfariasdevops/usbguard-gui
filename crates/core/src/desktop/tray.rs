@@ -481,31 +481,45 @@ impl Tray {
         conn: &Connection,
         report: impl Fn(Event) + Send + Sync + 'static,
     ) -> zbus::Result<Self> {
-        let shown: Shared = Arc::default();
-        let report: Report = Arc::new(report);
+        let (shown, item, menu) = Self::interfaces(report);
         let server = conn.object_server();
-        server
-            .at(
-                ITEM_PATH,
-                Item {
-                    shown: Arc::clone(&shown),
-                    report: Arc::clone(&report),
-                },
-            )
-            .await?;
-        server
-            .at(
-                MENU_PATH,
-                Menu {
-                    shown: Arc::clone(&shown),
-                    report,
-                },
-            )
-            .await?;
+        server.at(ITEM_PATH, item).await?;
+        server.at(MENU_PATH, menu).await?;
         Ok(Self {
             conn: conn.clone(),
             shown,
         })
+    }
+
+    /// Builds `builder` with the item and its menu served from the start. A peer-to-peer peer
+    /// calls as soon as the connection is up, before the object server that [`Tray::serve`]
+    /// starts listens, and zbus drops a call that comes first: it is never answered.
+    #[cfg(test)]
+    pub(crate) async fn build(
+        builder: zbus::connection::Builder<'_>,
+        report: impl Fn(Event) + Send + Sync + 'static,
+    ) -> zbus::Result<Self> {
+        let (shown, item, menu) = Self::interfaces(report);
+        let conn = builder
+            .serve_at(ITEM_PATH, item)
+            .serve_at(MENU_PATH, menu)
+            .build()
+            .await?;
+        Ok(Self { conn, shown })
+    }
+
+    fn interfaces(report: impl Fn(Event) + Send + Sync + 'static) -> (Shared, Item, Menu) {
+        let shown: Shared = Arc::default();
+        let report: Report = Arc::new(report);
+        let item = Item {
+            shown: Arc::clone(&shown),
+            report: Arc::clone(&report),
+        };
+        let menu = Menu {
+            shown: Arc::clone(&shown),
+            report,
+        };
+        (shown, item, menu)
     }
 
     /// Asks the watcher to show the item; `false` when there is no watcher (no tray).
