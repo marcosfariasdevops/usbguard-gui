@@ -19,6 +19,9 @@
 mod edit;
 #[cfg(test)]
 mod tests;
+mod transfer;
+
+pub use transfer::{ImportError, check_rule_count, check_text, parse_strict, read_text};
 
 use std::fs;
 use std::io;
@@ -404,19 +407,22 @@ impl Presets {
     }
 }
 
-/// Reads one preset file.
+/// Reads one preset file. A file over the shared cap ([`rule::SET_MAX_BYTES`], [`rule::SET_MAX_RULES`]), that is not a
+/// regular file or is not text is damaged, not dropped.
 fn load(path: &Path, id: &str) -> Result<Preset, Problem> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| Problem::Unreadable(format!("{}: {e}", path.display())))?;
+    let text = read_text(path).map_err(|e| Problem::Unreadable(e.to_string()))?;
     let file: PresetFile = store::parse(&text)?;
     let name = file.name.trim();
     if name.is_empty() || name.chars().any(char::is_control) {
         return Err(Problem::Unreadable("the name is not usable".to_owned()));
     }
+    check_text(&file.rules).map_err(|e| Problem::Unreadable(e.to_string()))?;
+    let rules = rule::Document::parse(&file.rules);
+    check_rule_count(&rules).map_err(|e| Problem::Unreadable(e.to_string()))?;
     Ok(Preset {
         id: id.to_owned(),
         name: name.to_owned(),
-        rules: rule::Document::parse(&file.rules),
+        rules,
     })
 }
 
