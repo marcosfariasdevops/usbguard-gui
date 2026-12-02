@@ -152,23 +152,24 @@ msgctxt "@label kind of USB device"
 msgid "Other device"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@label device state"
 msgid "Allowed"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@label device state"
 msgid "Blocked"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@label device state"
 msgid "Rejected"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/Notifications.qml crates/app/qml/Tray.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/PortsPage.qml
+#: crates/app/qml/Tray.qml
 msgctxt "@item device without a name"
 msgid "Unnamed device"
 msgstr ""
@@ -320,16 +321,19 @@ msgid "Allow Always: any device of this model"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
+#: crates/app/qml/PortsPage.qml
 msgctxt "@action:button"
 msgid "Allow"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
+#: crates/app/qml/PortsPage.qml
 msgctxt "@action:button"
 msgid "Block"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
+#: crates/app/qml/PortsPage.qml
 msgctxt "@action:button"
 msgid "Allow Always…"
 msgstr ""
@@ -834,6 +838,11 @@ msgctxt "@action:inmenu"
 msgid "Presets"
 msgstr ""
 
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu"
+msgid "Ports"
+msgstr ""
+
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
 msgctxt "@action:inmenu protection state"
 msgid "Protected"
@@ -1073,6 +1082,184 @@ msgstr[1] ""
 #: crates/app/qml/Notifications.qml
 msgctxt "@title notification"
 msgid "Device not changed"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title"
+msgid "Ports"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:intoolbar"
+msgid "Show as Tree"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:intoolbar"
+msgid "Refresh"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label device state"
+msgid "Not listed by USBGuard"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label port state"
+msgid "Empty"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label port state"
+msgid "Allowed"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label port state"
+msgid "Blocked"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label port state"
+msgid "Not listed by USBGuard"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label %1 is a device name, %2 how many more devices"
+msgid "%1 and %2 more"
+msgid_plural "%1 and %2 more"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label %1 is the kernel's names for a USB port, such as 1-2"
+msgid "Port %1"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt ""
+"@info accessible name of a port: %1 its name, %2 what is in it, %3 its state"
+msgid "%1: %2, %3"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label rule target"
+msgid "Allow"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label rule target"
+msgid "Block"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label rule target"
+msgid "Reject"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info:tooltip %1 is a port's name, %2 its state"
+msgid "%1 · %2"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label a port wired inside the computer"
+msgid "Internal"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label a port on a dock or another hub that can be unplugged"
+msgid "On a hub"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label"
+msgid "USB 3"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "No USB ports were found"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"The computer shows no USB controller, or its list of ports could not be read."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Back"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Left"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label the outline of the computer"
+msgid "This computer"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Right"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Front"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title the ports the outline cannot place"
+msgid "Other Ports"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"The computer's firmware does not say where its ports are, so they are listed "
+"here."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title %1 is where the USB controller is in the computer"
+msgid "USB controller %1"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title:window"
+msgid "Port"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "Nothing is plugged into this port."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info accessible name of a device: %1 name, %2 state"
+msgid "%1, %2"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title"
+msgid "Rules for This Port"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"No rule names this port. Rules that match a device in any port still apply "
+"to it."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is Allow, Block or Reject, %2 the device or the rule's text"
+msgid "%1: %2"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
