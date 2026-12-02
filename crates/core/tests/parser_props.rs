@@ -2,12 +2,6 @@
 //! panics on arbitrary input, and what a printer prints reads back as the same value. `fuzz/` runs the
 //! same parsers under cargo-fuzz.
 
-#![expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "an integration test: a panic is a failed test"
-)]
-
 use proptest::prelude::*;
 use usbguard_gui_core::apply::Journal;
 use usbguard_gui_core::presets::{parse_rules, parse_strict};
@@ -15,7 +9,41 @@ use usbguard_gui_core::protect::Configured;
 use usbguard_gui_core::rule::{Document, parse_rule, parse_set};
 use usbguard_gui_core::store::{self, Settings, State};
 
-const TOKENS: &[&str] = &["allow","block","reject","match","id","hash","parent-hash","serial","name","via-port","with-interface","with-connect-type","label","if","equals","one-of","all-of","none-of","equals-ordered","{","}","\"abc\"","\"a\\\"b\"","1d6b:0002","1d6b:*","*:*","03:01:01","03:*:*","hotplug","# off: ","#","\n"," "];
+const TOKENS: &[&str] = &[
+    "allow",
+    "block",
+    "reject",
+    "match",
+    "id",
+    "hash",
+    "parent-hash",
+    "serial",
+    "name",
+    "via-port",
+    "with-interface",
+    "with-connect-type",
+    "label",
+    "if",
+    "equals",
+    "one-of",
+    "all-of",
+    "none-of",
+    "equals-ordered",
+    "{",
+    "}",
+    "\"abc\"",
+    "\"a\\\"b\"",
+    "1d6b:0002",
+    "1d6b:*",
+    "*:*",
+    "03:01:01",
+    "03:*:*",
+    "hotplug",
+    "# off: ",
+    "#",
+    "\n",
+    " ",
+];
 
 /// Text built from the rule grammar's own tokens: far likelier to get past the first word than noise.
 fn grammar() -> impl Strategy<Value = String> {
