@@ -8,7 +8,12 @@
 //! 1. read the live rules (the snapshot, "old") and write a [journal](Journal) of old and target;
 //! 2. append the target's new rules, then remove the old ones that are not in the target;
 //! 3. for each present device whose outcome changes, `applyDevicePolicy(permanent=false)`, so it
-//!    takes effect now (the daemon does not re-evaluate connected devices when rules change);
+//!    takes effect now (the daemon does not re-evaluate connected devices when rules change). A
+//!    device is authorized only when the rules also allow every hub it is behind, as the
+//!    [guard](crate::guard::fates) counts them: at the next boot or re-plug a hub the rules do
+//!    not allow is blocked and the kernel never enumerates what is behind it, so authorizing the
+//!    device now would be a state the rules never give. Such a device is left as it is. A root
+//!    hub holds nothing back;
 //! 4. delete the journal.
 //!
 //! [`plan`] is the dry run: it reads, and tells the caller how many prompts the change costs
@@ -67,7 +72,7 @@ use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Parameter, ParameterName, PolicyRule,
     Position, Result, readable,
 };
-use crate::guard::{self, Lockout, Subject, Verdict};
+use crate::guard::{self, Fate, Lockout, Subject, Verdict};
 use crate::rule::{Rule, Target, same_rules};
 
 pub use checked::{Request, check, recheck, write};
@@ -112,7 +117,8 @@ pub struct Plan {
     pub devices: Vec<DeviceChange>,
     /// Devices whose outcome is not a target the app can set: it depends on a condition (`if`)
     /// that cannot be evaluated here, or the first rule that applies is a `match` or `device`
-    /// rule, which the daemon cannot apply either. Left as they are.
+    /// rule, which the daemon cannot apply either; and devices the rules allow behind a hub they
+    /// do not allow (or that a condition decides), which the rules never get to. Left as they are.
     pub undetermined: Vec<DeviceHandle>,
     /// What the new set does at the next enumeration (re-plug, resume, boot).
     pub lockout: Option<Lockout>,
@@ -338,7 +344,9 @@ fn unchanged(cause: Error) -> ApplyError {
     }
 }
 
-/// What the rules decide for a device, or `None` when a condition makes it unknowable offline.
+/// What the rules decide for a device on its own, or `None` when a condition makes it
+/// unknowable offline. The hubs it is behind are not looked at here: [`compute`] holds back an
+/// allow the rules do not give them too.
 ///
 /// `None` too when the first rule that applies is a `match` or `device` rule. The daemon takes
 /// that rule (`RuleSet::getFirstMatchingRule` does not look at the target) and then fails to
@@ -392,7 +400,8 @@ fn compute(
     };
     let (remove, append) = steps(&snapshot.live, to);
     let (mut devices, mut undetermined) = (Vec::new(), Vec::new());
-    for device in &snapshot.devices {
+    let fates = guard::fates(&snapshot.devices, to, snapshot.implicit);
+    for (device, reached) in snapshot.devices.iter().zip(fates) {
         let before = decision(device, &journal.old, snapshot.implicit);
         let after = decision(device, &journal.target, snapshot.implicit);
         let (Some(before), Some(after)) = (before, after) else {
@@ -404,7 +413,15 @@ fn compute(
         } else {
             before
         };
-        if before != after && device.target != wanted {
+        if before == after || device.target == wanted {
+            continue;
+        }
+        // why: an allow here is certain, so a fate that is not Stays comes from a hub in the way
+        // that the rules block or a condition decides; the device is not reached, so it is not
+        // authorized (the module documentation, step 3)
+        if wanted == DeviceTarget::Allow && reached != Fate::Stays {
+            undetermined.push(device.handle);
+        } else {
             devices.push(DeviceChange {
                 device: device.handle,
                 target: wanted,

@@ -452,6 +452,82 @@ mod happy_path {
         assert_eq!(states(&fake), [(0xc31c, ALLOW)]);
     }
 
+    // #158: at the next boot the hub is blocked and the kernel never enumerates the keyboard
+    #[test]
+    fn a_device_behind_a_hub_the_rules_do_not_allow_is_not_authorized() {
+        let fake = FakeDaemon::new();
+        // the root hub the hub hangs from: without it the hub would be the root hub itself
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash = "hash-root-hub".to_owned();
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let mut hub = PluggedDevice::new(0x05e3, 0x0610, "Hub");
+        hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        let mut keyboard = PluggedDevice::new(0x046d, 0xc31c, "Keyboard");
+        keyboard.parent_hash.clone_from(&hub.hash);
+        let hub = fake.plug(hub);
+        let keyboard = fake.plug(keyboard);
+        assert_eq!(
+            states(&fake),
+            [(0x0002, BLOCK), (0x0610, BLOCK), (0xc31c, BLOCK)]
+        );
+
+        let plan_for = |target: &[&str]| {
+            block_on(plan(&fake, &rules(target), Options::default())).expect("plans")
+        };
+        let alone = plan_for(&[KEYBOARD]);
+        assert_eq!(alone.devices, []);
+        assert_eq!(alone.undetermined, [keyboard]);
+        // a hub that a condition decides may be blocked too
+        let unsure = plan_for(&["allow id 05e3:0610 if random", KEYBOARD]);
+        assert_eq!(unsure.devices, []);
+        assert_eq!(unsure.undetermined, [hub, keyboard]);
+
+        let target = ["allow id 05e3:0610", KEYBOARD];
+        let both = plan_for(&target);
+        let allow = |device| DeviceChange {
+            device,
+            target: ALLOW,
+        };
+        assert_eq!(both.devices, [allow(hub), allow(keyboard)]);
+        assert_eq!(both.undetermined, []);
+        let dir = TempDir::new();
+        block_on(apply(
+            &fake,
+            &dir.store(),
+            &rules(&target),
+            Options::default(),
+        ))
+        .expect("applies");
+        assert_eq!(
+            states(&fake),
+            [(0x0002, BLOCK), (0x0610, ALLOW), (0xc31c, ALLOW)]
+        );
+    }
+
+    // #158: the daemon keeps the controllers that are there when it starts, whatever the rules say
+    #[test]
+    fn a_root_hub_without_a_rule_holds_nothing_back() {
+        let fake = FakeDaemon::new();
+        let keyboard = PluggedDevice::new(0x046d, 0xc31c, "Keyboard");
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash.clone_from(&keyboard.parent_hash);
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let keyboard = fake.plug(keyboard);
+        let plan = block_on(plan(&fake, &rules(&[KEYBOARD]), Options::default())).expect("plans");
+        assert_eq!(
+            plan.devices,
+            [DeviceChange {
+                device: keyboard,
+                target: ALLOW
+            }]
+        );
+        assert_eq!(plan.undetermined, []);
+    }
+
     #[test]
     fn a_device_whose_outcome_does_not_change_is_left_alone() {
         let fake = world();
