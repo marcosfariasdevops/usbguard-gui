@@ -1,6 +1,6 @@
 # 0012: Presets as one TOML file each in the data directory
 
-Status: accepted, 2026-12-01.
+Status: accepted, 2026-12-01. Amended by [ADR 0021](0021-disabled-rules-in-presets.md) (version 2 of the file: disabled rules).
 
 ## Context
 A preset ([glossary](../glossary.md)) is a named, complete rule set the user keeps for one place or one use (#22). [ADR 0009](0009-settings-and-state.md) put presets under `$XDG_DATA_HOME/usbguard-gui` but left the layout open. Presets are the user's own work, so a file that cannot be read must be reported and never lost, and the rules in them are USBGuard's language, which the app does not fully model: a clause a newer USBGuard adds must survive a save.
