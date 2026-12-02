@@ -79,6 +79,7 @@ mod ffi {
         /// no rules; `busy` is true while a device action waits for its password prompt. `protection` is
         /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
         /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
+        /// `baselineGuarded` is false when the baseline allows unknown devices: Protected cannot be reached then;
         /// `pausedUntil` is when Paused ends on its own, in seconds since the epoch, or 0 (#13);
         /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
         /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
@@ -100,6 +101,7 @@ mod ffi {
         #[qproperty(bool, busy)]
         #[qproperty(QString, protection)]
         #[qproperty(bool, helper)]
+        #[qproperty(bool, baseline_guarded)]
         #[qproperty(i64, paused_until)]
         #[qproperty(i64, block_let_in_at)]
         #[qproperty(i64, screen_retry_at)]
@@ -334,6 +336,8 @@ mod ffi {
     impl cxx_qt::Initialize for DaemonConnection {}
 }
 
+// why: each bool is a QML property the bridge declares, one field apiece
+#[allow(clippy::struct_excessive_bools)]
 pub struct DaemonConnectionRust {
     state: QString,
     detail: QString,
@@ -342,6 +346,7 @@ pub struct DaemonConnectionRust {
     busy: bool,
     protection: QString,
     helper: bool,
+    baseline_guarded: bool,
     paused_until: i64,
     block_let_in_at: i64,
     screen_retry_at: i64,
@@ -375,6 +380,7 @@ impl Default for DaemonConnectionRust {
             busy: false,
             protection: QString::default(),
             helper: false,
+            baseline_guarded: true,
             paused_until: 0,
             block_let_in_at: 0,
             screen_retry_at: 0,
@@ -882,10 +888,16 @@ impl ffi::DaemonConnection {
         self.replace(new);
     }
 
-    fn protection_read(mut self: Pin<&mut Self>, protection: Protection, helper: bool) {
+    fn protection_read(
+        mut self: Pin<&mut Self>,
+        protection: Protection,
+        guarded: bool,
+        helper: bool,
+    ) {
         log::info!("protection: {}", protection.key());
         self.as_mut()
             .set_protection(QString::from(protection.key()));
+        self.as_mut().set_baseline_guarded(guarded);
         self.set_helper(helper);
     }
 
@@ -1104,8 +1116,11 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                             helper,
                         } => {
                             let protection = Protection::of(now, baseline);
-                            gui.queue(move |object| object.protection_read(protection, helper))
-                                .ok();
+                            let guarded = Protection::baseline_guarded(baseline);
+                            gui.queue(move |object| {
+                                object.protection_read(protection, guarded, helper);
+                            })
+                            .ok();
                         }
                         Update::Protected { request, outcome } => {
                             gui.queue(move |object| object.protected(&request, &outcome))

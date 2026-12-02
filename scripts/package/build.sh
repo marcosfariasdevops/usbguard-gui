@@ -7,7 +7,15 @@ out=$1
 cd "$(dirname "$0")/../.."
 format=$(sh scripts/package/family.sh)
 build=$(sh scripts/package/deps.sh build "$format")
+# why: CI's package-build image (scripts/package/ci-image.sh) holds the dependencies and records the list it was built with; an
+# image built from another list is stale, and installing here would hide it
+preinstalled=/usr/local/share/usbguard-gui/build-deps
+if [ -f "$preinstalled" ]; then
+  [ "$(cat "$preinstalled")" = "$build" ] || { echo "the image's build dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh) and bump its tag in ci.yml" >&2; exit 1; }
+  format=preinstalled
+fi
 case $format in
+  preinstalled) ;;
   deb) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $build >/dev/null ;;
   # why: rpm-build pulls selinux-policy-targeted, whose %posttrans loads the policy and fails (`Permission denied`, which fails the
   # whole transaction) in an unprivileged runner container. Its closure installs first without scriptlets; the rest installs normally
