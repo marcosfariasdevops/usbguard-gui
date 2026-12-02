@@ -1,3 +1,5 @@
+#![expect(clippy::string_slice, reason = "the test strings are ASCII")]
+
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -767,6 +769,10 @@ mod interruptions {
 
     /// Every write in turn fails, then the leftover is settled either way.
     #[test]
+    #[expect(
+        clippy::excessive_nesting,
+        reason = "one scenario matrix over writes, failures and resolutions"
+    )]
     fn whichever_write_fails_the_policy_ends_as_exactly_old_or_new() {
         let writes = 6;
         for failure in FAILURES {

@@ -588,45 +588,57 @@ async fn watch<C: Connector>(
                     report(Update::State(State::NotRunning));
                 }
                 report(Update::State(State::Connecting));
-                let mut attempt = pin!(connect(connector));
-                loop {
-                    match future::select(
-                        attempt.as_mut(),
-                        pin!(next::<C::Daemon, C::Helper>(owner, commands, None)),
-                    )
-                    .await
-                    {
-                        Either::Left((Ok(mut connected), _)) => {
-                            connected.baseline = *known.baseline.get_or_insert_with(|| {
-                                baseline_after_restart(known.hold.as_ref(), connected.values)
-                            });
-                            report(protection_update(&connected));
-                            report(Update::Policy {
-                                empty: connected.policy_empty,
-                            });
-                            report(Update::State(State::Connected {
-                                devices: connected.devices.clone(),
-                            }));
-                            session = Some(connected);
-                            break;
-                        }
-                        Either::Left((Err(state), _)) => {
-                            report(Update::State(state));
-                            break;
-                        }
-                        Either::Right((Ok(Wake::Trigger(trigger)), _)) => {
-                            pending = Some(trigger);
-                            break;
-                        }
-                        Either::Right((Ok(Wake::Act(job)), _)) => {
-                            not_connected(report, job);
-                        }
-                        Either::Right((Ok(Wake::Hold(hold)), _)) => *known.hold = hold,
-                        Either::Right((Ok(Wake::Refresh | Wake::Session(_)), _)) => {}
-                        Either::Right((Err(commands_ended), _)) => return commands_ended,
+                match connecting(connector, owner, commands, known, report).await {
+                    Ok((connected, again)) => {
+                        session = connected;
+                        pending = again;
                     }
+                    Err(commands_ended) => return commands_ended,
                 }
             }
+        }
+    }
+}
+
+/// Connects to the daemon while still taking commands. The session when it connected, or the trigger
+/// that interrupted the attempt; `Err` when the commands or the bus stream ended.
+async fn connecting<C: Connector>(
+    connector: &C,
+    owner: &mut Events,
+    commands: &mut UnboundedReceiver<Command>,
+    known: &mut Known<'_>,
+    report: &mut impl FnMut(Update),
+) -> Result<(Option<Session<C::Daemon, C::Helper>>, Option<Trigger>), bool> {
+    let mut attempt = pin!(connect(connector));
+    loop {
+        match future::select(
+            attempt.as_mut(),
+            pin!(next::<C::Daemon, C::Helper>(owner, commands, None)),
+        )
+        .await
+        {
+            Either::Left((Ok(mut connected), _)) => {
+                connected.baseline = *known.baseline.get_or_insert_with(|| {
+                    baseline_after_restart(known.hold.as_ref(), connected.values)
+                });
+                report(protection_update(&connected));
+                report(Update::Policy {
+                    empty: connected.policy_empty,
+                });
+                report(Update::State(State::Connected {
+                    devices: connected.devices.clone(),
+                }));
+                return Ok((Some(connected), None));
+            }
+            Either::Left((Err(state), _)) => {
+                report(Update::State(state));
+                return Ok((None, None));
+            }
+            Either::Right((Ok(Wake::Trigger(trigger)), _)) => return Ok((None, Some(trigger))),
+            Either::Right((Ok(Wake::Act(job)), _)) => not_connected(report, job),
+            Either::Right((Ok(Wake::Hold(hold)), _)) => *known.hold = hold,
+            Either::Right((Ok(Wake::Refresh | Wake::Session(_)), _)) => {}
+            Either::Right((Err(commands_ended), _)) => return Err(commands_ended),
         }
     }
 }

@@ -8,9 +8,6 @@
 //! When `USBGuard` cannot be reached the edit is saved without the guard: a preset is only a file,
 //! and applying it runs the guard again.
 
-// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
-
 use core::pin::Pin;
 use std::thread;
 
@@ -374,7 +371,10 @@ impl ffi::PresetRules {
     }
 
     // why: a Qt override has to take self, the roles are the same for every model
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt override has to take self, the roles are the same for every model"
+    )]
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         let mut names = QHash::<QHashPair_i32_QByteArray>::default();
         for (at, name) in (USER_ROLE..).zip(ROLES) {
@@ -396,9 +396,10 @@ impl ffi::PresetRules {
             None => (Vec::new(), String::new(), 0, false),
         };
         let count = index_of(rows.len());
-        // why: the begin and end calls bracket the one edit of the rows between them, as Qt requires
+        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
         self.as_mut().rust_mut().rows = rows;
+        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
         self.as_mut().set_preset_name(QString::from(name.as_str()));
         self.as_mut().set_found(found);
@@ -417,13 +418,16 @@ impl ffi::PresetRules {
     }
 
     // why: a QML invokable has to take self, though the check is the same for every list
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the check is the same for every list"
+    )]
     fn rule_problem(&self, text: &QString) -> QString {
         QString::from(parse_one(&text.to_string()).err().map_or("", |e| e.key()))
     }
 
     // why: as above
-    #[allow(clippy::unused_self)]
+    #[expect(clippy::unused_self, reason = "as above")]
     fn rule_problem_detail(&self, text: &QString) -> QString {
         QString::from(
             parse_one(&text.to_string())

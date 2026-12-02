@@ -8,7 +8,10 @@
 //! `usbguard_gui_core::rules_view`.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
+#![expect(
+    clippy::unnecessary_box_returns,
+    reason = "cxx-qt generates the boxed Rust struct of the QObject"
+)]
 
 use core::pin::Pin;
 use std::sync::Mutex;
@@ -265,7 +268,10 @@ impl ffi::RulesModel {
     }
 
     // why: a Qt override has to take self, the roles are the same for every model
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt override has to take self, the roles are the same for every model"
+    )]
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         let mut names = QHash::<QHashPair_i32_QByteArray>::default();
         for (at, name) in (USER_ROLE..).zip(ROLES) {
@@ -275,7 +281,10 @@ impl ffi::RulesModel {
     }
 
     // why: a Qt invokable has to take self; the channel it sends on is shared by every model
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the channel it sends on is shared by every model"
+    )]
     fn refresh(&self) {
         // why: a send fails only when the thread has ended, and then there is nothing to ask
         if let Some(commands) = &link().commands {
@@ -345,44 +354,50 @@ impl ffi::RulesModel {
 
     /// Plays the changes from the rows now to `new` into the model, so a view keeps its place.
     fn replace(mut self: Pin<&mut Self>, new: Vec<Row>) {
-        let no_parent = QModelIndex::default();
         if let Some(changes) = diff(&self.rust().rows, &new) {
-            {
-                for change in changes {
-                    match change {
-                        Change::Remove(at) => {
-                            let row = index_of(at);
-                            // why: the begin and end calls bracket the one edit of the rows between them, as Qt requires
-                            unsafe { self.as_mut().begin_remove_rows(&no_parent, row, row) };
-                            self.as_mut().rust_mut().rows.remove(at);
-                            unsafe { self.as_mut().end_remove_rows() };
-                        }
-                        Change::Insert(at) => {
-                            let row = index_of(at);
-                            // why: as above
-                            unsafe { self.as_mut().begin_insert_rows(&no_parent, row, row) };
-                            self.as_mut().rust_mut().rows.insert(at, new[at].clone());
-                            unsafe { self.as_mut().end_insert_rows() };
-                        }
-                        Change::Update(at) => {
-                            self.as_mut().rust_mut().rows[at] = new[at].clone();
-                            let index = self.index(index_of(at), 0, &no_parent);
-                            self.as_mut()
-                                .data_changed(&index, &index, &QList::<i32>::default());
-                        }
-                    }
-                }
-            }
+            self.as_mut().play(changes, &new);
         } else {
-            {
-                // why: as above, around the replacement of every row
-                unsafe { self.as_mut().begin_reset_model() };
-                self.as_mut().rust_mut().rows = new;
-                unsafe { self.as_mut().end_reset_model() };
-            }
+            // SAFETY: see `begin_remove_rows` in `play`: the same bracket, around the replacement of every row.
+            unsafe { self.as_mut().begin_reset_model() };
+            self.as_mut().rust_mut().rows = new;
+            // SAFETY: closes the `begin_reset_model` above.
+            unsafe { self.as_mut().end_reset_model() };
         }
         let count = index_of(self.rust().rows.len());
         self.set_rule_count(count);
+    }
+
+    /// Plays `changes`, which turn the rows now into `new`, one bracketed edit at a time.
+    fn play(mut self: Pin<&mut Self>, changes: Vec<Change>, new: &[Row]) {
+        let no_parent = QModelIndex::default();
+        for change in changes {
+            match change {
+                Change::Remove(at) => {
+                    let row = index_of(at);
+                    // SAFETY: called on this model's own QObject from the Qt thread that runs the callback, and
+                    // closed by `end_remove_rows` after the one edit of the rows, with no other model call between.
+                    unsafe { self.as_mut().begin_remove_rows(&no_parent, row, row) };
+                    self.as_mut().rust_mut().rows.remove(at);
+                    // SAFETY: closes the `begin_remove_rows` above, on the same QObject and thread.
+                    unsafe { self.as_mut().end_remove_rows() };
+                }
+                Change::Insert(at) => {
+                    let row = index_of(at);
+                    // SAFETY: as for `begin_remove_rows`: the same QObject and thread, closed by `end_insert_rows`
+                    // after the one edit of the rows.
+                    unsafe { self.as_mut().begin_insert_rows(&no_parent, row, row) };
+                    self.as_mut().rust_mut().rows.insert(at, new[at].clone());
+                    // SAFETY: closes the `begin_insert_rows` above, on the same QObject and thread.
+                    unsafe { self.as_mut().end_insert_rows() };
+                }
+                Change::Update(at) => {
+                    self.as_mut().rust_mut().rows[at] = new[at].clone();
+                    let index = self.index(index_of(at), 0, &no_parent);
+                    self.as_mut()
+                        .data_changed(&index, &index, &QList::<i32>::default());
+                }
+            }
+        }
     }
 
     fn finish(mut self: Pin<&mut Self>, removal: &Removal, outcome: &RemoveOutcome) {

@@ -1,3 +1,5 @@
+#![expect(clippy::string_slice, reason = "the test strings are ASCII")]
+
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
@@ -1003,3 +1005,6 @@ fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
 
 #[path = "presets_tests.rs"]
 mod presets;
+
+#[path = "policy_tests.rs"]
+mod policy;

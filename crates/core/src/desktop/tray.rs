@@ -289,7 +289,10 @@ struct Item {
 type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
 
 // why: zbus's interface macro serves every property from &self, also those that are constant
-#[allow(clippy::unused_self)]
+#[expect(
+    clippy::unused_self,
+    reason = "zbus's interface macro fixes these signatures"
+)]
 #[interface(name = "org.kde.StatusNotifierItem")]
 impl Item {
     #[zbus(property)]
@@ -431,7 +434,11 @@ impl Menu {
 
 // why: as for Item above, and the macro reads each argument off the wire into an owned value, so a method takes a
 // Vec or a Variant by value even when it only looks at it
-#[allow(clippy::unused_self, clippy::needless_pass_by_value)]
+#[expect(
+    clippy::unused_self,
+    clippy::needless_pass_by_value,
+    reason = "zbus's interface macro fixes these signatures"
+)]
 #[interface(name = "com.canonical.dbusmenu")]
 impl Menu {
     #[zbus(property)]

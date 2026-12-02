@@ -69,6 +69,9 @@
 //!   none is meaningful) and an empty condition argument are rejected.
 //! - A line ending in `\r` is not understood and stays unparsed in a [`Document`].
 
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 mod broad;
 mod condition;
 mod file;
@@ -207,7 +210,12 @@ impl IdPart {
     #[must_use]
     pub fn new(value: u16) -> Self {
         const DIGITS: &[u8; 16] = b"0123456789abcdef";
-        Self([12, 8, 4, 0].map(|shift| DIGITS[usize::from((value >> shift) & 0xf)]))
+        Self([12, 8, 4, 0].map(|shift| {
+            DIGITS
+                .get(usize::from((value >> shift) & 0xf))
+                .copied()
+                .unwrap_or(b'0')
+        }))
     }
 
     /// The part as written; `None` unless `text` is exactly four hexadecimal digits.

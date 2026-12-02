@@ -167,7 +167,10 @@ fn token(data: &HashMap<String, Variant<'_>>) -> String {
 }
 
 // why: zbus's interface macro reads each argument off the wire into an owned value
-#[allow(clippy::needless_pass_by_value)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "zbus's interface macro fixes these signatures"
+)]
 #[interface(name = "org.freedesktop.Application")]
 impl Application {
     fn activate(&self, platform_data: HashMap<String, Variant<'_>>) {

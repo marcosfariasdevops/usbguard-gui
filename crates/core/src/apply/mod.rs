@@ -61,6 +61,9 @@
 //! must not have changed while the prompt was open), and
 //! [`write()`] the writes, whose failure says whether anything was written.
 
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 mod checked;
 mod journal;
 #[cfg(test)]
@@ -401,14 +404,17 @@ fn steps(live: &[PolicyRule], to: &[Rule]) -> (Vec<PolicyRule>, Vec<Rule>) {
         .zip(&to_keys)
         .take_while(|(l, t)| l == t)
         .count();
-    let (tail, wanted) = (&live_keys[prefix..], &to_keys[prefix..]);
+    let tail = live_keys.get(prefix..).unwrap_or_default();
+    let wanted = to_keys.get(prefix..).unwrap_or_default();
     let kept = (0..=tail.len().min(wanted.len()))
         .rev()
-        .find(|&j| tail[tail.len() - j..] == wanted[..j])
+        .find(|&j| tail.get(tail.len() - j..) == wanted.get(..j))
         .unwrap_or(0);
     (
-        live[prefix..live.len() - kept].to_vec(),
-        to[prefix + kept..].to_vec(),
+        live.get(prefix..live.len() - kept)
+            .unwrap_or_default()
+            .to_vec(),
+        to.get(prefix + kept..).unwrap_or_default().to_vec(),
     )
 }
 

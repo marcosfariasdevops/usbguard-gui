@@ -3,9 +3,6 @@
 //! written. Turning autostart on or off also writes the autostart entry or asks the Background
 //! portal, off the GUI thread.
 
-// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
-
 use core::pin::Pin;
 use std::thread;
 
