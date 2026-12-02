@@ -47,7 +47,7 @@
 //! Where the helper is installed (ADR 0015), [`apply_through`] and [`resolve_through`] keep the
 //! journal as above but hand the writes to it in one call ([`Helper::apply_rules`]), behind one
 //! password prompt. The helper sends rule sets, not a plan: [`check`] is what it runs before polkit
-//! is asked (the sets parse and are within the caps, Paused is off, the live rules are the ones the
+//! may prompt (the sets parse and are within the caps, Paused is off, the live rules are the ones the
 //! caller journaled, the plan computed here, the guard), [`recheck`] the same again after (the plan
 //! must not have changed while the prompt was open), and
 //! [`write`] the writes, whose failure says whether anything was written.

@@ -418,6 +418,10 @@ impl Authority for Polkit {
         std::future::ready(Ok(false))
     }
 
+    fn may_apply(&self, _sender: &str) -> impl Future<Output = DaemonResult<bool>> + Send {
+        std::future::ready(Ok(true))
+    }
+
     fn authorizes(
         &self,
         _sender: &str,
