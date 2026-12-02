@@ -34,7 +34,7 @@ use usbguard_gui_core::rules_view::Row;
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 13] = [
+const ROLES: [&str; 14] = [
     "ruleText",
     "rawText",
     "target",
@@ -48,6 +48,7 @@ const ROLES: [&str; 13] = [
     "conditional",
     "comment",
     "label",
+    "disabled",
 ];
 
 #[cxx_qt::bridge]
@@ -104,9 +105,8 @@ mod ffi {
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
-        /// An edit ended. `action` is `add`, `target`, `delete`, `moveUp`, `moveDown`, `text` or
-        /// `portTemplate`; `key` is
-        /// empty when it was saved, else `lockout` (`names`: the input devices that would stop
+        /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`,
+        /// `text` or `portTemplate`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
         /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule` (`detail`: the parser's words with the line, column
         /// and token), `nul`, `notDeciding`,
@@ -198,6 +198,17 @@ mod ffi {
             confirmed: bool,
         );
 
+        /// Enables or disables the rule at `position` (a disabled rule stays in the preset and is not
+        /// applied), as `setTarget` names it.
+        #[qinvokable]
+        fn set_enabled(
+            self: Pin<&mut PresetRules>,
+            position: i32,
+            expected: &QString,
+            enabled: bool,
+            confirmed: bool,
+        );
+
         /// Deletes the rule at `position`, as `setTarget` names it.
         #[qinvokable]
         fn remove_rule(
@@ -258,7 +269,8 @@ pub struct PresetRulesRust {
     text_problem_column: i32,
     presets: Presets,
     ids: &'static UsbIds,
-    rows: Vec<Row>,
+    /// Each rule with whether it is disabled.
+    rows: Vec<(Row, bool)>,
 }
 
 impl Default for PresetRulesRust {
@@ -294,6 +306,7 @@ const fn action_of(edit: &Edit) -> &'static str {
         Edit::Add(_) => "add",
         Edit::SetTarget { .. } => "target",
         Edit::Delete { .. } => "delete",
+        Edit::SetEnabled { .. } => "enabled",
         Edit::MoveUp { .. } => "moveUp",
         Edit::MoveDown { .. } => "moveDown",
         Edit::Text(_) => "text",
@@ -314,7 +327,7 @@ fn applied_json(applied: &Applied) -> String {
 fn position_after(edit: &Edit, count: usize) -> i32 {
     match edit {
         Edit::Add(_) => index_of(count),
-        Edit::SetTarget { at, .. } => index_of(*at),
+        Edit::SetTarget { at, .. } | Edit::SetEnabled { at, .. } => index_of(*at),
         Edit::Delete { .. } | Edit::Text(_) => -1,
         Edit::MoveUp { at } => index_of(at.saturating_sub(1)),
         Edit::MoveDown { at } => index_of(at + 1),
@@ -323,7 +336,7 @@ fn position_after(edit: &Edit, count: usize) -> i32 {
 
 impl ffi::PresetRules {
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let Some(row) = usize::try_from(index.row())
+        let Some((row, disabled)) = usize::try_from(index.row())
             .ok()
             .and_then(|at| self.rust().rows.get(at))
         else {
@@ -349,6 +362,7 @@ impl ffi::PresetRules {
             10 => QVariant::from(&row.conditional),
             11 => text(&row.comment),
             12 => text(row.label()),
+            13 => QVariant::from(disabled),
             _ => QVariant::default(),
         }
     }
@@ -523,6 +537,21 @@ impl ffi::PresetRules {
         );
     }
 
+    fn set_enabled(
+        self: Pin<&mut Self>,
+        position: i32,
+        expected: &QString,
+        enabled: bool,
+        confirmed: bool,
+    ) {
+        let at = usize::try_from(position).unwrap_or(usize::MAX);
+        self.start(
+            Pending::Edit(Edit::SetEnabled { at, enabled }),
+            expected.to_string(),
+            confirmed,
+        );
+    }
+
     fn remove_rule(self: Pin<&mut Self>, position: i32, expected: &QString, confirmed: bool) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         self.start(
@@ -627,7 +656,7 @@ impl ffi::PresetRules {
             .rust()
             .presets
             .get(&request.preset)
-            .map_or(0, Preset::rule_count);
+            .map_or(0, Preset::entry_count);
         let result = apply_edit(&mut self.as_mut().rust_mut().presets, &request, &around);
         let action = if templating {
             "portTemplate"

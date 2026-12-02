@@ -33,6 +33,8 @@ Kirigami.ScrollablePage {
     property string targetName: ""
     // The name the last action was for, to say it in the message that follows.
     property string actingName: ""
+    // The broad rules of the preset just imported, as JSON, shown under the message until the next action.
+    property string importedBroad: "[]"
 
     title: i18nc("@title", "Presets")
 
@@ -239,6 +241,7 @@ Kirigami.ScrollablePage {
 
     function finished(action, id, key, detail) {
         const name = page.actingName;
+        page.importedBroad = "[]";
         if (action === "import" && key !== "") {
             page.show(Kirigami.MessageType.Error, page.importErrorText(key, detail));
             return;
@@ -246,6 +249,7 @@ Kirigami.ScrollablePage {
         switch (key) {
         case "":
             if (action === "import") {
+                page.importedBroad = page.library.broadRules(id);
                 list.currentIndex = page.library.rowOf(id);
                 list.positionViewAtIndex(list.currentIndex, ListView.Contain);
                 page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "Imported as “%1”. Nothing is applied: Apply shows what would change first.", page.library.nameOf(id)));
@@ -442,6 +446,15 @@ Kirigami.ScrollablePage {
             visible: false
             showCloseButton: true
         }
+
+        BroadRules {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.largeSpacing
+            visible: message.visible && entries.length > 0
+            rules: page.importedBroad
+            limit: 5
+            intro: i18nc("@info", "The preset is not reviewed. Apply shows these rules again, so you can check them before they take effect.")
+        }
     }
 
     Component {
@@ -609,6 +622,12 @@ Kirigami.ScrollablePage {
                 text: i18ncp("@info %2 is a list of device names, one per line", "A match or device rule decides this device, which USBGuard cannot apply, so Apply leaves it as it is:\n%2", "A match or device rule decides these devices, which USBGuard cannot apply, so Apply leaves them as they are:\n%2", page.active.heldUnapplicableCount, page.active.heldUnapplicable)
             }
 
+            BroadRules {
+                Layout.fillWidth: true
+                rules: page.active.broad
+                intro: i18nc("@info", "Check these rules before you apply, those the policy has already included: each can let in more than the one device you have in mind.")
+            }
+
             Repeater {
                 model: [
                     {
@@ -740,11 +759,14 @@ Kirigami.ScrollablePage {
             required property string name
             required property int ruleCount
             required property int unreadableLines
+            required property int disabledCount
+            required property int broadCount
             required property bool damaged
             required property string problem
             required property string detail
 
             readonly property bool isActive: !damaged && presetId === page.active.activeId
+            readonly property bool notReviewed: !damaged && page.active.unreviewed.split("\n").indexOf(presetId) >= 0
 
             readonly property string summary: {
                 if (damaged) {
@@ -754,7 +776,16 @@ Kirigami.ScrollablePage {
                 if (row.isActive) {
                     parts.push(page.active.status === "modified" ? i18nc("@info the active preset no longer matches the rules", "Active, modified") : i18nc("@info the preset USBGuard's rules were last moved to", "Active"));
                 }
+                if (row.notReviewed) {
+                    parts.push(i18nc("@info the preset was imported and has not been applied yet", "Not reviewed"));
+                }
                 parts.push(i18ncp("@info", "%1 rule", "%1 rules", ruleCount));
+                if (broadCount > 0) {
+                    parts.push(i18ncp("@info %1 is a number of broad rules in the preset", "%1 broad rule", "%1 broad rules", broadCount));
+                }
+                if (disabledCount > 0) {
+                    parts.push(i18ncp("@info %1 is a number of disabled rules in the preset", "%1 rule disabled", "%1 rules disabled", disabledCount));
+                }
                 if (unreadableLines > 0) {
                     parts.push(i18ncp("@info", "%1 line is not understood and kept as written", "%1 lines are not understood and kept as written", unreadableLines));
                 }
@@ -774,7 +805,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: row.damaged ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
+                    source: row.damaged || (row.notReviewed && row.broadCount > 0) ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop
@@ -798,6 +829,14 @@ Kirigami.ScrollablePage {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: Kirigami.Theme.disabledTextColor
+
+                        HoverHandler {
+                            id: summaryHover
+                        }
+
+                        QQC2.ToolTip.visible: summaryHover.hovered && row.notReviewed
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "This preset was imported and has not been applied yet. Applying it shows its rules first.")
                     }
                 }
 

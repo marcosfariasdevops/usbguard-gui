@@ -60,6 +60,7 @@ fn main() {
                     "qml/PortsPage.qml",
                     "qml/ActivityPage.qml",
                     "qml/PlainMessage.qml",
+                    "qml/BroadRules.qml",
                     "qml/PlainPromptDialog.qml",
                 ]),
         )

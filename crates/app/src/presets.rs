@@ -20,14 +20,16 @@ use cxx_qt_lib::{
 use usbguard_gui_core::daemon::{Device, SystemBus};
 use usbguard_gui_core::first_run::{self, Failure};
 use usbguard_gui_core::presets::{
-    self, Error, ImportError, Presets, export_file_name, presets_dir,
+    self, Error, ImportError, Preset, Presets, export_file_name, presets_dir,
 };
+use usbguard_gui_core::rule::broad_json;
+use usbguard_gui_core::store::{File, State, state_path};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 7] = [
+const ROLES: [&str; 9] = [
     "presetId",
     "name",
     "ruleCount",
@@ -35,6 +37,8 @@ const ROLES: [&str; 7] = [
     "damaged",
     "problem",
     "detail",
+    "disabledCount",
+    "broadCount",
 ];
 
 #[cxx_qt::bridge]
@@ -130,6 +134,11 @@ mod ffi {
         #[qinvokable]
         fn export_name(self: &PresetLibrary, name: &QString) -> QString;
 
+        /// The broad rules among the enabled ones of the preset `id` as JSON, `[{rule, kinds}]`
+        /// (kinds: `bare`, `interfaceOnly`, `noId`, `condition`, `unappliable`); `[]` for none.
+        #[qinvokable]
+        fn broad_rules(self: &PresetLibrary, id: &QString) -> QString;
+
         /// The name of the preset `id`, or empty.
         #[qinvokable]
         fn name_of(self: &PresetLibrary, id: &QString) -> QString;
@@ -161,6 +170,8 @@ struct Row {
     name: String,
     rule_count: i32,
     unreadable_lines: i32,
+    disabled_count: i32,
+    broad_count: i32,
     damaged: bool,
     problem: &'static str,
     detail: String,
@@ -173,6 +184,8 @@ pub struct PresetLibraryRust {
     path: QString,
     busy: bool,
     presets: Presets,
+    /// The state file, where an import marks its preset "not reviewed" and a delete drops it.
+    state: File<State>,
     rows: Vec<Row>,
 }
 
@@ -191,6 +204,7 @@ impl Default for PresetLibraryRust {
             ),
             busy: false,
             presets,
+            state: File::open(state_path()),
             rows: Vec::new(),
         }
     }
@@ -216,6 +230,8 @@ fn rows(presets: &Presets) -> Vec<Row> {
         name: p.name().to_owned(),
         rule_count: index_of(p.rule_count()),
         unreadable_lines: index_of(p.unparsed_count()),
+        disabled_count: index_of(p.disabled_count()),
+        broad_count: index_of(p.broad_rules().len()),
         damaged: false,
         problem: "",
         detail: String::new(),
@@ -225,6 +241,8 @@ fn rows(presets: &Presets) -> Vec<Row> {
         name: d.path.display().to_string(),
         rule_count: 0,
         unreadable_lines: 0,
+        disabled_count: 0,
+        broad_count: 0,
         damaged: true,
         problem: d.problem.key(),
         detail: d.problem.detail(),
@@ -248,6 +266,8 @@ impl ffi::PresetLibrary {
             4 => QVariant::from(&row.damaged),
             5 => text(row.problem),
             6 => text(&row.detail),
+            7 => QVariant::from(&row.disabled_count),
+            8 => QVariant::from(&row.broad_count),
             _ => QVariant::default(),
         }
     }
@@ -332,7 +352,17 @@ impl ffi::PresetLibrary {
 
     fn remove_preset(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let result = self.as_mut().rust_mut().presets.delete(&id).map(|()| id);
+        let rust = self.as_mut().rust_mut();
+        let rust = rust.get_mut();
+        let result = rust
+            .presets
+            .delete_unmarking(&id, &mut rust.state)
+            .map(|dropped| {
+                if let Some(problem) = dropped {
+                    log::warn!("state file: the mark is not dropped: {}", problem.key());
+                }
+                id
+            });
         self.done("remove", result);
     }
 
@@ -340,7 +370,18 @@ impl ffi::PresetLibrary {
         // the file may have been made by another copy of the app meanwhile: import into what is on disk
         self.as_mut().rust_mut().presets = Presets::open(presets_dir());
         let result = match local(file) {
-            Some(path) => self.as_mut().rust_mut().presets.import(&path),
+            Some(path) => {
+                let rust = self.as_mut().rust_mut();
+                let rust = rust.get_mut();
+                rust.presets
+                    .import_marked(&path, &mut rust.state)
+                    .map(|(id, marked)| {
+                        if let Some(problem) = marked {
+                            log::warn!("state file: not marked not reviewed: {}", problem.key());
+                        }
+                        id
+                    })
+            }
             None => Err(ImportError::Unreadable(file.to_string())),
         };
         let (id, key, detail) = match result {
@@ -372,6 +413,15 @@ impl ffi::PresetLibrary {
     #[allow(clippy::unused_self)]
     fn export_name(&self, name: &QString) -> QString {
         QString::from(export_file_name(&name.to_string()).as_str())
+    }
+
+    fn broad_rules(&self, id: &QString) -> QString {
+        let broad = self
+            .rust()
+            .presets
+            .get(&id.to_string())
+            .map_or_default(Preset::broad_rules);
+        QString::from(broad_json(&broad).as_str())
     }
 
     fn name_of(&self, id: &QString) -> QString {
