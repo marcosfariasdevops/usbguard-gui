@@ -187,6 +187,15 @@ jobs:
           files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
           sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" $files
 
+      # why: the Forgejo is private; the GitHub mirror is where the packages are published (ADR 0023)
+      - name: github
+        env:
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
+        run: |
+          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
+          sh scripts/release/github.sh "$CI_COMMIT_TAG" $files
+
   # why: flatpak-builder runs bubblewrap, which needs the privileged container (the runner allows it)
   flatpak:
     needs: check
@@ -222,3 +231,8 @@ jobs:
         env:
           RELEASE_TOKEN: ${{ github.token }}
         run: sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" dist/*
+      # why: the Forgejo is private; the GitHub mirror is where the packages are published (ADR 0023)
+      - name: github
+        env:
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: sh scripts/release/github.sh "$CI_COMMIT_TAG" dist/*

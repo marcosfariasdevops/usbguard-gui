@@ -202,3 +202,13 @@ jobs:
         run: |
           files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" $TARGETS)
           sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" $files
+
+      # why: the Forgejo is private; the GitHub mirror is where the packages are published (ADR 0023)
+      - name: github
+        env:
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
+          TARGETS: ${{ needs.plan.outputs.targets }}
+        run: |
+          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" $TARGETS)
+          sh scripts/release/github.sh "$CI_COMMIT_TAG" $files
