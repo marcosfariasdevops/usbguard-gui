@@ -4,6 +4,8 @@
 # why: pinned by digest, so the CI image (and GitHub's rebuild of it) does not drift; to take a newer base, look up the digest of the
 # tag (skopeo inspect --format '{{.Digest}}' docker://registry.fedoraproject.org/fedora-toolbox:45) and bump the image tag in ci.yml
 FROM registry.fedoraproject.org/fedora-toolbox:45@sha256:d408ac24e4ebeae03bd842b9714782d5419201119f83f089a5bfe119cc6db672
+# why: a pipe in a RUN fails when any command in it fails, not only the last (hadolint DL4006)
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # why: gitleaks, and the lint of scripts/check/lint.sh: ShellCheck, hadolint and codespell from the distro
 RUN dnf install -y --setopt=install_weak_deps=False git gitleaks ShellCheck hadolint codespell python3-pip curl && dnf clean all
 # why: actionlint (a release binary, checked against its sha256) and zizmor (a wheel, pinned with its hash) are not packaged
