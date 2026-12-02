@@ -347,6 +347,8 @@ Kirigami.ApplicationWindow {
     }
 
     Tray {
+        id: appTray
+
         connection: appConnection
         desktop: appDesktop
         pausedLeft: root.pausedLeft
@@ -385,7 +387,7 @@ Kirigami.ApplicationWindow {
                     root.quitting = true;
                     Qt.quit();
                 } else {
-                    root.quitFailure = result === "noHelper" ? i18nc("@info", "the USBGuard GUI helper that turns protection back on without a password is missing or not allowed") : detail;
+                    root.quitFailure = result === "noHelper" ? appTray.helperMissing() : detail;
                     root.raiseWindow();
                     quitFailedDialog.open();
                 }
@@ -407,7 +409,7 @@ Kirigami.ApplicationWindow {
                 root.showPassiveNotification(i18nc("@info", "Not changed: another change is still running."));
                 break;
             case "noHelper":
-                root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard GUI helper that turns protection back on without a password is missing or not allowed."));
+                root.showPassiveNotification(i18nc("@info %1 is why, in words", "Not changed: %1.", appTray.helperMissing()));
                 break;
             case "noState":
                 root.showPassiveNotification(i18nc("@info", "Not paused: the app cannot keep a record of when Paused ends. Settings says why."));
@@ -604,8 +606,8 @@ Kirigami.ApplicationWindow {
                 checkable: true
                 checked: appConnection.protection === "protected"
                 // Protected means the baseline: in Custom, with a baseline that allows unknown devices, it changes nothing
-                enabled: appConnection.state === "connected" && appConnection.protection !== "custom"
-                tooltip: appConnection.protection === "custom" ? i18nc("@info:tooltip", "USBGuard runs with settings this app did not make, so there is nothing to turn back to") : ""
+                enabled: appConnection.state === "connected" && appConnection.baselineGuarded
+                tooltip: appConnection.baselineGuarded ? "" : i18nc("@info:tooltip", "USBGuard is set up to allow unknown devices, so there is no Protected state to turn back to")
                 onTriggered: {
                     appConnection.protect("protected", false, false);
                     checked = Qt.binding(() => appConnection.protection === "protected");
@@ -810,8 +812,8 @@ Kirigami.ApplicationWindow {
                     version: identity.version,
                     shortDescription: i18nc("@info", "Review, allow and block USB devices"),
                     copyrightStatement: identity.copyright,
-                    homepage: identity.homepage,
-                    bugAddress: identity.bugAddress,
+                    homepage: "",
+                    bugAddress: "",
                     productName: "",
                     programLogo: identity.appId,
                     licenses: [

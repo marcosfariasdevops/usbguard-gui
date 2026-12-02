@@ -31,10 +31,6 @@ pub mod about {
         Some(version) => version,
         None => "0.0.0-dev",
     };
-    /// Where the app lives on the web; `HOMEPAGE_URL` of `packaging/package.env`.
-    pub const HOMEPAGE: &str = "https://marcosfarias.dev/usbguard-gui";
-    /// Where a bug is reported; `BUGTRACKER_URL` of `packaging/package.env`.
-    pub const BUG_ADDRESS: &str = "https://marcosfarias.dev/usbguard-gui/issues";
     /// The author, as the metainfo's `<developer>` names them.
     pub const AUTHOR: &str = "Marcos Farias";
     /// The author's address, as the maintainer of `packaging/package.env`.
@@ -51,12 +47,6 @@ mod tests {
     fn about_equals_the_packaging() {
         let env = include_str!("../../../packaging/package.env");
         let metainfo = include_str!("../../../packaging/dev.marcosfarias.UsbguardGui.metainfo.xml");
-        let public = env
-            .lines()
-            .find_map(|line| line.strip_prefix("PUBLIC_URL="))
-            .expect("PUBLIC_URL");
-        assert_eq!(about::HOMEPAGE, public);
-        assert_eq!(about::BUG_ADDRESS, format!("{public}/issues"));
         assert!(env.contains(&format!("<{}>", about::AUTHOR_EMAIL)));
         assert!(metainfo.contains(&format!("<name>{}</name>", about::AUTHOR)));
         assert!(metainfo.contains(&format!("<name>{}</name>", about::TITLE)));

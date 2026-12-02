@@ -177,8 +177,8 @@ msgstr ""
 #: crates/app/qml/ConnectionBanner.qml
 msgctxt "@info"
 msgid ""
-"USBGuard does not let this user list devices and rules. An administrator has "
-"to allow reading them."
+"The system does not let you see USBGuard's devices and rules. An "
+"administrator has to allow reading them."
 msgstr ""
 
 #: crates/app/qml/ConnectionBanner.qml
@@ -888,13 +888,6 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@info"
-msgid ""
-"the USBGuard GUI helper that turns protection back on without a password is "
-"missing or not allowed"
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@info"
 msgid "Not changed: the password prompt was refused or cancelled."
 msgstr ""
 
@@ -909,10 +902,8 @@ msgid "Not changed: another change is still running."
 msgstr ""
 
 #: crates/app/qml/Main.qml
-msgctxt "@info"
-msgid ""
-"Not changed: the USBGuard GUI helper that turns protection back on without a "
-"password is missing or not allowed."
+msgctxt "@info %1 is why, in words"
+msgid "Not changed: %1."
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -1035,8 +1026,8 @@ msgstr ""
 #: crates/app/qml/Main.qml
 msgctxt "@info:tooltip"
 msgid ""
-"USBGuard runs with settings this app did not make, so there is nothing to "
-"turn back to"
+"USBGuard is set up to allow unknown devices, so there is no Protected state "
+"to turn back to"
 msgstr ""
 
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
@@ -3180,6 +3171,13 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/Tray.qml
+msgctxt "@info"
+msgid ""
+"the USBGuard GUI helper that turns protection back on without a password is "
+"missing or not allowed"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
 msgctxt "@label protection state"
 msgid "Protected"
 msgstr ""
@@ -3302,13 +3300,6 @@ msgid "USBGuard GUI: %1"
 msgstr ""
 
 #: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip"
-msgid ""
-"Protection could not be turned back on without a password: the USBGuard GUI "
-"helper is missing or not allowed."
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip %1 is the system's error message"
+msgctxt "@info:tooltip %1 is why, in words"
 msgid "Protection could not be turned back on: %1"
 msgstr ""
