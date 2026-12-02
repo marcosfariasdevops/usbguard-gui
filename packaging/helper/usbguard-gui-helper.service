@@ -1,6 +1,6 @@
 # The helper (crates/helper), started by the system bus on its first call; it exits after a minute with no call.
 [Unit]
-Description=USBGuard GUI helper: turns USB protection back on without a password prompt
+Description=USBGuard GUI helper: turns USB protection back on, applies rule changes in one prompt
 Documentation=https://github.com/USBGuard/usbguard
 Requires=dbus.service
 After=dbus.service
