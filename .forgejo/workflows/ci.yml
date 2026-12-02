@@ -13,6 +13,8 @@ concurrency:
 jobs:
   check:
     runs-on: docker
+    # why: a run takes a few minutes; a hung test (#76) would otherwise hold the runner until someone notices
+    timeout-minutes: 20
     container:
       # why: also the dev toolbox's image (scripts/dev/box); built on the runner's host by scripts/ci/image.sh. Bump the tag with
       # any change to .forgejo/ci.Containerfile
