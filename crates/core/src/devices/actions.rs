@@ -124,6 +124,10 @@ pub async fn perform<D: Daemon>(
             false,
         ),
         Action::Block => block(daemon, devices, device, request.confirmed, other_inputs).await,
+        // the rule would be made from a description this app cannot read
+        Action::AllowAlways { .. } if device.unreadable.is_some() => {
+            device.unread_error().map_or(Outcome::Gone, Outcome::failed)
+        }
         Action::AllowAlways { only_port } => allow_always(daemon, device, only_port).await,
     }
 }

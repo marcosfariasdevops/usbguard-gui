@@ -208,6 +208,36 @@ fn allow_authorizes_now_and_writes_no_rule() {
     assert_eq!(block_on(daemon.list_rules(None)).unwrap().len(), 0);
 }
 
+// #128: a device this app cannot read is still there to allow or block, by its handle
+#[test]
+fn a_device_that_cannot_be_read_is_shown_and_acted_on_but_gets_no_rule_of_ours() {
+    let daemon = FakeDaemon::new();
+    let odd = daemon.plug_described("id 1234:5679 frobnicate 3");
+    let row = &rows(&listed(&daemon), &UsbIds::default())[0];
+    assert_eq!(row.name, "block id 1234:5679 frobnicate 3");
+    assert!(!row.input);
+
+    let always = act(
+        &daemon,
+        odd,
+        Action::AllowAlways { only_port: false },
+        false,
+    );
+    assert!(
+        matches!(
+            &always,
+            Outcome::Failed { error: Error::Unreadable(why), policy_changed: false }
+                if why.contains("frobnicate")
+        ),
+        "{always:?}"
+    );
+    assert_eq!(daemon.save_count(), 0, "no rule is written from a guess");
+    assert_eq!(target_of(&daemon, odd), DeviceTarget::Block);
+
+    assert_eq!(act(&daemon, odd, Action::Allow, false), Outcome::Done);
+    assert_eq!(target_of(&daemon, odd), DeviceTarget::Allow);
+}
+
 #[test]
 fn block_writes_a_block_rule_that_keeps_it_blocked_after_a_restart() {
     let daemon = FakeDaemon::new();

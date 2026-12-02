@@ -24,7 +24,7 @@ use super::{
     ParameterName, PolicyRule, Position, Presence, Result, RuleId, RuleLine,
 };
 use crate::connection::Connector;
-use crate::rule::{Rule, parse_rule};
+use crate::rule::{ParseError, Rule, Target, parse_rule};
 
 const SERVICE: &str = "org.usbguard1";
 const BUS_SERVICE: &str = "org.freedesktop.DBus";
@@ -316,8 +316,35 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Error {
     Error::Incompatible(format!("{what}: {why}"))
 }
 
+/// What a caller that has to understand every rule gets for one this client cannot parse.
+pub(crate) fn unreadable_rule(text: &str, why: &ParseError) -> Error {
+    Error::Unreadable(format!("this app cannot read the rule `{text}`: {why}"))
+}
+
 fn rule_from_wire(text: &str) -> Result<Rule> {
-    parse_rule(text).map_err(|e| unreadable(&format!("rule `{text}`"), e))
+    parse_rule(text).map_err(|e| unreadable_rule(text, &e))
+}
+
+/// A listed device. A description that does not parse keeps the device, with the target the
+/// daemon wrote first and the text (#128): the name and the serial in it are the device's own.
+fn device_from_wire(handle: DeviceHandle, text: &str) -> Result<Device> {
+    let known = |target: Target| {
+        DeviceTarget::from_target(target)
+            .ok_or_else(|| unreadable("device rule target", target.keyword()))
+    };
+    if let Ok(rule) = parse_rule(text) {
+        return Ok(Device {
+            handle,
+            target: known(rule.target())?,
+            rule,
+            unreadable: None,
+        });
+    }
+    let word = text.split([' ', '\t']).next().unwrap_or_default();
+    let target = Target::from_keyword(word)
+        .ok_or_else(|| unreadable("device rule", text))
+        .and_then(known)?;
+    Ok(Device::unread(handle, target, text))
 }
 
 fn target_from_wire(code: u32) -> Result<DeviceTarget> {
@@ -336,16 +363,7 @@ impl Daemon for DBusDaemon {
             .await?;
         reply
             .into_iter()
-            .map(|(id, text)| {
-                let rule = rule_from_wire(&text)?;
-                let target = DeviceTarget::from_target(rule.target())
-                    .ok_or_else(|| unreadable("device rule target", rule.target().keyword()))?;
-                Ok(Device {
-                    handle: DeviceHandle(id),
-                    target,
-                    rule,
-                })
-            })
+            .map(|(id, text)| device_from_wire(DeviceHandle(id), &text))
             .collect()
     }
 

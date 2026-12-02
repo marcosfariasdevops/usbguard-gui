@@ -41,11 +41,11 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 
-pub(crate) use dbus::call_on;
 pub use dbus::{Availability, DBusDaemon, SystemBus};
+pub(crate) use dbus::{call_on, unreadable_rule};
 pub use fake::{Call, Failure, FakeDaemon, PluggedDevice};
 
-use crate::rule::{ParseError, Rule, Target};
+use crate::rule::{Attribute, Condition, ConditionName, Multi, ParseError, Rule, Target};
 
 /// The daemon's number for a connected device. Valid until the daemon restarts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -125,6 +125,53 @@ pub struct Device {
     pub handle: DeviceHandle,
     pub target: DeviceTarget,
     pub rule: Rule,
+    /// The daemon's text for the device when this client cannot read it as a rule (#128). The
+    /// device is still connected, and can be allowed or blocked by its handle, but nothing is known
+    /// about it: see [`Device::unread`] for what `rule` holds then, and [`readable`] for the
+    /// callers that have to know every device.
+    pub unreadable: Option<String>,
+}
+
+impl Device {
+    /// A device the daemon lists with a description this client cannot read. Its rule is the
+    /// target with `if false`: it describes nothing, and a rule made from it by mistake matches no
+    /// device (a bare `allow` would match every one).
+    #[must_use]
+    pub fn unread(handle: DeviceHandle, target: DeviceTarget, text: &str) -> Self {
+        let mut rule = Rule::new(target.target());
+        if let Ok(never) = Condition::new(false, ConditionName::False, None) {
+            // why: a new rule has no attribute yet, so none is defined twice
+            let _ = rule.push_attribute(Attribute::If(Multi::one(never)));
+        }
+        Self {
+            handle,
+            target,
+            rule,
+            unreadable: Some(text.to_owned()),
+        }
+    }
+
+    /// The error for a caller that has to understand this device, when it cannot be read.
+    #[must_use]
+    pub fn unread_error(&self) -> Option<Error> {
+        self.unreadable.as_ref().map(|text| {
+            Error::Unreadable(format!(
+                "this app cannot read the connected device `{text}`"
+            ))
+        })
+    }
+}
+
+/// `devices`, for a caller that decides something from every device's description (a rule
+/// change, a generated policy, the helper).
+///
+/// # Errors
+/// [`Error::Unreadable`], naming the first device this client cannot read.
+pub fn readable(devices: Vec<Device>) -> Result<Vec<Device>> {
+    match devices.iter().find_map(Device::unread_error) {
+        Some(error) => Err(error),
+        None => Ok(devices),
+    }
 }
 
 /// A rule of the policy with the daemon's id for it.
@@ -357,6 +404,9 @@ pub enum Error {
     /// The daemon understood the call and refused it, for example an unknown device or rule id, or a
     /// rule it cannot use.
     Refused(String),
+    /// The daemon listed a rule or a device this client cannot read, to a caller that has to
+    /// understand every one. The text names it.
+    Unreadable(String),
     /// Anything else: no system bus, a closed connection, an authorization service that failed.
     Other(String),
 }
@@ -368,7 +418,7 @@ impl fmt::Display for Error {
             Self::NotRunning => f.write_str("the USBGuard daemon is not running"),
             Self::Incompatible(why) => write!(f, "incompatible USBGuard service: {why}"),
             Self::Refused(why) => write!(f, "the daemon refused: {why}"),
-            Self::Other(why) => f.write_str(why),
+            Self::Unreadable(why) | Self::Other(why) => f.write_str(why),
         }
     }
 }
@@ -385,6 +435,10 @@ pub trait Daemon {
     /// The connected devices matching `query`, in no particular order. `query` is a rule: its
     /// target says which devices (`match` or `device`: all; `allow` or `block`: those in that
     /// state) and its attributes narrow them (`match with-interface one-of { 03:00:01 }`).
+    ///
+    /// A device whose description cannot be read as a rule is listed all the same
+    /// ([`Device::unreadable`]): one odd device must not hide the others. Pass the list through
+    /// [`readable`] where every device has to be understood.
     ///
     /// # Errors
     /// [`Error::Refused`] for a `reject` query; the usual call errors.
@@ -405,7 +459,8 @@ pub trait Daemon {
     /// The rules in evaluation order, all of them or only those with `label`.
     ///
     /// # Errors
-    /// The usual call errors.
+    /// [`Error::Unreadable`], naming the rule, when the policy holds one this client cannot
+    /// parse: this is for the callers that have to understand every rule. The usual call errors.
     fn list_rules(
         &self,
         label: Option<&str>,

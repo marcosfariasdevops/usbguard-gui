@@ -317,7 +317,8 @@ async fn implicit_target<D: Daemon>(daemon: &D) -> Result<DeviceTarget, Failure>
 }
 
 async fn devices_of<D: Daemon>(daemon: &D) -> Result<Vec<Device>, Failure> {
-    let mut devices = daemon.list_devices(&Rule::new(Target::Match)).await?;
+    let mut devices =
+        crate::daemon::readable(daemon.list_devices(&Rule::new(Target::Match)).await?)?;
     devices.sort_by_key(|d| d.handle);
     Ok(devices)
 }

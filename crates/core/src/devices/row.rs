@@ -56,7 +56,8 @@ impl Row {
         let kinds = Kind::of_interfaces(interfaces);
         Self {
             handle: device.handle,
-            name: sanitize(&name, LIMIT),
+            // a device that cannot be read is named by what the daemon says about it
+            name: sanitize(device.unreadable.as_deref().unwrap_or(&name), LIMIT),
             vendor,
             product,
             id: id.map_or_else(String::new, |(v, p)| format!("{v:04x}:{p:04x}")),
@@ -138,6 +139,7 @@ pub fn apply_event(devices: &mut Vec<Device>, event: &Event) -> bool {
                     handle: *device,
                     target: *target,
                     rule: rule.clone(),
+                    unreadable: None,
                 });
             }
         }

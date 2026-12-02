@@ -373,6 +373,39 @@ fn denied_reads_are_their_own_state_not_a_crash() {
     }
 }
 
+// #128: what the daemon lists and this app cannot read is shown as such, not a reason to stop
+#[test]
+fn a_rule_and_a_device_that_cannot_be_read_do_not_stop_the_app() {
+    let bus = TestBus::new(true, true);
+    let fake = bus.fake.clone().with_unparsed_rule("allow frobnicate 3");
+    let bus = TestBus { fake, ..bus };
+    let keyboard = keyboard(&bus);
+    let odd = bus.fake.plug_described("id 1234:5679 frobnicate 3");
+
+    let (commands, receiver) = unbounded::<Command>();
+    let mut updates = Vec::new();
+    let mut pool = LocalPool::new();
+    pool.run_until(async {
+        let run = run_with(&bus, receiver, |update| updates.push(update));
+        drop(commands);
+        run.await;
+    });
+    let connected = updates
+        .iter()
+        .find_map(|u| match u {
+            Update::State(State::Connected { devices }) => Some(devices.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("not connected: {updates:?}"));
+    let handles: Vec<DeviceHandle> = connected.iter().map(|d| d.handle).collect();
+    assert_eq!(handles, [keyboard, odd]);
+    assert!(connected[1].unreadable.is_some());
+    assert!(
+        updates.contains(&Update::Policy { empty: false }),
+        "a rule that cannot be read is still a rule"
+    );
+}
+
 mod live {
     use super::*;
     use crate::daemon::{Call, DeviceTarget, Failure};

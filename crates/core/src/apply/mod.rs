@@ -61,7 +61,7 @@ use std::fmt;
 
 use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Parameter, ParameterName, PolicyRule,
-    Position, Result,
+    Position, Result, readable,
 };
 use crate::guard::{self, Lockout, Subject, Verdict};
 use crate::rule::{Rule, Target};
@@ -304,7 +304,7 @@ struct Snapshot {
 
 async fn snapshot<D: Daemon>(daemon: &D) -> Result<Snapshot> {
     let live = daemon.list_rules(None).await?;
-    let mut devices = daemon.list_devices(&Rule::new(Target::Match)).await?;
+    let mut devices = readable(daemon.list_devices(&Rule::new(Target::Match)).await?)?;
     devices.sort_by_key(|d| d.handle);
     let implicit = match daemon
         .get_parameter(ParameterName::ImplicitPolicyTarget)

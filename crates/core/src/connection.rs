@@ -781,8 +781,9 @@ async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon, C::He
         .list_devices(&Rule::new(Target::Match))
         .await
         .map_err(State::from_read_error)?;
+    // as lines: a rule this app cannot read is still a rule of the policy (#128)
     let policy_empty = daemon
-        .list_rules(None)
+        .list_rule_lines(None)
         .await
         .map_err(State::from_read_error)?
         .is_empty();

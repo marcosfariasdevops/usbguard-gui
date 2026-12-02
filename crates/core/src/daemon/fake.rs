@@ -84,12 +84,36 @@ struct Plugged {
     handle: DeviceHandle,
     spec: PluggedDevice,
     target: DeviceTarget,
+    /// What the daemon says about it after the target, when a test gave the words.
+    described: Option<String>,
 }
 
 impl Plugged {
     /// `getDeviceRule(with_port=true, with_parent_hash=true)`.
     fn rule(&self, target: DeviceTarget) -> Rule {
         build_device_rule(&self.spec, target.target(), true, true)
+    }
+
+    /// The device as `listDevices` gives it.
+    fn listed(&self) -> Device {
+        let Some(described) = &self.described else {
+            return Device {
+                handle: self.handle,
+                target: self.target,
+                rule: self.rule(self.target),
+                unreadable: None,
+            };
+        };
+        let text = format!("{} {described}", self.target.target().keyword());
+        match parse_rule(&text) {
+            Ok(rule) => Device {
+                handle: self.handle,
+                target: self.target,
+                rule,
+                unreadable: None,
+            },
+            Err(_) => Device::unread(self.handle, self.target, &text),
+        }
     }
 }
 
@@ -226,10 +250,29 @@ impl FakeDaemon {
             handle,
             spec: device,
             target: DeviceTarget::Block,
+            described: None,
         });
         if state.running {
             state.on_insert(handle);
         }
+        handle
+    }
+
+    /// A blocked device the daemon describes with `description` (what follows the target in its
+    /// device rule), there since before anyone listened: for the descriptions this client reads
+    /// with loss (`name "\xff"`) or not at all. No rule of the policy matches it.
+    #[must_use]
+    pub fn plug_described(&self, description: &str) -> DeviceHandle {
+        let mut state = self.lock();
+        let handle = state.new_device_handle();
+        let mut spec = PluggedDevice::new(0, 0, "");
+        spec.hash = format!("hash-described-{handle}");
+        state.devices.push(Plugged {
+            handle,
+            spec,
+            target: DeviceTarget::Block,
+            described: Some(description.to_owned()),
+        });
         handle
     }
 
@@ -598,11 +641,7 @@ impl Daemon for FakeDaemon {
                 .iter()
                 .filter(|d| wanted.is_none_or(|t| t == d.target))
                 .filter(|d| applies(query, &d.spec, false))
-                .map(|d| Device {
-                    handle: d.handle,
-                    target: d.target,
-                    rule: d.rule(d.target),
-                })
+                .map(Plugged::listed)
                 .collect())
         })())
     }
@@ -636,7 +675,20 @@ impl Daemon for FakeDaemon {
         &self,
         label: Option<&str>,
     ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
-        ready((|| Ok(self.enter(Call::ListRules)?.with_label(label)))())
+        ready((|| {
+            let state = self.enter(Call::ListRules)?;
+            // as the D-Bus client: this listing hands out rules, so it cannot hold a line that is not one
+            if label.is_none_or(str::is_empty)
+                && let Some(error) = state.foreign.iter().find_map(|(_, text)| {
+                    parse_rule(text)
+                        .err()
+                        .map(|why| super::unreadable_rule(text, &why))
+                })
+            {
+                return Err(error);
+            }
+            Ok(state.with_label(label))
+        })())
     }
 
     fn list_rule_lines(
