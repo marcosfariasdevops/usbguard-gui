@@ -646,7 +646,13 @@ Kirigami.ApplicationWindow {
         PortsPage {
             connection: appConnection
             rules: appRules
+            active: activePreset
             onDeviceAction: (handle, action) => root.deviceAction(handle, action)
+            onShowPresets: root.show("presets", presetsPage)
+            onPresetEdited: {
+                presetLibrary.reload();
+                activePreset.reload();
+            }
         }
     }
 
