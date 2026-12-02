@@ -1014,18 +1014,17 @@ mod drafts {
     }
 
     #[test]
-    fn a_store_that_cannot_be_read_saves_and_applies_nothing_and_says_why() {
-        let dir = Dir::new("drafts-unreadable");
+    fn a_store_not_known_yet_saves_and_applies_nothing() {
+        let dir = Dir::new("drafts-unknown");
         let id = dir.open().create("Home", KEYBOARD).unwrap();
-        let presets = Presets::open_unreadable(
+        let presets = Presets::open_with(
             Some(dir.presets()),
-            Problem::Unreadable("denied".to_owned()),
+            Some(Saved::default()),
             Some(dir.state()),
         );
         assert!(presets.has_store());
         assert!(presets.unsaved(&id));
         assert_eq!(presets.saved_copy(&id), None);
-        assert!(presets.problem().is_some());
     }
 
     /// Notes in the state file that the draft `id` was made from its saved copy.

@@ -399,15 +399,6 @@ impl Presets {
         }
     }
 
-    /// As [`Presets::open_with`] with a store whose presets cannot be read now: none is saved,
-    /// none can be applied, and `problem` says why.
-    #[must_use]
-    pub fn open_unreadable(dir: Option<PathBuf>, problem: Problem, state: Option<PathBuf>) -> Self {
-        let mut this = Self::open_with(dir, Some(Saved::default()), state);
-        this.problem = Some(problem);
-        this
-    }
-
     fn sort(&mut self) {
         self.items
             .sort_by_cached_key(|p| (p.name.to_lowercase(), p.id.clone()));

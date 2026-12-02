@@ -27,6 +27,14 @@ Kirigami.ScrollablePage {
     // The preset a review or an apply is for, and its name.
     property string applyId: ""
     property string applyName: ""
+    // The preset Save reviews, its name, and what it changes (JSON from PresetLibrary.saveReview).
+    property string saveId: ""
+    property string saveName: ""
+    property var saveChanges: ({})
+    // What Save All saves (JSON from PresetLibrary.saveAllReview).
+    property var saveAllChanges: []
+    // The saved presets are known: Save and Apply can be offered.
+    readonly property bool storeKnown: page.library.storeProblem === ""
 
     // What the open dialog does: "new", "generate", "rename", or "duplicate"; and to which preset.
     property string mode: ""
@@ -38,6 +46,66 @@ Kirigami.ScrollablePage {
     property string importedBroad: "[]"
 
     title: i18nc("@title", "Presets")
+
+    // The rules a change adds, removes and moves, one list each, as the Apply and Save reviews show them.
+    component RuleChanges: ColumnLayout {
+        id: changes
+
+        property string added: ""
+        property int addedCount: 0
+        property string removed: ""
+        property int removedCount: 0
+        property string moved: ""
+        property int movedCount: 0
+
+        spacing: Kirigami.Units.largeSpacing
+
+        Repeater {
+            model: [
+                {
+                    "title": i18ncp("@title", "%1 rule added", "%1 rules added", changes.addedCount),
+                    "rules": changes.added,
+                    "count": changes.addedCount
+                },
+                {
+                    "title": i18ncp("@title", "%1 rule removed", "%1 rules removed", changes.removedCount),
+                    "rules": changes.removed,
+                    "count": changes.removedCount
+                },
+                {
+                    "title": i18ncp("@title", "%1 rule moved", "%1 rules moved", changes.movedCount),
+                    "rules": changes.moved,
+                    "count": changes.movedCount
+                }
+            ]
+
+            delegate: ColumnLayout {
+                id: section
+
+                required property var modelData
+
+                Layout.fillWidth: true
+                visible: section.modelData.count > 0
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Heading {
+                    level: 4
+                    text: section.modelData.title
+                }
+
+                QQC2.ScrollView {
+                    Layout.fillWidth: true
+                    Layout.maximumHeight: Kirigami.Units.gridUnit * 8
+
+                    QQC2.Label {
+                        text: section.modelData.rules
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.fixedWidthFont
+                    }
+                }
+            }
+        }
+    }
 
     // Applying is refused while Paused: the rules' outcome is judged against what Paused allows.
     readonly property bool canApply: page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy
@@ -201,11 +269,32 @@ Kirigami.ScrollablePage {
         return i18nc("@info %1 is a folder path, %2 the system's error message", "The presets in %1 cannot be listed (%2). Nothing there is changed.", page.library.path, page.library.problemDetail);
     }
 
-    function damagedText(problem, detail) {
+    function damagedText(problem, detail, saved) {
+        if (saved) {
+            if (problem === "newer") {
+                return i18nc("@info", "This saved preset was saved by a newer version of the app. It is not used. Delete it here (asks for your password) or an administrator repairs it.");
+            }
+            return i18nc("@info %1 is the system's error message", "This saved preset cannot be read (%1). It is not used. Delete it here (asks for your password) or an administrator repairs it.", detail);
+        }
         if (problem === "newer") {
             return i18nc("@info", "This preset was saved by a newer version of the app. It is left as it is and not used.");
         }
         return i18nc("@info %1 is the system's error message", "This preset file cannot be read (%1). It is left as it is and not used. Fix or remove the file to see it here again.", detail);
+    }
+
+    // Save: show what changes in the saved copy first; the dialog's Save asks for the password.
+    function askSave(id, name) {
+        page.saveId = id;
+        page.saveName = name;
+        page.saveChanges = JSON.parse(page.library.saveReview(id));
+        message.visible = false;
+        saveDialog.open();
+    }
+
+    function askSaveAll() {
+        page.saveAllChanges = JSON.parse(page.library.saveAllReview());
+        message.visible = false;
+        saveAllDialog.open();
     }
 
     function show(type, text) {
@@ -255,7 +344,7 @@ Kirigami.ScrollablePage {
         case "changed":
             return i18nc("@info", "Nothing was changed: the saved presets changed while the password prompt was open. Look at the list again, then try once more.");
         case "full":
-            return i18nc("@info", "Not saved: there are already 100 saved presets. Delete one first.");
+            return i18nc("@info %1 is the most saved presets there can be", "Not saved: there are already %1 saved presets. Delete one first.", detail);
         case "invalidRules":
             return i18nc("@info %1 is the system's error message", "Not saved: a line of this preset is not a rule USBGuard reads (%1). Fix it first.", detail);
         case "invalidId":
@@ -351,11 +440,8 @@ Kirigami.ScrollablePage {
             icon.name: "document-save-all"
             tooltip: i18nc("@info:tooltip", "Save every preset with unsaved changes. Each one asks for your password.")
             visible: page.library.unsavedCount > 0
-            enabled: !page.library.waiting
-            onTriggered: {
-                message.visible = false;
-                page.library.saveAll();
-            }
+            enabled: !page.library.waiting && page.storeKnown
+            onTriggered: page.askSaveAll()
         }
     ]
 
@@ -440,6 +526,33 @@ Kirigami.ScrollablePage {
             visible: !page.library.store && page.library.count > 0
             type: Kirigami.MessageType.Information
             text: i18nc("@info", "These presets are files in your home folder: they are not protected against other programs you run. Install the app's helper to keep presets where only a password can change them.")
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.library.storeProblem === "loading"
+            type: Kirigami.MessageType.Information
+            text: i18nc("@info", "Reading the saved presets…")
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.library.storeProblem === "unreadable"
+            type: Kirigami.MessageType.Error
+            text: i18nc("@info %1 is the system's error message", "The saved presets cannot be read: %1", page.library.storeDetail)
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+            actions: [
+                Kirigami.Action {
+                    text: i18nc("@action:button", "Retry")
+                    icon.name: "view-refresh"
+                    onTriggered: page.library.retry()
+                }
+            ]
         }
 
         Kirigami.InlineMessage {
@@ -693,50 +806,14 @@ Kirigami.ScrollablePage {
                 intro: i18nc("@info", "Check these rules before you apply, those the policy has already included: each can let in more than the one device you have in mind.")
             }
 
-            Repeater {
-                model: [
-                    {
-                        "title": i18ncp("@title", "%1 rule added", "%1 rules added", page.active.addedCount),
-                        "rules": page.active.added,
-                        "count": page.active.addedCount
-                    },
-                    {
-                        "title": i18ncp("@title", "%1 rule removed", "%1 rules removed", page.active.removedCount),
-                        "rules": page.active.removed,
-                        "count": page.active.removedCount
-                    },
-                    {
-                        "title": i18ncp("@title", "%1 rule moved", "%1 rules moved", page.active.movedCount),
-                        "rules": page.active.moved,
-                        "count": page.active.movedCount
-                    }
-                ]
-
-                delegate: ColumnLayout {
-                    id: section
-
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    visible: section.modelData.count > 0
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Kirigami.Heading {
-                        level: 4
-                        text: section.modelData.title
-                    }
-
-                    QQC2.ScrollView {
-                        Layout.fillWidth: true
-                        Layout.maximumHeight: Kirigami.Units.gridUnit * 8
-
-                        QQC2.Label {
-                            text: section.modelData.rules
-                            textFormat: Text.PlainText
-                            font: Kirigami.Theme.fixedWidthFont
-                        }
-                    }
-                }
+            RuleChanges {
+                Layout.fillWidth: true
+                added: page.active.added
+                addedCount: page.active.addedCount
+                removed: page.active.removed
+                removedCount: page.active.removedCount
+                moved: page.active.moved
+                movedCount: page.active.movedCount
             }
 
             QQC2.Label {
@@ -745,6 +822,93 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.disabledTextColor
                 text: i18nc("@info", "Every rule USBGuard has that the preset lacks is removed, including rules an administrator put in /etc/usbguard/rules.d, and the preset's rules are all written to USBGuard's last rule file.")
+            }
+        }
+    }
+
+    KirigamiDialogs.Dialog {
+        id: saveDialog
+
+        readonly property bool isNew: page.saveChanges.saved === false
+
+        title: i18nc("@title:window %1 is the name of a preset", "Save “%1”?", page.saveName)
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: KirigamiDialogs.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Save")
+                icon.name: "document-save"
+                enabled: !page.library.waiting && page.storeKnown
+                onTriggered: {
+                    saveDialog.close();
+                    page.library.save(page.saveId);
+                }
+            }
+        ]
+
+        ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 30
+                wrapMode: Text.Wrap
+                text: saveDialog.isNew ? i18nc("@info", "The preset is kept where only a password can change it, with these rules. The password prompt that follows counts them: check that it says the same.") : i18nc("@info", "The saved copy changes as below; nothing is applied. The password prompt that follows counts the changes: check that it says the same.")
+            }
+
+            RuleChanges {
+                Layout.fillWidth: true
+                added: page.saveChanges.added ?? ""
+                addedCount: page.saveChanges.addedCount ?? 0
+                removed: page.saveChanges.removed ?? ""
+                removedCount: page.saveChanges.removedCount ?? 0
+                moved: page.saveChanges.moved ?? ""
+                movedCount: page.saveChanges.movedCount ?? 0
+            }
+        }
+    }
+
+    KirigamiDialogs.Dialog {
+        id: saveAllDialog
+
+        title: i18nc("@title:window", "Save All Presets?")
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: KirigamiDialogs.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Save All")
+                icon.name: "document-save-all"
+                enabled: !page.library.waiting && page.storeKnown
+                onTriggered: {
+                    saveAllDialog.close();
+                    page.library.saveAll();
+                }
+            }
+        ]
+
+        ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 30
+                wrapMode: Text.Wrap
+                text: i18ncp("@info", "This preset is saved with one password prompt. Check that the prompt counts the same.", "These presets are saved one after the other, with one password prompt each. Check that each prompt counts the same.", page.saveAllChanges.length)
+            }
+
+            Repeater {
+                model: page.saveAllChanges
+
+                delegate: QQC2.Label {
+                    id: summary
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: summary.modelData.saved ? i18nc("@item %1 is the name of a preset, %2 %3 %4 numbers of rules", "“%1”: %2 added, %3 removed, %4 moved", summary.modelData.name, summary.modelData.added, summary.modelData.removed, summary.modelData.moved) : i18ncp("@item %2 is the name of a preset that was never saved, %1 its number of rules", "“%2” (new): %1 rule", "“%2” (new): %1 rules", summary.modelData.added, summary.modelData.name)
+                }
             }
         }
     }
@@ -837,7 +1001,7 @@ Kirigami.ScrollablePage {
 
             readonly property string summary: {
                 if (damaged) {
-                    return page.damagedText(problem, detail);
+                    return page.damagedText(problem, detail, saved);
                 }
                 const parts = [];
                 if (row.isActive) {
@@ -919,20 +1083,17 @@ Kirigami.ScrollablePage {
                             text: i18nc("@action:button", "Save")
                             icon.name: "document-save"
                             visible: row.unsaved
-                            enabled: !page.library.waiting
-                            tooltip: i18nc("@info:tooltip", "Keep these rules where only a password can change them. Asks for your password.")
-                            onTriggered: {
-                                message.visible = false;
-                                page.library.save(row.presetId);
-                            }
+                            enabled: !page.library.waiting && page.storeKnown
+                            tooltip: i18nc("@info:tooltip", "Keep these rules where only a password can change them. Shows what changes, then asks for your password.")
+                            onTriggered: page.askSave(row.presetId, row.name)
                         },
                         Kirigami.Action {
                             text: row.isActive ? i18nc("@action:button", "Re-apply…") : i18nc("@action:button", "Apply…")
                             icon.name: "dialog-ok-apply"
                             visible: !row.damaged
                             // with the store only the saved copy is applied: a draft never saved cannot be
-                            enabled: page.canApply && row.unreadableLines === 0 && !(page.library.store && !row.saved) && !(row.isActive && page.active.status === "active")
-                            tooltip: page.connection.protection === "paused" ? i18nc("@info:tooltip", "End Paused first") : row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : page.library.store && !row.saved ? i18nc("@info:tooltip", "Save this preset first") : row.unsaved ? i18nc("@info:tooltip", "Applies the saved copy, without the unsaved changes") : ""
+                            enabled: page.canApply && page.storeKnown && row.unreadableLines === 0 && !(page.library.store && !row.saved) && !(row.isActive && page.active.status === "active")
+                            tooltip: page.connection.protection === "paused" ? i18nc("@info:tooltip", "End Paused first") : row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : !page.storeKnown ? i18nc("@info:tooltip", "The saved presets are not read yet") : page.library.store && !row.saved ? i18nc("@info:tooltip", "Save this preset first") : row.unsaved ? i18nc("@info:tooltip", "Applies the saved copy, without the unsaved changes") : ""
                             onTriggered: page.askApply(row.presetId, row.name)
                         },
                         Kirigami.Action {

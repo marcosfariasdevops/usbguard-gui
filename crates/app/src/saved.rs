@@ -1,14 +1,18 @@
 //! The machine's saved presets (ADR 0020), read through the helper and shared by the presets list,
-//! the active preset and the rule editor, which each open [`Presets`] over them. They are read
-//! the first time one is needed and again after every change made through the helper.
+//! the active preset and the rule editor, which each open [`Presets`] over them. Nothing here reads
+//! on the GUI thread: [`open`] gives what is known now (while the first read runs, a store with
+//! nothing saved yet), and [`refresh`] reads on a worker thread, at start, after every change made
+//! through the helper, and on a retry. A read that failed is not kept as the answer: the next
+//! reload asks again.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use usbguard_gui_core::daemon::Error;
 use usbguard_gui_core::presets::{Presets, Saved, StoreError, presets_dir};
 use usbguard_gui_core::protect;
-use usbguard_gui_core::store::Problem;
+use usbguard_gui_core::store::state_path;
 use zbus::connection;
 
 /// How long a call that never prompts may take before the store counts as unreadable.
@@ -17,23 +21,27 @@ const READ_TIMEOUT: Duration = Duration::from_secs(20);
 /// What is known of the store.
 #[derive(Clone, Debug)]
 enum Known {
+    /// Not read yet: the first read is running.
+    Loading,
     /// No helper with a store: the files are the presets (ADR 0012).
     NoStore,
     Saved(Saved),
-    /// There is a store, but its presets cannot be read now; why.
+    /// There is a store, but its presets could not be read; why.
     Unreadable(String),
 }
 
-static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+static KNOWN: Mutex<Known> = Mutex::new(Known::Loading);
+/// A read is running: another is not started.
+static READING: AtomicBool = AtomicBool::new(false);
 
-fn known() -> std::sync::MutexGuard<'static, Option<Known>> {
+fn known() -> std::sync::MutexGuard<'static, Known> {
     // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
     KNOWN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Reads the saved presets through the helper. Blocks: the first call may start the helper.
+/// Reads the saved presets through the helper: `ListPresets`, then `ReadPreset` for each.
 fn fetch() -> Known {
     let read = futures_executor::block_on(async {
         let conn = connection::Builder::system()
@@ -53,24 +61,43 @@ fn fetch() -> Known {
     }
 }
 
-/// Reads the saved presets again; for a worker thread, after a change through the helper.
-pub fn refresh() {
+/// Reads the saved presets again. Blocks, so it runs on a worker thread; returns `false` without
+/// reading when another read is running.
+pub fn refresh() -> bool {
+    if READING.swap(true, Ordering::AcqRel) {
+        return false;
+    }
     let fresh = fetch();
-    *known() = Some(fresh);
+    *known() = fresh;
+    READING.store(false, Ordering::Release);
+    true
 }
 
-/// This user's presets over the saved ones, as they are known now (read first if they never were).
+/// Whether the store has to be read (again): never read, or the last read failed.
+pub fn needs_read() -> bool {
+    matches!(*known(), Known::Loading | Known::Unreadable(_))
+}
+
+/// What keeps the saved presets from being used now: `loading` while they are read, `unreadable`
+/// (with why) when the read failed; empty when they are known.
+pub fn problem() -> (&'static str, String) {
+    match &*known() {
+        Known::Loading => ("loading", String::new()),
+        Known::Unreadable(why) => ("unreadable", why.clone()),
+        Known::NoStore | Known::Saved(_) => ("", String::new()),
+    }
+}
+
+/// This user's presets over the saved ones, as they are known now; never waits for the helper.
+/// While the store is not known nothing is saved, so nothing can be applied or saved.
 pub fn open() -> Presets {
     let current = known().clone();
-    let current = current.unwrap_or_else(|| {
-        let fresh = fetch();
-        *known() = Some(fresh.clone());
-        fresh
-    });
     match current {
         Known::NoStore => Presets::open(presets_dir()),
-        Known::Saved(saved) => Presets::open_with(presets_dir(), Some(saved)),
-        Known::Unreadable(why) => Presets::open_unreadable(presets_dir(), Problem::Unreadable(why)),
+        Known::Saved(saved) => Presets::open_with(presets_dir(), Some(saved), state_path()),
+        Known::Loading | Known::Unreadable(_) => {
+            Presets::open_with(presets_dir(), Some(Saved::default()), state_path())
+        }
     }
 }
 
