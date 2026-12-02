@@ -10,11 +10,14 @@
 ![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)
 ![Qt 6 + Kirigami](https://img.shields.io/badge/Qt_6-Kirigami-41cd52.svg)
 
-[Releases](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) · [Issues](https://github.com/marcosfariasdevops/usbguard-gui/issues) · [Glossary](docs/glossary.md) · [Design decisions](docs/adr/README.md)
+[Website](https://marcosfarias.dev/usbguard-gui) · [Releases](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest) · [Issues](https://github.com/marcosfariasdevops/usbguard-gui/issues) · [USBGuard](https://github.com/USBGuard/usbguard) · [Glossary](docs/glossary.md) · [Design decisions](docs/adr/README.md)
 
 </div>
 
 A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugged into the computer, allow or block each one, and edit the rules that decide what happens to the next one. It drives the USBGuard daemon you already run and never edits its files behind its back.
+
+> [!NOTE]
+> This is a graphical interface for [USBGuard](https://github.com/USBGuard/usbguard), the official project that ships the daemon and its command-line tool. Report problems with the daemon itself there, and problems with this app [here](https://github.com/marcosfariasdevops/usbguard-gui/issues). The [website](https://marcosfarias.dev/usbguard-gui) is a landing page that presents the app; the code, releases and issues live in this repository.
 
 ![The Devices page: every USB device, with its state and what you can do with it](packaging/screenshots/devices.png)
 
