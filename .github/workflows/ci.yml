@@ -49,7 +49,9 @@ jobs:
           mkdir -p "$CACHE"
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci sleep infinity
-          docker exec box git config --global --add safe.directory "$PWD"
+          # why: scripts/check/scripts.sh turns off the global git configuration, so a safe.directory entry would not reach it; the
+          # workspace is owned by root as in Forgejo's job container instead, and handed back in the last step
+          docker exec box chown -R 0:0 "$PWD"
       - name: commits
         if: ${{ github.event_name == 'pull_request' }}
         run: docker exec -e BASE_REF='${{ github.base_ref }}' box sh -c 'sh scripts/check/commits.sh "origin/$BASE_REF..HEAD"'
@@ -70,7 +72,7 @@ jobs:
         run: docker exec box sh scripts/check/scripts.sh
       - name: deps
         run: docker exec box cargo deny --locked check
-      # why: the cache step saves the directory after the job as the runner's user; the container wrote it as root
+      # why: the cache and checkout steps clean up after the job as the runner's user; the container owns the files as root
       - name: own
         if: ${{ always() }}
-        run: docker exec box chown -R "$(id -u):$(id -g)" /ci-cache || true
+        run: docker exec box chown -R "$(id -u):$(id -g)" /ci-cache "$PWD" || true
