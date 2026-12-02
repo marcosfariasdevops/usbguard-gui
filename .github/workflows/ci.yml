@@ -20,9 +20,6 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      # why: the run's cargo registry and build, outside the workspace so no check walks into them; actions/cache keeps them
-      CACHE: ${{ runner.temp }}/ci-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -44,9 +41,11 @@ jobs:
           path: ${{ runner.temp }}/ci-cache
           key: cargo-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ hashFiles('.forgejo/ci.Containerfile') }}-
-      # why: one container for the job, as Forgejo's job container; each step runs in it with docker exec
+      # why: one container for the job, as Forgejo's job container; each step runs in it with docker exec. The cargo registry and
+      # build live outside the workspace, so no check walks into them; actions/cache keeps them
       - name: box
         run: |
+          CACHE="$RUNNER_TEMP/ci-cache"
           mkdir -p "$CACHE"
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci sleep infinity

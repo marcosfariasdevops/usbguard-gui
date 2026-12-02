@@ -15,7 +15,8 @@ uploads=https://uploads.github.com/repos/$repo
 # mirror has carried the tag there and it names the same commit (Forgejo pushes on each push, but asynchronously)
 want=$(git rev-parse "$tag^{commit}")
 for attempt in $(seq 1 40); do
-  got=$(git ls-remote "$VCS_URL" "refs/tags/$tag^{}" "refs/tags/$tag" | awk '{print $1}' | head -n 1)
+  # why: an annotated tag (tag.sh writes them) lists its tag object and, as <tag>^{}, the commit it points at
+  got=$(git ls-remote "$VCS_URL" "refs/tags/$tag" "refs/tags/$tag^{}" | awk '$2 ~ /\^\{\}$/ { p = $1 } $2 !~ /\^\{\}$/ { t = $1 } END { print (p != "" ? p : t) }')
   [ "$got" = "$want" ] && break
   [ "$attempt" = 40 ] && { echo "$VCS_URL has no tag $tag at $want (got '$got'): is the push mirror syncing?" >&2; exit 1; }
   sleep 15
@@ -41,8 +42,11 @@ if [ -z "$id" ]; then
 fi
 for f; do
   name=$(basename "$f")
+  # why: GitHub stores an asset under its name with each character outside [A-Za-z0-9._+-] made a dot (a .deb's ~ too), so
+  # the earlier asset is looked up under that name
+  stored=$(printf %s "$name" | sed 's/[^A-Za-z0-9._+-]/./g')
   # why: a rerun, or the foreign architectures' dispatch, replaces its earlier assets rather than failing on the name
-  old=$(curl -sf -H "@$hdr" "$api/releases/$id/assets?per_page=100" | jq -r --arg n "$name" '.[] | select(.name == $n) | .id')
+  old=$(curl -sf -H "@$hdr" "$api/releases/$id/assets?per_page=100" | jq -r --arg n "$stored" '.[] | select(.name == $n) | .id')
   for a in $old; do curl -sf -X DELETE -H "@$hdr" "$api/releases/assets/$a"; done
   curl -sf -X POST -H "@$hdr" -H 'Content-Type: application/octet-stream' --data-binary "@$f" \
     "$uploads/releases/$id/assets?name=$(printf %s "$name" | jq -sRr @uri)" >/dev/null
