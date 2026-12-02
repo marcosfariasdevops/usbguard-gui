@@ -707,6 +707,55 @@ mod retry_during_a_request {
     }
 }
 
+// #128: a device plugged in while connected comes as signals, with the same description
+#[test]
+fn a_device_plugged_in_that_cannot_be_read_is_listed_and_reported_blocked() {
+    let bus = TestBus::new(true, true);
+    let mut watch = Loop::new(&bus, None);
+    let odd = bus.fake.plug_described("id 1234:5679 frobnicate 3");
+    let updates = watch.updates();
+    let listed = updates
+        .iter()
+        .rev()
+        .find_map(|u| match u {
+            Update::Devices(devices) => Some(devices.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no list: {updates:?}"));
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].handle, odd);
+    assert_eq!(
+        listed[0].unreadable.as_deref(),
+        Some("block id 1234:5679 frobnicate 3")
+    );
+    assert!(
+        updates
+            .iter()
+            .any(|u| matches!(u, Update::Blocked { device, .. } if device.handle == odd)),
+        "{updates:?}"
+    );
+
+    // allowed by its handle, the list follows and the text says what the daemon says now
+    watch.allow(1, odd);
+    let updates = watch.updates();
+    assert_eq!(finished(&updates), ["done"]);
+    let Some(Update::Devices(listed)) = updates.iter().find(|u| matches!(u, Update::Devices(_)))
+    else {
+        panic!("no list: {updates:?}");
+    };
+    assert_eq!(listed[0].target, crate::daemon::DeviceTarget::Allow);
+    assert_eq!(
+        listed[0].unreadable.as_deref(),
+        Some("allow id 1234:5679 frobnicate 3")
+    );
+    let query = crate::rule::Rule::new(crate::rule::Target::Match);
+    assert_eq!(
+        futures_executor::block_on(bus.fake.list_devices(&query)).unwrap(),
+        *listed,
+        "as a new listing would give it"
+    );
+}
+
 // #115: the daemon stops or restarts while usbguard-dbus keeps org.usbguard1
 mod behind_the_bridge {
     use super::*;
@@ -1669,14 +1718,29 @@ mod protection {
     fn a_request_whose_read_fails_fails_with_that_error_and_writes_nothing() {
         let mut watch = Watch::new(&bus(Some(true)));
         watch.updates();
+        watch.bus.fake.not_ready_for(1);
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Locked, true, false)),
+            Outcome::Failed(Error::NotReady)
+        );
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    // an inactive session may not read by default, and an administrator may still let it use the
+    // helper: the last values heard are what there is to go by
+    #[test]
+    fn a_request_whose_read_is_denied_goes_by_the_last_values_heard() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        assert_eq!(states(&watch.updates()), [Protection::Paused]);
         watch.bus.fake.fail_next(
             crate::daemon::Call::GetParameter,
             crate::daemon::Failure::PolkitDenied,
         );
-        assert_eq!(
-            outcome(&watch.protect(1, Wanted::Locked, true, false)),
-            Outcome::Failed(Error::NotAuthorized)
-        );
+        // unattended: Paused ends through the helper, from the values heard
+        let ended = watch.protect(1, Wanted::Protected, false, true);
+        assert_eq!(outcome(&ended), Outcome::Done);
         assert_eq!(values(&watch.bus), Values::DEFAULT);
     }
 

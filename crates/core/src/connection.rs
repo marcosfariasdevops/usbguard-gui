@@ -308,7 +308,7 @@ impl<D: Daemon + 'static, H: Tightener + 'static> Session<D, H> {
         let daemon = Rc::clone(&self.daemon);
         let helper = self.helper.clone();
         let devices = self.devices.clone();
-        let baseline = self.baseline;
+        let (heard, baseline) = (self.values, self.baseline);
         let asked = job.clone();
         self.acting = Some(Acting {
             job,
@@ -322,22 +322,29 @@ impl<D: Daemon + 'static, H: Tightener + 'static> Session<D, H> {
                     ),
                     // The values the signals brought so far can be behind the daemon (a request
                     // that just ended, a change made elsewhere), and the steps and the choice of
-                    // helper or prompt are made from them: read them now (#117).
-                    Job::Protect(request) => Done::Protect(match read_values(&*daemon).await {
-                        Ok(now) => {
-                            protection::perform(
-                                &*daemon,
-                                helper.as_deref(),
-                                &devices,
-                                now,
-                                baseline,
-                                &request,
-                                other_inputs,
-                            )
-                            .await
-                        }
-                        Err(error) => protection::Outcome::Failed(error),
-                    }),
+                    // helper or prompt are made from them: read them now (#117). Where polkit
+                    // refuses the read (an inactive session, by default) the last values heard are
+                    // all there is, and the helper may still be allowed there.
+                    Job::Protect(request) => Done::Protect(
+                        match read_values(&*daemon).await.or_else(|error| match error {
+                            Error::NotAuthorized => Ok(heard),
+                            other => Err(other),
+                        }) {
+                            Ok(now) => {
+                                protection::perform(
+                                    &*daemon,
+                                    helper.as_deref(),
+                                    &devices,
+                                    now,
+                                    baseline,
+                                    &request,
+                                    other_inputs,
+                                )
+                                .await
+                            }
+                            Err(error) => protection::Outcome::Failed(error),
+                        },
+                    ),
                     Job::BlockLetIn(handles) => Done::BlockLetIn(
                         block_let_in(helper.as_deref(), &devices, &handles, other_inputs).await,
                     ),

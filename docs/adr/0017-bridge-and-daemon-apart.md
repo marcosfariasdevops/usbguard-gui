@@ -20,6 +20,7 @@ The app also read the daemon's lists more strictly than the daemon writes them: 
 ## Consequences
 - After `systemctl restart usbguard` the window is connected again within about a second, with nobody pressing Retry; Paused is ended and blocked devices are notified with nobody at the window.
 - A daemon that restarts under the bridge is noticed at the next request or rule refresh, not at once.
+- A request waiting at its password prompt when a refresh finds the daemon gone is answered not running, although the call to the bridge cannot be withdrawn: if the daemon is back by the time the prompt is answered, the change is made after the app said it failed. The lists read on connecting again show it.
 - A daemon that stays away for more than 30 s under a running bridge needs Retry: the bus never says it came back.
 - A device this app cannot read can be allowed or blocked by its handle; the lock-out guard does not count it as an input device.
 

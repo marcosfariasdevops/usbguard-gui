@@ -29,6 +29,9 @@ pub struct Row {
     pub scope: Scope,
     /// Whether it is an input device (HID), for the lock-out guard.
     pub input: bool,
+    /// This app cannot read the daemon's description of it ([`Device::unreadable`]): `name` is the
+    /// daemon's text, and it can be allowed or blocked but gets no rule of ours.
+    pub unreadable: bool,
 }
 
 impl Row {
@@ -68,6 +71,7 @@ impl Row {
                 )
             }),
             kinds,
+            unreadable: device.unreadable.is_some(),
             port: sanitize(&port, LIMIT),
             state: device.target,
             scope: rule_for(
@@ -132,6 +136,7 @@ pub fn apply_event(devices: &mut Vec<Device>, event: &Event) -> bool {
             presence,
             target,
             rule,
+            unreadable,
         } => {
             devices.retain(|d| d.handle != *device);
             if *presence != Presence::Remove {
@@ -139,7 +144,7 @@ pub fn apply_event(devices: &mut Vec<Device>, event: &Event) -> bool {
                     handle: *device,
                     target: *target,
                     rule: rule.clone(),
-                    unreadable: None,
+                    unreadable: unreadable.clone(),
                 });
             }
         }
@@ -152,6 +157,11 @@ pub fn apply_event(devices: &mut Vec<Device>, event: &Event) -> bool {
             if let Some(known) = devices.iter_mut().find(|d| d.handle == *device) {
                 known.target = *target;
                 known.rule.set_target(target.target());
+                // the text starts with the target the daemon gave it then
+                if let Some(text) = known.unreadable.as_mut() {
+                    let rest = text.split_once([' ', '\t']).map_or("", |(_, rest)| rest);
+                    *text = format!("{} {rest}", target.target().keyword());
+                }
             }
         }
         _ => {}

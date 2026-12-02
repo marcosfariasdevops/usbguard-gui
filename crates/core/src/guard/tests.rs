@@ -194,6 +194,38 @@ fn interface_sets() {
     assert!(!stays("allow with-interface match-all { 03:01:* }"));
 }
 
+// Bytes that are not UTF-8 all read as U+FFFD: the daemon compares the bytes, and so does this.
+#[test]
+fn texts_that_are_not_utf8_are_compared_by_their_bytes() {
+    let named = |name: &str| {
+        device(
+            1,
+            DeviceTarget::Allow,
+            &format!("allow id 1234:5678 name {name}"),
+        )
+    };
+    let block = [r#"block name "a\xffb""#];
+    assert_eq!(
+        fate_of(&named(r#""a\xffb""#), &block, DeviceTarget::Allow),
+        Fate::Lost
+    );
+    assert_eq!(
+        fate_of(&named(r#""a\xfeb""#), &block, DeviceTarget::Allow),
+        Fate::Stays,
+        "another byte is another name, though both read the same"
+    );
+    // the replacement character itself is a third name
+    assert_eq!(
+        fate_of(&named(r#""a\xef\xbf\xbdb""#), &block, DeviceTarget::Allow),
+        Fate::Stays
+    );
+    let listed = [r#"block name one-of { "x" "a\xfeb" }"#];
+    assert_eq!(
+        fate_of(&named(r#""a\xfeb""#), &listed, DeviceTarget::Allow),
+        Fate::Lost
+    );
+}
+
 #[test]
 fn match_all_on_text_is_always_true_as_upstream_has_no_superset() {
     let kb = keyboard(1);

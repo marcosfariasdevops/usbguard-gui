@@ -98,23 +98,28 @@ impl Plugged {
 
     /// The device as `listDevices` gives it.
     fn listed(&self) -> Device {
+        self.listed_as(self.target)
+    }
+
+    /// The device as the daemon describes it with `target`, in a listing or a signal.
+    fn listed_as(&self, target: DeviceTarget) -> Device {
         let Some(described) = &self.described else {
             return Device {
                 handle: self.handle,
-                target: self.target,
-                rule: self.rule(self.target),
+                target,
+                rule: self.rule(target),
                 unreadable: None,
             };
         };
-        let text = format!("{} {described}", self.target.target().keyword());
+        let text = format!("{} {described}", target.target().keyword());
         match parse_rule(&text) {
             Ok(rule) => Device {
                 handle: self.handle,
-                target: self.target,
+                target,
                 rule,
                 unreadable: None,
             },
-            Err(_) => Device::unread(self.handle, self.target, &text),
+            Err(_) => Device::unread(self.handle, target, &text),
         }
     }
 }
@@ -288,9 +293,9 @@ impl FakeDaemon {
         handle
     }
 
-    /// A blocked device the daemon describes with `description` (what follows the target in its
-    /// device rule), there since before anyone listened: for the descriptions this client reads
-    /// with loss (`name "\xff"`) or not at all. No rule of the policy matches it.
+    /// Plugs in a device the daemon describes with `description` (what follows the target in its
+    /// device rule): for the descriptions this client reads with loss (`name "\xff"`) or not at
+    /// all. No rule of the policy names it, so the implicit target decides.
     #[must_use]
     pub fn plug_described(&self, description: &str) -> DeviceHandle {
         let mut state = self.lock();
@@ -303,6 +308,9 @@ impl FakeDaemon {
             target: DeviceTarget::Block,
             described: Some(description.to_owned()),
         });
+        if state.running {
+            state.on_insert(handle);
+        }
         handle
     }
 
@@ -314,12 +322,13 @@ impl FakeDaemon {
         };
         let gone = state.devices.remove(at);
         if state.running {
-            let rule = gone.rule(gone.target);
+            let last = gone.listed();
             state.emit(&Event::DevicePresenceChanged {
                 device: handle,
                 presence: Presence::Remove,
                 target: gone.target,
-                rule,
+                rule: last.rule,
+                unreadable: last.unreadable,
             });
         }
     }
@@ -544,12 +553,13 @@ impl State {
 
     fn on_insert(&mut self, handle: DeviceHandle) {
         let at = self.position(handle).expect("just plugged");
-        let rule = self.devices[at].rule(DeviceTarget::Block);
+        let new = self.devices[at].listed_as(DeviceTarget::Block);
         self.emit(&Event::DevicePresenceChanged {
             device: handle,
             presence: Presence::Insert,
             target: DeviceTarget::Block,
-            rule,
+            rule: new.rule,
+            unreadable: new.unreadable,
         });
         let (target, matched) = self.insertion_target(&self.devices[at]);
         self.set_target(at, target, matched);
@@ -561,7 +571,7 @@ impl State {
         let old = self.devices[at].target;
         self.devices[at].target = target;
         let handle = self.devices[at].handle;
-        let rule = self.devices[at].rule(target);
+        let rule = self.devices[at].listed_as(target).rule;
         if old != target || matched == MatchedRule::Implicit {
             self.emit(&Event::DevicePolicyChanged {
                 device: handle,

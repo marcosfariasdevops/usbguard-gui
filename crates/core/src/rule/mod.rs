@@ -40,6 +40,9 @@
 //!   can report) reads with U+FFFD in place of what cannot be decoded. The [`Rule`] keeps the bytes
 //!   and prints them back as they were, for as long as it keeps the attribute; an [`Attribute`]
 //!   printed on its own, or built again from the text, has only the replacement characters.
+//! - `random(x)` takes what Rust reads as a number. Upstream reads it with `std::stod`, which also
+//!   takes a number followed by anything (`random(0.5x)`) and hexadecimal floats; those are
+//!   rejected here. Neither checks that the probability is between 0 and 1.
 //! - Trailing blanks on a rule are accepted. A repeated `label`, `true(x)` (an argument where
 //!   none is meaningful) and an empty condition argument are rejected.
 //! - A line ending in `\r` is not understood and stays unparsed in a [`Document`].
@@ -376,6 +379,31 @@ impl Rule {
             .iter()
             .find(|raw| raw.kind == kind && raw.at == at)
             .map(|raw| raw.bytes.as_slice())
+    }
+
+    /// The string values of the attribute `kind` as bytes: those the rule was written with where
+    /// they are not UTF-8 (the text has U+FFFD there, the same for any such byte), the text's
+    /// otherwise. What to compare two rules' strings by. Empty when the rule has no such
+    /// attribute or it holds no strings.
+    #[must_use]
+    pub fn string_bytes(&self, kind: AttributeKind) -> Vec<&[u8]> {
+        match self.attribute(kind) {
+            Some(
+                Attribute::Name(m)
+                | Attribute::Serial(m)
+                | Attribute::Hash(m)
+                | Attribute::ParentHash(m)
+                | Attribute::ViaPort(m)
+                | Attribute::WithConnectType(m)
+                | Attribute::Label(m),
+            ) => m
+                .values()
+                .iter()
+                .enumerate()
+                .map(|(at, text)| self.raw_string(kind, at).unwrap_or(text.as_bytes()))
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The trailing comment, the text after the `#`.

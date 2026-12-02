@@ -272,6 +272,7 @@ fn presence(presence: Presence) -> Event {
         presence,
         target: DeviceTarget::Block,
         rule: Rule::new(Target::Block),
+        unreadable: None,
     }
 }
 

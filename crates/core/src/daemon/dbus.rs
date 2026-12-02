@@ -352,6 +352,21 @@ fn device_from_wire(handle: DeviceHandle, text: &str) -> Result<Device> {
     Ok(Device::unread(handle, target, text))
 }
 
+/// The device a signal describes. The signal has the target as a number, so a description that
+/// does not parse still tells which device and what was decided: it is kept as
+/// [`Device::unread`], not dropped with the signal (#128).
+fn device_in_signal(handle: DeviceHandle, target: DeviceTarget, text: &str) -> Device {
+    match parse_rule(text) {
+        Ok(rule) => Device {
+            handle,
+            target,
+            rule,
+            unreadable: None,
+        },
+        Err(_) => Device::unread(handle, target, text),
+    }
+}
+
 fn target_from_wire(code: u32) -> Result<DeviceTarget> {
     DeviceTarget::from_code(code).ok_or_else(|| unreadable("device target", code))
 }
@@ -610,32 +625,37 @@ fn decode_signal(signal: &str, message: &Message) -> Result<Event> {
         "DevicePresenceChanged" => {
             let (id, event, target, rule, _): (u32, u32, u32, String, Attributes) =
                 body.deserialize().map_err(wrong)?;
+            let target = target_from_wire(target)?;
+            let described = device_in_signal(DeviceHandle(id), target, &rule);
             Event::DevicePresenceChanged {
                 device: DeviceHandle(id),
                 presence: Presence::from_code(event)
                     .ok_or_else(|| unreadable("presence event", event))?,
-                target: target_from_wire(target)?,
-                rule: rule_from_wire(&rule)?,
+                target,
+                rule: described.rule,
+                unreadable: described.unreadable,
             }
         }
         "DevicePolicyChanged" => {
             let (id, old, new, rule, matched, _): (u32, u32, u32, String, u32, Attributes) =
                 body.deserialize().map_err(wrong)?;
+            let new = target_from_wire(new)?;
             Event::DevicePolicyChanged {
                 device: DeviceHandle(id),
                 old: target_from_wire(old)?,
-                new: target_from_wire(new)?,
-                rule: rule_from_wire(&rule)?,
+                new,
+                rule: device_in_signal(DeviceHandle(id), new, &rule).rule,
                 matched: MatchedRule::from_wire(matched),
             }
         }
         "DevicePolicyApplied" => {
             let (id, target, rule, matched, _): (u32, u32, String, u32, Attributes) =
                 body.deserialize().map_err(wrong)?;
+            let target = target_from_wire(target)?;
             Event::DevicePolicyApplied {
                 device: DeviceHandle(id),
-                target: target_from_wire(target)?,
-                rule: rule_from_wire(&rule)?,
+                target,
+                rule: device_in_signal(DeviceHandle(id), target, &rule).rule,
                 matched: MatchedRule::from_wire(matched),
             }
         }
@@ -743,6 +763,7 @@ mod tests {
                 presence: Presence::Remove,
                 target: DeviceTarget::Block,
                 rule: parse_rule("block id 046d:c31c").unwrap(),
+                unreadable: None,
             }
         );
         assert_eq!(
@@ -782,8 +803,56 @@ mod tests {
         let event = signal(
             "org.usbguard.Devices1",
             "DevicePolicyApplied",
-            &(1_u32, 0_u32, "not a rule", 1_u32, Attributes::new()),
+            &(1_u32, 9_u32, "allow", 1_u32, Attributes::new()),
         );
         assert!(matches!(event, Event::Unreadable { .. }));
+    }
+
+    #[test]
+    fn a_device_signal_with_a_description_that_does_not_parse_keeps_the_device() {
+        let none = Attributes::new();
+        let odd = "block id 1234:5679 frobnicate 3";
+        let unread = Device::unread(DeviceHandle(7), DeviceTarget::Block, odd);
+        assert_eq!(
+            signal(
+                "org.usbguard.Devices1",
+                "DevicePresenceChanged",
+                &(7_u32, 1_u32, 1_u32, odd, none.clone())
+            ),
+            Event::DevicePresenceChanged {
+                device: DeviceHandle(7),
+                presence: Presence::Insert,
+                target: DeviceTarget::Block,
+                rule: unread.rule.clone(),
+                unreadable: Some(odd.to_owned()),
+            }
+        );
+        assert_eq!(
+            signal(
+                "org.usbguard.Devices1",
+                "DevicePolicyChanged",
+                &(7_u32, 1_u32, 0_u32, odd, 3_u32, none.clone())
+            ),
+            Event::DevicePolicyChanged {
+                device: DeviceHandle(7),
+                old: DeviceTarget::Block,
+                new: DeviceTarget::Allow,
+                rule: Device::unread(DeviceHandle(7), DeviceTarget::Allow, odd).rule,
+                matched: MatchedRule::Rule(RuleId(3)),
+            }
+        );
+        assert_eq!(
+            signal(
+                "org.usbguard.Devices1",
+                "DevicePolicyApplied",
+                &(7_u32, 1_u32, odd, u32::MAX - 1, none)
+            ),
+            Event::DevicePolicyApplied {
+                device: DeviceHandle(7),
+                target: DeviceTarget::Block,
+                rule: unread.rule,
+                matched: MatchedRule::Implicit,
+            }
+        );
     }
 }

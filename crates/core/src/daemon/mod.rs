@@ -349,6 +349,8 @@ pub enum Event {
         presence: Presence,
         target: DeviceTarget,
         rule: Rule,
+        /// The daemon's text when `rule` could not be read from it, as [`Device::unreadable`].
+        unreadable: Option<String>,
     },
     /// Sent when the target changed, or when no rule matched.
     DevicePolicyChanged {

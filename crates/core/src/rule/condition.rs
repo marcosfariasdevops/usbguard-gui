@@ -125,7 +125,8 @@ fn check_argument(name: ConditionName, argument: Option<&str>) -> Result<(), Con
         (ConditionName::Localtime | ConditionName::AllowedMatches, None) => {
             err("this condition needs an argument")
         }
-        // upstream reads the number and does not check its range
+        // upstream reads the number and does not check its range; it also takes text after the
+        // number, which this does not (see "Differences from upstream" in the module)
         (ConditionName::Random, Some(a)) => match a.parse::<f64>() {
             Ok(_) => Ok(()),
             Err(_) => err("random needs a number, the probability of true"),

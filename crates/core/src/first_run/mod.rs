@@ -170,7 +170,7 @@ impl Failure {
                 ..
             } => "denied",
             Self::Daemon {
-                error: Error::NotRunning,
+                error: Error::NotRunning | Error::NotReady,
                 ..
             } => "notRunning",
             Self::Daemon { .. } => "error",
