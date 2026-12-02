@@ -4,7 +4,7 @@ use futures_executor::block_on;
 
 use super::*;
 use crate::daemon::{DeviceHandle, FakeDaemon, PluggedDevice};
-use crate::rule::parse_rule;
+use crate::rule::{SET_MAX_BYTES, SET_MAX_RULES, parse_rule};
 
 /// A directory of its own under the system's temporary directory, removed when dropped.
 struct Dir(PathBuf);
@@ -413,4 +413,165 @@ fn the_connected_devices_come_from_the_daemon() {
     let devices = block_on(from_connected(&daemon)).unwrap();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].handle, handle);
+}
+
+// Import and export (#26).
+
+impl Dir {
+    fn outside(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+}
+
+#[test]
+fn imports_a_rule_file_as_a_preset_named_from_the_stem() {
+    let dir = Dir::new("import-name");
+    let file = dir.outside(
+        "Office desk.rules",
+        format!("# mine\n{KEYBOARD}\n\n{STICK}\n").as_bytes(),
+    );
+    let mut presets = dir.open();
+    let id = presets.import(&file).unwrap();
+    let preset = presets.get(&id).unwrap();
+    assert_eq!(preset.name(), "Office desk");
+    assert_eq!(preset.rule_count(), 2);
+    assert!(preset.text().starts_with("# mine\n"));
+    assert_eq!(dir.open().get(&id).unwrap().rule_count(), 2);
+}
+
+#[test]
+fn import_numbers_a_name_that_is_taken() {
+    let dir = Dir::new("import-dup");
+    let file = dir.outside("home.conf", STICK.as_bytes());
+    let mut presets = dir.open();
+    let first = presets.import(&file).unwrap();
+    let second = presets.import(&file).unwrap();
+    let third = presets.import(&file).unwrap();
+    assert_eq!(presets.get(&first).unwrap().name(), "home");
+    assert_eq!(presets.get(&second).unwrap().name(), "home (2)");
+    assert_eq!(presets.get(&third).unwrap().name(), "home (3)");
+}
+
+#[test]
+fn import_names_the_line_column_and_token_of_a_bad_rule() {
+    let dir = Dir::new("import-bad");
+    let file = dir.outside("bad.rules", format!("{STICK}\nallow id zzzz\n").as_bytes());
+    let mut presets = dir.open();
+    let Err(ImportError::Invalid(error)) = presets.import(&file) else {
+        panic!("not rejected");
+    };
+    assert_eq!(error.line, 2);
+    assert!(error.column > 1);
+    assert_eq!(error.token, "zzzz");
+    assert_eq!(presets.presets(), []);
+    let text = ImportError::Invalid(error).to_string();
+    assert!(text.contains("line 2") && text.contains("zzzz"), "{text}");
+}
+
+#[test]
+fn import_rejects_a_fifo_without_waiting() {
+    let dir = Dir::new("import-fifo");
+    let path = dir.0.join("pipe.rules");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(dir.open().import(&path), Err(ImportError::NotRegular));
+    assert_eq!(read_text(&dir.0), Err(ImportError::NotRegular));
+}
+
+#[test]
+fn import_rejects_text_over_the_byte_cap() {
+    let dir = Dir::new("import-big");
+    let at_cap = dir.outside("cap.rules", &vec![b'#'; SET_MAX_BYTES]);
+    assert!(read_text(&at_cap).is_ok());
+    let over = dir.outside("big.rules", &vec![b'#'; SET_MAX_BYTES + 1]);
+    assert_eq!(dir.open().import(&over), Err(ImportError::TooLarge));
+}
+
+#[test]
+fn import_rejects_more_rules_than_the_cap() {
+    let dir = Dir::new("import-many");
+    let rule = "allow\n";
+    let ok = dir.outside("ok.rules", rule.repeat(SET_MAX_RULES).as_bytes());
+    let mut presets = dir.open();
+    assert!(presets.import(&ok).is_ok());
+    let many = dir.outside("many.rules", rule.repeat(SET_MAX_RULES + 1).as_bytes());
+    assert_eq!(presets.import(&many), Err(ImportError::TooManyRules));
+}
+
+#[test]
+fn import_rejects_invalid_utf8_and_nul() {
+    let dir = Dir::new("import-bytes");
+    let bad = dir.outside("bad.rules", b"allow \xff\xfe\n");
+    let nul = dir.outside("nul.rules", b"allow\n\0\n");
+    let mut presets = dir.open();
+    assert_eq!(presets.import(&bad), Err(ImportError::NotUtf8));
+    assert_eq!(presets.import(&nul), Err(ImportError::Nul));
+    assert_eq!(
+        presets
+            .import(&dir.0.join("missing.rules"))
+            .unwrap_err()
+            .key(),
+        "unreadable"
+    );
+}
+
+#[test]
+fn export_then_import_gives_the_same_rules() {
+    let dir = Dir::new("round-trip");
+    let mut presets = dir.open();
+    let id = presets
+        .create("Desk", &format!("# note\n{KEYBOARD}\n{STICK}\n"))
+        .unwrap();
+    let out = dir.0.join("desk.rules");
+    presets.export(&id, &out).unwrap();
+    let text = fs::read_to_string(&out).unwrap();
+    assert!(text.ends_with('\n'));
+    let parsed = parse_strict(&text).unwrap();
+    assert_eq!(
+        parsed.rules().collect::<Vec<_>>(),
+        presets.get(&id).unwrap().rules().collect::<Vec<_>>()
+    );
+    let again = presets.import(&out).unwrap();
+    assert_eq!(presets.get(&again).unwrap().name(), "desk (2)");
+    assert_eq!(
+        presets.get(&again).unwrap().rules().collect::<Vec<_>>(),
+        presets.get(&id).unwrap().rules().collect::<Vec<_>>()
+    );
+    assert_eq!(presets.export("nope", &out), Err(Error::NotFound));
+}
+
+#[test]
+fn an_oversize_preset_file_is_damaged_not_dropped() {
+    let dir = Dir::new("load-big");
+    let mut bytes = b"version = 1\nname = \"Big\"\nrules = \"\"\n# ".to_vec();
+    bytes.resize(SET_MAX_BYTES + 10, b'x');
+    dir.put("big", &bytes);
+    let presets = dir.open();
+    assert_eq!(presets.presets(), []);
+    let [damaged] = presets.damaged() else {
+        panic!("not listed");
+    };
+    assert_eq!(damaged.id, "big");
+    assert!(matches!(damaged.problem, Problem::Unreadable(_)));
+    assert!(dir.file("big").exists());
+}
+
+#[test]
+fn a_preset_file_with_too_many_rules_is_damaged() {
+    let dir = Dir::new("load-many");
+    let text = "allow\n".repeat(SET_MAX_RULES + 1);
+    let file = PresetFile {
+        version: 1,
+        name: "Many".to_owned(),
+        rules: text,
+    };
+    dir.put("many", toml::to_string(&file).unwrap().as_bytes());
+    assert_eq!(dir.open().damaged().len(), 1);
 }
