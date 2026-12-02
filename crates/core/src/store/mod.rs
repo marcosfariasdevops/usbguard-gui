@@ -16,6 +16,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -193,6 +194,9 @@ pub fn parse<T: Document>(text: &str) -> Result<T, Problem> {
         .get("version")
         .and_then(toml::Value::as_integer)
         .ok_or_else(|| Problem::Unreadable("no version".to_owned()))?;
+    if version < 1 {
+        return Err(Problem::Unreadable(format!("version {version}")));
+    }
     if version > T::VERSION {
         return Err(Problem::Newer(version));
     }
@@ -319,9 +323,31 @@ pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension("tmp");
-    let mut file = fs::File::create(&temp)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&temp, path)
+    // A symlinked file is written through: the temp file sits next to the real one.
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let dir = target.parent().unwrap_or_else(|| Path::new("."));
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let temp = dir.join(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&temp, &target)
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(e);
+    }
+    // The rename is only durable once the directory is.
+    fs::File::open(dir)?.sync_all()
 }
+
+/// Makes each write's temp file name its own, for holders writing at the same moment.
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
