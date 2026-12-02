@@ -6,6 +6,7 @@
 //! The system bus starts it as root on the first call (through systemd where there is one) and it
 //! exits after a minute with no call, so nothing runs while nobody uses it.
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -14,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use usbguard_gui_core::daemon::{DBusDaemon, Result};
-use usbguard_gui_core::protect::{BUS_NAME, OBJECT_PATH, Polkit, Reach, Service};
+use usbguard_gui_core::protect::{
+    BUS_NAME, CONFIG_PATH, Configured, OBJECT_PATH, Polkit, Reach, Service,
+};
 use zbus::{Connection, connection};
 
 /// How long the helper waits for another call before it exits.
@@ -28,6 +31,10 @@ impl Reach for SystemDaemon {
 
     async fn daemon(&self) -> Result<DBusDaemon> {
         DBusDaemon::connect_system().await
+    }
+
+    fn configured(&self) -> Configured {
+        Configured::read(Path::new(CONFIG_PATH))
     }
 }
 
