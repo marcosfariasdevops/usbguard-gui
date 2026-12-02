@@ -817,6 +817,14 @@ impl ffi::DaemonConnection {
             return;
         };
         if *self.busy() {
+            // one change at a time: say so, so that whoever asked is not left waiting
+            self.action_finished(
+                i32::try_from(handle).unwrap_or(i32::MAX),
+                &QString::from("busy"),
+                &QString::default(),
+                &QString::default(),
+                false,
+            );
             return;
         }
         let ticket = self.rust().next_ticket + 1;
