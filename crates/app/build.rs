@@ -71,11 +71,15 @@ fn main() {
         .file("src/setup.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")
+        .file("src/platform.rs")
         .file("src/presets.rs")
         .file("src/rules.rs")
         .file("src/settings.rs")
         .cpp_file("src/localization.cpp")
+        .cpp_file("src/platform.cpp")
         .qt_module("Gui")
+        .qt_module("Widgets")
+        .qt_module("QuickControls2")
         .qt_module("Qml")
         .cc_builder(|cc| {
             // why: the KF6 headers include their siblings and the generated *_export.h by bare name, and ki18n includes

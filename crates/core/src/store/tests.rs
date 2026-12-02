@@ -196,3 +196,118 @@ fn an_update_leaves_a_file_that_became_unreadable_alone() {
     ));
     assert_eq!(fs::read_to_string(&path).unwrap(), "not toml [");
 }
+
+#[test]
+fn saving_through_a_symlink_keeps_the_link_and_updates_its_target() {
+    let dir = Dir::new("symlink");
+    let real = dir.0.join("real.toml");
+    fs::write(&real, "version = 1\nautostart = true\n").unwrap();
+    let link = dir.0.join(SETTINGS_FILE);
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let mut file = File::<Settings>::open(Some(link.clone()));
+    file.save(Settings {
+        autostart: false,
+        ..Settings::default()
+    })
+    .unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .contains("autostart = false")
+    );
+}
+
+#[test]
+fn a_failed_write_leaves_no_temp_file_and_the_old_file() {
+    let dir = Dir::new("failed");
+    let target = dir.0.join(SETTINGS_FILE);
+    // A directory cannot be replaced by a file: the rename fails.
+    fs::create_dir_all(target.join("keep")).unwrap();
+    assert!(write_atomically(&target, "version = 1\n").is_err());
+    assert!(target.join("keep").is_dir());
+    let leftovers: Vec<_> = fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(leftovers, [OsString::from(SETTINGS_FILE)]);
+}
+
+#[test]
+fn two_threads_saving_the_same_file_leave_valid_toml() {
+    let dir = Dir::new("threads");
+    let path = dir.file();
+    let threads: Vec<_> = (0..2)
+        .map(|n| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for i in 0..50 {
+                    let mut file = File::<Settings>::open(Some(path.clone()));
+                    file.save(Settings {
+                        autostart: (n + i) % 2 == 0,
+                        ..Settings::default()
+                    })
+                    .unwrap();
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let file = File::<Settings>::open(Some(path));
+    assert_eq!(file.problem(), None);
+}
+
+#[test]
+fn a_version_below_one_is_unreadable_and_left_untouched() {
+    for version in ["0", "-1"] {
+        let dir = Dir::new(&format!("version{}", version.replace('-', "minus")));
+        let path = dir.file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = format!("version = {version}\nautostart = false\n");
+        fs::write(&path, &text).unwrap();
+        let mut file = File::<Settings>::open(Some(path.clone()));
+        assert!(matches!(file.problem(), Some(Problem::Unreadable(_))));
+        assert!(file.save(Settings::default()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+}
+
+#[test]
+fn saving_through_a_dangling_symlink_keeps_the_link_and_creates_its_target() {
+    let dir = Dir::new("dangling");
+    let link = dir.0.join(SETTINGS_FILE);
+    std::os::unix::fs::symlink("real.toml", &link).unwrap();
+    let mut file = File::<Settings>::open(Some(link.clone()));
+    file.save(Settings::default()).unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(dir.0.join("real.toml"))
+            .unwrap()
+            .contains("version = 1")
+    );
+}
+
+#[test]
+fn a_save_keeps_the_mode_of_the_file_and_makes_new_ones_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("mode");
+    let path = dir.0.join(SETTINGS_FILE);
+    write_atomically(&path, "version = 1\n").unwrap();
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&path), 0o600);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    write_atomically(&path, "version = 1\n").unwrap();
+    assert_eq!(mode(&path), 0o640);
+}

@@ -42,7 +42,7 @@ use crate::daemon::{
 };
 use crate::devices::text::sanitize;
 use crate::devices::{Kind, Row, UsbIds};
-use crate::guard::{self, Fate, Lockout, Subject};
+use crate::guard::{self, Fate, Lockout};
 use crate::policy::{Options as PolicyOptions, generate_from};
 use crate::rule::{Attribute, Rule, Target};
 
@@ -83,23 +83,16 @@ fn connect_type(device: &Device) -> Option<&str> {
     })
 }
 
-fn kinds(device: &Device) -> Vec<Kind> {
-    Kind::of_interfaces(Subject::from_rule(&device.rule).interfaces())
-}
-
-fn is_root_hub(device: &Device) -> bool {
-    kinds(device) == [Kind::Hub] && Subject::from_rule(&device.rule).parent_hash().is_empty()
-}
-
 /// The devices as choices: the ones that are checked by default first, then the called-out ones,
 /// each group in the order of their handles.
 #[must_use]
 pub fn candidates(devices: &[Device], ids: &UsbIds) -> Vec<Candidate> {
+    let hashes = guard::hashes_of(devices);
     let mut out: Vec<Candidate> = devices
         .iter()
         .map(|device| {
             let row = Row::new(device, ids);
-            let required = is_root_hub(device);
+            let required = guard::is_root_hub(device, &hashes);
             let rule = crate::policy::rule_for(device, PolicyOptions::default()).0;
             Candidate {
                 external: !required && connect_type(device) != Some("hardwired"),
@@ -118,9 +111,10 @@ pub fn candidates(devices: &[Device], ids: &UsbIds) -> Vec<Candidate> {
 /// A device that is not checked has no rule.
 #[must_use]
 pub fn rules_for(devices: &[Device], checked: &[DeviceHandle]) -> Vec<Rule> {
+    let hashes = guard::hashes_of(devices);
     let mut chosen: Vec<Device> = devices
         .iter()
-        .filter(|d| checked.contains(&d.handle) || is_root_hub(d))
+        .filter(|d| checked.contains(&d.handle) || guard::is_root_hub(d, &hashes))
         .cloned()
         .collect();
     chosen.sort_by_key(|d| d.handle);
@@ -284,23 +278,23 @@ pub async fn open<C: Connector>(bus: &C) -> Result<C::Daemon, Failure> {
 /// The connected input devices, when `rules` leave none of them working after the next boot or
 /// re-plug. Unlike [`guard::after_rules`] it counts the devices that are blocked now too: the daemon
 /// blocks every device while the policy is empty, and the point of the generated policy is that
-/// something works once it is applied.
+/// something works once it is applied. Like it, it counts a device behind a hub the rules do not
+/// allow as not working ([`guard::fates`]).
 fn input_lockout(
     devices: &[Device],
     rules: &[Rule],
     implicit: DeviceTarget,
     other_inputs: usize,
 ) -> Option<Vec<DeviceHandle>> {
-    let inputs: Vec<&Device> = devices.iter().filter(|d| guard::is_input(d)).collect();
-    if inputs.is_empty()
-        || other_inputs > 0
-        || inputs
-            .iter()
-            .any(|d| guard::fate(d, rules, implicit) == Fate::Stays)
-    {
+    let inputs: Vec<(&Device, Fate)> = devices
+        .iter()
+        .zip(guard::fates(devices, rules, implicit))
+        .filter(|(d, _)| guard::is_input(d))
+        .collect();
+    if inputs.is_empty() || other_inputs > 0 || inputs.iter().any(|(_, f)| *f == Fate::Stays) {
         return None;
     }
-    Some(inputs.iter().map(|d| d.handle).collect())
+    Some(inputs.iter().map(|(d, _)| d.handle).collect())
 }
 
 async fn implicit_target<D: Daemon>(daemon: &D) -> Result<DeviceTarget, Failure> {

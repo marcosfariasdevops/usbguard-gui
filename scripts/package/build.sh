@@ -5,9 +5,18 @@
 set -eu
 out=$1
 cd "$(dirname "$0")/../.."
+. packaging/package.env
 format=$(sh scripts/package/family.sh)
 build=$(sh scripts/package/deps.sh build "$format")
+# why: CI's package-build image (scripts/package/ci-image.sh) holds the dependencies and records the list it was built with; an
+# image built from another list is stale, and installing here would hide it
+preinstalled=/usr/local/share/usbguard-gui/build-deps
+if [ -f "$preinstalled" ]; then
+  [ "$(cat "$preinstalled")" = "$build" ] || { echo "the image's build dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh) and bump its tag in ci.yml" >&2; exit 1; }
+  format=preinstalled
+fi
 case $format in
+  preinstalled) ;;
   deb) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $build >/dev/null ;;
   # why: rpm-build pulls selinux-policy-targeted, whose %posttrans loads the policy and fails (`Permission denied`, which fails the
   # whole transaction) in an unprivileged runner container. Its closure installs first without scriptlets; the rest installs normally
@@ -17,8 +26,11 @@ case $format in
   # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
   arch) pacman -Syu --noconfirm --needed --disable-download-timeout $build ;;
 esac
-# why: Debian 13 ships rustc 1.85 and cxx needs 1.88, so deb builds take rustup's stable toolchain (RUSTUP_HOME caches it)
-if [ "$format" = deb ]; then rustup toolchain install stable --profile minimal && rustup default stable; fi
+# why: Debian 13 ships rustc 1.85 and cxx needs 1.88, so deb builds take rustup's toolchain, at the one version package.env pins
+# (RUSTUP_HOME caches it)
+if [ "$format" = deb ]; then rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal && rustup default "$RUST_TOOLCHAIN"; fi
 stage=$(mktemp -d)
+# why: mktemp makes it 0700, and the package would carry that as the mode of its root directory, / on the installed system
+chmod 755 "$stage"
 sh scripts/package/stage.sh "$stage"
 sh scripts/package/native.sh "$stage" "$out"

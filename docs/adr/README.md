@@ -21,5 +21,6 @@ Each record says what was decided and why. A later record that changes one says 
 | [0015](0015-apply-rules-with-one-prompt.md) | Apply a rule change with one password prompt, through the helper | Accepted |
 | [0016](0016-port-corrections.md) | Port corrections in their own file, as named layouts keyed by port id | Accepted |
 | [0017](0017-bridge-and-daemon-apart.md) | Follow the bridge's connection to the daemon, and read what it lists as the daemon does | Accepted |
+| [0018](0018-qapplication-for-the-desktop-style.md) | A QApplication, so Plasma's own QtQuick Controls style applies | Accepted |
 | [0019](0019-authorize-before-reading-the-daemon.md) | The helper asks polkit before it reads the daemon | Accepted |
 | [0020](0020-presets-in-a-root-owned-store.md) | Presets in a root-owned store, written and applied through the helper | Proposed |

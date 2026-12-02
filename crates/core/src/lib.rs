@@ -24,11 +24,31 @@ pub mod store;
 /// The app's identity, shared by the window, the desktop file and the settings.
 pub mod about {
     pub const NAME: &str = "usbguard-gui";
-    pub const TITLE: &str = "USBGuard";
+    pub const TITLE: &str = "USBGuard GUI";
     pub const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
     /// The release version packaging builds set (`APP_VERSION`, from `scripts/release/version.sh`); every other build is a dev one.
     pub const VERSION: &str = match option_env!("APP_VERSION") {
         Some(version) => version,
         None => "0.0.0-dev",
     };
+    /// The author, as the metainfo's `<developer>` names them.
+    pub const AUTHOR: &str = "Marcos Farias";
+    /// The author's address, as the maintainer of `packaging/package.env`.
+    pub const AUTHOR_EMAIL: &str = "contact@marcosfarias.dev";
+    pub const COPYRIGHT: &str = "© 2026 Marcos Farias";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::about;
+
+    /// The About page says what the packages say.
+    #[test]
+    fn about_equals_the_packaging() {
+        let env = include_str!("../../../packaging/package.env");
+        let metainfo = include_str!("../../../packaging/dev.marcosfarias.UsbguardGui.metainfo.xml");
+        assert!(env.contains(&format!("<{}>", about::AUTHOR_EMAIL)));
+        assert!(metainfo.contains(&format!("<name>{}</name>", about::AUTHOR)));
+        assert!(metainfo.contains(&format!("<name>{}</name>", about::TITLE)));
+    }
 }

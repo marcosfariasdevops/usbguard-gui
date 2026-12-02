@@ -361,6 +361,44 @@ mod happy_path {
         assert_eq!(dir.store().read(), Ok(None), "the journal is deleted");
     }
 
+    // The daemon takes the first rule that applies and cannot apply `match`: at the next plug
+    // the device is not authorized, so the plan must not authorize it now either.
+    #[test]
+    fn a_device_whose_first_applying_rule_is_match_is_not_authorized() {
+        let fake = world();
+        let target = rules(&["match id 046d:*", KEYBOARD, "allow id 046d:c077"]);
+        let plan = block_on(plan(&fake, &target, Options::default())).expect("plans");
+        assert_eq!(plan.devices, [], "neither the keyboard nor the mouse");
+        assert_eq!(plan.undetermined, [DeviceHandle(1), DeviceHandle(2)]);
+        assert!(
+            plan.lockout.is_some(),
+            "the keyboard is lost at the next plug"
+        );
+
+        let dir = TempDir::new();
+        let options = Options {
+            allow_lockout: true,
+            ..Options::default()
+        };
+        let outcome = block_on(apply(&fake, &dir.store(), &target, options)).expect("applies");
+        assert_eq!(outcome.devices_updated, 0);
+        assert_eq!(
+            states(&fake),
+            [(0xc31c, ALLOW), (0xc077, BLOCK), (0x5567, BLOCK)],
+            "left as they were"
+        );
+        fake.restart();
+        assert_eq!(
+            states(&fake),
+            [
+                (0xc31c, DeviceTarget::Reject),
+                (0xc077, DeviceTarget::Reject),
+                (0x5567, BLOCK)
+            ],
+            "and the daemon rejects both when they appear again"
+        );
+    }
+
     #[test]
     fn a_device_whose_outcome_does_not_change_is_left_alone() {
         let fake = world();
