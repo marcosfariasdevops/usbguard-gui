@@ -62,6 +62,15 @@ fn hub(handle: u32) -> Device {
     )
 }
 
+/// The root hub the other devices hang from: its parent is the controller, which is no device.
+fn root_hub(handle: u32) -> Device {
+    device(
+        handle,
+        DeviceTarget::Allow,
+        "allow id 1d6b:0002 name \"xHCI Host Controller\" hash \"root\" parent-hash \"controller\" via-port \"usb1\" with-interface 09:00:00",
+    )
+}
+
 fn behind_hub(mut device: Device, hub: u32) -> Device {
     let text = device
         .rule
@@ -430,7 +439,7 @@ fn a_condition_makes_the_lockout_only_possible() {
 
 #[test]
 fn a_keyboard_behind_a_hub_the_rules_block_is_lost() {
-    let devices = [hub(1), behind_hub(keyboard(2), 1)];
+    let devices = [hub(1), behind_hub(keyboard(2), 1), root_hub(9)];
     let keyboard_only = rules(&["allow id 046d:c31c"]);
     let lockout =
         after_rules(&devices, &keyboard_only, DeviceTarget::Block, 0).expect("locked out");
@@ -447,16 +456,42 @@ fn a_keyboard_behind_a_hub_the_rules_block_is_lost() {
     let both = rules(&["allow id 046d:c31c", "allow id 05e3:0610"]);
     assert_eq!(after_rules(&devices, &both, DeviceTarget::Block, 0), None);
     // A keyboard on another port keeps the machine usable.
-    let devices = [hub(1), behind_hub(keyboard(2), 1), keyboard(3)];
+    let devices = [hub(1), behind_hub(keyboard(2), 1), keyboard(3), root_hub(9)];
     assert_eq!(
         after_rules(&devices, &keyboard_only, DeviceTarget::Block, 0),
         None
     );
 }
 
+// The daemon keeps a controller that is there when it starts (`PresentControllerPolicy=keep`),
+// whatever the rules say about it.
+#[test]
+fn a_root_hub_without_a_rule_takes_nothing_with_it() {
+    let devices = [root_hub(1), keyboard(2)];
+    let keyboard_only = rules(&["allow id 046d:c31c"]);
+    assert_eq!(
+        fates(&devices, &keyboard_only, DeviceTarget::Block),
+        [Fate::Lost, Fate::Stays]
+    );
+    assert_eq!(
+        after_rules(&devices, &keyboard_only, DeviceTarget::Block, 0),
+        None
+    );
+    // The same for a hub listed with no parent hash at all.
+    let bare = device(
+        1,
+        DeviceTarget::Allow,
+        "allow id 1d6b:0002 hash \"root\" with-interface 09:00:00",
+    );
+    assert_eq!(
+        after_rules(&[bare, keyboard(2)], &keyboard_only, DeviceTarget::Block, 0),
+        None
+    );
+}
+
 #[test]
 fn a_hub_decided_by_an_unknown_condition_makes_the_lockout_possible() {
-    let devices = [hub(1), behind_hub(keyboard(2), 1)];
+    let devices = [hub(1), behind_hub(keyboard(2), 1), root_hub(9)];
     let timed = rules(&["allow id 046d:c31c", "allow id 05e3:0610 if random"]);
     let lockout = after_rules(&devices, &timed, DeviceTarget::Block, 0).expect("maybe locked out");
     assert_eq!(lockout.certainty, Certainty::Possible);
@@ -476,7 +511,12 @@ fn a_hub_decided_by_an_unknown_condition_makes_the_lockout_possible() {
 #[test]
 fn a_blocked_hub_anywhere_up_the_chain_counts() {
     // Listed child first: the order of the list does not matter.
-    let devices = [behind_hub(keyboard(3), 2), behind_hub(hub(2), 1), hub(1)];
+    let devices = [
+        behind_hub(keyboard(3), 2),
+        behind_hub(hub(2), 1),
+        hub(1),
+        root_hub(9),
+    ];
     let rules = rules(&["allow id 046d:c31c", "allow hash \"hub2\""]);
     let lockout = after_rules(&devices, &rules, DeviceTarget::Block, 0).expect("locked out");
     assert_eq!(lockout.devices.len(), 1);

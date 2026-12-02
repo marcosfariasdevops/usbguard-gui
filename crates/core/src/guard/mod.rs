@@ -11,7 +11,9 @@
 //!   resume that re-enumerates the device, or boot ([`When::Reenumeration`]). The same goes for
 //!   Locked, which affects devices as they appear, not those connected now. A device behind a
 //!   hub, dock or dongle the rules do not allow is lost with it ([`fates`]): the kernel never
-//!   enumerates what is behind a hub that is not authorized.
+//!   enumerates what is behind a hub that is not authorized. A root hub is not such a hub
+//!   ([`is_root_hub`]): the daemon keeps the controllers that are there when it starts as they
+//!   are (`PresentControllerPolicy`, `keep` by default) instead of asking the rules.
 //! - [`after_blocking`]: devices authorized as blocked right now ([`When::Now`]), together with
 //!   everything behind them: blocking a hub, dock or dongle takes down the devices whose
 //!   `parent-hash` chain leads to it.
@@ -29,8 +31,9 @@
 //! `RuleSet::getFirstMatchingRule`); see [`matching`] for the attribute and set-operator
 //! semantics. That rule is taken whatever its target: the daemon does not pass over a `match`
 //! or `device` rule to the next one. It cannot apply such a target
-//! (`DeviceManagerBase::sysfsApplyTarget` throws "Unknown rule target"), so the device is not
-//! authorized, and a `match` or `device` rule that applies counts as [`Fate::Lost`]: with
+//! (`DeviceManagerBase::sysfsApplyTarget` throws "Unknown rule target"), and a device whose
+//! insertion fails is rejected (`DeviceManagerBase::processDeviceInsertion`). So a `match` or
+//! `device` rule that applies counts as [`Fate::Lost`]: with
 //! `match id 046d:*` before `allow id 046d:c31c`, that keyboard is lost.
 //! A condition in `if` that cannot be known offline (everything but `true` and `false`) makes
 //! the rule "maybe": a device that such a rule may decide ends as [`Fate::Unsure`] when the
@@ -43,6 +46,7 @@ mod matching;
 mod tests;
 
 use crate::daemon::{Device, DeviceHandle, DeviceTarget};
+use crate::devices::Kind;
 use crate::rule::{InterfaceType, Rule, Target};
 
 pub use matching::{Subject, Verdict, applies};
@@ -53,7 +57,7 @@ pub enum Fate {
     /// Every outcome is allow.
     Stays,
     /// Every outcome leaves the device not authorized: block, reject, or a `match` or `device`
-    /// rule, which the daemon cannot apply.
+    /// rule, which the daemon cannot apply and rejects the device over.
     Lost,
     /// A condition that cannot be evaluated offline decides between allow and not authorized.
     Unsure,
@@ -147,6 +151,28 @@ pub fn fate(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Fate {
     }
 }
 
+/// A root hub: a hub whose parent is not a USB device. The daemon gives such a device the hash of
+/// its controller's sysfs path as `parent-hash` (`DeviceBase.cpp`), so its parent hash is the hash of
+/// no listed device (`hashes`, from [`hashes_of`]); a device rule without one counts too.
+#[must_use]
+pub fn is_root_hub(device: &Device, hashes: &[Vec<u8>]) -> bool {
+    let subject = Subject::from_rule(&device.rule);
+    if Kind::of_interfaces(subject.interfaces()) != [Kind::Hub] {
+        return false;
+    }
+    let parent = subject.parent_hash();
+    parent.is_empty() || !hashes.iter().any(|hash| hash == parent)
+}
+
+/// The hash of each device, in their order, for [`is_root_hub`].
+#[must_use]
+pub fn hashes_of(devices: &[Device]) -> Vec<Vec<u8>> {
+    devices
+        .iter()
+        .map(|device| Subject::from_rule(&device.rule).hash().to_vec())
+        .collect()
+}
+
 impl Fate {
     /// The worse of two: [`Self::Lost`], then [`Self::Unsure`], then [`Self::Stays`].
     const fn worse(self, other: Self) -> Self {
@@ -163,7 +189,10 @@ impl Fate {
 /// gets the worst [`fate`] of itself and of them. A hub the rules block makes everything behind
 /// it [`Fate::Lost`], one that a condition decides makes it [`Fate::Unsure`] at best.
 ///
-/// A parent that is not in `devices` (the controller a root hub hangs from) is ignored. Where
+/// A parent that is not in `devices` (the controller a root hub hangs from) is ignored, and so
+/// is a root hub ([`is_root_hub`]): the daemon keeps a controller that is there when it starts
+/// as it is (`PresentControllerPolicy`, `keep` by default), so a root hub the rules do not
+/// allow still works after a boot and takes nothing with it. Where
 /// several devices have the parent's hash (the daemon's hash does not cover the port, so two
 /// hubs of the same model can share it), the worst of them counts.
 #[must_use]
@@ -172,6 +201,8 @@ pub fn fates(devices: &[Device], rules: &[Rule], implicit: DeviceTarget) -> Vec<
         .iter()
         .map(|d| Subject::from_rule(&d.rule))
         .collect();
+    let hashes = hashes_of(devices);
+    let in_the_way: Vec<bool> = devices.iter().map(|d| !is_root_hub(d, &hashes)).collect();
     let mut fates: Vec<Fate> = devices.iter().map(|d| fate(d, rules, implicit)).collect();
     // A fate only gets worse, so this ends, whatever the chains look like.
     loop {
@@ -182,7 +213,7 @@ pub fn fates(devices: &[Device], rules: &[Rule], implicit: DeviceTarget) -> Vec<
                 continue;
             }
             let reached = (0..devices.len())
-                .filter(|&p| subjects[p].hash() == parent)
+                .filter(|&p| in_the_way[p] && hashes[p] == parent)
                 .fold(fates[child], |fate, p| fate.worse(fates[p]));
             if reached != fates[child] {
                 fates[child] = reached;
