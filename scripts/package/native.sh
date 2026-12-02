@@ -40,8 +40,9 @@ Section: admin
 Priority: optional
 Description: $SUMMARY
 EOF
-    # why: Debian and Ubuntu builds share dist/ and a release's assets, so the file name carries the distro
-    distro=$(. /etc/os-release && echo "$ID$VERSION_ID")
+    # why: Debian and Ubuntu builds share dist/ and a release's assets, so the file name carries the distro. os-release is read in a shell of
+    # its own: its NAME would otherwise shadow package.env's NAME in the subshell
+    distro=$(env -i sh -c ". /etc/os-release && echo \"\$ID\$VERSION_ID\"")
     dpkg-deb --root-owner-group --build "$work/root" "$out/${NAME}_$(printf '%s' "$version" | sed 's/-/~/')_${distro}_$arch.deb"
     ;;
   rpm)
@@ -77,8 +78,8 @@ pkgrel=1
 pkgdesc="$SUMMARY"
 arch=($(uname -m))
 license=('$LICENSE')
-depends=($({ printf '%s\n' $libs; printf '%s\n' "$runtime"; } | sed "/^$/d; s/.*/'&'/" | tr '\n' ' '))
-optdepends=($(echo $recommends))
+depends=($({ printf '%s\n' "$libs"; printf '%s\n' "$runtime"; } | sed "/^$/d; s/.*/'&'/" | tr '\n' ' '))
+optdepends=($(printf '%s' "$recommends" | tr '\n' ' '))
 options=(!debug)
 package() { cp -a "$stage/." "\$pkgdir/"; }
 EOF

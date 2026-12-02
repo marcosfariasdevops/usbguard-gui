@@ -28,6 +28,8 @@ tag_version() { CI_COMMIT_TAG=$1 sh scripts/release/version.sh; }
 expect 'version: stable' ok 0.2.0 tag_version v0.2.0
 expect 'version: beta' ok 0.2.0-beta.3 tag_version v0.2.0-beta.3
 expect 'version: alpha' ok 0.2.0-alpha.1 tag_version v0.2.0-alpha.1
+# why: the single quotes keep the shell from expanding the command substitution: the check feeds it to tag_version as text
+# shellcheck disable=SC2016
 expect 'version: command substitution' fail 'not a release version' tag_version 'v1$(id)'
 expect 'version: semicolon' fail 'not a release version' tag_version 'v1.0.0;id'
 expect 'version: quote' fail 'not a release version' tag_version "v1.0.0'"
@@ -125,9 +127,8 @@ bad=$tmp/qml/bad.qml
 # why: an unterminated regular expression is what xgettext warns about (a call with a missing argument it does not)
 printf 'import QtQuick\nItem { property string a: i18n("x"); property var b: /unterminated }\n' > "$bad"
 if command -v xgettext >/dev/null; then
-  keywords='-ki18n:1 -ki18nc:1c,2'
   # why: the script reads crates/**.qml; the same xgettext call on a stray file shows the warning the script must not drop
-  warned=$(xgettext --language=JavaScript --from-code=UTF-8 $keywords --output=- "$bad" 2>&1 >/dev/null || true)
+  warned=$(xgettext --language=JavaScript --from-code=UTF-8 -ki18n:1 -ki18nc:1c,2 --output=- "$bad" 2>&1 >/dev/null || true)
   [ -n "$warned" ] || fail "xgettext did not warn about the malformed call: the extract test proves nothing"
   mkdir -p "$root/crates/zz-extract-test"
   cp "$bad" "$root/crates/zz-extract-test/bad.qml"
