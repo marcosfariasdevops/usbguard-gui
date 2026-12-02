@@ -262,8 +262,7 @@ impl Keeper {
     /// The state file's problem when it cannot be written now (it is tried first): the hold would
     /// live only in memory, so nothing is asked of the daemon.
     pub fn pause(&mut self, ticket: u64, minutes: u64) -> Result<Command, Problem> {
-        let state = self.file.value().clone();
-        self.file.save(state)?;
+        self.file.update(|_| {})?;
         let minutes = if PAUSE_CHOICES.contains(&minutes) {
             minutes
         } else {
@@ -284,9 +283,7 @@ impl Keeper {
         if self.file.value().hold == hold {
             return Vec::new();
         }
-        let mut state = self.file.value().clone();
-        state.hold.clone_from(&hold);
-        if let Err(problem) = self.file.save(state) {
+        if let Err(problem) = self.file.update(|state| state.hold.clone_from(&hold)) {
             log::warn!("hold not saved: {}: {}", problem.key(), problem.detail());
         }
         // why: a failed send means the loop has ended, and has no more use for the hold

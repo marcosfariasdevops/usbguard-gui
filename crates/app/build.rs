@@ -57,6 +57,7 @@ fn main() {
                     "qml/PresetsPage.qml",
                 ]),
         )
+        .file("src/active.rs")
         .file("src/connection.rs")
         .file("src/desktop.rs")
         .file("src/setup.rs")

@@ -192,7 +192,7 @@ impl Failure {
         )
     }
 
-    fn from_apply(error: ApplyError, devices: &[Device], ids: &UsbIds) -> Self {
+    pub(crate) fn from_apply(error: ApplyError, devices: &[Device], ids: &UsbIds) -> Self {
         match error {
             ApplyError::Lockout(lockout) => Self::Lockout(names(&lockout, devices, ids)),
             ApplyError::Pending => Self::Pending,

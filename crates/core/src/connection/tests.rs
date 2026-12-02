@@ -588,7 +588,7 @@ mod rules {
     use crate::rules_view::{Removal, RemoveOutcome};
     use futures_executor::block_on;
 
-    struct Watch {
+    pub(super) struct Watch {
         pool: LocalPool,
         bus: TestBus,
         commands: UnboundedSender<Command>,
@@ -596,7 +596,7 @@ mod rules {
     }
 
     impl Watch {
-        fn new(bus: &TestBus) -> Self {
+        pub(super) fn new(bus: &TestBus) -> Self {
             let pool = LocalPool::new();
             let (commands, receiver) = unbounded();
             let updates = Rc::new(RefCell::new(Vec::new()));
@@ -621,17 +621,17 @@ mod rules {
             watch
         }
 
-        fn updates(&mut self) -> Vec<Update> {
+        pub(super) fn updates(&mut self) -> Vec<Update> {
             self.pool.run_until_stalled();
             std::mem::take(&mut *self.updates.borrow_mut())
         }
 
-        fn send(&self, command: Command) {
+        pub(super) fn send(&self, command: Command) {
             self.commands.unbounded_send(command).unwrap();
         }
     }
 
-    fn listings(updates: &[Update]) -> Vec<Result<Vec<RuleLine>, Error>> {
+    pub(super) fn listings(updates: &[Update]) -> Vec<Result<Vec<RuleLine>, Error>> {
         updates
             .iter()
             .filter_map(|u| match u {
@@ -874,6 +874,158 @@ mod rules {
         watch.bus.start();
         let updates = watch.updates();
         assert_eq!(texts(&listings(&updates)[0]).len(), 2);
+    }
+}
+
+/// The active preset (#23) as the app tracks it from the loop's listings.
+mod active {
+    use super::rules::{Watch, listings};
+    use super::*;
+    use crate::active::{Heard, Status, Tracker};
+    use crate::daemon::{Daemon, Position};
+    use crate::devices::{Action, Outcome, Request};
+    use crate::presets::Presets;
+    use crate::rule::parse_rule;
+    use crate::store::{File, State as Stored};
+    use futures_executor::block_on;
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Dir(std::path::PathBuf);
+
+    impl Dir {
+        fn new() -> Self {
+            static COUNT: AtomicUsize = AtomicUsize::new(0);
+            Self(std::env::temp_dir().join(format!(
+                "usbguard-gui-drift-{}-{}",
+                std::process::id(),
+                COUNT.fetch_add(1, Ordering::Relaxed)
+            )))
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const RULES: [&str; 2] = ["block id dead:beef", "allow id 1234:5678"];
+
+    /// A connected loop over a daemon with RULES, and a preset of RULES that is active.
+    fn setup(dir: &Dir) -> (TestBus, Watch, Presets, Tracker) {
+        let bus = TestBus::new(true, true);
+        let fake = bus
+            .fake
+            .clone()
+            .with_rule_file(RULES.iter().map(|r| parse_rule(r).unwrap()).collect());
+        let bus = TestBus { fake, ..bus };
+        let mut presets = Presets::open(Some(dir.0.join("presets")));
+        let id = presets.create("Desk", &RULES.join("\n")).unwrap();
+        let mut tracker = Tracker::new(File::<Stored>::open(Some(dir.0.join("state.toml"))));
+        tracker
+            .applied(&id, &Ok::<(), crate::active::Failure>(()))
+            .unwrap();
+        let watch = Watch::new(&bus);
+        (bus, watch, presets, tracker)
+    }
+
+    /// Feeds the loop's updates to the tracker in order, as the app does.
+    fn hear(tracker: &mut Tracker, presets: &mut Presets, updates: Vec<Update>) -> Vec<Heard> {
+        let mut heard = Vec::new();
+        for update in updates {
+            match update {
+                Update::Rules(listing) => heard.push(tracker.listed(listing.ok(), presets)),
+                Update::Finished { request, outcome } => {
+                    if matches!(request.action, Action::AllowAlways { .. }) {
+                        tracker.allow_always_ended(!matches!(
+                            outcome,
+                            Outcome::Busy | Outcome::Gone | Outcome::NeedsConfirmation { .. }
+                        ));
+                    }
+                }
+                Update::State(State::Connected { .. }) => {}
+                Update::State(_) => heard.push(tracker.listed(None, presets)),
+                _ => {}
+            }
+        }
+        heard
+    }
+
+    #[test]
+    fn a_rule_added_with_the_cli_is_drift_within_one_poll() {
+        let dir = Dir::new();
+        let (bus, mut watch, mut presets, mut tracker) = setup(&dir);
+        hear(&mut tracker, &mut presets, watch.updates());
+        assert_eq!(tracker.status(&presets), Status::Active);
+        // usbguard append-rule, behind the app's back
+        block_on(bus.fake.append_rule(
+            &parse_rule("allow id 0000:0001").unwrap(),
+            Position::Last,
+            false,
+        ))
+        .unwrap();
+        watch.send(Command::Refresh);
+        hear(&mut tracker, &mut presets, watch.updates());
+        assert_eq!(tracker.status(&presets), Status::Modified);
+        assert_eq!(
+            presets.presets()[0].rule_count(),
+            2,
+            "drift is not absorbed"
+        );
+    }
+
+    #[test]
+    fn polling_writes_nothing_and_prompts_for_nothing() {
+        let dir = Dir::new();
+        let (bus, mut watch, mut presets, mut tracker) = setup(&dir);
+        hear(&mut tracker, &mut presets, watch.updates());
+        let saves = bus.fake.save_count();
+        let rules = bus.fake.rule_file();
+        for _ in 0..3 {
+            watch.send(Command::Refresh);
+        }
+        let updates = watch.updates();
+        assert!(
+            updates.iter().all(|u| matches!(u, Update::Rules(Ok(_)))),
+            "{updates:?}"
+        );
+        hear(&mut tracker, &mut presets, updates);
+        assert_eq!(bus.fake.save_count(), saves);
+        assert_eq!(bus.fake.rule_file(), rules);
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
+    #[test]
+    fn polling_stops_while_not_connected() {
+        let dir = Dir::new();
+        let (bus, mut watch, mut presets, mut tracker) = setup(&dir);
+        hear(&mut tracker, &mut presets, watch.updates());
+        bus.stop();
+        hear(&mut tracker, &mut presets, watch.updates());
+        assert_eq!(tracker.status(&presets), Status::Unknown);
+        watch.send(Command::Refresh);
+        let updates = watch.updates();
+        assert!(listings(&updates).is_empty(), "{updates:?}");
+    }
+
+    #[test]
+    fn allow_always_adds_its_rule_to_the_active_preset() {
+        let dir = Dir::new();
+        let (bus, mut watch, mut presets, mut tracker) = setup(&dir);
+        let handle = keyboard(&bus);
+        hear(&mut tracker, &mut presets, watch.updates());
+        tracker.allow_always_started(&presets);
+        watch.send(Command::Act(Request {
+            ticket: 1,
+            device: handle,
+            action: Action::AllowAlways { only_port: false },
+            confirmed: false,
+        }));
+        let heard = hear(&mut tracker, &mut presets, watch.updates());
+        assert!(heard.contains(&Heard::Absorbed), "{heard:?}");
+        assert_eq!(tracker.status(&presets), Status::Active);
+        assert_eq!(presets.presets()[0].rule_count(), 3);
     }
 }
 

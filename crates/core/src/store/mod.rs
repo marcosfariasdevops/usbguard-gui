@@ -117,6 +117,12 @@ pub struct Hold {
 pub struct State {
     pub version: i64,
     pub hold: Option<Hold>,
+    /// The id of the preset last applied (#23), or none. A key older files lack, so they stay at
+    /// version 1.
+    pub active_preset: Option<String>,
+    /// The id of the preset an apply was moving to when it was left unfinished: it becomes the
+    /// active preset if the change is finished, and is dropped if it is undone.
+    pub applying_preset: Option<String>,
 }
 
 impl Default for State {
@@ -124,6 +130,8 @@ impl Default for State {
         Self {
             version: Self::VERSION,
             hold: None,
+            active_preset: None,
+            applying_preset: None,
         }
     }
 }
@@ -269,6 +277,33 @@ impl<T: Document> File<T> {
                 Err(problem)
             }
         }
+    }
+}
+
+impl<T: Document> File<T> {
+    /// Changes one part of the document and writes it, starting from the file as it is on disk now:
+    /// two holders of the same file (the hold and the active preset each keep one) then never
+    /// write back each other's old values. A file that went missing starts from what this holder
+    /// has; one that became unreadable is reported and left as it is.
+    ///
+    /// # Errors
+    /// As [`File::save`].
+    pub fn update(&mut self, change: impl FnOnce(&mut T)) -> Result<(), Problem> {
+        if self.problem.is_none()
+            && let Some(path) = &self.path
+        {
+            match fs::read_to_string(path) {
+                Ok(text) => match parse::<T>(&text) {
+                    Ok(value) => self.value = value,
+                    Err(problem) => self.problem = Some(problem),
+                },
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => self.problem = Some(Problem::Unreadable(e.to_string())),
+            }
+        }
+        let mut value = self.value.clone();
+        change(&mut value);
+        self.save(value)
     }
 }
 

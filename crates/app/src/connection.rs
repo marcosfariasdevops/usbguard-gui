@@ -27,7 +27,7 @@ use usbguard_gui_core::keeper::{self, Keeper, LetIn, Notice};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::store::{File, State as Stored, state_path};
 
-use crate::rules;
+use crate::{active, rules};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -656,6 +656,9 @@ impl ffi::DaemonConnection {
             action,
             confirmed,
         };
+        if matches!(action, Action::AllowAlways { .. }) {
+            active::allow_always_started();
+        }
         if self.send_command(Command::Act(request)) {
             self.set_busy(true);
         }
@@ -832,6 +835,7 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                                 rows(devices, &ids)
                             } else {
                                 rules::cleared();
+                                active::listed(&Err(usbguard_gui_core::daemon::Error::NotRunning));
                                 Vec::new()
                             };
                             gui.queue(move |object| object.apply(&state, &new)).ok();
@@ -844,9 +848,21 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                             let new = rows(&devices, &ids);
                             gui.queue(move |object| object.replace(&new)).ok();
                         }
-                        Update::Rules(result) => rules::listed(&result, &ids),
+                        Update::Rules(result) => {
+                            active::listed(&result);
+                            rules::listed(&result, &ids);
+                        }
                         Update::Removed { removal, outcome } => rules::removed(removal, outcome),
                         Update::Finished { request, outcome } => {
+                            if matches!(request.action, Action::AllowAlways { .. }) {
+                                // before the listing that follows the request
+                                active::allow_always_ended(!matches!(
+                                    outcome,
+                                    Outcome::Busy
+                                        | Outcome::Gone
+                                        | Outcome::NeedsConfirmation { .. }
+                                ));
+                            }
                             gui.queue(move |object| object.finish(&request, &outcome))
                                 .ok();
                         }

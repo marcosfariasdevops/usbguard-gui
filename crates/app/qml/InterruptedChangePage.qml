@@ -22,6 +22,9 @@ Kirigami.ScrollablePage {
     property bool restoring: false
     property string lockoutNames: ""
 
+    // The change was settled: `restored` the old rules, else finished.
+    signal changeSettled(bool restored)
+
     title: i18nc("@title", "Unfinished Change")
 
     function show(type, text) {
@@ -49,6 +52,7 @@ Kirigami.ScrollablePage {
         switch (result) {
         case "done":
             message.visible = false;
+            page.changeSettled(page.restoring);
             // read the policy again: the window moves on by itself
             page.setup.checkPending();
             page.connection.retry();

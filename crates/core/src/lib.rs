@@ -1,5 +1,6 @@
 //! The app's logic, with no Qt: everything here is tested with plain `cargo test`.
 
+pub mod active;
 pub mod apply;
 pub mod connection;
 pub mod daemon;

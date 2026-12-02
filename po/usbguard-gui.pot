@@ -375,7 +375,7 @@ msgctxt "@info"
 msgid "Nothing was changed: there is no device to allow."
 msgstr ""
 
-#: crates/app/qml/GeneratePolicyPage.qml
+#: crates/app/qml/GeneratePolicyPage.qml crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "Nothing was changed: the password prompt was refused or cancelled."
 msgstr ""
@@ -558,7 +558,7 @@ msgctxt "@info %1 is the system's error message"
 msgid "The change is still unfinished: %1"
 msgstr ""
 
-#: crates/app/qml/InterruptedChangePage.qml
+#: crates/app/qml/InterruptedChangePage.qml crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "Working… a password prompt may be waiting."
 msgstr ""
@@ -1083,9 +1083,65 @@ msgid "Connected devices"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@item default name of a preset made from the rules USBGuard has now"
+msgid "Current rules"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@item %1 is the name of a preset"
 msgid "%1 copy"
 msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Not applied: USB protection is paused. End Paused first, then apply the "
+"preset."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Not applied: %1 line of this preset is not understood. Fix or remove it "
+"first."
+msgid_plural ""
+"Not applied: %1 lines of this preset are not understood. Fix or remove them "
+"first."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "That preset no longer exists."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Not applied: the USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Not applied: an earlier change to the rules is unfinished. Settle it first."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Not applied: %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "The rules USBGuard has are already these. Nothing is written."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "This asks for your password once."
+msgid_plural "This asks for your password %1 times, once for each change."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@title:window"
@@ -1100,6 +1156,11 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@title:window"
 msgid "Duplicate Preset"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
+msgid "Save as Preset"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -1120,6 +1181,11 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "Duplicate"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Save"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -1169,11 +1235,6 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "That preset no longer exists."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
 msgctxt "@info %1 is the system's error message"
 msgid "The change was not saved: %1"
 msgstr ""
@@ -1210,8 +1271,71 @@ msgid "From Connected Devices…"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid ""
+"“%1” is applied: USBGuard has its rules, and the connected devices follow "
+"them."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"The change stopped half way. The rules USBGuard has now are kept safe; "
+"settle the change on the page that follows."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid "“%1” holds the rules USBGuard has and is the active preset."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid "“%1” now holds the rules USBGuard has."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "Reading the connected devices…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid ""
+"The rules USBGuard has no longer match the active preset “%1”: something "
+"changed them since it was applied."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Save into Preset"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Make the preset hold the rules USBGuard has now"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Re-apply Preset…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Make the rules USBGuard has the preset's again"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"No preset is active. Save the rules USBGuard has now as a preset to keep "
+"them and to see when they change."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Save as Preset…"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -1250,6 +1374,64 @@ msgid "Rules"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window %1 is the name of a preset"
+msgid "Apply “%1”?"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Apply"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Apply Anyway"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 says how many password prompts it takes"
+msgid ""
+"The rules USBGuard has become the preset's, in its order, and the connected "
+"devices follow them now. %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the change. These would stop working:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title"
+msgid "%1 rule added"
+msgid_plural "%1 rules added"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title"
+msgid "%1 rule removed"
+msgid_plural "%1 rules removed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title"
+msgid "%1 rule moved"
+msgid_plural "%1 rules moved"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Every rule USBGuard has that the preset lacks is removed, including rules an "
+"administrator put in /etc/usbguard/rules.d, and the preset's rules are all "
+"written to USBGuard's last rule file."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@title:window"
 msgid "Delete this preset?"
 msgstr ""
@@ -1278,6 +1460,16 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@info the preset USBGuard's rules were last moved to"
+msgid "Active"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info the active preset no longer matches the rules"
+msgid "Active, modified"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "%1 rule"
 msgid_plural "%1 rules"
@@ -1300,6 +1492,26 @@ msgstr ""
 msgctxt ""
 "@info accessible name of a preset file that cannot be used: %1 its path"
 msgid "Unusable preset file %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Apply…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Re-apply…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "End Paused first"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Lines of this preset are not understood"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml

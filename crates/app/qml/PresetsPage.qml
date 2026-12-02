@@ -10,12 +10,18 @@ import dev.marcosfarias.usbguardgui
 
 // The user's presets: named, complete rule sets kept as files in the data directory. Here they are made (empty, from
 // the text of rules, or from the devices that are allowed now), renamed, copied and deleted. A preset
-// file that cannot be used is listed with the reason and left as it is. Applying a preset is not here yet.
+// file that cannot be used is listed with the reason and left as it is. Apply shows what changes, then moves the
+// rules USBGuard has to the preset; the active preset shows modified when they drift apart.
 Kirigami.ScrollablePage {
     id: page
 
     required property DaemonConnection connection
     required property PresetLibrary library
+    required property ActivePreset active
+
+    // The preset a review or an apply is for, and its name.
+    property string applyId: ""
+    property string applyName: ""
 
     // What the open dialog does: "new", "generate", "rename", or "duplicate"; and to which preset.
     property string mode: ""
@@ -25,6 +31,9 @@ Kirigami.ScrollablePage {
     property string actingName: ""
 
     title: i18nc("@title", "Presets")
+
+    // Applying is refused while Paused: the rules' outcome is judged against what Paused allows.
+    readonly property bool canApply: page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy
 
     readonly property bool takesRules: page.mode === "new"
     readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
@@ -44,6 +53,9 @@ Kirigami.ScrollablePage {
             break;
         case "rename":
             nameField.text = name;
+            break;
+        case "saveLive":
+            nameField.text = i18nc("@item default name of a preset made from the rules USBGuard has now", "Current rules");
             break;
         case "duplicate":
             nameField.text = i18nc("@item %1 is the name of a preset", "%1 copy", name);
@@ -72,7 +84,44 @@ Kirigami.ScrollablePage {
         case "duplicate":
             page.library.duplicate(page.targetId, name);
             break;
+        case "saveLive":
+            page.active.saveLiveAs(name);
+            break;
         }
+    }
+
+    // Apply: read what changes first, the dialog follows the answer.
+    function askApply(id, name) {
+        page.applyId = id;
+        page.applyName = name;
+        message.visible = false;
+        page.active.review(id);
+    }
+
+    function failureText(key, detail) {
+        switch (key) {
+        case "paused":
+            return i18nc("@info", "Not applied: USB protection is paused. End Paused first, then apply the preset.");
+        case "unparsed":
+            return i18ncp("@info", "Not applied: %1 line of this preset is not understood. Fix or remove it first.", "Not applied: %1 lines of this preset are not understood. Fix or remove them first.", Number(detail));
+        case "notFound":
+            return i18nc("@info", "That preset no longer exists.");
+        case "denied":
+            return i18nc("@info", "Nothing was changed: the password prompt was refused or cancelled.");
+        case "notRunning":
+            return i18nc("@info", "Not applied: the USBGuard service is not running.");
+        case "pending":
+            return i18nc("@info", "Not applied: an earlier change to the rules is unfinished. Settle it first.");
+        default:
+            return i18nc("@info %1 is the system's error message", "Not applied: %1", detail);
+        }
+    }
+
+    function promptsText() {
+        if (page.active.prompts === 0) {
+            return i18nc("@info", "The rules USBGuard has are already these. Nothing is written.");
+        }
+        return i18ncp("@info", "This asks for your password once.", "This asks for your password %1 times, once for each change.", page.active.prompts);
     }
 
     function dialogTitle() {
@@ -83,6 +132,8 @@ Kirigami.ScrollablePage {
             return i18nc("@title:window", "Rename Preset");
         case "duplicate":
             return i18nc("@title:window", "Duplicate Preset");
+        case "saveLive":
+            return i18nc("@title:window", "Save as Preset");
         default:
             return i18nc("@title:window", "New Preset");
         }
@@ -96,6 +147,8 @@ Kirigami.ScrollablePage {
             return i18nc("@action:button", "Rename");
         case "duplicate":
             return i18nc("@action:button", "Duplicate");
+        case "saveLive":
+            return i18nc("@action:button", "Save");
         default:
             return i18nc("@action:button", "Create");
         }
@@ -184,6 +237,46 @@ Kirigami.ScrollablePage {
         }
     }
 
+    Connections {
+        target: page.active
+
+        function onReviewDone(id, key, detail) {
+            if (id !== page.applyId) {
+                return;
+            }
+            if (key === "ok") {
+                applyDialog.open();
+            } else {
+                page.show(Kirigami.MessageType.Error, page.failureText(key, detail));
+            }
+        }
+
+        function onApplyDone(id, key, detail, names, unfinished) {
+            switch (key) {
+            case "done":
+                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "“%1” is applied: USBGuard has its rules, and the connected devices follow them.", page.applyName));
+                break;
+            case "lockout":
+                page.active.review(id);
+                break;
+            default:
+                if (unfinished) {
+                    page.show(Kirigami.MessageType.Error, i18nc("@info", "The change stopped half way. The rules USBGuard has now are kept safe; settle the change on the page that follows."));
+                } else {
+                    page.show(Kirigami.MessageType.Error, page.failureText(key, detail));
+                }
+            }
+        }
+
+        function onSaved(action, key, detail) {
+            if (key === "") {
+                page.show(Kirigami.MessageType.Positive, action === "saveInto" ? i18nc("@info %1 is the name of a preset", "“%1” now holds the rules USBGuard has.", page.active.activeName) : i18nc("@info %1 is the name of a preset", "“%1” holds the rules USBGuard has and is the active preset.", page.actingName));
+            } else {
+                page.finished(action, "", key, detail);
+            }
+        }
+    }
+
     header: ColumnLayout {
         spacing: 0
 
@@ -194,6 +287,59 @@ Kirigami.ScrollablePage {
             text: i18nc("@info", "Reading the connected devices…")
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.active.busy
+            type: Kirigami.MessageType.Information
+            text: i18nc("@info", "Working… a password prompt may be waiting.")
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.active.status === "modified"
+            type: Kirigami.MessageType.Warning
+            text: i18nc("@info %1 is the name of a preset", "The rules USBGuard has no longer match the active preset “%1”: something changed them since it was applied.", page.active.activeName)
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+            actions: [
+                Kirigami.Action {
+                    text: i18nc("@action:button", "Save into Preset")
+                    icon.name: "document-save"
+                    tooltip: i18nc("@info:tooltip", "Make the preset hold the rules USBGuard has now")
+                    enabled: !page.active.busy
+                    onTriggered: {
+                        message.visible = false;
+                        page.active.saveIntoPreset();
+                    }
+                },
+                Kirigami.Action {
+                    text: i18nc("@action:button", "Re-apply Preset…")
+                    icon.name: "view-refresh"
+                    tooltip: i18nc("@info:tooltip", "Make the rules USBGuard has the preset's again")
+                    enabled: page.canApply
+                    onTriggered: page.askApply(page.active.activeId, page.active.activeName)
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.active.offerSave && page.library.count > 0
+            type: Kirigami.MessageType.Information
+            text: i18nc("@info", "No preset is active. Save the rules USBGuard has now as a preset to keep them and to see when they change.")
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+            actions: [
+                Kirigami.Action {
+                    text: i18nc("@action:button", "Save as Preset…")
+                    icon.name: "document-save-as"
+                    onTriggered: page.openDialog("saveLive", "", "")
+                }
+            ]
         }
 
         Kirigami.InlineMessage {
@@ -294,6 +440,101 @@ Kirigami.ScrollablePage {
         }
     }
 
+    KirigamiDialogs.Dialog {
+        id: applyDialog
+
+        readonly property bool lockedOut: page.active.lockout.length > 0
+
+        title: i18nc("@title:window %1 is the name of a preset", "Apply “%1”?", page.applyName)
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: KirigamiDialogs.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: applyDialog.lockedOut ? i18nc("@action:button", "Apply Anyway") : i18nc("@action:button", "Apply")
+                icon.name: applyDialog.lockedOut ? "dialog-warning" : "dialog-ok-apply"
+                enabled: page.canApply
+                onTriggered: {
+                    applyDialog.close();
+                    message.visible = false;
+                    page.active.apply(page.applyId, applyDialog.lockedOut);
+                }
+            }
+        ]
+
+        ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 30
+                wrapMode: Text.Wrap
+                text: i18nc("@info %1 says how many password prompts it takes", "The rules USBGuard has become the preset's, in its order, and the connected devices follow them now. %1", page.promptsText())
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: applyDialog.lockedOut
+                wrapMode: Text.Wrap
+                color: Kirigami.Theme.negativeTextColor
+                text: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the change. These would stop working:\n%1", page.active.lockout)
+            }
+
+            Repeater {
+                model: [
+                    {
+                        "title": i18ncp("@title", "%1 rule added", "%1 rules added", page.active.addedCount),
+                        "rules": page.active.added,
+                        "count": page.active.addedCount
+                    },
+                    {
+                        "title": i18ncp("@title", "%1 rule removed", "%1 rules removed", page.active.removedCount),
+                        "rules": page.active.removed,
+                        "count": page.active.removedCount
+                    },
+                    {
+                        "title": i18ncp("@title", "%1 rule moved", "%1 rules moved", page.active.movedCount),
+                        "rules": page.active.moved,
+                        "count": page.active.movedCount
+                    }
+                ]
+
+                delegate: ColumnLayout {
+                    id: section
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    visible: section.modelData.count > 0
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Heading {
+                        level: 4
+                        text: section.modelData.title
+                    }
+
+                    QQC2.ScrollView {
+                        Layout.fillWidth: true
+                        Layout.maximumHeight: Kirigami.Units.gridUnit * 8
+
+                        QQC2.Label {
+                            text: section.modelData.rules
+                            textFormat: Text.PlainText
+                            font: Kirigami.Theme.fixedWidthFont
+                        }
+                    }
+                }
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.active.removedCount > 0
+                wrapMode: Text.Wrap
+                opacity: 0.8
+                text: i18nc("@info", "Every rule USBGuard has that the preset lacks is removed, including rules an administrator put in /etc/usbguard/rules.d, and the preset's rules are all written to USBGuard's last rule file.")
+            }
+        }
+    }
+
     KirigamiDialogs.PromptDialog {
         id: deleteDialog
 
@@ -348,11 +589,17 @@ Kirigami.ScrollablePage {
             required property string problem
             required property string detail
 
+            readonly property bool isActive: !damaged && presetId === page.active.activeId
+
             readonly property string summary: {
                 if (damaged) {
                     return page.damagedText(problem, detail);
                 }
-                const parts = [i18ncp("@info", "%1 rule", "%1 rules", ruleCount)];
+                const parts = [];
+                if (row.isActive) {
+                    parts.push(page.active.status === "modified" ? i18nc("@info the active preset no longer matches the rules", "Active, modified") : i18nc("@info the preset USBGuard's rules were last moved to", "Active"));
+                }
+                parts.push(i18ncp("@info", "%1 rule", "%1 rules", ruleCount));
                 if (unreadableLines > 0) {
                     parts.push(i18ncp("@info", "%1 line is not understood and kept as written", "%1 lines are not understood and kept as written", unreadableLines));
                 }
@@ -370,7 +617,7 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
-                    source: row.damaged ? "dialog-warning" : "document-multiple"
+                    source: row.damaged ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop
@@ -402,6 +649,13 @@ Kirigami.ScrollablePage {
                     visible: !row.damaged
                     alignment: Qt.AlignRight
                     actions: [
+                        Kirigami.Action {
+                            text: row.isActive ? i18nc("@action:button", "Re-apply…") : i18nc("@action:button", "Apply…")
+                            icon.name: "dialog-ok-apply"
+                            enabled: page.canApply && row.unreadableLines === 0 && !(row.isActive && page.active.status === "active")
+                            tooltip: page.connection.protection === "paused" ? i18nc("@info:tooltip", "End Paused first") : row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : ""
+                            onTriggered: page.askApply(row.presetId, row.name)
+                        },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Rename…")
                             icon.name: "edit-rename"

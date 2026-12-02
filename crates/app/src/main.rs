@@ -2,6 +2,7 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use usbguard_gui_core::about;
 use usbguard_gui_core::desktop::instance::{self, Claim};
 
+mod active;
 mod connection;
 mod desktop;
 mod identity;
