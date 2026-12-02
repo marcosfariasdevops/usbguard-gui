@@ -18,8 +18,8 @@ pub enum Reach {
     EveryDevice,
     /// It names a serial number: one unit of a model.
     ThisUnit,
-    /// It names a vendor and product and no serial number: any device of that model. A hash does
-    /// not narrow it to a unit: without a serial it is the same for every unit of the model.
+    /// It names a vendor and product and no serial number: any device of that model.
+    /// A hash without a serial reads as this too: it is the same for every unit of the model.
     AnyOfModel,
     /// Something else narrows it: a vendor alone, a name, an interface, a port.
     Narrowed,
@@ -120,8 +120,15 @@ impl Row {
                     }
                     Some(DeviceId::Any) | None => {}
                 },
-                // the daemon writes `serial ""` for a device that has none
-                Attribute::Serial(_) => named_a_unit = crate::policy::has_serial(rule),
+                // the daemon writes `serial ""` for a device that has none: that names no unit, and
+                // still leaves out the devices that have a serial
+                Attribute::Serial(_) => {
+                    if crate::policy::has_serial(rule) {
+                        named_a_unit = true;
+                    } else {
+                        narrowed = true;
+                    }
+                }
                 Attribute::ViaPort(m) => {
                     self.port = sanitize(&m.values().join(", "), LIMIT);
                     narrowed = true;

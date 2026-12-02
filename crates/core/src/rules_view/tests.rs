@@ -88,7 +88,7 @@ mod describing {
             Reach::AnyOfModel
         );
         assert_eq!(row("allow hash \"x\"").reach, Reach::Narrowed);
-        assert_eq!(row("allow serial \"\"").reach, Reach::EveryDevice);
+        assert_eq!(row("allow serial \"\"").reach, Reach::Narrowed);
         assert_eq!(
             row("allow id 046d:c077 serial \"A1\" hash \"x\"").reach,
             Reach::ThisUnit

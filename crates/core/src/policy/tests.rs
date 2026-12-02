@@ -19,7 +19,7 @@ fn device(handle: u32, text: &str) -> Device {
 }
 
 // Rules as 1.1.x prints them for a laptop: a hub, a keyboard with a serial, a webcam, a stick.
-const ROOT_HUB: &str = "allow id 1d6b:0002 serial \"0000:00:14.0\" name \"xHCI Host Controller\" hash \"Zx1\" parent-hash \"Kq0\" via-port \"usb1\" with-interface 09:00:00 with-connect-type \"unknown\"";
+const ROOT_HUB: &str = "allow id 1d6b:0002 serial \"0000:00:14.0\" name \"xHCI Host Controller\" hash \"Zx1\" parent-hash \"Kq0\" via-port \"usb1\" with-interface 09:00:00 with-connect-type \"\"";
 const KEYBOARD: &str = "block id 046d:c31c serial \"A1B2\" name \"USB Keyboard\" hash \"H1\" parent-hash \"P1\" via-port \"1-2\" with-interface { 03:01:01 03:00:00 } with-connect-type \"hotplug\"";
 const WEBCAM: &str = "allow id 0c45:671f name \"Integrated Camera\" hash \"W1\" parent-hash \"P1\" via-port \"1-5\" with-interface { 0e:01:00 0e:02:00 } with-connect-type \"hardwired\" # camera";
 const TWIN_A: &str = "block id 1234:5678 name \"Token\" hash \"T1\" parent-hash \"P1\" via-port \"1-3\" with-interface 03:01:01 with-connect-type \"hotplug\"";
