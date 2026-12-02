@@ -380,21 +380,30 @@ impl Tracker {
         }
     }
 
-    /// The preset `old` was saved into the store as `new` (ADR 0020): the active preset, and one
-    /// an unfinished apply was moving to, follow it.
+    /// The preset `old` was saved into the store as `new` (ADR 0020): the active preset, one an
+    /// unfinished apply was moving to, and its "not reviewed" mark (#72) follow it.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn moved(&mut self, old: &str, new: &str) -> Result<(), Problem> {
+        self.file.refresh();
         let state = self.file.value();
         let follows = |id: &Option<String>| id.as_deref() == Some(old);
-        if old == new || !(follows(&state.active_preset) || follows(&state.applying_preset)) {
+        let marked = state.unreviewed_presets.iter().any(|u| u == old);
+        if old == new
+            || !(follows(&state.active_preset) || follows(&state.applying_preset) || marked)
+        {
             return Ok(());
         }
         self.file.update(|state| {
             for id in [&mut state.active_preset, &mut state.applying_preset] {
                 if id.as_deref() == Some(old) {
                     *id = Some(new.to_owned());
+                }
+            }
+            for id in &mut state.unreviewed_presets {
+                if id == old {
+                    new.clone_into(id);
                 }
             }
         })
@@ -422,26 +431,6 @@ impl Tracker {
     #[must_use]
     pub fn unreviewed(&self) -> &[String] {
         &self.file.value().unreviewed_presets
-    }
-
-    /// The preset `from` is now called `to` (its id changed): its mark goes with it. Nothing
-    /// calls this yet: the presets in a root-owned store (#30), where Save can return a new id,
-    /// will.
-    ///
-    /// # Errors
-    /// The state file's problem when the change cannot be written.
-    pub fn moved(&mut self, from: &str, to: &str) -> Result<(), Problem> {
-        if !self.unreviewed().iter().any(|u| u == from) {
-            return Ok(());
-        }
-        let (from, to) = (from.to_owned(), to.to_owned());
-        self.file.update(|state| {
-            for id in &mut state.unreviewed_presets {
-                if *id == from {
-                    id.clone_from(&to);
-                }
-            }
-        })
     }
 
     fn set(&mut self, id: Option<String>) -> Result<(), Problem> {
