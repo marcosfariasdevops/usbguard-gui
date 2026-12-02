@@ -87,10 +87,11 @@ jobs:
     outputs:
       run: ${{ steps.changes.outputs.run }}
     env:
-      CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64/cargo
-      CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64/target
-      # why: the try job, a clean container, reads the package from the cache volume; a name of its own keeps a release's package apart
-      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64/dist-ci
+      CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/cargo
+      CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/target
+      # why: the try job, a clean container, reads the package from the cache volume of this runner host (the distro images have no node
+      # for upload-artifact), see ADR 0003. The -ci directory is this job's own, so it never races a release build's cargo, target or dist
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist
     steps:
       - name: tools
         run: dnf install -y -q git
@@ -135,7 +136,7 @@ jobs:
     container:
       image: registry.fedoraproject.org/fedora:45
     env:
-      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64/dist-ci
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist
     steps:
       - name: tools
         run: dnf install -y -q git

@@ -47,6 +47,7 @@ jobs:
 
   build:
     needs: check
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -98,6 +99,7 @@ jobs:
   # declare is missing here (ADR 0003), unlike in the build job, which holds the -devel packages
   try:
     needs: build
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -164,9 +166,13 @@ jobs:
       - name: upload
         env:
           RELEASE_TOKEN: ${{ github.token }}
-          # why: the cache volume holds the package of each target
           PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
-        run: sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" "$PACKAGES"/*/dist/*
+        # why: the packages are read from the cache volume of the runner host the build jobs wrote to (the distro images have no node
+        # for upload-artifact), so build, try and upload must run on one host sharing /ci-cache (ADR 0003). assets.sh lists the four
+        # targets' files and fails unless each holds only this version's, so a stale file is never published
+        run: |
+          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
+          sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" $files
 
   # why: flatpak-builder runs bubblewrap, which needs the privileged container (the runner allows it)
   flatpak:
