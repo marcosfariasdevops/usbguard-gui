@@ -1,7 +1,7 @@
 use super::fixture::Tree;
 use super::*;
 use crate::daemon::{DeviceHandle, DeviceTarget};
-use crate::devices::{Kind, Row};
+use crate::devices::{Kind, Link, Row};
 use crate::policy::Scope;
 
 fn map_of(name: &str) -> Map {
@@ -21,6 +21,7 @@ fn row(handle: u32, name: &str, port: &str, state: DeviceTarget) -> Row {
         scope: Scope::ThisUnit,
         input: false,
         unreadable: false,
+        link: Link::Computer,
     }
 }
 

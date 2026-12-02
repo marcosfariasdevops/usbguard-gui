@@ -155,6 +155,88 @@ fn a_device_with_a_serial_is_one_unit_and_without_it_any_of_its_model() {
     assert_eq!(rows[1].label(), "Plain stick");
 }
 
+// #206: how each device reaches the computer
+#[test]
+fn a_row_says_whether_a_device_is_built_in_in_a_port_of_the_computer_or_behind_a_hub() {
+    let daemon = FakeDaemon::new();
+    let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+    root.interfaces = vec![InterfaceType::Class(9)];
+    root.hash = "hash-root-hub".to_owned();
+    root.parent_hash = "hash-controller".to_owned();
+    root.port = "usb1".to_owned();
+    root.connect_type = String::new();
+    let root = daemon.plug(root);
+
+    let mut hub = PluggedDevice::new(0x05e3, 0x0610, "");
+    hub.interfaces = vec![InterfaceType::Class(9)];
+    hub.port = "1-2".to_owned();
+    let hub_hash = hub.hash.clone();
+    let hub = daemon.plug(hub);
+
+    let mut behind = stick("Behind");
+    behind.parent_hash = hub_hash;
+    behind.port = "1-2.1".to_owned();
+    behind.connect_type = String::new();
+    let behind = daemon.plug(behind);
+
+    let mut camera = PluggedDevice::new(0x04f2, 0xb604, "Integrated Camera");
+    camera.port = "1-5".to_owned();
+    camera.connect_type = "hardwired".to_owned();
+    camera.hash = "hash-camera".to_owned();
+    let camera = daemon.plug(camera);
+
+    let mut lost = stick("Lost");
+    lost.parent_hash = "a-hub-not-listed".to_owned();
+    lost.port = "3-1.4".to_owned();
+    lost.hash = "hash-lost".to_owned();
+    let lost = daemon.plug(lost);
+
+    let odd = daemon.plug_described("id 1234:5679 frobnicate 3");
+
+    let ids = UsbIds::parse("05e3  Genesys Logic, Inc.\n\t0610  Hub\n");
+    let rows = rows(&listed(&daemon), &ids);
+    let link = |handle| {
+        rows.iter()
+            .find(|r| r.handle == handle)
+            .unwrap()
+            .link
+            .clone()
+    };
+    assert_eq!(link(root), Link::BuiltIn);
+    assert_eq!(link(hub), Link::Computer);
+    // a hub with no name of its own is named from the database
+    assert_eq!(
+        link(behind),
+        Link::Hub("Genesys Logic, Inc. Hub".to_owned())
+    );
+    assert_eq!(link(camera), Link::BuiltIn);
+    assert_eq!(link(lost), Link::Hub(String::new()));
+    assert_eq!(link(odd), Link::Unknown);
+    assert_eq!(
+        (link(behind).key(), link(behind).hub(), link(hub).hub()),
+        ("hub", "Genesys Logic, Inc. Hub", "")
+    );
+}
+
+// #206: a hub wired inside the computer is part of it, so its ports are the computer's
+#[test]
+fn a_device_behind_a_built_in_hub_is_in_a_port_of_the_computer() {
+    let daemon = FakeDaemon::new();
+    let mut internal = PluggedDevice::new(0x8087, 0x0a2b, "Internal Hub");
+    internal.interfaces = vec![InterfaceType::Class(9)];
+    internal.port = "1-1".to_owned();
+    internal.connect_type = "hardwired".to_owned();
+    let parent = internal.hash.clone();
+    let _ = daemon.plug(internal);
+    let mut socket = stick("Socket");
+    socket.port = "1-1.2".to_owned();
+    socket.parent_hash = parent;
+    let socket = daemon.plug(socket);
+    let rows = rows(&listed(&daemon), &UsbIds::default());
+    let row = rows.iter().find(|r| r.handle == socket).unwrap();
+    assert_eq!(row.link, Link::Computer);
+}
+
 #[test]
 fn events_keep_the_list_current() {
     use futures_util::{FutureExt, StreamExt};
