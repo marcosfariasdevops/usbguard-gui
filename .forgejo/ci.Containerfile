@@ -13,3 +13,15 @@ RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gc
 RUN dnf install -y --setopt=install_weak_deps=False kf6-ki18n-devel gettext && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
+# why: the Flathub build, see ADR 0003 (and Xvfb, xdotool and ImageMagick for scripts/package/screenshots.sh). flatpak-builder runs the manifest, appstream is the metainfo validator and
+# flatpak-builder-lint (pinned commit, newer than v3.0.0 for appstream 1.1; its dependencies from dnf and pip) is Flathub's own linter; the cargo generator is pinned to a
+# flatpak-builder-tools commit and checked against its hash, since scripts/package/cargo-sources.sh runs it on Cargo.lock
+RUN dnf install -y --setopt=install_weak_deps=False flatpak-builder appstream desktop-file-utils xorg-x11-server-Xvfb xdotool ImageMagick dbus-daemon ostree python3-pip curl \
+      python3-aiohttp python3-tomlkit python3-gobject python3-pyyaml python3-jsonschema python3-requests \
+      python3-lxml python3-requests-cache python3-ruamel-yaml \
+ && pip install --quiet --no-deps --break-system-packages publicsuffixlist==1.1.2.20261201 \
+      "git+https://github.com/flathub-infra/flatpak-builder-lint@46aac15c31e6290fc1b578ae9d40f93ae563336f" \
+ && curl -fsSL -o /usr/local/bin/flatpak-cargo-generator \
+      https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py \
+ && echo '0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380  /usr/local/bin/flatpak-cargo-generator' | sha256sum -c - \
+ && chmod +x /usr/local/bin/flatpak-cargo-generator && dnf clean all
