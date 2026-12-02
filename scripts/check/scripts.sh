@@ -104,6 +104,101 @@ cp packaging/package.env packaging/*.metainfo.xml "$nogit/packaging/"
 expect 'metainfo: outside a repository' fail '' sh "$nogit/scripts/package/metainfo.sh"
 expect 'metainfo: in this repository' ok '<releases>' sh scripts/package/metainfo.sh
 
+# rust-version is the toolchain the Debian and Ubuntu packages build with: that build is the MSRV test
+toolchain=$(sed -n 's/^RUST_TOOLCHAIN=//p' packaging/package.env)
+grep -q "^rust-version = \"$toolchain\"" Cargo.toml || fail "Cargo.toml's rust-version is not RUST_TOOLCHAIN ($toolchain)"
+for c in crates/*/Cargo.toml; do
+  grep -q '^rust-version.workspace = true' "$c" || fail "$c does not inherit rust-version"
+done
+
+# checksums.sh: sorted sums over every file, signed only when a key is set (a stub minisign stands in for the real one)
+sums=$tmp/sums
+mkdir -p "$sums/bin"
+printf a > "$sums/b.deb"
+printf b > "$sums/a.flatpak"
+printf c > "$sums/c.cdx.json"
+# why: a SHA256SUMS of an earlier run must not be summed again
+printf old > "$sums/SHA256SUMS"
+mkdir "$sums/dir"
+# why: as above, the stub's variables expand when it runs
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -x) shift; out=$1 ;; esac; shift; done\necho signed > "$out"\n' > "$tmp/minisign"
+chmod +x "$tmp/minisign"
+sum_dir=$tmp/sumfiles
+mkdir -p "$sum_dir"
+cp "$sums/b.deb" "$sums/a.flatpak" "$sums/c.cdx.json" "$sums/SHA256SUMS" "$sum_dir/"
+expect 'checksums: unsigned without a key' ok 'published unsigned' sh scripts/release/checksums.sh "$sum_dir"
+[ ! -e "$sum_dir/SHA256SUMS.sig" ] || fail 'checksums: a signature without a key'
+[ "$(awk '{ print $2 }' "$sum_dir/SHA256SUMS" | tr '\n' ' ')" = 'a.flatpak b.deb c.cdx.json ' ] || fail "checksums: wrong list: $(cat "$sum_dir/SHA256SUMS")"
+(cd "$sum_dir" && sha256sum -c --quiet SHA256SUMS) || fail 'checksums: sha256sum -c rejects the file'
+mkdir "$tmp/fakebin"
+cp "$tmp/minisign" "$tmp/fakebin/minisign"
+signed() { PATH="$tmp/fakebin:$PATH" MINISIGN_KEY=secret sh scripts/release/checksums.sh "$sum_dir"; }
+expect 'checksums: signed with a key' ok 'SHA256SUMS.sig' signed
+[ -s "$sum_dir/SHA256SUMS.sig" ] || fail 'checksums: no signature with a key'
+expect 'checksums: the sums do not list themselves' ok '' sh -c "! grep -q SHA256SUMS '$sum_dir/SHA256SUMS'"
+# the public key is published beside the signature, only when there is one and the sums are signed
+printf 'RWQkey\n' > "$tmp/minisign.pub"
+expect 'checksums: the public key follows the signature' ok 'minisign.pub' sh -c "PATH='$tmp/fakebin':\$PATH MINISIGN_KEY=secret sh scripts/release/checksums.sh '$sum_dir' '$tmp/minisign.pub'"
+grep -q minisign.pub "$sum_dir/SHA256SUMS" && fail 'checksums: the public key is summed'
+rm "$sum_dir/minisign.pub"
+expect 'checksums: no public key file, none published' ok 'SHA256SUMS.sig' sh -c "PATH='$tmp/fakebin':\$PATH MINISIGN_KEY=secret sh scripts/release/checksums.sh '$sum_dir' '$tmp/none.pub'"
+[ ! -e "$sum_dir/minisign.pub" ] || fail 'checksums: a public key without a file'
+mkdir "$tmp/emptydir"
+expect 'checksums: nothing to sum' fail 'no files' sh scripts/release/checksums.sh "$tmp/emptydir"
+
+# upload.sh: DELETE_ASSETS removes the stale signature before the unsigned sums go up (a stub curl logs the calls)
+# why: upload.sh reads the API's answers with jq, which the dev box lacks (the release job installs it); a python3 stand-in answers the
+# two filters upload.sh uses on the stub's canned JSON, so the test runs in the box and in CI
+mkdir -p "$tmp/curlbin"
+cat > "$tmp/curlbin/jq" <<'STUB'
+#!/bin/sh
+# usage: jq -r [--arg n NAME] FILTER, FILTER being '.id' or '.[] | select(.name == $n) | .id'
+exec python3 -I -c '
+import json, sys
+args = sys.argv[1:]
+name = args[args.index("--arg") + 2] if "--arg" in args else None
+data = json.load(sys.stdin)
+if args[-1] == ".id":
+    print(data["id"])
+else:
+    for a in data:
+        if a["name"] == name:
+            print(a["id"])
+' "$@"
+STUB
+cat > "$tmp/curlbin/curl" <<'STUB'
+#!/bin/sh
+echo "curl $*" >> "$CURL_LOG"
+case "$*" in
+  *"/releases/tags/"*) echo '{"id": 1}' ;;
+  *"/releases/1/assets") echo '[{"id": 7, "name": "SHA256SUMS.sig"}, {"id": 8, "name": "SHA256SUMS"}]' ;;
+esac
+STUB
+chmod +x "$tmp/curlbin/curl" "$tmp/curlbin/jq"
+upload_unsigned() { PATH="$tmp/curlbin:$PATH" CURL_LOG="$tmp/curl.log" RELEASE_TOKEN=t DELETE_ASSETS=SHA256SUMS.sig sh scripts/release/upload.sh http://forge/api v1.0.0 "$sum_dir/SHA256SUMS"; }
+: > "$tmp/curl.log"
+expect 'upload: the stale signature is deleted' ok 'deleted SHA256SUMS.sig' upload_unsigned
+grep -q 'DELETE .*/releases/1/assets/7' "$tmp/curl.log" || fail 'upload: no DELETE of the signature asset'
+[ "$(grep -n 'DELETE .*assets/7' "$tmp/curl.log" | head -1 | cut -d: -f1)" -lt "$(grep -n 'attachment=' "$tmp/curl.log" | head -1 | cut -d: -f1)" ] || fail 'upload: the signature is deleted after the upload'
+
+# sbom.sh: one file per program, named after the version, none left in the crates (a stub cargo writes what cyclonedx would)
+sbomrepo=$tmp/sbomrepo
+mkdir -p "$sbomrepo/crates/app" "$sbomrepo/crates/helper" "$sbomrepo/crates/core" "$sbomrepo/stub"
+# why: the stub's text is written as it is; its variables expand when it runs
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nfor c in app helper core; do echo "{\\"bom\\":\\"$c\\"}" > "crates/$c/bom.json"; done\n' > "$sbomrepo/stub/cargo"
+chmod +x "$sbomrepo/stub/cargo"
+sbom() { (cd "$sbomrepo" && PATH="$sbomrepo/stub:$PATH" sh "$root/scripts/release/sbom.sh" 1.2.3-beta.1 "$sbomrepo/out"); }
+expect 'sbom: the app' ok 'usbguard-gui-1.2.3-beta.1.cdx.json' sbom
+expect 'sbom: the helper' ok 'usbguard-gui-helper-1.2.3-beta.1.cdx.json' sbom
+grep -q '"app"' "$sbomrepo/out/usbguard-gui-1.2.3-beta.1.cdx.json" || fail 'sbom: the app file is not the app crate'"'"'s'
+[ -z "$(ls "$sbomrepo"/crates/*/bom.json 2>/dev/null)" ] || fail 'sbom: a bom.json is left in a crate'
+# the SBOMs are a target of assets.sh, as the release names them
+mkdir -p "$tmp/pkgs/sbom"
+cp -r "$sbomrepo/out" "$tmp/pkgs/sbom/dist"
+expect 'assets: the SBOM files are of the version' ok 'usbguard-gui-helper-1.2.3-beta.1.cdx.json' sh scripts/release/assets.sh "$tmp/pkgs" 1.2.3-beta.1 sbom
+
 # the images the workflows name are the ones image.sh names (and each is pinned by a digest)
 for target in fedora-45 debian-13 ubuntu-26.04 arch; do
   image=$(sh scripts/package/image.sh "$target" x86_64)

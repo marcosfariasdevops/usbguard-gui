@@ -2,6 +2,7 @@
 # Uploads files to the Forgejo release of a tag, making the release first when there is none: the tag's notes (the
 # annotated tag message scripts/release/tag.sh writes) are its text, and a -alpha.N or -beta.N tag is a pre-release.
 # The token is read from RELEASE_TOKEN, never taken as an argument.
+# DELETE_ASSETS, when set, names assets (space-separated) to delete from the release first.
 # RELEASE_TOKEN=<token> sh scripts/release/upload.sh <api-url> <tag> <file>...
 set -eu
 : "${RELEASE_TOKEN:?RELEASE_TOKEN is not set}"
@@ -26,6 +27,11 @@ if [ -z "$id" ]; then
   done
   [ -n "$id" ] || { echo "no release for $tag and it could not be made" >&2; exit 1; }
 fi
+# why: a rerun without a signing key must not leave the earlier run's SHA256SUMS.sig beside the new unsigned SHA256SUMS
+for n in ${DELETE_ASSETS:-}; do
+  old=$(curl -sf -H "@$hdr" "$api/releases/$id/assets" | jq -r --arg n "$n" '.[] | select(.name == $n) | .id')
+  for a in $old; do curl -sf -X DELETE -H "@$hdr" "$api/releases/$id/assets/$a" && echo "deleted $n from release $tag"; done
+done
 for f; do
   # why: a second run for the same tag (a rerun, or another architecture's dispatch after a failed try) must replace its earlier assets, not abort on them
   old=$(curl -sf -H "@$hdr" "$api/releases/$id/assets" | jq -r --arg n "$(basename "$f")" '.[] | select(.name == $n) | .id')

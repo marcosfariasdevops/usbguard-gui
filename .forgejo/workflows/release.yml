@@ -61,6 +61,37 @@ jobs:
       - name: deps
         run: cargo deny --locked check
 
+  # why: the SBOM needs cargo-cyclonedx, which the CI image has and the distro images do not; the files go to the cache volume like
+  # the packages, and the upload job publishes them with the packages
+  sbom:
+    needs: check
+    runs-on: light
+    timeout-minutes: 15
+    container:
+      # why: the CI job's image (keep the tag in step with ci.yml)
+      image: localhost/usbguard-gui-ci:9
+    env:
+      CARGO_HOME: /ci-cache/cargo-home
+      SBOM_DIR: /ci-cache/package/${{ github.event.repository.name }}/sbom/dist
+    steps:
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: sbom
+        run: |
+          rm -rf "$SBOM_DIR"
+          sh scripts/release/sbom.sh "$(sh scripts/release/version.sh)" "$SBOM_DIR"
+
   build:
     needs: check
     timeout-minutes: 60
@@ -163,7 +194,7 @@ jobs:
 
   # why: one job after every try, so a package that failed its try leaves the release without any native asset
   upload:
-    needs: try
+    needs: [try, sbom]
     runs-on: docker
     # why: attaches the packages to the release through the job token
     permissions:
@@ -191,10 +222,10 @@ jobs:
           RELEASE_TOKEN: ${{ github.token }}
           PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
         # why: the packages are read from the cache volume of the runner host the build jobs wrote to (the distro images have no node
-        # for upload-artifact), so build, try and upload must run on one host sharing /ci-cache (ADR 0003). assets.sh lists the four
-        # targets' files and fails unless each holds only this version's, so a stale file is never published
+        # for upload-artifact), so build, try, sbom and upload must run on one host sharing /ci-cache (ADR 0003). assets.sh lists the four
+        # targets' files and the SBOMs' and fails unless each holds only this version's, so a stale file is never published
         run: |
-          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
+          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64 sbom)
           # why: the file list is one path per word and a few targets, split on purpose
           # shellcheck disable=SC2086
           sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" $files
@@ -205,7 +236,7 @@ jobs:
           GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
         run: |
-          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
+          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64 sbom)
           # why: the file list is one path per word and a few targets, split on purpose
           # shellcheck disable=SC2086
           sh scripts/release/github.sh "$CI_COMMIT_TAG" $files
@@ -253,3 +284,52 @@ jobs:
         env:
           GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: sh scripts/release/github.sh "$CI_COMMIT_TAG" dist/*
+
+  # why: one SHA256SUMS over every file the release holds (packages, bundle, SBOMs), made after all uploads from the release itself, so the
+  # file the user checks is the file the user downloads; signed when RELEASE_SIGNING_KEY holds a minisign key (ADR 0003)
+  checksums:
+    needs: [upload, flatpak]
+    runs-on: docker
+    # why: attaches the sums to the release through the job token
+    permissions:
+      contents: write
+    container:
+      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
+    steps:
+      - name: tools
+        run: dnf install -y -q git curl jq minisign
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      # why: the Forgejo is private; the GitHub mirror is where the sums are published (ADR 0023)
+      - name: sums
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          MINISIGN_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          api='${{ github.server_url }}/api/v1/repos/${{ github.repository }}'
+          dir=$(mktemp -d)
+          sh scripts/release/fetch.sh "$api" "$CI_COMMIT_TAG" "$dir"
+          files=$(sh scripts/release/checksums.sh "$dir" "$PWD/packaging/release/minisign.pub")
+          # why: an earlier run's signature or key must not stay beside sums this run did not sign
+          DELETE_ASSETS=
+          for n in SHA256SUMS.sig minisign.pub; do
+            case "$files" in *"/$n"*) ;; *) DELETE_ASSETS="$DELETE_ASSETS $n" ;; esac
+          done
+          export DELETE_ASSETS
+          # why: the file list is one path per word, SHA256SUMS and maybe its signature and key, split on purpose
+          # shellcheck disable=SC2086
+          sh scripts/release/upload.sh "$api" "$CI_COMMIT_TAG" $files
+          # shellcheck disable=SC2086
+          sh scripts/release/github.sh "$CI_COMMIT_TAG" $files

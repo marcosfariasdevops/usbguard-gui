@@ -64,6 +64,8 @@ sudo apt install ./usbguard-gui_*.deb        # Debian, Ubuntu
 sudo pacman -U ./usbguard-gui-*.pkg.tar.zst  # Arch
 ```
 
+Every release also lists `SHA256SUMS` (the packages, the Flatpak bundle and the SBOMs). Check what you downloaded with `sha256sum -c --ignore-missing SHA256SUMS` in the folder that holds it. When the release has `SHA256SUMS.sig` it is signed with [minisign](https://jedisct1.github.io/minisign/): `minisign -Vm SHA256SUMS -x SHA256SUMS.sig -p minisign.pub`, the key being the one in the repository's packaging/release/minisign.pub, which the release also attaches as `minisign.pub` beside the signature. A release without the signature file was published unsigned. On GitHub a pre-release `.deb` has its `~` stored as a dot, so rename it back before the check. The SBOMs (`*.cdx.json`, CycloneDX) list the crates each program is built from.
+
 Packages are built for x86_64, with aarch64 and riscv64 on request. A Flatpak builds from `packaging/flatpak/`; it still needs USBGuard installed on the host ([what the sandbox can reach](docs/adr/0005-flatpak-sandbox.md)).
 
 ## How it works
