@@ -27,6 +27,10 @@ pub struct State {
     pub last_id: u32,
     /// The screen saver's `GetActive`.
     pub locked: bool,
+    /// The items the watcher was asked to take.
+    pub items: Vec<String>,
+    /// The watcher's `IsStatusNotifierHostRegistered`; `None` for a watcher without the property.
+    pub host: Option<bool>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -93,6 +97,22 @@ impl ScreenSaver {
     }
 }
 
+struct Watcher(Shared);
+
+#[interface(name = "org.kde.StatusNotifierWatcher")]
+impl Watcher {
+    fn register_status_notifier_item(&self, service: &str) {
+        lock(&self.0).items.push(service.to_owned());
+    }
+
+    #[zbus(property)]
+    fn is_status_notifier_host_registered(&self) -> fdo::Result<bool> {
+        lock(&self.0)
+            .host
+            .ok_or_else(|| fdo::Error::UnknownProperty("no such property".to_owned()))
+    }
+}
+
 fn lock(shared: &Shared) -> MutexGuard<'_, State> {
     shared.lock().unwrap()
 }
@@ -122,7 +142,8 @@ impl Desk {
             .serve_at(
                 "/org/freedesktop/ScreenSaver",
                 ScreenSaver(Arc::clone(&state)),
-            );
+            )
+            .serve_at("/StatusNotifierWatcher", Watcher(Arc::clone(&state)));
         let client = connection::Builder::unix_stream(client_end).p2p();
         let (conn, client) = futures_util::try_join!(server.build(), client.build()).unwrap();
         (Self { conn, state }, client)

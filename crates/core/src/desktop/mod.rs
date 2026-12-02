@@ -32,8 +32,8 @@ pub use tray::{Look, MenuItem};
 /// Something the desktop told the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Whether a tray (a `StatusNotifierWatcher`) shows the icon. False until one does; it can come
-    /// and go with the panel.
+    /// Whether a tray shows the icon: a `StatusNotifierWatcher` took the item and a host draws
+    /// it. False until one does; it can come and go with the panel.
     TrayAvailable(bool),
     /// The icon was clicked.
     Activated,
@@ -166,7 +166,7 @@ impl Desktop {
 
 enum Wake {
     Request(Option<Request>),
-    Watcher(bool),
+    Watcher(tray::Watch),
     Notification(notify::Signal),
     Screen(bool),
 }
@@ -202,7 +202,7 @@ async fn run(
             None
         }
     };
-    let watcher: BoxStream<'static, bool> = match tray::watcher_owners(&conn).await {
+    let watcher: BoxStream<'static, tray::Watch> = match tray::watcher(&conn).await {
         Ok(owners) => owners,
         Err(error) => {
             log::warn!("cannot follow the tray: {error}");
@@ -218,7 +218,7 @@ async fn run(
     )
     .boxed();
     if let Some(tray) = &tray {
-        events(Event::TrayAvailable(tray.register().await));
+        tray.watched(tray::Watch::Owner(true)).await;
     }
     loop {
         let wake = match future::select(requests.next(), signals.next()).await {
@@ -239,12 +239,10 @@ async fn run(
             }
             Wake::Request(Some(Request::Notify(key, note))) => notifier.notify(&key, &note).await,
             Wake::Request(Some(Request::Close(key))) => notifier.close(&key).await,
-            Wake::Watcher(present) => {
-                let shown = match &tray {
-                    Some(tray) if present => tray.register().await,
-                    _ => false,
-                };
-                events(Event::TrayAvailable(shown));
+            Wake::Watcher(change) => {
+                if let Some(tray) = &tray {
+                    tray.watched(change).await;
+                }
             }
             Wake::Notification(signal) => {
                 if let Some((key, action)) = notifier.heard(signal).await {

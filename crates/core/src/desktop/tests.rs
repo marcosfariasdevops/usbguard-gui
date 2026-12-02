@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_executor::block_on;
 use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use zbus::proxy::MethodFlags;
 use zbus::{Connection, Message, OwnedVariant, connection};
 
@@ -650,6 +651,135 @@ fn a_lock_change_counts_only_from_the_screen_saver() {
             .await;
         assert_eq!(within(locks.next()).await, Some(true));
         assert_eq!(within(locks.next()).await, Some(false));
+    });
+}
+
+const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+const WATCHER_PATH: &str = "/StatusNotifierWatcher";
+
+/// The app's tray on a fake desktop whose watcher says `host`, put up as the app puts it up;
+/// with what the watcher tells and what the tray reported.
+async fn tray_on(
+    host: Option<bool>,
+) -> (
+    Desk,
+    Tray,
+    BoxStream<'static, tray::Watch>,
+    Arc<Mutex<Vec<Event>>>,
+) {
+    let state = State {
+        host,
+        ..State::default()
+    };
+    let (desk, conn) = Desk::serve(state).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&seen);
+    let name = Some(fake::APP.to_owned());
+    let tray = Tray::serve_as(&conn, name, move |e| heard.lock().unwrap().push(e))
+        .await
+        .unwrap();
+    let watcher = tray::watcher(&conn).await.unwrap();
+    tray.watched(tray::Watch::Owner(true)).await;
+    (desk, tray, watcher, seen)
+}
+
+#[test]
+fn a_watcher_with_no_host_is_no_tray() {
+    block_on(async {
+        let (desk, _tray, _watcher, seen) = tray_on(Some(false)).await;
+        assert_eq!(desk.state().items, [fake::APP]);
+        assert_eq!(*seen.lock().unwrap(), [Event::TrayAvailable(false)]);
+    });
+}
+
+#[test]
+fn a_watcher_that_cannot_say_whether_it_has_a_host_is_no_tray() {
+    block_on(async {
+        let (desk, _tray, _watcher, seen) = tray_on(None).await;
+        assert_eq!(desk.state().items, [fake::APP]);
+        assert_eq!(*seen.lock().unwrap(), [Event::TrayAvailable(false)]);
+    });
+}
+
+#[test]
+fn the_tray_comes_and_goes_with_the_host() {
+    block_on(async {
+        let (desk, tray, mut watcher, seen) = tray_on(Some(false)).await;
+        // another process says a host came: the watcher's property is what counts, and it is not asked
+        desk.state().host = Some(true);
+        desk.signal(
+            STRANGER,
+            WATCHER_PATH,
+            WATCHER,
+            "StatusNotifierHostRegistered",
+            &(),
+        )
+        .await;
+        desk.state().host = Some(false);
+        desk.signal(
+            OWNER,
+            WATCHER_PATH,
+            WATCHER,
+            "StatusNotifierItemRegistered",
+            &("x",),
+        )
+        .await;
+        desk.state().host = Some(true);
+        desk.signal(
+            OWNER,
+            WATCHER_PATH,
+            WATCHER,
+            "StatusNotifierHostRegistered",
+            &(),
+        )
+        .await;
+        let change = within(watcher.next()).await.unwrap();
+        assert_eq!(change, tray::Watch::Hosts);
+        tray.watched(change).await;
+        desk.state().host = Some(false);
+        desk.signal(
+            OWNER,
+            WATCHER_PATH,
+            WATCHER,
+            "StatusNotifierHostUnregistered",
+            &(),
+        )
+        .await;
+        let change = within(watcher.next()).await.unwrap();
+        tray.watched(change).await;
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                Event::TrayAvailable(false),
+                Event::TrayAvailable(true),
+                Event::TrayAvailable(false)
+            ]
+        );
+        // the item was registered once: a host that comes later finds it with the watcher
+        assert_eq!(desk.state().items.len(), 1);
+    });
+}
+
+#[test]
+fn a_watcher_that_restarts_is_given_the_item_again() {
+    block_on(async {
+        let (desk, tray, mut watcher, seen) = tray_on(Some(true)).await;
+        desk.owner_changed(WATCHER, "").await;
+        let change = within(watcher.next()).await.unwrap();
+        assert_eq!(change, tray::Watch::Owner(false));
+        tray.watched(change).await;
+        desk.owner_changed(WATCHER, OWNER).await;
+        let change = within(watcher.next()).await.unwrap();
+        tray.watched(change).await;
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                Event::TrayAvailable(true),
+                Event::TrayAvailable(false),
+                Event::TrayAvailable(true)
+            ]
+        );
+        assert_eq!(desk.state().items.len(), 2);
     });
 }
 
