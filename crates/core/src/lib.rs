@@ -6,6 +6,7 @@ pub mod connection;
 pub mod daemon;
 pub mod desktop;
 pub mod devices;
+pub mod editor;
 pub mod first_run;
 pub mod guard;
 pub mod inputs;

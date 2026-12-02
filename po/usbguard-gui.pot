@@ -78,73 +78,76 @@ msgid "Devices"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/Notifications.qml crates/app/qml/RulesPage.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/PresetRulesPage.qml
+#: crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Keyboard"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/Notifications.qml crates/app/qml/RulesPage.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/PresetRulesPage.qml
+#: crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Mouse"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Input device"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/Notifications.qml crates/app/qml/RulesPage.qml
+#: crates/app/qml/Notifications.qml crates/app/qml/PresetRulesPage.qml
+#: crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Storage"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Hub"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Bluetooth adapter"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Audio"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Camera"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Printer"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Network or modem"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Smart card reader"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@label kind of USB device"
 msgid "Other device"
 msgstr ""
@@ -272,7 +275,7 @@ msgctxt "@info %1 is a device name"
 msgid "The rule allows “%1” in any port."
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PresetRulesPage.qml
 msgctxt "@option:check"
 msgid "Only in this port"
 msgstr ""
@@ -301,7 +304,7 @@ msgid "%1, %2, port %3, %4"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/RulesPage.qml
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@info %1 vendor and product from the USB ID database, %2 the USB ID"
 msgid "%1 (%2)"
 msgstr ""
@@ -1072,6 +1075,395 @@ msgctxt "@title notification"
 msgid "Device not changed"
 msgstr ""
 
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@title"
+msgid "Rules"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@title %1 is the name of a preset"
+msgid "Rules of “%1”"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label what a rule does"
+msgid "Allow"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label what a rule does"
+msgid "Block"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label what a rule does"
+msgid "Reject"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label a rule that decides nothing"
+msgid "Match only"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label a rule that decides nothing"
+msgid "Device only"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule matches every device"
+msgid "every device"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule matches one device by its serial number or hash"
+msgid "this device only"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule has no serial number or hash"
+msgid "any device of this model"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule matches devices by something other than a model"
+msgid "devices that match"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@item a rule that names no device"
+msgid "this rule"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "Type a rule."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "Type one rule, on one line."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "This is not a rule."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info %1 is the rule parser's message"
+msgid "This is not a rule: %1"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "A rule in a preset starts with allow, block or reject."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "That preset no longer exists."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid ""
+"The preset changed while the list was open, so nothing was changed. The list "
+"is up to date now; try again."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "The rule cannot move further."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "That device is no longer connected. Nothing was added."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "Not saved: a preset holds at most 1 MiB of rules."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "Not saved: a preset holds at most 10 000 rules."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The change was not saved: %1"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The change was not made: %1"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@title:window"
+msgid "Delete the rule for a keyboard or mouse?"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@title:window"
+msgid "Stop a keyboard or mouse?"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@title:window"
+msgid "Move the rule for a keyboard or mouse?"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@action:button"
+msgid "Delete Anyway"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Move Anyway"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Change Anyway"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Add Rule…"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Apply…"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info:tooltip"
+msgid "Make the rules USBGuard has this preset's"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "Checking the connected devices…"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid ""
+"“%1” is the active preset and has changed: the rules USBGuard has are not "
+"these until you apply it."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid ""
+"%1 line of this preset is not understood. It is kept as written and not "
+"listed here, and the preset cannot be applied until it is fixed or removed."
+msgid_plural ""
+"%1 lines of this preset are not understood. They are kept as written and not "
+"listed here, and the preset cannot be applied until they are fixed or "
+"removed."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid ""
+"USBGuard checks these rules from the top: the first rule that matches a "
+"device decides it, and a device no rule matches gets the default for unknown "
+"devices. Changes are saved in the preset; USBGuard's rules change only when "
+"the preset is applied."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info %1 is a device name, %2 a list of device names, one per line"
+msgid ""
+"After this change to the rule for “%1”, no keyboard or mouse would keep "
+"working once this preset is applied and they are plugged in again. You may "
+"not be able to allow anything again from this computer.\n"
+"\n"
+"These would stop working:\n"
+"%2"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@title:window"
+msgid "Delete this rule?"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"The rule for “%1” is removed from the preset. The rules USBGuard has now do "
+"not change until the preset is applied."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetsPage.qml
+#: crates/app/qml/RulesPage.qml
+msgctxt "@action:button"
+msgid "Delete"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@title:window"
+msgid "Add Rule"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Add"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid ""
+"The rule is added last. Move it up if an earlier rule would decide the "
+"device first."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@option:radio"
+msgid "Allow a connected device"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@label:listbox"
+msgid "Device:"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@label:listbox"
+msgid "Device"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@option:radio"
+msgid "Type a rule"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info:placeholder"
+msgid "block id 1234:5678 name \"Example\""
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@label:textbox"
+msgid "Rule"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid "This preset has no rules"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info"
+msgid ""
+"Every device then gets the default for unknown devices. Add a rule for a "
+"connected device, or type one."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@title a rule that matches every device"
+msgid "Every device"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@title a rule that names no device"
+msgid "Devices that match this rule"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is Allow, Block or Reject, %2 which devices"
+msgid "%1 %2"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a port name"
+msgid "Port %1"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule has an if clause"
+msgid "Only under a condition"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt ""
+"@info accessible name of a rule: %1 position, %2 device, %3 what it does"
+msgid "Rule %1, %2, %3"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info the place of a rule in the order, %1 a number"
+msgid "%1."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label accessible name of the rule's text"
+msgid "Rule text"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Move Up"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info:tooltip"
+msgid "Check this rule one place earlier"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Move Down"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info:tooltip"
+msgid "Check this rule one place later"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:button"
+msgid "Change To"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:inmenu what a rule does"
+msgid "Allow"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:inmenu what a rule does"
+msgid "Block"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@action:inmenu what a rule does"
+msgid "Reject"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@action:button"
+msgid "Hide Rule Text"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@action:button"
+msgid "Show Rule Text"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Delete…"
+msgstr ""
+
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@title"
 msgid "Presets"
@@ -1109,11 +1501,6 @@ msgid_plural ""
 "first."
 msgstr[0] ""
 msgstr[1] ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "That preset no longer exists."
-msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
@@ -1235,11 +1622,6 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "The change was not saved: %1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "The connected devices cannot be read: the system refused to show them."
 msgstr ""
@@ -1253,11 +1635,6 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "That name cannot be used. Choose another."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "The change was not made: %1"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -1442,11 +1819,6 @@ msgid ""
 "“%1” is removed from this computer. The rules USBGuard has now do not change."
 msgstr ""
 
-#: crates/app/qml/PresetsPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@action:button"
-msgid "Delete"
-msgstr ""
-
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "There are no presets"
@@ -1496,11 +1868,6 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
-msgid "Apply…"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@action:button"
 msgid "Re-apply…"
 msgstr ""
 
@@ -1516,17 +1883,17 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
+msgid "Edit Rules"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
 msgid "Rename…"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "Duplicate…"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@action:button"
-msgid "Delete…"
 msgstr ""
 
 #: crates/app/qml/ProtectionBanner.qml
@@ -1590,63 +1957,8 @@ msgid "Allow reading for the user at the computer"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
-msgctxt "@title"
-msgid "Rules"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@label what a rule does"
-msgid "Allow"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@label what a rule does"
-msgid "Block"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@label what a rule does"
-msgid "Reject"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@label a rule that decides nothing"
-msgid "Match only"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@label a rule that decides nothing"
-msgid "Device only"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
 msgctxt "@label a rule this app cannot read"
 msgid "Unreadable rule"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info the rule matches every device"
-msgid "every device"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info the rule matches one device by its serial number or hash"
-msgid "this device only"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info the rule has no serial number or hash"
-msgid "any device of this model"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info the rule matches devices by something other than a model"
-msgid "devices that match"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@item a rule that names no device"
-msgid "this rule"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
@@ -1701,17 +2013,7 @@ msgstr ""
 
 #: crates/app/qml/RulesPage.qml
 msgctxt "@title:window"
-msgid "Delete the rule for a keyboard or mouse?"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@title:window"
 msgid "Delete the rule for your only keyboard or mouse?"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@action:button"
-msgid "Delete Anyway"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
@@ -1737,52 +2039,6 @@ msgstr ""
 #: crates/app/qml/RulesPage.qml
 msgctxt "@title a rule this app cannot read"
 msgid "Rule not understood"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@title a rule that matches every device"
-msgid "Every device"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@title a rule that names no device"
-msgid "Devices that match this rule"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info %1 is Allow, Block or Reject, %2 which devices"
-msgid "%1 %2"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info %1 is a port name"
-msgid "Port %1"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info the rule has an if clause"
-msgid "Only under a condition"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt ""
-"@info accessible name of a rule: %1 position, %2 device, %3 what it does"
-msgid "Rule %1, %2, %3"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@label accessible name of the rule's text"
-msgid "Rule text"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@action:button"
-msgid "Hide Rule Text"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@action:button"
-msgid "Show Rule Text"
 msgstr ""
 
 #: crates/app/qml/SettingsPage.qml

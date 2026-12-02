@@ -1,0 +1,484 @@
+//! The rule editor (#24) as a `QAbstractListModel`: one preset's rules, in the order `USBGuard`
+//! decides in, and the edits the Presets page makes to them. Everything it decides is
+//! `usbguard_gui_core::editor`; this file converts and forwards.
+//!
+//! An edit first reads the connected devices and the default for unknown devices on a thread of its
+//! own, for the lock-out guard, the way an apply does; it is then made and saved on the GUI thread.
+//! When `USBGuard` cannot be reached the edit is saved without the guard: a preset is only a file,
+//! and applying it runs the guard again.
+
+// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
+#![allow(clippy::unnecessary_box_returns)]
+
+use core::pin::Pin;
+use std::thread;
+
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+use usbguard_gui_core::connection::Connector;
+use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
+use usbguard_gui_core::devices::UsbIds;
+use usbguard_gui_core::editor::{
+    Edit, EditError, Request, Surroundings, apply_edit, parse_one, rows, rule_for_device,
+};
+use usbguard_gui_core::first_run;
+use usbguard_gui_core::presets::{Preset, Presets, presets_dir};
+use usbguard_gui_core::rule::Target;
+use usbguard_gui_core::rules_view::Row;
+
+/// `Qt::UserRole`, where a model's own roles start.
+const USER_ROLE: i32 = 0x0100;
+
+/// The role names the QML delegates read, in role order.
+const ROLES: [&str; 13] = [
+    "ruleText",
+    "rawText",
+    "target",
+    "deviceName",
+    "vendor",
+    "product",
+    "deviceId",
+    "reach",
+    "port",
+    "kinds",
+    "conditional",
+    "comment",
+    "label",
+];
+
+#[cxx_qt::bridge]
+mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qmodelindex.h");
+        type QModelIndex = cxx_qt_lib::QModelIndex;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qhash.h");
+        type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!(<QtCore/QAbstractListModel>);
+        type QAbstractListModel;
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        /// The rules of the preset `presetId` (`presetName`), in order: the first that matches a
+        /// device decides it. `found` is false when no preset has that id. `unreadableLines` counts
+        /// the lines the parser does not understand, which are kept and not listed. `busy` is true
+        /// while an edit reads the connected devices.
+        #[qobject]
+        #[qml_element]
+        #[base = QAbstractListModel]
+        #[qproperty(QString, preset_id)]
+        #[qproperty(QString, preset_name)]
+        #[qproperty(bool, found)]
+        #[qproperty(i32, count)]
+        #[qproperty(i32, unreadable_lines)]
+        #[qproperty(bool, busy)]
+        type PresetRules = super::PresetRulesRust;
+
+        #[cxx_override]
+        fn data(self: &PresetRules, index: &QModelIndex, role: i32) -> QVariant;
+
+        #[cxx_override]
+        fn row_count(self: &PresetRules, parent: &QModelIndex) -> i32;
+
+        #[cxx_override]
+        fn role_names(self: &PresetRules) -> QHash_i32_QByteArray;
+
+        #[inherit]
+        unsafe fn begin_reset_model(self: Pin<&mut PresetRules>);
+
+        #[inherit]
+        unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
+
+        /// An edit ended. `action` is `add`, `target`, `delete`, `moveUp` or `moveDown`; `key` is
+        /// empty when it was saved, else `lockout` (`names`: the input devices that would stop
+        /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
+        /// `empty`, `notOneRule`, `invalidRule` (`detail`: the parser's words), `notDeciding`,
+        /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`detail`: the system's words).
+        /// `position` is the rule's place after the edit, -1 for none.
+        #[qsignal]
+        fn edited(
+            self: Pin<&mut PresetRules>,
+            action: &QString,
+            key: &QString,
+            detail: &QString,
+            names: &QString,
+            position: i32,
+        );
+
+        /// Lists the rules of this preset, read again from its file.
+        #[qinvokable]
+        fn open(self: Pin<&mut PresetRules>, id: &QString);
+
+        /// Reads the preset again, after it was changed elsewhere in the app.
+        #[qinvokable]
+        fn reload(self: Pin<&mut PresetRules>);
+
+        /// Why a typed rule cannot be added, as `edited`'s keys, or empty when it can.
+        #[qinvokable]
+        fn rule_problem(self: &PresetRules, text: &QString) -> QString;
+
+        /// The parser's words for why a typed rule cannot be added, or empty.
+        #[qinvokable]
+        fn rule_problem_detail(self: &PresetRules, text: &QString) -> QString;
+
+        /// Adds a typed rule after the last one.
+        #[qinvokable]
+        fn add_rule(self: Pin<&mut PresetRules>, text: &QString, confirmed: bool);
+
+        /// Adds the rule Allow always writes for a connected device, in any port unless `only_port`.
+        #[qinvokable]
+        fn add_device(self: Pin<&mut PresetRules>, handle: i32, only_port: bool, confirmed: bool);
+
+        /// Gives the rule at `position` the target `allow`, `block` or `reject`. `expected` is
+        /// its `rawText` (the rule as stored), so an old list changes nothing; `confirmed`: the user saw the lock-out.
+        #[qinvokable]
+        fn set_target(
+            self: Pin<&mut PresetRules>,
+            position: i32,
+            expected: &QString,
+            target: &QString,
+            confirmed: bool,
+        );
+
+        /// Deletes the rule at `position`, as `setTarget` names it.
+        #[qinvokable]
+        fn remove_rule(
+            self: Pin<&mut PresetRules>,
+            position: i32,
+            expected: &QString,
+            confirmed: bool,
+        );
+
+        /// Moves the rule at `position` one place up (`up`) or down.
+        #[qinvokable]
+        fn move_rule(
+            self: Pin<&mut PresetRules>,
+            position: i32,
+            expected: &QString,
+            up: bool,
+            confirmed: bool,
+        );
+    }
+
+    impl cxx_qt::Threading for PresetRules {}
+}
+
+/// An edit waiting for the connected devices.
+enum Pending {
+    Edit(Edit),
+    Device {
+        handle: DeviceHandle,
+        only_port: bool,
+    },
+}
+
+pub struct PresetRulesRust {
+    preset_id: QString,
+    preset_name: QString,
+    found: bool,
+    count: i32,
+    unreadable_lines: i32,
+    busy: bool,
+    presets: Presets,
+    ids: UsbIds,
+    rows: Vec<Row>,
+}
+
+impl Default for PresetRulesRust {
+    fn default() -> Self {
+        Self {
+            preset_id: QString::default(),
+            preset_name: QString::default(),
+            found: false,
+            count: 0,
+            unreadable_lines: 0,
+            busy: false,
+            presets: Presets::open(presets_dir()),
+            ids: UsbIds::load(),
+            rows: Vec::new(),
+        }
+    }
+}
+
+fn index_of(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+fn text(value: &str) -> QVariant {
+    QVariant::from(&QString::from(value))
+}
+
+const fn action_of(edit: &Edit) -> &'static str {
+    match edit {
+        Edit::Add(_) => "add",
+        Edit::SetTarget { .. } => "target",
+        Edit::Delete { .. } => "delete",
+        Edit::MoveUp { .. } => "moveUp",
+        Edit::MoveDown { .. } => "moveDown",
+    }
+}
+
+/// Where the rule is once `edit` is made in a preset of `count` rules (before the edit).
+fn position_after(edit: &Edit, count: usize) -> i32 {
+    match edit {
+        Edit::Add(_) => index_of(count),
+        Edit::SetTarget { at, .. } => index_of(*at),
+        Edit::Delete { .. } => -1,
+        Edit::MoveUp { at } => index_of(at.saturating_sub(1)),
+        Edit::MoveDown { at } => index_of(at + 1),
+    }
+}
+
+impl ffi::PresetRules {
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        let Some(row) = usize::try_from(index.row())
+            .ok()
+            .and_then(|at| self.rust().rows.get(at))
+        else {
+            return QVariant::default();
+        };
+        match role - USER_ROLE {
+            0 => text(&row.text),
+            1 => text(&row.raw),
+            2 => text(row.target_key()),
+            3 => text(&row.name),
+            4 => text(&row.vendor),
+            5 => text(&row.product),
+            6 => text(&row.device_id),
+            7 => text(row.reach.key()),
+            8 => text(&row.port),
+            9 => text(
+                &row.kinds
+                    .iter()
+                    .map(|kind| kind.key())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            10 => QVariant::from(&row.conditional),
+            11 => text(&row.comment),
+            12 => text(row.label()),
+            _ => QVariant::default(),
+        }
+    }
+
+    fn row_count(&self, _parent: &QModelIndex) -> i32 {
+        index_of(self.rust().rows.len())
+    }
+
+    // why: a Qt override has to take self, the roles are the same for every model
+    #[allow(clippy::unused_self)]
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+        let mut names = QHash::<QHashPair_i32_QByteArray>::default();
+        for (at, name) in (USER_ROLE..).zip(ROLES) {
+            names.insert(at, QByteArray::from(name));
+        }
+        names
+    }
+
+    /// Shows the preset's rules as they are now.
+    fn show(mut self: Pin<&mut Self>) {
+        let id = self.preset_id().to_string();
+        let (rows, name, unreadable, found) = match self.rust().presets.get(&id) {
+            Some(preset) => (
+                rows(preset.document(), &self.rust().ids),
+                preset.name().to_owned(),
+                preset.unparsed_count(),
+                true,
+            ),
+            None => (Vec::new(), String::new(), 0, false),
+        };
+        let count = index_of(rows.len());
+        // why: the begin and end calls bracket the one edit of the rows between them, as Qt requires
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().rows = rows;
+        unsafe { self.as_mut().end_reset_model() };
+        self.as_mut().set_preset_name(QString::from(name.as_str()));
+        self.as_mut().set_found(found);
+        self.as_mut().set_count(count);
+        self.set_unreadable_lines(index_of(unreadable));
+    }
+
+    fn open(mut self: Pin<&mut Self>, id: &QString) {
+        self.as_mut().set_preset_id(id.clone());
+        self.reload();
+    }
+
+    fn reload(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        self.show();
+    }
+
+    // why: a QML invokable has to take self, though the check is the same for every list
+    #[allow(clippy::unused_self)]
+    fn rule_problem(&self, text: &QString) -> QString {
+        QString::from(parse_one(&text.to_string()).err().map_or("", |e| e.key()))
+    }
+
+    // why: as above
+    #[allow(clippy::unused_self)]
+    fn rule_problem_detail(&self, text: &QString) -> QString {
+        QString::from(
+            parse_one(&text.to_string())
+                .err()
+                .map_or_else(String::new, |e| e.detail())
+                .as_str(),
+        )
+    }
+
+    fn add_rule(self: Pin<&mut Self>, text: &QString, confirmed: bool) {
+        match parse_one(&text.to_string()) {
+            Ok(rule) => self.start(Pending::Edit(Edit::Add(rule)), String::new(), confirmed),
+            Err(error) => self.finish("add", -1, &Err(error)),
+        }
+    }
+
+    fn add_device(self: Pin<&mut Self>, handle: i32, only_port: bool, confirmed: bool) {
+        let handle = DeviceHandle(u32::try_from(handle).unwrap_or(u32::MAX));
+        self.start(
+            Pending::Device { handle, only_port },
+            String::new(),
+            confirmed,
+        );
+    }
+
+    fn set_target(
+        self: Pin<&mut Self>,
+        position: i32,
+        expected: &QString,
+        target: &QString,
+        confirmed: bool,
+    ) {
+        let at = usize::try_from(position).unwrap_or(usize::MAX);
+        let target = Target::from_keyword(&target.to_string()).unwrap_or(Target::Match);
+        self.start(
+            Pending::Edit(Edit::SetTarget { at, target }),
+            expected.to_string(),
+            confirmed,
+        );
+    }
+
+    fn remove_rule(self: Pin<&mut Self>, position: i32, expected: &QString, confirmed: bool) {
+        let at = usize::try_from(position).unwrap_or(usize::MAX);
+        self.start(
+            Pending::Edit(Edit::Delete { at }),
+            expected.to_string(),
+            confirmed,
+        );
+    }
+
+    fn move_rule(
+        self: Pin<&mut Self>,
+        position: i32,
+        expected: &QString,
+        up: bool,
+        confirmed: bool,
+    ) {
+        let at = usize::try_from(position).unwrap_or(usize::MAX);
+        let edit = if up {
+            Edit::MoveUp { at }
+        } else {
+            Edit::MoveDown { at }
+        };
+        self.start(Pending::Edit(edit), expected.to_string(), confirmed);
+    }
+
+    /// Reads the connected devices on a thread of its own, then makes the edit.
+    fn start(mut self: Pin<&mut Self>, pending: Pending, expected: String, confirmed: bool) {
+        if *self.busy() {
+            return;
+        }
+        self.as_mut().set_busy(true);
+        let gui = self.qt_thread();
+        let started = thread::Builder::new()
+            .name("usbguard-rule-edit".to_owned())
+            .spawn(move || {
+                let around = futures_executor::block_on(async {
+                    let bus = SystemBus::new();
+                    let daemon = first_run::open(&bus).await.ok()?;
+                    Surroundings::read(&daemon, bus.other_inputs()).await.ok()
+                });
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                gui.queue(move |object| {
+                    object.got_surroundings(pending, &expected, confirmed, around);
+                })
+                .ok();
+            });
+        if let Err(error) = started {
+            log::error!("cannot start the rule edit thread: {error}");
+            self.set_busy(false);
+        }
+    }
+
+    /// Runs on the GUI thread, queued by [`Self::start`].
+    fn got_surroundings(
+        mut self: Pin<&mut Self>,
+        pending: Pending,
+        expected: &str,
+        confirmed: bool,
+        around: Option<Surroundings>,
+    ) {
+        self.as_mut().set_busy(false);
+        if around.is_none() {
+            log::warn!(
+                "rule editor: the connected devices cannot be read; saving without the lock-out guard"
+            );
+        }
+        let around = around.unwrap_or_default();
+        let edit = match pending {
+            Pending::Edit(edit) => edit,
+            Pending::Device { handle, only_port } => {
+                match rule_for_device(&around.devices, handle, only_port) {
+                    Ok(rule) => Edit::Add(rule),
+                    Err(error) => return self.finish("add", -1, &Err(error)),
+                }
+            }
+        };
+        let request = Request {
+            preset: self.preset_id().to_string(),
+            edit,
+            expected: expected.to_owned(),
+            confirmed,
+        };
+        // the file may have changed since the list was made: edit what is on disk
+        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        let count = self
+            .rust()
+            .presets
+            .get(&request.preset)
+            .map_or(0, Preset::rule_count);
+        let result = apply_edit(&mut self.as_mut().rust_mut().presets, &request, &around);
+        let action = action_of(&request.edit);
+        self.finish(action, position_after(&request.edit, count), &result);
+    }
+
+    fn finish(
+        mut self: Pin<&mut Self>,
+        action: &str,
+        position: i32,
+        result: &Result<(), EditError>,
+    ) {
+        let (key, detail, names, position) = match result {
+            Ok(()) => (String::new(), String::new(), String::new(), position),
+            Err(error) => {
+                log::warn!("rule editor: {action}: {}", error.key());
+                let names = match error {
+                    EditError::Lockout { names, .. } => names.join("\n"),
+                    _ => String::new(),
+                };
+                (error.key().to_owned(), error.detail(), names, -1)
+            }
+        };
+        self.as_mut().show();
+        self.edited(
+            &QString::from(action),
+            &QString::from(key.as_str()),
+            &QString::from(detail.as_str()),
+            &QString::from(names.as_str()),
+            position,
+        );
+    }
+}

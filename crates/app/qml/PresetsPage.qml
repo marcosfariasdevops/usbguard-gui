@@ -18,6 +18,7 @@ Kirigami.ScrollablePage {
     required property DaemonConnection connection
     required property PresetLibrary library
     required property ActivePreset active
+    required property PresetRules presetRules
 
     // The preset a review or an apply is for, and its name.
     property string applyId: ""
@@ -88,6 +89,12 @@ Kirigami.ScrollablePage {
             page.active.saveLiveAs(name);
             break;
         }
+    }
+
+    // The rule editor for one preset, as the next page.
+    function editRules(id) {
+        page.presetRules.open(id);
+        applicationWindow().pageStack.push(rulesEditor);
     }
 
     // Apply: read what changes first, the dialog follows the answer.
@@ -359,6 +366,20 @@ Kirigami.ScrollablePage {
             showCloseButton: true
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
+        }
+    }
+
+    Component {
+        id: rulesEditor
+
+        PresetRulesPage {
+            connection: page.connection
+            rules: page.presetRules
+            active: page.active
+            onApplyRequested: (id, name) => {
+                applicationWindow().pageStack.pop(page);
+                page.askApply(id, name);
+            }
         }
     }
 
@@ -655,6 +676,11 @@ Kirigami.ScrollablePage {
                             enabled: page.canApply && row.unreadableLines === 0 && !(row.isActive && page.active.status === "active")
                             tooltip: page.connection.protection === "paused" ? i18nc("@info:tooltip", "End Paused first") : row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : ""
                             onTriggered: page.askApply(row.presetId, row.name)
+                        },
+                        Kirigami.Action {
+                            text: i18nc("@action:button", "Edit Rules")
+                            icon.name: "document-edit"
+                            onTriggered: page.editRules(row.presetId)
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Rename…")
