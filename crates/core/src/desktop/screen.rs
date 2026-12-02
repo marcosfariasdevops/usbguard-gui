@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 
 use futures_util::StreamExt;
+use futures_util::future;
 use futures_util::stream::{self, BoxStream};
-use zbus::message::Type as MessageType;
 use zbus::proxy::MethodFlags;
-use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, Variant};
+use zbus::{Connection, MatchRule, OwnedObjectPath, Variant};
 
+use super::owner;
 use crate::daemon::call_on;
 
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
@@ -23,30 +24,6 @@ pub fn portal_locked(state: &HashMap<String, Variant<'_>>) -> Option<bool> {
     state
         .get("screensaver-active")
         .and_then(|v| bool::try_from(v).ok())
-}
-
-/// The rule for the signals `member` of `interface` that `sender` sends: the bus delivers only
-/// those of the name's owner, so another session process cannot fake a lock change.
-fn rule(
-    sender: &'static str,
-    interface: &'static str,
-    member: &'static str,
-) -> zbus::Result<MatchRule<'static>> {
-    MatchRule::builder()
-        .msg_type(MessageType::Signal)
-        .sender(sender)
-        .interface(interface)
-        .member(member)
-        .build()
-}
-
-async fn signals(
-    conn: &Connection,
-    sender: &'static str,
-    interface: &'static str,
-    member: &'static str,
-) -> zbus::Result<MessageStream> {
-    MessageStream::for_match_rule(rule(sender, interface, member)?, conn, None).await
 }
 
 /// The lock state now, then each change.
@@ -64,11 +41,12 @@ pub async fn follow(conn: &Connection, sandboxed: bool) -> BoxStream<'static, bo
 
 /// The rule for `org.freedesktop.ScreenSaver`'s lock changes.
 pub(super) fn native_rule() -> zbus::Result<MatchRule<'static>> {
-    rule(SCREENSAVER, SCREENSAVER, "ActiveChanged")
+    owner::rule(SCREENSAVER, SCREENSAVER, Some("ActiveChanged"))
 }
 
 async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
-    let changes = MessageStream::for_match_rule(native_rule()?, conn, None).await?;
+    // only the screen saver's own signals: another session process cannot fake a lock change
+    let changes = owner::follow(conn, SCREENSAVER, native_rule()?).await?;
     let now: crate::daemon::Result<bool> = call_on(
         conn,
         SCREENSAVER,
@@ -80,16 +58,19 @@ async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
     )
     .await;
     let first = stream::iter(now.ok());
-    let later = changes.filter_map(|message| async move {
-        message
-            .ok()
-            .and_then(|m| m.body().deserialize::<bool>().ok())
+    let later = changes.filter_map(|guarded| {
+        future::ready(
+            guarded
+                .signal()
+                .and_then(|m| m.body().deserialize::<bool>().ok()),
+        )
     });
     Ok(first.chain(later).boxed())
 }
 
 async fn portal(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
-    let changes = signals(conn, PORTAL, INHIBIT, "StateChanged").await?;
+    let rule = owner::rule(PORTAL, INHIBIT, Some("StateChanged"))?;
+    let changes = owner::follow(conn, PORTAL, rule).await?;
     let options = HashMap::from([("handle_token", Variant::from("usbguard_gui_screen"))]);
     let created: crate::daemon::Result<OwnedObjectPath> = call_on(
         conn,
@@ -103,8 +84,8 @@ async fn portal(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
     .await;
     created.map_err(|e| zbus::Error::Failure(e.to_string()))?;
     Ok(changes
-        .filter_map(|message| async move {
-            let message = message.ok()?;
+        .filter_map(|guarded| async move {
+            let message = guarded.signal()?;
             let body = message.body();
             let (_session, state) = body
                 .deserialize::<(OwnedObjectPath, HashMap<String, Variant<'_>>)>()

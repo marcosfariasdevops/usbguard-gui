@@ -3,14 +3,25 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
 use futures_executor::block_on;
+use futures_util::StreamExt;
 use zbus::proxy::MethodFlags;
-use zbus::{Connection, OwnedVariant, connection};
+use zbus::{Connection, Message, OwnedVariant, connection};
 
+use self::fake::{Desk, OWNER, STRANGER, State, within};
 use super::notify::{Signal, actions, escape, portal_payload};
+use super::owner::{Guarded, from_owner, guard};
 use super::screen::{native_rule, portal_locked};
 use super::tray::{ITEM_PATH, MENU_PATH, Tray};
 use super::*;
 use crate::daemon::call_on;
+
+mod fake;
+
+const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
+const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
+const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
 fn menu() -> Vec<MenuItem> {
     parse_menu(
@@ -390,6 +401,256 @@ fn only_the_screen_savers_own_signal_says_the_screen_locked() {
         rule.interface().map(ToString::to_string).as_deref(),
         Some("org.freedesktop.ScreenSaver")
     );
+}
+
+/// A signal as the bus hands it to the app, sent by `sender` to `to` (`None`: broadcast).
+fn signal<B>(sender: &str, to: Option<&str>, interface: &str, member: &str, body: &B) -> Message
+where
+    B: serde::Serialize + zbus::DynamicType,
+{
+    let message = Message::signal("/x", interface, member).sender(sender);
+    match to {
+        Some(to) => message.destination(to),
+        None => message,
+    }
+    .build(body)
+    .unwrap()
+}
+
+fn owner_changed(sender: &str, name: &str, new: &str) -> Message {
+    let bus = "org.freedesktop.DBus";
+    signal(sender, None, bus, "NameOwnerChanged", &(name, OWNER, new))
+}
+
+/// The lock changes among what a guarded stream gave, and the changes of owner as they are.
+fn lock_changes(guarded: Vec<Guarded>) -> Vec<Result<bool, bool>> {
+    guarded
+        .into_iter()
+        .map(|guarded| match guarded {
+            Guarded::Signal(message) => Ok(message.body().deserialize::<bool>().unwrap()),
+            Guarded::Owner(owned) => Err(owned),
+        })
+        .collect()
+}
+
+#[test]
+fn a_signal_counts_only_when_the_services_owner_sent_it() {
+    let active = |sender, to| signal(sender, to, SCREENSAVER, "ActiveChanged", &(false,));
+    assert!(from_owner(&active(OWNER, None), Some(OWNER)));
+    assert!(from_owner(&active(OWNER, Some(fake::APP)), Some(OWNER)));
+    // another process of the session, broadcasting or writing to the app directly
+    assert!(!from_owner(&active(STRANGER, None), Some(OWNER)));
+    assert!(!from_owner(&active(STRANGER, Some(fake::APP)), Some(OWNER)));
+    // a service nobody owns sends nothing
+    assert!(!from_owner(&active(STRANGER, None), None));
+    // a message that names no sender is nobody's
+    let unsigned = Message::signal("/x", SCREENSAVER, "ActiveChanged")
+        .build(&(false,))
+        .unwrap();
+    assert!(!from_owner(&unsigned, Some(OWNER)));
+}
+
+#[test]
+fn signals_follow_the_owner_as_the_bus_tells_of_it() {
+    let active = |sender, locked: bool| {
+        signal(
+            sender,
+            Some(fake::APP),
+            SCREENSAVER,
+            "ActiveChanged",
+            &(locked,),
+        )
+    };
+    let next = ":1.50";
+    let changes = vec![
+        // a change of another name, and one that is not the bus's own word
+        owner_changed("org.freedesktop.DBus", NOTIFICATIONS, STRANGER),
+        owner_changed(STRANGER, SCREENSAVER, STRANGER),
+        owner_changed("org.freedesktop.DBus", SCREENSAVER, next),
+    ];
+    // the three changes are taken first, so every signal is held against the last owner
+    let signals = vec![
+        active(OWNER, true),
+        active(STRANGER, true),
+        active(next, false),
+    ];
+    let guarded = block_on(
+        guard(
+            SCREENSAVER,
+            Some(OWNER.to_owned()),
+            futures_util::stream::iter(changes),
+            futures_util::stream::iter(signals),
+        )
+        .collect::<Vec<_>>(),
+    );
+    assert_eq!(lock_changes(guarded), [Err(true), Ok(false)]);
+    // before any change, the owner found at the start is the one believed
+    let guarded = block_on(
+        guard(
+            SCREENSAVER,
+            Some(OWNER.to_owned()),
+            futures_util::stream::iter(Vec::new()),
+            futures_util::stream::iter(vec![active(STRANGER, false), active(OWNER, true)]),
+        )
+        .collect::<Vec<_>>(),
+    );
+    assert_eq!(lock_changes(guarded), [Ok(true)]);
+    // a name left without an owner: nobody is believed until it has one again
+    let gone = vec![owner_changed("org.freedesktop.DBus", SCREENSAVER, "")];
+    let guarded = block_on(
+        guard(
+            SCREENSAVER,
+            Some(OWNER.to_owned()),
+            futures_util::stream::iter(gone),
+            futures_util::stream::iter(vec![active(OWNER, false)]),
+        )
+        .collect::<Vec<_>>(),
+    );
+    assert_eq!(lock_changes(guarded), [Err(false)]);
+}
+
+fn blocked() -> Note {
+    parse_note(r#"{"title": "Blocked", "actions": [{"key": "allow", "label": "Allow"}]}"#).unwrap()
+}
+
+#[test]
+fn a_notification_button_counts_only_from_the_server() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let mut notifier = notify::Notifier::new(conn, false).await;
+        let mut signals = notifier.signals().await;
+        notifier.notify("device-3", &blocked()).await;
+        let id = desk.state().last_id;
+        // another process presses Allow for the user, and frees the id
+        let invoked = (id, "allow");
+        desk.signal(
+            STRANGER,
+            NOTIFICATIONS_PATH,
+            NOTIFICATIONS,
+            "ActionInvoked",
+            &invoked,
+        )
+        .await;
+        let closed = (id, 2_u32);
+        desk.signal(
+            STRANGER,
+            NOTIFICATIONS_PATH,
+            NOTIFICATIONS,
+            "NotificationClosed",
+            &closed,
+        )
+        .await;
+        let invoked = (id, "default");
+        desk.signal(
+            OWNER,
+            NOTIFICATIONS_PATH,
+            NOTIFICATIONS,
+            "ActionInvoked",
+            &invoked,
+        )
+        .await;
+        let heard = within(signals.next()).await.unwrap();
+        assert_eq!(
+            notifier.heard(heard).await,
+            Some(("device-3".to_owned(), "default".to_owned()))
+        );
+        desk.signal(
+            OWNER,
+            NOTIFICATIONS_PATH,
+            NOTIFICATIONS,
+            "NotificationClosed",
+            &closed,
+        )
+        .await;
+        let heard = within(signals.next()).await.unwrap();
+        assert_eq!(heard, Signal::Closed(id));
+    });
+}
+
+#[test]
+fn a_new_notification_server_starts_with_no_ids() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let mut notifier = notify::Notifier::new(conn, false).await;
+        let mut signals = notifier.signals().await;
+        notifier.notify("device-3", &blocked()).await;
+        let id = desk.state().last_id;
+        // the server restarts: its ids start again, and may be another app's
+        let next = ":1.50";
+        desk.owner_changed(NOTIFICATIONS, next).await;
+        let heard = within(signals.next()).await.unwrap();
+        assert_eq!(heard, Signal::ServerChanged(true));
+        assert_eq!(notifier.heard(heard).await, None);
+        let invoked = (id, "allow");
+        desk.signal(
+            next,
+            NOTIFICATIONS_PATH,
+            NOTIFICATIONS,
+            "ActionInvoked",
+            &invoked,
+        )
+        .await;
+        let heard = within(signals.next()).await.unwrap();
+        assert_eq!(
+            heard,
+            Signal::Invoked {
+                id,
+                action: "allow".to_owned()
+            }
+        );
+        assert_eq!(notifier.heard(heard).await, None);
+        notifier.notify("device-3", &blocked()).await;
+        assert_eq!(desk.state().replaced, [0, 0]);
+    });
+}
+
+#[test]
+fn a_portal_notification_button_counts_only_from_the_portal() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let notifier = notify::Notifier::new(conn, true).await;
+        let mut signals = notifier.signals().await;
+        let interface = "org.freedesktop.portal.Notification";
+        let nothing: Vec<zbus::Variant<'_>> = Vec::new();
+        let forged = ("device-3", "allow", &nothing);
+        desk.signal(STRANGER, PORTAL_PATH, interface, "ActionInvoked", &forged)
+            .await;
+        // the portal names a notification by the app's key, so its restart leaves nothing stale
+        desk.owner_changed(PORTAL, OWNER).await;
+        let real = ("device-3", "block", &nothing);
+        desk.signal(OWNER, PORTAL_PATH, interface, "ActionInvoked", &real)
+            .await;
+        assert_eq!(
+            within(signals.next()).await,
+            Some(Signal::PortalInvoked {
+                key: "device-3".to_owned(),
+                action: "block".to_owned()
+            })
+        );
+    });
+}
+
+#[test]
+fn a_lock_change_counts_only_from_the_screen_saver() {
+    block_on(async {
+        let state = State {
+            locked: true,
+            ..State::default()
+        };
+        let (desk, conn) = Desk::serve(state).await;
+        let mut locks = screen::follow(&conn, false).await;
+        assert_eq!(within(locks.next()).await, Some(true));
+        // another process says the screen was unlocked, to the app alone
+        let path = "/org/freedesktop/ScreenSaver";
+        desk.signal(STRANGER, path, SCREENSAVER, "ActiveChanged", &(false,))
+            .await;
+        desk.signal(OWNER, path, SCREENSAVER, "ActiveChanged", &(true,))
+            .await;
+        desk.signal(OWNER, path, SCREENSAVER, "ActiveChanged", &(false,))
+            .await;
+        assert_eq!(within(locks.next()).await, Some(true));
+        assert_eq!(within(locks.next()).await, Some(false));
+    });
 }
 
 #[test]

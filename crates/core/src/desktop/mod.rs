@@ -12,6 +12,7 @@
 pub mod autostart;
 pub mod instance;
 mod notify;
+mod owner;
 mod screen;
 #[cfg(test)]
 mod tests;
@@ -246,7 +247,7 @@ async fn run(
                 events(Event::TrayAvailable(shown));
             }
             Wake::Notification(signal) => {
-                if let Some((key, action)) = notifier.invoked(signal) {
+                if let Some((key, action)) = notifier.heard(signal).await {
                     events(Event::NotificationAction { key, action });
                 }
             }
