@@ -50,7 +50,7 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::apply::{self, Helper, Resolution, Store};
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleLine};
-use crate::devices::{UsbIds, lockout_names};
+use crate::devices::{UsbIds, device_names, lockout_names};
 use crate::first_run;
 use crate::presets::{self, Preset, Presets};
 use crate::rule::{Document, Line, Rule, Target};
@@ -655,6 +655,9 @@ pub struct Review {
     /// The input devices that would stop working, when that leaves none: applying then needs the
     /// user's confirmation.
     pub lockout: Option<Vec<String>>,
+    /// The devices the change leaves as they are because the rules do not settle them for sure:
+    /// the hub one is plugged into is not allowed, or a condition decides it.
+    pub held_back: Vec<String>,
 }
 
 /// The dry run of [`apply`]; `helper`: the helper is installed.
@@ -679,6 +682,7 @@ pub async fn review<D: Daemon>(
         lockout: plan
             .lockout_to_confirm()
             .map(|lockout| lockout_names(&devices, lockout)),
+        held_back: device_names(&devices, &plan.undetermined),
     })
 }
 

@@ -2770,6 +2770,14 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"These devices stay blocked, held back: the hub they are plugged into is not "
+"allowed, or a condition decides it:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@title"
 msgid "%1 rule added"
 msgid_plural "%1 rules added"

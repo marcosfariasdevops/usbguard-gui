@@ -90,7 +90,8 @@ mod ffi {
         ///
         /// The last review (`reviewDone`): `added`, `removed` and `moved` are rules, one per line,
         /// with their counts; `prompts` is how many password prompts applying costs (one with the
-        /// helper); `lockout` names the input devices that would stop working, one per line.
+        /// helper); `lockout` names the input devices that would stop working, one per line;
+        /// `heldBack` names the devices the change leaves as they are, one per line.
         ///
         /// The last apply: `rejectedRule` is the rule USBGuard refused, empty when none.
         #[qobject]
@@ -108,6 +109,7 @@ mod ffi {
         #[qproperty(i32, moved_count)]
         #[qproperty(i32, prompts)]
         #[qproperty(QString, lockout)]
+        #[qproperty(QString, held_back)]
         #[qproperty(QString, rejected_rule)]
         type ActivePreset = super::ActivePresetRust;
 
@@ -185,6 +187,7 @@ pub struct ActivePresetRust {
     moved_count: i32,
     prompts: i32,
     lockout: QString,
+    held_back: QString,
     rejected_rule: QString,
     tracker: Tracker,
     presets: Presets,
@@ -210,6 +213,7 @@ impl Default for ActivePresetRust {
             moved_count: 0,
             prompts: 0,
             lockout: QString::default(),
+            held_back: QString::default(),
             rejected_rule: QString::default(),
             tracker,
             presets: Presets::open(presets_dir()),
@@ -343,6 +347,7 @@ impl ffi::ActivePreset {
                 self.as_mut().set_prompts(count(review.prompts));
                 self.as_mut()
                     .set_lockout(lines(&review.lockout.unwrap_or_default()));
+                self.as_mut().set_held_back(lines(&review.held_back));
                 ("ok", String::new())
             }
             Err(failure) => {
