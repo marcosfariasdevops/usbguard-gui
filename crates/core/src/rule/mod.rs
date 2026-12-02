@@ -37,9 +37,10 @@
 //!
 //! The daemon keeps a rule as its parts, not as its text: it lists the attributes in an order of
 //! its own (`RulePrivate::toString`: id, serial, name, hash, parent-hash, via-port, with-interface,
-//! if, with-connect-type, label) and keeps no comment. So `allow with-interface 03:*:* id 046d:* # mice`
-//! comes back from it as `allow id 046d:* with-interface 03:*:*`. `==` on a [`Rule`] compares what
-//! was written, attribute order and comment included; whether two rules are the same rule to the
+//! if, with-connect-type, label) and keeps no comment. So
+//! `allow with-interface 03:*:* id 046d:* # mice` comes back from it as
+//! `allow id 046d:* with-interface 03:*:*`. `==` on a [`Rule`] compares what was written,
+//! attribute order and comment included; whether two rules are the same rule to the
 //! daemon is [`Rule::same_as`], which compares their [`Rule::key`]. The values of an attribute and
 //! their order always count (`equals-ordered` reads it), and so does the case of an id.
 //!

@@ -913,6 +913,55 @@ mod interruptions {
         assert_eq!(dir.store().read(), Ok(None));
     }
 
+    // #158: putting the old rules back does not authorize what they do not reach either
+    #[test]
+    fn restoring_the_old_set_leaves_a_device_behind_a_hub_it_does_not_allow() {
+        let fake = FakeDaemon::new();
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash = "hash-root-hub".to_owned();
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let mut hub = PluggedDevice::new(0x05e3, 0x0610, "Hub");
+        hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        let mut keyboard = PluggedDevice::new(0x046d, 0xc31c, "Keyboard");
+        keyboard.parent_hash.clone_from(&hub.hash);
+        let _ = fake.plug(hub);
+        let keyboard = fake.plug(keyboard);
+        let restore = |old: &[&str], target: &[&str]| {
+            let journal = Journal {
+                old: rules(old),
+                target: rules(target),
+            };
+            block_on(plan_resolution(
+                &fake,
+                &journal,
+                Resolution::RestoreOld,
+                Options::default(),
+            ))
+            .expect("plans")
+        };
+        let held = restore(&[KEYBOARD], &["block id 046d:c31c"]);
+        assert_eq!(held.devices, []);
+        assert_eq!(held.undetermined, [keyboard]);
+        let hub_rule = "block id 05e3:0610";
+        let reached = restore(
+            &["allow id 05e3:0610", KEYBOARD],
+            &["allow id 05e3:0610", "block id 046d:c31c"],
+        );
+        assert_eq!(
+            reached.devices,
+            [DeviceChange {
+                device: keyboard,
+                target: ALLOW
+            }]
+        );
+        // a hub the old set blocks holds the keyboard back as one it does not name
+        let blocked = restore(&[hub_rule, KEYBOARD], &[hub_rule, "block id 046d:c31c"]);
+        assert_eq!(blocked.devices, []);
+        assert_eq!(blocked.undetermined, [keyboard]);
+    }
+
     #[test]
     fn a_daemon_that_is_down_cannot_be_compared_yet() {
         let fake = world();
