@@ -261,12 +261,13 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // While Paused, and in the grace period after it, once a second: the countdown, and the deadlines
-    // checked against the clock, so they still hold after the computer slept.
+    // While Paused, in the grace period after it, and while a switch for the screen lock waits to be
+    // asked again, once a second: the countdown, and the deadlines checked against the clock, so they
+    // still hold after the computer slept.
     Timer {
         interval: 1000
         repeat: true
-        running: connection.state === "connected" && (connection.pausedUntil > 0 || connection.blockLetInAt > 0)
+        running: connection.state === "connected" && (connection.pausedUntil > 0 || connection.blockLetInAt > 0 || connection.screenRetryAt > 0)
         onTriggered: {
             root.clock = Date.now() / 1000;
             connection.tick();
@@ -304,11 +305,15 @@ Kirigami.ApplicationWindow {
 
         function onProtectFinished(wanted, result, detail, names) {
             if (root.quitAfterEnding && wanted === "protected") {
+                // busy: the app asks again on its own, and quits once that one is done
+                if (result === "busy") {
+                    return;
+                }
                 root.quitAfterEnding = false;
                 if (result === "done") {
                     root.quitting = true;
                     Qt.quit();
-                } else if (result !== "busy") {
+                } else {
                     root.quitFailure = result === "noHelper" ? i18nc("@info", "the USBGuard GUI helper that turns protection back on without a password is missing or not allowed") : detail;
                     root.raiseWindow();
                     quitFailedDialog.open();

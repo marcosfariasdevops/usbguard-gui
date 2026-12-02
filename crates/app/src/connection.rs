@@ -76,6 +76,7 @@ mod ffi {
         /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
         /// `pausedUntil` is when Paused ends on its own, in seconds since the epoch, or 0 (#13);
         /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
+        /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
         /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         /// `stateProblem` is empty, or `unreadable`, `newer` or `unwritable` when the state file
         /// cannot keep Paused (`stateProblemDetail` says why, `statePath` where); Paused is not
@@ -92,6 +93,7 @@ mod ffi {
         #[qproperty(bool, helper)]
         #[qproperty(i64, paused_until)]
         #[qproperty(i64, block_let_in_at)]
+        #[qproperty(i64, screen_retry_at)]
         #[qproperty(QString, device_menu)]
         #[qproperty(QString, state_problem)]
         #[qproperty(QString, state_problem_detail)]
@@ -284,6 +286,7 @@ pub struct DaemonConnectionRust {
     helper: bool,
     paused_until: i64,
     block_let_in_at: i64,
+    screen_retry_at: i64,
     device_menu: QString,
     state_problem: QString,
     state_problem_detail: QString,
@@ -308,6 +311,7 @@ impl Default for DaemonConnectionRust {
             helper: false,
             paused_until: 0,
             block_let_in_at: 0,
+            screen_retry_at: 0,
             device_menu: QString::from("[]"),
             state_problem: QString::default(),
             state_problem_detail: QString::default(),
@@ -553,6 +557,14 @@ impl ffi::DaemonConnection {
             .and_then(|at| i64::try_from(at).ok())
             .unwrap_or(0);
         self.as_mut().set_block_let_in_at(block_at);
+        let retry_at = self
+            .rust()
+            .keeper
+            .as_ref()
+            .and_then(Keeper::retry_at)
+            .and_then(|at| i64::try_from(at).ok())
+            .unwrap_or(0);
+        self.as_mut().set_screen_retry_at(retry_at);
         for notice in notices {
             match notice {
                 Notice::Deadline(_) => {}

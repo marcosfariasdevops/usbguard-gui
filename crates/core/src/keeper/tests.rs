@@ -126,7 +126,7 @@ impl Rig {
     /// deadline, or a switch for the screen lock is to be asked again.
     fn ticking(&self) -> bool {
         let keeper = self.keeper.borrow();
-        keeper.deadline().is_some() || keeper.block_at().is_some() || keeper.retry_pending()
+        keeper.deadline().is_some() || keeper.block_at().is_some() || keeper.retry_at().is_some()
     }
 
     /// The timer fires, if it runs.
@@ -751,11 +751,11 @@ fn a_lock_answered_busy_is_tried_again() {
     rig.occupy(stick);
     rig.screen(true, true);
     assert_eq!(rig.values(), Values::DEFAULT, "busy: nothing changed yet");
-    assert!(rig.keeper.borrow().retry_pending());
+    assert_eq!(rig.keeper.borrow().retry_at(), Some(START + 2));
     rig.wait(2);
     assert_eq!(rig.values(), locked_values());
     assert!(dir.stored().is_some_and(|h| h.screen_lock));
-    assert!(!rig.keeper.borrow().retry_pending());
+    assert_eq!(rig.keeper.borrow().retry_at(), None);
 }
 
 #[test]

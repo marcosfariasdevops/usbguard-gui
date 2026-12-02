@@ -341,11 +341,11 @@ impl Keeper {
         self.check(now, false)
     }
 
-    /// Whether a switch for the screen lock failed and waits to be asked again: the app's timer
-    /// has to run, so [`Keeper::tick`] asks it.
+    /// When a switch for the screen lock that failed or met another change is asked again, in
+    /// seconds since the epoch: the app's timer has to run until then, as [`Keeper::tick`] asks it.
     #[must_use]
-    pub const fn retry_pending(&self) -> bool {
-        matches!(self.screen.switch, Switch::Retry)
+    pub fn retry_at(&self) -> Option<u64> {
+        (self.screen.switch == Switch::Retry).then_some(self.retry_after)
     }
 
     /// When the devices Paused let in are blocked, if they are.
