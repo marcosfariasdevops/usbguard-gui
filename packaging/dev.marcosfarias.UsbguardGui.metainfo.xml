@@ -46,6 +46,10 @@
       <caption>The rules that decide what happens to the next device</caption>
       <image type="source" width="900" height="612">@SCREENSHOT_BASE_URL@/rules.png</image>
     </screenshot>
+    <screenshot>
+      <caption>Start with the session, minimized to the tray</caption>
+      <image type="source" width="900" height="612">@SCREENSHOT_BASE_URL@/settings.png</image>
+    </screenshot>
   </screenshots>
   <releases>
   </releases>
