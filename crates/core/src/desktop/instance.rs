@@ -27,6 +27,8 @@ pub enum Claim {
     First(Owner),
     /// Another app was running and was asked to show its window.
     Raised,
+    /// Another app owns the name but did not answer in time: do not start a second one.
+    Unanswered,
     /// No session bus: run without a single-instance guard.
     Alone,
 }
@@ -119,10 +121,10 @@ pub fn claim(token: Option<&str>) -> Claim {
                     .collect();
                 match activate(&conn, &data, ANSWER_WITHIN).await {
                     Ok(()) => Claim::Raised,
-                    // the other app did not answer: run anyway rather than not at all
+                    // starting anyway would run two keepers, trays and writers of the state (ADR 0009)
                     Err(error) => {
-                        log::warn!("the running app did not answer, so starting anyway: {error}");
-                        Claim::Alone
+                        log::warn!("the running app did not answer: {error}");
+                        Claim::Unanswered
                     }
                 }
             }
