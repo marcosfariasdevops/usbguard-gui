@@ -403,6 +403,12 @@ Kirigami.ApplicationWindow {
             case "notRunning":
                 root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard service is not running."));
                 break;
+            case "busy":
+                root.showPassiveNotification(i18nc("@info", "Not changed: another change is still running."));
+                break;
+            case "noHelper":
+                root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard GUI helper that turns protection back on without a password is missing or not allowed."));
+                break;
             case "noState":
                 root.showPassiveNotification(i18nc("@info", "Not paused: the app cannot keep a record of when Paused ends. Settings says why."));
                 break;
@@ -597,7 +603,9 @@ Kirigami.ApplicationWindow {
                 icon.name: "security-high"
                 checkable: true
                 checked: appConnection.protection === "protected"
-                enabled: appConnection.state === "connected"
+                // Protected means the baseline: in Custom, with a baseline that allows unknown devices, it changes nothing
+                enabled: appConnection.state === "connected" && appConnection.protection !== "custom"
+                tooltip: appConnection.protection === "custom" ? i18nc("@info:tooltip", "USBGuard runs with settings this app did not make, so there is nothing to turn back to") : ""
                 onTriggered: {
                     appConnection.protect("protected", false, false);
                     checked = Qt.binding(() => appConnection.protection === "protected");

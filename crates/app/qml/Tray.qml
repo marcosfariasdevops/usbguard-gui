@@ -106,7 +106,8 @@ QtObject {
                 key: "protected",
                 label: i18nc("@action:inmenu protection state", "Protected"),
                 checked: now === "protected",
-                enabled: connected && now !== "protected"
+                // in Custom, Protected would change nothing (the baseline allows unknown devices)
+                enabled: connected && now !== "protected" && now !== "custom"
             },
             {
                 key: "locked",
