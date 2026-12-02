@@ -26,6 +26,8 @@ use crate::about;
 pub const SETTINGS_FILE: &str = "settings.toml";
 /// The state file's name in the app's state directory.
 pub const STATE_FILE: &str = "state.toml";
+/// The port corrections' file in the app's config directory (ADR 0016).
+pub const PORTS_FILE: &str = "ports.toml";
 
 /// The app's directory under an XDG base directory: `xdg` when it is an absolute path, else
 /// `home/fallback`; `None` when neither is usable.
@@ -51,6 +53,12 @@ pub fn settings_path() -> Option<PathBuf> {
         ".config",
     )
     .map(|dir| dir.join(SETTINGS_FILE))
+}
+
+/// `ports.toml` in this user's config directory.
+#[must_use]
+pub fn ports_path() -> Option<PathBuf> {
+    settings_path().map(|path| path.with_file_name(PORTS_FILE))
 }
 
 /// `state.toml` in this user's state directory.

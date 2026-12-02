@@ -8,21 +8,26 @@
 //! moment between the two) is shown with sysfs's name and no state.
 //!
 //! - **Sides**: an external port of the computer (not on a hub) whose `physical_location` names the
-//!   left, right, back or front panel, in the order [`along`] gives.
+//!   left, right, back or front panel, in the order [`along`] gives, or any port the user put on a
+//!   side ([`super::corrections`]), at the place the user gave it.
 //! - **Ports**: every other external port: no location, a top, bottom or unknown panel, or on a hub
 //!   (a dock's ports, until #20 gives them a group of their own).
-//! - **Tree**: each controller and below it every port, internal ones included, a hub's ports under
-//!   the hub's port.
+//! - **Tree**: each controller and below it every port, internal and hidden ones included, a hub's
+//!   ports under the hub's port.
 //!
 //! The QML reads it as JSON ([`Outline::to_json`]); every text in it is already safe to show.
 
 use serde_json::{Value, json};
 
+use serde::{Deserialize, Serialize};
+
+use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
 use crate::devices::Row;
 
 /// A side of the computer the outline draws ports on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Side {
     Left,
     Right,
@@ -42,6 +47,12 @@ impl Side {
             Panel::Front => Some(Self::Front),
             Panel::Top | Panel::Bottom | Panel::Unknown => None,
         }
+    }
+
+    /// The side [`Side::key`] names.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.key() == key)
     }
 
     /// A stable name for the QML: no UI text.
@@ -99,6 +110,10 @@ pub struct Entry {
     pub port: Port,
     pub status: Status,
     pub devices: Vec<Plugged>,
+    /// What the user changed about it, the default when nothing.
+    pub correction: Correction,
+    /// The side the firmware puts it on, see [`firmware_side`].
+    pub firmware_side: Option<Side>,
 }
 
 impl Entry {
@@ -124,6 +139,8 @@ pub struct Outline {
     /// External ports the outline cannot place.
     pub unplaced: Vec<Entry>,
     pub tree: Vec<Line>,
+    /// How many ports the user hid.
+    pub hidden: usize,
 }
 
 /// Where a port is along its side, as a sort key: top to bottom, then left to right, from how the
@@ -147,7 +164,23 @@ pub fn along(port: &Port) -> (u8, u8) {
     })
 }
 
-fn entry(port: &Port, rows: &[Row]) -> Entry {
+/// The side the firmware puts a port on: an external port of the computer itself (not on a hub)
+/// whose `physical_location` names the left, right, back or front panel.
+#[must_use]
+pub fn firmware_side(port: &Port) -> Option<Side> {
+    port.location
+        .filter(|_| port.parent.is_none() && port.is_external())
+        .and_then(|l| Side::of(l.panel))
+}
+
+fn correction(layout: Option<&Layout>, port: &Port) -> Correction {
+    layout
+        .and_then(|l| l.get(&port.id))
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
     let in_port = |via: &str| port.via_ports().any(|v| v == via);
     let mut devices: Vec<Plugged> = rows
         .iter()
@@ -186,36 +219,50 @@ fn entry(port: &Port, rows: &[Row]) -> Entry {
         port: port.clone(),
         status,
         devices,
+        correction: correction(layout, port),
+        firmware_side: firmware_side(port),
     }
 }
 
-fn branch(map: &Map, rows: &[Row], port: &Port, depth: usize, tree: &mut Vec<Line>) {
+struct Inputs<'a> {
+    map: &'a Map,
+    rows: &'a [Row],
+    layout: Option<&'a Layout>,
+}
+
+fn branch(inputs: &Inputs<'_>, port: &Port, depth: usize, tree: &mut Vec<Line>) {
     tree.push(Line::Port {
         depth,
-        entry: entry(port, rows),
+        entry: entry(port, inputs.rows, inputs.layout),
     });
-    for child in map.children(&port.id) {
-        branch(map, rows, child, depth + 1, tree);
+    for child in inputs.map.children(&port.id) {
+        branch(inputs, child, depth + 1, tree);
     }
 }
 
 impl Outline {
-    /// Groups `map`'s ports and puts `rows`, the daemon's devices, in them.
+    /// Groups `map`'s ports, with `layout`'s corrections, and puts `rows`, the daemon's devices, in
+    /// them. A corrected side places any port, an internal one too; a hidden port is only in the tree.
     #[must_use]
-    pub fn new(map: &Map, rows: &[Row]) -> Self {
+    pub fn new(map: &Map, rows: &[Row], layout: Option<&Layout>) -> Self {
         let mut sides: Vec<(Side, Vec<&Port>)> =
             Side::ALL.iter().map(|s| (*s, Vec::new())).collect();
         let mut unplaced = Vec::new();
-        for port in map.ports().iter().filter(|p| p.is_external()) {
-            let side = port
-                .location
-                .filter(|_| port.parent.is_none())
-                .and_then(|l| Side::of(l.panel));
+        let mut hidden = 0;
+        for port in map.ports() {
+            let fix = correction(layout, port);
+            if fix.hidden {
+                hidden += 1;
+                continue;
+            }
+            let side = fix.side.or_else(|| firmware_side(port));
             match side.and_then(|s| sides.iter_mut().find(|(t, _)| *t == s)) {
                 Some((_, ports)) => ports.push(port),
-                None => unplaced.push(entry(port, rows)),
+                None if port.is_external() => unplaced.push(entry(port, rows, layout)),
+                None => {}
             }
         }
+        let inputs = Inputs { map, rows, layout };
         let mut tree = Vec::new();
         let mut controller: Option<&str> = None;
         for port in map.ports().iter().filter(|p| p.parent.is_none()) {
@@ -223,18 +270,26 @@ impl Outline {
                 controller = Some(&port.controller);
                 tree.push(Line::Controller(port.controller.clone()));
             }
-            branch(map, rows, port, 1, &mut tree);
+            branch(&inputs, port, 1, &mut tree);
         }
+        let place = |port: &Port| {
+            let order = correction(layout, port).order.unwrap_or(u32::MAX);
+            (order, along(port))
+        };
         Self {
             sides: sides
                 .into_iter()
                 .map(|(side, mut ports)| {
-                    ports.sort_by(|a, b| along(a).cmp(&along(b)).then_with(|| a.id.cmp(&b.id)));
-                    (side, ports.into_iter().map(|p| entry(p, rows)).collect())
+                    ports.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.id.cmp(&b.id)));
+                    (
+                        side,
+                        ports.into_iter().map(|p| entry(p, rows, layout)).collect(),
+                    )
                 })
                 .collect(),
             unplaced,
             tree,
+            hidden,
         }
     }
 
@@ -244,10 +299,11 @@ impl Outline {
         self.sides.iter().any(|(_, ports)| !ports.is_empty())
     }
 
-    /// The outline for the QML: `{placed, sides: {left, right, back, front}, ports, tree}`, each port
-    /// `{id, viaPorts, usb3, external, dock, lid, status, devices: [{handle, label, state}]}` (handle
-    /// -1 when the daemon does not list it), each tree line `{depth, controller}` for a controller
-    /// (depth 0) or `{depth, port}`.
+    /// The outline for the QML: `{placed, hidden, sides: {left, right, back, front}, ports, tree}`,
+    /// each port `{id, viaPorts, usb3, external, dock, lid, status, devices: [{handle, label, state}],
+    /// name, hidden, side, firmwareSide, corrected}` (handle -1 when the daemon does not list it;
+    /// `side` the corrected side or "", `firmwareSide` the firmware's or ""), each tree line
+    /// `{depth, controller}` for a controller (depth 0) or `{depth, port}`.
     #[must_use]
     pub fn to_json(&self) -> String {
         let sides: serde_json::Map<String, Value> = self
@@ -270,6 +326,7 @@ impl Outline {
             .collect();
         json!({
             "placed": self.placed(),
+            "hidden": self.hidden,
             "sides": sides,
             "ports": self.unplaced.iter().map(entry_json).collect::<Vec<_>>(),
             "tree": tree,
@@ -287,6 +344,11 @@ fn entry_json(entry: &Entry) -> Value {
         "dock": entry.port.behind_removable_hub,
         "lid": entry.port.location.is_some_and(|l| l.lid),
         "status": entry.status.key(),
+        "name": entry.correction.name,
+        "hidden": entry.correction.hidden,
+        "side": entry.correction.side.map_or("", Side::key),
+        "firmwareSide": entry.firmware_side.map_or("", Side::key),
+        "corrected": entry.correction != Correction::default(),
         "devices": entry.devices.iter().map(|d| json!({
             "handle": d.handle.map_or(-1, i64::from),
             "label": d.label,

@@ -19,3 +19,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0013](0013-ports-from-sysfs.md) | Find the USB ports in sysfs, name them by place, rescan on the daemon's events | Accepted |
 | [0014](0014-helper-keeps-the-configured-policy.md) | The helper keeps the daemon's configured policy | Accepted |
 | [0015](0015-apply-rules-with-one-prompt.md) | Apply a rule change with one password prompt, through the helper | Accepted |
+| [0016](0016-port-corrections.md) | Port corrections in their own file, as named layouts keyed by port id | Accepted |

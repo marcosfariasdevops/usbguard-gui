@@ -41,7 +41,7 @@ fn chains(entries: &[Entry]) -> Vec<&str> {
 
 #[test]
 fn a_machine_without_locations_puts_every_port_in_one_group_and_the_tree() {
-    let outline = Outline::new(&map_of("vm"), &[]);
+    let outline = Outline::new(&map_of("vm"), &[], None);
     assert!(!outline.placed());
     assert_eq!(outline.unplaced.len(), 15);
     assert!(Side::ALL.iter().all(|s| side(&outline, *s).is_empty()));
@@ -59,7 +59,7 @@ fn a_machine_without_locations_puts_every_port_in_one_group_and_the_tree() {
 
 #[test]
 fn a_device_the_daemon_does_not_list_shows_by_its_sysfs_name_without_a_state() {
-    let outline = Outline::new(&map_of("vm"), &[]);
+    let outline = Outline::new(&map_of("vm"), &[], None);
     let tablet = &outline.unplaced[0];
     assert_eq!(tablet.status, Status::Unknown);
     assert_eq!(tablet.devices.len(), 1);
@@ -75,7 +75,7 @@ fn the_daemon_decides_a_devices_name_and_state_in_either_half() {
         row(1, "Mouse", "1-1", DeviceTarget::Allow),
         row(2, "Stick", "2-1", DeviceTarget::Block),
     ];
-    let outline = Outline::new(&map, &rows);
+    let outline = Outline::new(&map, &rows, None);
     let left = side(&outline, Side::Left);
     assert_eq!(left[0].status, Status::Allowed);
     assert_eq!(left[0].devices[0].handle, Some(1));
@@ -88,7 +88,7 @@ fn the_daemon_decides_a_devices_name_and_state_in_either_half() {
 
 #[test]
 fn sockets_go_on_their_side_in_order_and_internal_ports_only_in_the_tree() {
-    let outline = Outline::new(&map_of("laptop"), &[]);
+    let outline = Outline::new(&map_of("laptop"), &[], None);
     assert!(outline.placed());
     // upper before lower
     assert_eq!(chains(side(&outline, Side::Left)), ["1", "2"]);
@@ -114,7 +114,7 @@ fn sockets_go_on_their_side_in_order_and_internal_ports_only_in_the_tree() {
 
 #[test]
 fn a_docks_ports_are_not_on_the_outline_and_sit_under_its_socket_in_the_tree() {
-    let outline = Outline::new(&map_of("dock"), &[]);
+    let outline = Outline::new(&map_of("dock"), &[], None);
     let docked: Vec<&Entry> = outline
         .unplaced
         .iter()
@@ -153,7 +153,7 @@ fn a_docks_ports_are_not_on_the_outline_and_sit_under_its_socket_in_the_tree() {
 #[test]
 fn the_json_has_every_group_and_a_handle_of_minus_one_for_an_unlisted_device() {
     let json: serde_json::Value =
-        serde_json::from_str(&Outline::new(&map_of("vm"), &[]).to_json()).expect("JSON");
+        serde_json::from_str(&Outline::new(&map_of("vm"), &[], None).to_json()).expect("JSON");
     assert_eq!(json["placed"], false);
     for key in ["left", "right", "back", "front"] {
         assert!(json["sides"][key].as_array().is_some_and(Vec::is_empty));
