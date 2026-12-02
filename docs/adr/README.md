@@ -9,7 +9,7 @@ Each record says what was decided and why. A later record that changes one says 
 | [0003](0003-packaging-and-releases.md) | Native packages per distro, a Flatpak, and releases from tags | Accepted |
 | [0004](0004-usbguard-over-dbus.md) | Talk to USBGuard over D-Bus only, writes through polkit | Accepted, partly superseded |
 | [0005](0005-flatpak-sandbox.md) | What the Flatpak can reach, and the permissions it asks for | Accepted, partly superseded |
-| [0006](0006-translations-with-ki18n.md) | Translate with ki18n, extract with xgettext | Accepted |
+| [0006](0006-translations-with-ki18n.md) | Translate with ki18n, extract with xgettext | Superseded |
 | [0007](0007-protect-helper.md) | Turn protection back on through a helper, loosen through the daemon | Accepted |
 | [0008](0008-desktop-integration.md) | Tray, notifications and screen lock in Rust over zbus, with the text from QML | Accepted |
 | [0009](0009-settings-and-state.md) | Settings and state in versioned TOML files, one app per session | Accepted |
@@ -29,3 +29,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0023](0023-github-is-the-public-repository.md) | GitHub is the public repository: releases and CI there too | Accepted |
 | [0024](0024-frontend-boundary-and-identity.md) | Shared crates behind one session, and each frontend its own application | Accepted |
 | [0025](0025-helper-keeps-paused-and-the-active-preset.md) | The Helper keeps the Paused hold and the active preset, and ends Paused at its deadline | Accepted |
+| [0026](0026-user-facing-text-in-core.md) | User-facing text in the shared crates, one gettext catalog translated once | Accepted |
