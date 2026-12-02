@@ -58,9 +58,11 @@ fn main() {
                     "qml/PresetRulesPage.qml",
                     "qml/PresetTextPage.qml",
                     "qml/PortsPage.qml",
+                    "qml/ActivityPage.qml",
                 ]),
         )
         .file("src/active.rs")
+        .file("src/activity.rs")
         .file("src/connection.rs")
         .file("src/desktop.rs")
         .file("src/editor.rs")

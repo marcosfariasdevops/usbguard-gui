@@ -16,6 +16,119 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@title"
+msgid "Activity"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info a device was plugged in and USBGuard allowed it"
+msgid "Plugged in and allowed"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info a device was plugged in and USBGuard blocked it"
+msgid "Plugged in and blocked"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info a device was plugged in and USBGuard rejected it"
+msgid "Plugged in and rejected"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info the user chose Allow for a device"
+msgid "You chose Allow"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info the user chose Allow always for a device"
+msgid "You chose Allow always"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info the user chose Block for a device"
+msgid "You chose Block"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@action:button"
+msgid "Clear…"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info:tooltip"
+msgid "Remove every entry from the activity"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info %1 is a file path"
+msgid ""
+"The activity in %1 was saved by a newer version of the app. It is left as it "
+"is; what is recorded now lasts until the app quits."
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"The activity cannot be saved: %1. What is recorded now lasts until the app "
+"quits."
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info %1 is a file path, %2 the system's error message"
+msgid ""
+"The activity in %1 cannot be read (%2). The file is left as it is; what is "
+"recorded now lasts until the app quits. Fix or remove the file to save it "
+"again."
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@title:window"
+msgid "Clear the Activity?"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info"
+msgid "Every entry is removed. This cannot be undone."
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@action:button"
+msgid "Clear"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info"
+msgid "Nothing yet"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info"
+msgid ""
+"The devices plugged in while the app runs, and what you choose for them, are "
+"listed here. The app records them with the window closed too, as long as it "
+"runs in the tray."
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@title a device that reports no name"
+msgid "Unnamed device"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml crates/app/qml/PresetRulesPage.qml
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a port name"
+msgid "Port %1"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt ""
+"@info accessible name of an activity entry: %1 device, %2 what happened, %3 "
+"port and time"
+msgid "%1, %2, %3"
+msgstr ""
+
 #: crates/app/qml/CommandBox.qml
 msgctxt "@info:accessible"
 msgid "Command"
@@ -841,6 +954,11 @@ msgstr ""
 #: crates/app/qml/Main.qml
 msgctxt "@action:inmenu"
 msgid "Ports"
+msgstr ""
+
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu"
+msgid "Activity"
 msgstr ""
 
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
@@ -1980,11 +2098,6 @@ msgstr ""
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@info %1 is Allow, Block or Reject, %2 which devices"
 msgid "%1 %2"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@info %1 is a port name"
-msgid "Port %1"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml

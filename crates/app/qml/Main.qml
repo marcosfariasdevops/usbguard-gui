@@ -186,7 +186,7 @@ Kirigami.ApplicationWindow {
             "generate": generatePage
         };
         // an unfinished change shows over the presets too: applying one may have left it
-        const guided = root.guide in pages && (root.guide === "interrupted" || (root.current !== "about" && root.current !== "settings" && root.current !== "presets"));
+        const guided = root.guide in pages && (root.guide === "interrupted" || (root.current !== "about" && root.current !== "settings" && root.current !== "presets" && root.current !== "activity"));
         pageStack.push(guided ? pages[root.guide] : root.shown);
     }
 
@@ -283,6 +283,10 @@ Kirigami.ApplicationWindow {
         id: appDesktop
 
         onRaiseRequested: root.raiseWindow()
+    }
+
+    ActivityLog {
+        id: appActivity
     }
 
     AppSettings {
@@ -563,6 +567,16 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
+                text: i18nc("@action:inmenu", "Activity")
+                icon.name: "view-history"
+                checkable: true
+                checked: root.current === "activity"
+                onTriggered: {
+                    root.show("activity", activityPage);
+                    checked = Qt.binding(() => root.current === "activity");
+                }
+            },
+            Kirigami.Action {
                 separator: true
             },
             Kirigami.Action {
@@ -653,6 +667,14 @@ Kirigami.ApplicationWindow {
                 presetLibrary.reload();
                 activePreset.reload();
             }
+        }
+    }
+
+    Component {
+        id: activityPage
+
+        ActivityPage {
+            log: appActivity
         }
     }
 

@@ -3,6 +3,7 @@ use usbguard_gui_core::about;
 use usbguard_gui_core::desktop::instance::{self, Claim};
 
 mod active;
+mod activity;
 mod connection;
 mod desktop;
 mod editor;

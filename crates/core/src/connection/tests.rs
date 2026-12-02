@@ -1329,6 +1329,45 @@ mod protection {
     }
 
     #[test]
+    fn every_device_plugged_in_is_reported_once_with_what_was_decided() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        let blocked = keyboard(&watch.bus);
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        watch.updates();
+        let allowed = watch
+            .bus
+            .fake
+            .plug(PluggedDevice::new(0x1234, 0x5678, "Allowed"));
+        let plugged: Vec<_> = watch
+            .updates()
+            .into_iter()
+            .filter_map(|u| match u {
+                Update::Plugged { device } => Some((device.handle, device.target)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(plugged, [(allowed, DeviceTarget::Allow)]);
+        assert_ne!(blocked, allowed);
+    }
+
+    #[test]
+    fn a_blocked_device_is_also_reported_as_plugged_in() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        let first = keyboard(&watch.bus);
+        let plugged: Vec<_> = watch
+            .updates()
+            .into_iter()
+            .filter_map(|u| match u {
+                Update::Plugged { device } => Some((device.handle, device.target)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(plugged, [(first, DeviceTarget::Block)]);
+    }
+
+    #[test]
     fn an_allowed_device_is_not_reported() {
         let mut watch = Watch::new(&bus(None));
         watch.updates();
