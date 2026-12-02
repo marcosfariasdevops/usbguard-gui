@@ -16,6 +16,10 @@ use crate::store::write_atomically;
 /// The shared cap ([`SET_MAX_BYTES`], [`SET_MAX_RULES`]) as bytes.
 const MAX_BYTES: u64 = SET_MAX_BYTES as u64;
 
+/// The extension an exported preset gets: the one `USBGuard` reads in its rule folder
+/// (`/etc/usbguard/rules.d/*.conf`).
+pub const EXPORT_EXTENSION: &str = "conf";
+
 /// Why a file or a text is not taken as a rule set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportError {
@@ -55,6 +59,21 @@ impl fmt::Display for ImportError {
 impl std::error::Error for ImportError {}
 
 impl ImportError {
+    /// The parser's or the system's own words: for `invalidRule` the line, column and token, for
+    /// `unreadable` and `preset` why; else empty.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Unreadable(why) => why.clone(),
+            Self::Invalid(error) => error.to_string(),
+            Self::Preset(error) => match error.detail() {
+                detail if detail.is_empty() => error.key().to_owned(),
+                detail => detail,
+            },
+            _ => String::new(),
+        }
+    }
+
     /// A stable name for the QML: no UI text.
     #[must_use]
     pub const fn key(&self) -> &'static str {
@@ -181,6 +200,27 @@ fn name_from(path: &Path) -> String {
     }
 }
 
+/// The file name a preset is exported under, which importing reads back as the same name: the
+/// name with `/`, `\` and control characters made `-` and a leading dot dropped (no hidden file),
+/// then `.conf`; `preset.conf` when nothing is left.
+#[must_use]
+pub fn export_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || c == '/' || c == '\\' {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let stem = cleaned.trim_start_matches('.').trim();
+    let stem = if stem.is_empty() { "preset" } else { stem };
+    format!("{stem}.{EXPORT_EXTENSION}")
+}
+
 impl Presets {
     /// Makes a preset from a rule file and returns its id. The name is the file's stem; when a
     /// preset has it already, ` (2)`, ` (3)` and so on follow. The preset is never applied.
@@ -214,12 +254,18 @@ impl Presets {
     }
 
     /// Writes a preset to `path` as `USBGuard` rule text, atomically: its rules in canonical form,
-    /// one per line, with its comments.
+    /// one per line, with its comments. A preset with a line the parser does not understand is not
+    /// written: the file would not be rule text `USBGuard` reads.
     ///
     /// # Errors
-    /// [`Error::NotFound`], or [`Error::Unwritable`] when the file cannot be written.
+    /// [`Error::NotFound`], [`Error::Unparsed`], or [`Error::Unwritable`] when the file cannot be
+    /// written.
     pub fn export(&self, id: &str, path: &Path) -> Result<(), Error> {
         let preset = self.get(id).ok_or(Error::NotFound)?;
+        match preset.unparsed_count() {
+            0 => {}
+            n => return Err(Error::Unparsed(n)),
+        }
         let mut text = preset.text();
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');

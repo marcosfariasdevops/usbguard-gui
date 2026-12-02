@@ -225,7 +225,9 @@ impl From<presets::Error> for EditError {
     fn from(error: presets::Error) -> Self {
         match error {
             presets::Error::Unwritable(why) => Self::Unwritable(why),
-            presets::Error::NotFound | presets::Error::Name(_) => Self::NotFound,
+            presets::Error::NotFound | presets::Error::Name(_) | presets::Error::Unparsed(_) => {
+                Self::NotFound
+            }
         }
     }
 }

@@ -1,5 +1,7 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
@@ -9,7 +11,8 @@ import dev.marcosfarias.usbguardgui
 // qmllint disable unqualified
 
 // The user's presets: named, complete rule sets kept as files in the data directory. Here they are made (empty, from
-// the text of rules, or from the devices that are allowed now), renamed, copied and deleted. A preset
+// the text of rules, from the devices that are allowed now, or imported from a rule file), renamed, copied, exported
+// and deleted. A preset
 // file that cannot be used is listed with the reason and left as it is. Apply shows what changes, then moves the
 // rules USBGuard has to the preset; the active preset shows modified when they drift apart.
 Kirigami.ScrollablePage {
@@ -206,16 +209,57 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
+    // Export: the file dialog proposes a file named after the preset.
+    function askExport(id, name) {
+        page.targetId = id;
+        page.targetName = name;
+        exportDialog.selectedFile = exportDialog.currentFolder + "/" + encodeURIComponent(page.library.exportName(name));
+        exportDialog.open();
+    }
+
+    function importErrorText(key, detail) {
+        switch (key) {
+        case "invalidRule":
+            return i18nc("@info %1 is the rule parser's message, naming the line, column and word", "Not imported: the file has a line that is not a rule: %1", detail);
+        case "tooLarge":
+            return i18nc("@info", "Not imported: the file is over 1 MiB. A preset holds at most 1 MiB of rules.");
+        case "tooManyRules":
+            return i18nc("@info", "Not imported: the file has more than 10 000 rules.");
+        case "notUtf8":
+        case "nul":
+            return i18nc("@info", "Not imported: the file is not text in USBGuard's rule language.");
+        case "notRegular":
+            return i18nc("@info", "Not imported: only a regular file can be imported, not a folder, a pipe or a device.");
+        case "unreadable":
+            return i18nc("@info %1 is the system's error message", "Not imported: the file cannot be read: %1", detail);
+        default:
+            return i18nc("@info %1 is the system's error message", "Not imported: the preset cannot be saved: %1", detail);
+        }
+    }
+
     function finished(action, id, key, detail) {
         const name = page.actingName;
+        if (action === "import" && key !== "") {
+            page.show(Kirigami.MessageType.Error, page.importErrorText(key, detail));
+            return;
+        }
         switch (key) {
         case "":
-            if (action === "generate") {
+            if (action === "import") {
+                list.currentIndex = page.library.rowOf(id);
+                list.positionViewAtIndex(list.currentIndex, ListView.Contain);
+                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "Imported as “%1”. Nothing is applied: Apply shows what would change first.", page.library.nameOf(id)));
+            } else if (action === "export") {
+                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "“%1” is exported as a USBGuard rule file.", page.targetName));
+            } else if (action === "generate") {
                 page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "Preset “%1” allows the devices that are allowed now. The rules USBGuard has now are unchanged.", name));
             }
             break;
         case "notFound":
             page.show(Kirigami.MessageType.Warning, i18nc("@info", "That preset no longer exists."));
+            break;
+        case "unparsed":
+            page.show(Kirigami.MessageType.Error, i18ncp("@info", "Not exported: %1 line of this preset is not understood, so the file would not be rules USBGuard reads. Fix or remove it first.", "Not exported: %1 lines of this preset are not understood, so the file would not be rules USBGuard reads. Fix or remove them first.", Number(detail)));
             break;
         case "unwritable":
             page.show(Kirigami.MessageType.Error, i18nc("@info %1 is the system's error message", "The change was not saved: %1", detail));
@@ -241,6 +285,15 @@ Kirigami.ScrollablePage {
             text: i18nc("@action:button", "New Preset…")
             icon.name: "list-add"
             onTriggered: page.openDialog("new", "", "")
+        },
+        Kirigami.Action {
+            text: i18nc("@action:button", "Import…")
+            icon.name: "document-import"
+            tooltip: i18nc("@info:tooltip", "Make a preset from a USBGuard rule file. Nothing is applied.")
+            onTriggered: {
+                message.visible = false;
+                importDialog.open();
+            }
         },
         Kirigami.Action {
             text: i18nc("@action:button", "From Connected Devices…")
@@ -586,6 +639,30 @@ Kirigami.ScrollablePage {
         }
     }
 
+    Dialogs.FileDialog {
+        id: importDialog
+
+        title: i18nc("@title:window", "Import Preset")
+        fileMode: Dialogs.FileDialog.OpenFile
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        nameFilters: [i18nc("@item:inlistbox file type", "USBGuard rule files (*.conf *.rules)"), i18nc("@item:inlistbox file type", "All files (*)")]
+        onAccepted: page.library.importFile(importDialog.selectedFile)
+    }
+
+    Dialogs.FileDialog {
+        id: exportDialog
+
+        title: i18nc("@title:window %1 is the name of a preset", "Export “%1”", page.targetName)
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "conf"
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        nameFilters: [i18nc("@item:inlistbox file type", "USBGuard rule files (*.conf)")]
+        onAccepted: {
+            message.visible = false;
+            page.library.exportPreset(page.targetId, exportDialog.selectedFile);
+        }
+    }
+
     KirigamiDialogs.PromptDialog {
         id: deleteDialog
 
@@ -613,6 +690,7 @@ Kirigami.ScrollablePage {
         model: page.library
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
+        currentIndex: -1
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
@@ -660,6 +738,7 @@ Kirigami.ScrollablePage {
             width: ListView.view.width
             hoverEnabled: false
             down: false
+            highlighted: ListView.isCurrentItem
 
             Accessible.role: Accessible.ListItem
             Accessible.name: damaged ? i18nc("@info accessible name of a preset file that cannot be used: %1 its path", "Unusable preset file %1", name) : i18nc("@info accessible name of a preset: %1 its name, %2 what it holds", "Preset %1, %2", name, summary)
@@ -722,6 +801,14 @@ Kirigami.ScrollablePage {
                             text: i18nc("@action:button", "Rename…")
                             icon.name: "edit-rename"
                             onTriggered: page.openDialog("rename", row.presetId, row.name)
+                        },
+                        Kirigami.Action {
+                            text: i18nc("@action:button", "Export…")
+                            icon.name: "document-export"
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            enabled: row.unreadableLines === 0
+                            tooltip: row.unreadableLines > 0 ? i18nc("@info:tooltip", "Lines of this preset are not understood") : i18nc("@info:tooltip", "Save this preset as a USBGuard rule file")
+                            onTriggered: page.askExport(row.presetId, row.name)
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Duplicate…")

@@ -1750,11 +1750,72 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
+msgctxt ""
+"@info %1 is the rule parser's message, naming the line, column and word"
+msgid "Not imported: the file has a line that is not a rule: %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Not imported: the file is over 1 MiB. A preset holds at most 1 MiB of rules."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Not imported: the file has more than 10 000 rules."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Not imported: the file is not text in USBGuard's rule language."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Not imported: only a regular file can be imported, not a folder, a pipe or a "
+"device."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Not imported: the file cannot be read: %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Not imported: the preset cannot be saved: %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid ""
+"Imported as “%1”. Nothing is applied: Apply shows what would change first."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid "“%1” is exported as a USBGuard rule file."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
 msgctxt "@info %1 is the name of a preset"
 msgid ""
 "Preset “%1” allows the devices that are allowed now. The rules USBGuard has "
 "now are unchanged."
 msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Not exported: %1 line of this preset is not understood, so the file would "
+"not be rules USBGuard reads. Fix or remove it first."
+msgid_plural ""
+"Not exported: %1 lines of this preset are not understood, so the file would "
+"not be rules USBGuard reads. Fix or remove them first."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
@@ -1775,6 +1836,16 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "New Preset…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Import…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Make a preset from a USBGuard rule file. Nothing is applied."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -1947,6 +2018,31 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@title:window"
+msgid "Import Preset"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@item:inlistbox file type"
+msgid "All files (*)"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@item:inlistbox file type"
+msgid "USBGuard rule files (*.conf *.rules)"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window %1 is the name of a preset"
+msgid "Export “%1”"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@item:inlistbox file type"
+msgid "USBGuard rule files (*.conf)"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
 msgid "Delete this preset?"
 msgstr ""
 
@@ -2026,6 +2122,16 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "Rename…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Export…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid "Save this preset as a USBGuard rule file"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
