@@ -14,6 +14,15 @@
 
 </div>
 
+<details>
+<summary>A note from the author</summary>
+
+I'm a computer science student, and this project was built largely with the help of AI. That is not an excuse for shortcuts: it tries to follow good engineering practice (decisions recorded as [ADRs](docs/adr/README.md), tests for the logic, every check held at zero findings) and to put what I study in computer science to work.
+
+My main workflow runs on a private forge, and this GitHub repository is its mirror. It is still the place to take part: open issues and pull requests here as usual; [CONTRIBUTING.md](CONTRIBUTING.md) explains how a pull request gets merged.
+
+</details>
+
 A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugged into the computer, allow or block each one, and edit the rules that decide what happens to the next one. It drives the USBGuard daemon you already run and never edits its files behind its back.
 
 > [!NOTE]
@@ -77,4 +86,4 @@ sh scripts/dev/box sh scripts/check/rust.sh   # the checks CI runs
 sh scripts/package/run.sh fedora-45           # a native package into dist/ (also debian-13, ubuntu-26.04, arch)
 ```
 
-The code is a Cargo workspace: `crates/core` holds the logic and its tests with no Qt, `crates/app` the CXX-Qt bridges and the QML, `crates/helper` the root helper ([the stack](docs/adr/0002-stack.md)). [`AGENTS.md`](AGENTS.md) describes the workflow and [`docs/testing.md`](docs/testing.md) what to test and where.
+The code is a Cargo workspace: `crates/core` holds the logic and its tests with no Qt, `crates/app` the CXX-Qt bridges and the QML, `crates/helper` the root helper ([the stack](docs/adr/0002-stack.md)). [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to send a change, [`SECURITY.md`](SECURITY.md) how to report a vulnerability, [`AGENTS.md`](AGENTS.md) describes the workflow and [`docs/testing.md`](docs/testing.md) what to test and where.

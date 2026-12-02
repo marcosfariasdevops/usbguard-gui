@@ -1,0 +1,73 @@
+name: Bug report
+description: USBGuard GUI does something wrong, or does not start.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If USBGuard itself misbehaves (a device is allowed or blocked against the policy, `usbguard` on the command line fails the same way), report it to [USBGuard](https://github.com/USBGuard/usbguard/issues) instead. A security problem goes through [private vulnerability reporting](https://github.com/marcosfariasdevops/usbguard-gui/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what the app did instead. A screenshot helps for anything you see.
+      placeholder: |
+        1. Plug in a keyboard while Protected
+        2. Click Allow in the notification
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: USBGuard GUI version
+      description: From About USBGuard GUI, or the package (`rpm -q usbguard-gui`, `dpkg -s usbguard-gui`, `pacman -Q usbguard-gui`).
+      placeholder: 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Installed from
+      options:
+        - Fedora package (.rpm)
+        - Debian or Ubuntu package (.deb)
+        - Arch package (.pkg.tar.zst)
+        - Flatpak
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distro and desktop
+      placeholder: Fedora 45, KDE Plasma 6.6
+    validations:
+      required: true
+  - type: input
+    id: usbguard
+    attributes:
+      label: USBGuard version
+      description: "`usbguard --version`"
+    validations:
+      required: true
+  - type: dropdown
+    id: dbus
+    attributes:
+      label: Does `usbguard-dbus` run?
+      description: "`systemctl is-active usbguard usbguard-dbus`. The app reaches USBGuard only through it."
+      options:
+        - Both are active
+        - usbguard is active, usbguard-dbus is not
+        - Neither is active
+        - I don't know
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Start the app from a terminal with `usbguard-gui --verbose` (`flatpak run dev.marcosfarias.UsbguardGui --verbose` for the Flatpak), reproduce the problem and paste what it prints. For a problem with Paused or applying a preset, add `journalctl -b -u usbguard -u usbguard-gui-helper`. Check it first: it can name your devices.
+      render: text

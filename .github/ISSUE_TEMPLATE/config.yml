@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/marcosfariasdevops/usbguard-gui/security/advisories/new
+    about: Report it privately, never in a public issue.
+  - name: A problem with USBGuard itself
+    url: https://github.com/USBGuard/usbguard/issues
+    about: The daemon and the usbguard command are the USBGuard project's; report their problems there.
