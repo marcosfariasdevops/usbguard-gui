@@ -8,6 +8,8 @@ cd "$(dirname "$0")/../.."
 name=$(sed -n 's/^name *= *"\(.*\)"$/\1/p' .standard.toml)
 out=${1:-po/$name.pot}
 mkdir -p "$(dirname "$out")"
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
 
 # why: the QML calls the root-context functions i18n, i18nc, i18np, i18ncp (ADR 0006)
 find crates -name '*.qml' -not -path '*/target/*' | LC_ALL=C sort | xargs xgettext \
@@ -17,7 +19,13 @@ find crates -name '*.qml' -not -path '*/target/*' | LC_ALL=C sort | xargs xgette
     -kKI18n.i18n:1 -kKI18n.i18nc:1c,2 -kKI18n.i18np:1,2 -kKI18n.i18ncp:1c,2,3 \
     -kxi18n:1 -kxi18nc:1c,2 -kxi18np:1,2 -kxi18ncp:1c,2,3 \
     -kKI18n.xi18n:1 -kKI18n.xi18nc:1c,2 -kKI18n.xi18np:1,2 -kKI18n.xi18ncp:1c,2,3 \
-    --files-from=- --output="$out" 2>/dev/null
+    --files-from=- --output="$out" 2> "$err" || { cat "$err" >&2; exit 1; }
+# why: xgettext exits 0 on a warning (a malformed i18nc call, say) and leaves the string out of the template
+if [ -s "$err" ]; then
+    cat "$err" >&2
+    echo "xgettext warned: fix the call above, or the string is missing from the template" >&2
+    exit 1
+fi
 sed -i -e '/^"POT-Creation-Date:/d' -e 's/charset=CHARSET/charset=UTF-8/' "$out"
 
 [ $# -eq 0 ] || exit 0

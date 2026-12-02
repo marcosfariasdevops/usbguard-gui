@@ -11,6 +11,8 @@ RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gc
 # standard:end rust-kirigami
 # why: ki18n (headers, to link KLocalization) and gettext (xgettext, scripts/i18n/extract.sh) for the translatable strings, see ADR 0006
 RUN dnf install -y --setopt=install_weak_deps=False kf6-ki18n-devel gettext && dnf clean all
+# why: cargo deny (deny.toml, a CI step) audits the crates for advisories, licences and sources
+RUN dnf install -y --setopt=install_weak_deps=False cargo-deny && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
 # why: the Flathub build, see ADR 0003. flatpak-builder runs the manifest, appstream and desktop-file-utils validate the

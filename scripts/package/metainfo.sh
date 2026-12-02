@@ -31,13 +31,24 @@ release() { # version date [notes]
   if [ -n "$notes" ]; then printf '>\n%s\n    </release>\n' "$notes"; else printf ' />\n'; fi
 }
 
+# why: each git call is its own assignment, so a git failure stops the script (set -e); in a pipeline it would pass unseen. The
+# only tolerated non-zero is grep -q finding the release already listed
+version=$(sh scripts/release/version.sh)
+current=$(git -c versionsort.suffix=- tag -l "v$version")
+tags=$(git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname --format='%(refname:short) %(creatordate:short)')
+notes_of() { # tag: the message body of an annotated tag, nothing for a lightweight one
+  kind=$(git cat-file -t "refs/tags/$1")
+  if [ "$kind" = tag ]; then git tag -l "$1" --format='%(contents:body)'; fi
+}
 new=$(
-  version=$(sh scripts/release/version.sh)
-  git -c versionsort.suffix=- tag -l "v$version" | grep -q . || release "$version" "$(date -u +%F)"
-  git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname --format='%(refname:short) %(creatordate:short)' 2>/dev/null |
-    while read -r tag day; do
-      grep -q "<release version=\"${tag#v}\"" "$meta" || release "${tag#v}" "$day" "$(if [ "$(git cat-file -t "refs/tags/$tag")" = tag ]; then git tag -l "$tag" --format='%(contents:body)'; fi)"
-    done || true
+  [ -n "$current" ] || release "$version" "$(date -u +%F)"
+  printf '%s\n' "$tags" | while read -r tag day; do
+    [ -n "$tag" ] || continue
+    if ! grep -q "<release version=\"${tag#v}\"" "$meta"; then
+      notes=$(notes_of "$tag")
+      release "${tag#v}" "$day" "$notes"
+    fi
+  done
 )
 # why: the values go into XML and into a sed replacement, where & and | (and \ for sed) mean something
 fill() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/[&|\\]/\\&/g'; }

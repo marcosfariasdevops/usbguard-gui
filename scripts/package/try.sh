@@ -1,7 +1,8 @@
 #!/bin/sh
 # Inside a container of the target distro: installs the newest package of the app from <dir> with the distro's
-# installer (which pulls the declared dependencies) and starts the app offscreen for a few seconds. Fails when the
-# install fails, the app exits early, or it reports a missing QML module or library (an undeclared dependency).
+# installer (which pulls the declared dependencies) and starts the app offscreen for a few seconds.
+# Fails when the install fails, the app exits early, or it reports a missing QML module or
+# library (an undeclared dependency).
 # sh scripts/package/try.sh <dir>
 set -eu
 # why: apt reads a relative dist/x.deb as a package name with a /release, so the directory goes absolute
@@ -14,10 +15,10 @@ case $(sh scripts/package/family.sh) in
     apt-get update -qq
     distro=$(. /etc/os-release && echo "$ID$VERSION_ID")
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-      "$(ls "$dir/$app"_*_"$distro"_"$(dpkg --print-architecture)".deb | tail -n 1)" >/dev/null ;;
-  rpm) dnf install -y -q --setopt=install_weak_deps=False "$(ls "$dir/$app"-*."$(uname -m)".rpm | tail -n 1)" ;;
+      "$(sh scripts/package/newest.sh "$dir/$app"_*_"$distro"_"$(dpkg --print-architecture)".deb)" >/dev/null ;;
+  rpm) dnf install -y -q --setopt=install_weak_deps=False "$(sh scripts/package/newest.sh "$dir/$app"-*."$(uname -m)".rpm)" ;;
   # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
-  arch) pacman -Syu --noconfirm --disable-download-timeout >/dev/null && pacman -U --noconfirm --disable-download-timeout "$(ls "$dir/$app"-*-"$(uname -m)".pkg.tar.* | tail -n 1)" ;;
+  arch) pacman -Syu --noconfirm --disable-download-timeout >/dev/null && pacman -U --noconfirm --disable-download-timeout "$(sh scripts/package/newest.sh "$dir/$app"-*-"$(uname -m)".pkg.tar.*)" ;;
 esac
 log=$(mktemp)
 code=0
