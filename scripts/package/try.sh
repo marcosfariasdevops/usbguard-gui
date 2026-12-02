@@ -21,6 +21,8 @@ case $(sh scripts/package/family.sh) in
 esac
 log=$(mktemp)
 code=0
+# why: an app whose QML fails to load exits non-zero at once (it must not keep running windowless), which the check below
+# reports as an early exit; the grep names the likely cause
 QT_QPA_PLATFORM=offscreen timeout 10 "$app" > "$log" 2>&1 || code=$?
 cat "$log"
 if grep -Eq 'is not installed|failed to load|Cannot load library|error while loading shared libraries' "$log"; then

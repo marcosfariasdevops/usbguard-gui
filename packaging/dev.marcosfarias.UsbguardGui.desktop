@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=USBGuard
+Name=USBGuard GUI
 GenericName=USB Device Control
 Comment=Review, allow and block USB devices
 Exec=usbguard-gui

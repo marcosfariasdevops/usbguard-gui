@@ -69,11 +69,17 @@ impl Protection {
         }
     }
 
+    /// Whether `baseline` blocks unknown devices, so that Protected can be reached: a baseline that
+    /// allows them is Custom whatever the daemon runs, and asking for Protected changes nothing.
+    #[must_use]
+    pub fn baseline_guarded(baseline: Values) -> bool {
+        baseline.implicit != DeviceTarget::Allow
+    }
+
     /// The state `now` is in, against the `baseline`.
     #[must_use]
     pub fn of(now: Values, baseline: Values) -> Self {
-        let guarded = baseline.implicit != DeviceTarget::Allow;
-        if !guarded {
+        if !Self::baseline_guarded(baseline) {
             Self::Custom
         } else if now == baseline {
             Self::Protected

@@ -64,14 +64,14 @@ Kirigami.ScrollablePage {
     }
 
     Kirigami.FormLayout {
-        QQC2.Switch {
+        QQC2.CheckBox {
             Kirigami.FormData.label: i18nc("@title:group", "Startup:")
             text: i18nc("@option:check", "Start with the session")
             checked: page.settings.autostart
             onToggled: page.settings.change("autostart", checked)
         }
 
-        QQC2.Switch {
+        QQC2.CheckBox {
             text: i18nc("@option:check", "Start minimized to the tray")
             Accessible.description: trayNote.text
             enabled: page.settings.autostart
@@ -96,7 +96,7 @@ Kirigami.ScrollablePage {
 
         // Offered only with the helper: the switch happens behind the lock screen, where nobody can
         // answer a password prompt.
-        QQC2.Switch {
+        QQC2.CheckBox {
             Kirigami.FormData.label: i18nc("@title:group", "Screen lock:")
             visible: page.connection.helper
             text: i18nc("@option:check", "Locked while the screen is locked")
