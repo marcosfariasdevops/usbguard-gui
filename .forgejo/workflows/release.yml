@@ -57,6 +57,9 @@ jobs:
         run: sh scripts/check/flatpak.sh
       - name: i18n
         run: sh scripts/check/i18n.sh
+      # why: a RUSTSEC published between the last merge and the tag would ship in the root helper
+      - name: deps
+        run: cargo deny --locked check
 
   build:
     needs: check

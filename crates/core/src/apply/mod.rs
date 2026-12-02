@@ -17,7 +17,7 @@
 //! 4. delete the journal.
 //!
 //! [`plan`] is the dry run: it reads, and tells the caller how many prompts the change costs
-//! and which lock-outs the [guard](crate::guard) sees. [`apply`] does it. A journal left behind
+//! and which lock-outs the [guard] sees. [`apply`] does it. A journal left behind
 //! (the app died, a prompt was refused, the daemon went away) is found with [`pending`] on the
 //! next start and settled with [`resolve`]: put the old set back, or finish the target.
 //!
@@ -59,7 +59,7 @@
 //! may prompt (the sets parse and are within the caps, Paused is off, the live rules are the ones the
 //! caller journaled, the plan computed here, the guard), [`recheck`] the same again after (the plan
 //! must not have changed while the prompt was open), and
-//! [`write`] the writes, whose failure says whether anything was written.
+//! [`write()`] the writes, whose failure says whether anything was written.
 
 mod checked;
 mod journal;
@@ -691,7 +691,7 @@ async fn write_all<D: Daemon>(
 /// password prompt.
 pub trait Helper {
     /// Moves the live rules from `expected` to `target`, as [`check`], [`recheck`] and
-    /// [`write`] say, and returns what it did. `label` names the change in the prompt.
+    /// [`write()`] say, and returns what it did. `label` names the change in the prompt.
     ///
     /// # Errors
     /// [`ApplyError::Daemon`] with [`Left::Unchanged`] when nothing was written (a refusal, a

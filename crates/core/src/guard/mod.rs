@@ -28,7 +28,7 @@
 //! # Evaluating rules
 //!
 //! The first rule that applies decides, then the implicit target (the daemon's
-//! `RuleSet::getFirstMatchingRule`); see [`matching`] for the attribute and set-operator
+//! `RuleSet::getFirstMatchingRule`); see `matching` for the attribute and set-operator
 //! semantics. A device id is compared as text, as the daemon does: a rule whose id has an
 //! upper-case digit (`allow id 046D:C31C`) fits no device ([`id_fits_no_device`]), since a
 //! device's id is in lower case. That rule is taken whatever its target: the daemon does not

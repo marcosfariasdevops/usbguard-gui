@@ -38,7 +38,7 @@
 //! [`review`] reads what applying would do: the [`Diff`] against the live rules (each rule added,
 //! removed or moved; a removal can be a rule an administrator put in `rules.d`, since the daemon lists
 //! the rules of every file there and does not say which file a rule is in), the password prompts it
-//! costs and a lock-out. [`apply`] goes through [`crate::apply`]: through the helper in one prompt
+//! costs and a lock-out. [`apply()`] goes through [`crate::apply`]: through the helper in one prompt
 //! when it is installed, else one prompt per write. Both are refused while Paused is on: the
 //! lock-out guard and what the rules decide are judged against the live `ImplicitPolicyTarget`,
 //! which is allow while Paused. Locked does not stop them.
@@ -745,7 +745,7 @@ impl HeldBack {
     }
 }
 
-/// The dry run of [`apply`]; `helper`: the helper is installed.
+/// The dry run of [`apply()`]; `helper`: the helper is installed.
 ///
 /// # Errors
 /// [`Failure::Unparsed`], [`Failure::Paused`]; what the reads fail with.

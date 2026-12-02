@@ -7,13 +7,19 @@ on:
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [dev, master]
+  # why: a RUSTSEC published after the last merge shows up on no pull request; once a day the advisories job re-reads the database.
+  # Forgejo runs a schedule from the workflow file on the default branch, so this block takes effect once it is there
+  schedule:
+    - cron: '17 4 * * *'
 
 # why: a newer push or retitle makes the running job's result stale, so it cancels the older run of the same pull request (or, for a
 # push, of the same branch: dev, master). Pull requests run side by side; the rust step holds a lock on the shared target dir. A body
 # edit starts a run whose jobs are all skipped (see the jobs' if): it takes its own group, so it never cancels a real run. A second push
-# to dev cancels the first push's post-merge run (if pushes to dev trigger a run at all): the newer commit contains the older
+# to dev cancels the first push's post-merge run (if pushes to dev trigger a run at all): the newer commit contains the older.
+# A schedule has no pull request and its github.ref is the default branch, the push group's: it gets its own, so it never cancels a
+# post-merge run
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title.from && '-body' || '' }}
+  group: ci-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title.from && '-body' || '' }}
   cancel-in-progress: true
 
 # why: the jobs read the repository and nothing else; a job that writes asks for it itself
@@ -23,7 +29,7 @@ permissions:
 jobs:
   check:
     # why: a retitle (WIP: removed) runs the gate, an edit of the body alone does not
-    if: ${{ github.event.action != 'edited' || github.event.changes.title.from }}
+    if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || github.event.changes.title.from) }}
     # why: the light runner takes two jobs at once (3 GB each); the heavy Gradle jobs keep the one-job docker runner
     runs-on: light
     # why: a run takes a few minutes; a hung test (#76) would otherwise hold the runner until someone notices
@@ -97,10 +103,35 @@ jobs:
       - name: deps
         run: cargo deny --locked check
 
+  # why: the schedule's only job (see on:): advisories change without a commit, the other checks do not
+  advisories:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: light
+    timeout-minutes: 10
+    container:
+      image: localhost/usbguard-gui-ci:7
+    env:
+      CARGO_HOME: /ci-cache/cargo-home
+    steps:
+      - name: checkout
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: advisories
+        run: cargo deny --locked check advisories
+
   # why: the packaging path (build.sh, stage.sh, native.sh, the helper's files) otherwise runs first on release day. One target, the
   # box's own distro, with the release's scripts; a pull request runs it when it touches what the package is made of, a push always
   package-build:
-    if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
+    if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
     runs-on: docker
     timeout-minutes: 30
     container:
