@@ -3,7 +3,7 @@
 //! `third_party/usbguard/src/Library`).
 
 use crate::rule::{
-    Attribute, Condition, ConditionName, DeviceId, InterfaceType, Multi, Rule, SetOp,
+    Attribute, AttributeKind, Condition, ConditionName, DeviceId, InterfaceType, Multi, Rule, SetOp,
 };
 
 /// Whether a rule applies to a device.
@@ -20,14 +20,17 @@ pub enum Verdict {
 /// The daemon's own device rule always carries a value for every attribute (an empty string
 /// when the device has none), while the rule listed over D-Bus leaves empty ones out; so a text
 /// attribute that is missing is the one empty string.
+///
+/// Texts are bytes, as the daemon compares them: a name or serial need not be UTF-8, and two that
+/// differ only there read as the same text ([`Rule::string_bytes`]).
 pub struct Subject {
     ids: Vec<DeviceId>,
-    serial: Vec<String>,
-    name: Vec<String>,
-    hash: Vec<String>,
-    parent_hash: Vec<String>,
-    via_port: Vec<String>,
-    connect_type: Vec<String>,
+    serial: Vec<Vec<u8>>,
+    name: Vec<Vec<u8>>,
+    hash: Vec<Vec<u8>>,
+    parent_hash: Vec<Vec<u8>>,
+    via_port: Vec<Vec<u8>>,
+    connect_type: Vec<Vec<u8>>,
     interfaces: Vec<InterfaceType>,
 }
 
@@ -35,40 +38,44 @@ impl Subject {
     /// Reads the attributes of a device rule.
     #[must_use]
     pub fn from_rule(rule: &Rule) -> Self {
+        let texts = |kind| {
+            if rule.attribute(kind).is_some() {
+                rule.string_bytes(kind)
+                    .into_iter()
+                    .map(<[u8]>::to_vec)
+                    .collect()
+            } else {
+                vec![Vec::new()]
+            }
+        };
         let mut subject = Self {
             ids: Vec::new(),
-            serial: vec![String::new()],
-            name: vec![String::new()],
-            hash: vec![String::new()],
-            parent_hash: vec![String::new()],
-            via_port: vec![String::new()],
-            connect_type: vec![String::new()],
+            serial: texts(AttributeKind::Serial),
+            name: texts(AttributeKind::Name),
+            hash: texts(AttributeKind::Hash),
+            parent_hash: texts(AttributeKind::ParentHash),
+            via_port: texts(AttributeKind::ViaPort),
+            connect_type: texts(AttributeKind::WithConnectType),
             interfaces: Vec::new(),
         };
         for attribute in rule.attributes() {
             match attribute {
                 Attribute::Id(m) => subject.ids = m.values().to_vec(),
-                Attribute::Serial(m) => subject.serial = m.values().to_vec(),
-                Attribute::Name(m) => subject.name = m.values().to_vec(),
-                Attribute::Hash(m) => subject.hash = m.values().to_vec(),
-                Attribute::ParentHash(m) => subject.parent_hash = m.values().to_vec(),
-                Attribute::ViaPort(m) => subject.via_port = m.values().to_vec(),
-                Attribute::WithConnectType(m) => subject.connect_type = m.values().to_vec(),
                 Attribute::WithInterface(m) => subject.interfaces = m.values().to_vec(),
-                Attribute::Label(_) | Attribute::If(_) => {}
+                _ => {}
             }
         }
         subject
     }
 
     #[must_use]
-    pub fn hash(&self) -> &str {
-        self.hash.first().map_or("", String::as_str)
+    pub fn hash(&self) -> &[u8] {
+        self.hash.first().map_or(&[], Vec::as_slice)
     }
 
     #[must_use]
-    pub fn parent_hash(&self) -> &str {
-        self.parent_hash.first().map_or("", String::as_str)
+    pub fn parent_hash(&self) -> &[u8] {
+        self.parent_hash.first().map_or(&[], Vec::as_slice)
     }
 
     #[must_use]
@@ -86,19 +93,21 @@ pub fn applies(rule: &Rule, device: &Subject) -> Verdict {
     for attribute in rule.attributes() {
         let fits = match attribute {
             Attribute::Id(m) => solve(
-                m,
+                m.op(),
+                m.values(),
                 &device.ids,
                 |s, t| id_subset(*s, *t),
                 |s, t| id_subset(*t, *s),
             ),
-            Attribute::Serial(m) => text(m, &device.serial),
-            Attribute::Name(m) => text(m, &device.name),
-            Attribute::Hash(m) => text(m, &device.hash),
-            Attribute::ParentHash(m) => text(m, &device.parent_hash),
-            Attribute::ViaPort(m) => text(m, &device.via_port),
-            Attribute::WithConnectType(m) => text(m, &device.connect_type),
+            Attribute::Serial(m) => text(rule, attribute, m, &device.serial),
+            Attribute::Name(m) => text(rule, attribute, m, &device.name),
+            Attribute::Hash(m) => text(rule, attribute, m, &device.hash),
+            Attribute::ParentHash(m) => text(rule, attribute, m, &device.parent_hash),
+            Attribute::ViaPort(m) => text(rule, attribute, m, &device.via_port),
+            Attribute::WithConnectType(m) => text(rule, attribute, m, &device.connect_type),
             Attribute::WithInterface(m) => solve(
-                m,
+                m.op(),
+                m.values(),
                 &device.interfaces,
                 |s, t| interface_applies(*s, *t),
                 |s, t| interface_applies(*s, *t),
@@ -117,9 +126,16 @@ pub fn applies(rule: &Rule, device: &Subject) -> Verdict {
 }
 
 /// Text values: equal is "subset"; the superset predicate (used by `match-all`) is not
-/// implemented upstream and always says yes.
-fn text(rule: &Multi<String>, device: &[String]) -> bool {
-    solve(rule, device, |s, t| s == t, |_, _| true)
+/// implemented upstream and always says yes. Compared as bytes, the rule's as it wrote them.
+fn text(rule: &Rule, attribute: &Attribute, values: &Multi<String>, device: &[Vec<u8>]) -> bool {
+    let source = rule.string_bytes(attribute.kind());
+    solve(
+        values.op(),
+        &source,
+        device,
+        |s, t| *s == t.as_slice(),
+        |_, _| true,
+    )
 }
 
 /// `USBDeviceID::isSubsetOf`: a wildcard in the source fits anything; a value must be equal
@@ -151,15 +167,15 @@ fn interface_applies(source: InterfaceType, target: InterfaceType) -> bool {
 }
 
 /// The `setSolve*` functions: `rule` is the source set, `device` the target set.
-fn solve<T>(
-    rule: &Multi<T>,
+fn solve<S, T>(
+    op: SetOp,
+    source: &[S],
     device: &[T],
-    subset: impl Fn(&T, &T) -> bool,
-    superset: impl Fn(&T, &T) -> bool,
+    subset: impl Fn(&S, &T) -> bool,
+    superset: impl Fn(&S, &T) -> bool,
 ) -> bool {
-    let source = rule.values();
-    let covered = |s: &T| device.iter().any(|t| subset(s, t));
-    match rule.op() {
+    let covered = |s: &S| device.iter().any(|t| subset(s, t));
+    match op {
         SetOp::AllOf => source.iter().all(covered),
         SetOp::OneOf => source.iter().any(covered),
         SetOp::NoneOf => !source.iter().any(covered),

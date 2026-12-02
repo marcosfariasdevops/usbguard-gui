@@ -35,8 +35,14 @@
 //! # Differences from upstream
 //!
 //! - `USBGuard`'s grammar accepts `\n`, `\0`, ... in strings but its unescaping then fails, so
-//!   only `\"`, `\\` and `\xHH` are valid here too. A string whose bytes are not UTF-8 is
-//!   rejected (values are Rust strings).
+//!   only `\"`, `\\` and `\xHH` are valid here too.
+//! - Values are Rust strings, so a string whose bytes are not UTF-8 (`name "\xff"`, which a device
+//!   can report) reads with U+FFFD in place of what cannot be decoded. The [`Rule`] keeps the bytes
+//!   and prints them back as they were, for as long as it keeps the attribute; an [`Attribute`]
+//!   printed on its own, or built again from the text, has only the replacement characters.
+//! - `random(x)` takes what Rust reads as a number. Upstream reads it with `std::stod`, which also
+//!   takes a number followed by anything (`random(0.5x)`) and hexadecimal floats; those are
+//!   rejected here. Neither checks that the probability is between 0 and 1.
 //! - Trailing blanks on a rule are accepted. A repeated `label`, `true(x)` (an argument where
 //!   none is meaningful) and an empty condition argument are rejected.
 //! - A line ending in `\r` is not understood and stays unparsed in a [`Document`].
@@ -240,7 +246,8 @@ impl AttributeKind {
     }
 }
 
-/// A rule attribute with its values. Strings are the decoded text (no escapes).
+/// A rule attribute with its values. Strings are the decoded text (no escapes), with U+FFFD for
+/// bytes that are not UTF-8.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Attribute {
     Id(Multi<DeviceId>),
@@ -297,12 +304,23 @@ impl fmt::Display for InvalidComment {
 
 impl std::error::Error for InvalidComment {}
 
+/// The bytes of a string value that are not UTF-8, and which value they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RawString {
+    kind: AttributeKind,
+    /// The value's place in the attribute's list.
+    at: usize,
+    bytes: Vec<u8>,
+}
+
 /// One rule: a target, attributes in source order and an optional trailing comment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     target: Target,
     attributes: Vec<Attribute>,
     comment: Option<String>,
+    /// What the parser read for the strings that are not UTF-8, so they print back unchanged.
+    raw: Vec<RawString>,
 }
 
 impl Rule {
@@ -312,6 +330,7 @@ impl Rule {
             target,
             attributes: Vec::new(),
             comment: None,
+            raw: Vec::new(),
         }
     }
 
@@ -350,7 +369,41 @@ impl Rule {
     /// Removes the attribute of a kind, returning it.
     pub fn remove_attribute(&mut self, kind: AttributeKind) -> Option<Attribute> {
         let at = self.attributes.iter().position(|a| a.kind() == kind)?;
+        self.raw.retain(|raw| raw.kind != kind);
         Some(self.attributes.remove(at))
+    }
+
+    /// The bytes as written of the string at `at` in the attribute `kind`, when they are not UTF-8.
+    fn raw_string(&self, kind: AttributeKind, at: usize) -> Option<&[u8]> {
+        self.raw
+            .iter()
+            .find(|raw| raw.kind == kind && raw.at == at)
+            .map(|raw| raw.bytes.as_slice())
+    }
+
+    /// The string values of the attribute `kind` as bytes: those the rule was written with where
+    /// they are not UTF-8 (the text has U+FFFD there, the same for any such byte), the text's
+    /// otherwise. What to compare two rules' strings by. Empty when the rule has no such
+    /// attribute or it holds no strings.
+    #[must_use]
+    pub fn string_bytes(&self, kind: AttributeKind) -> Vec<&[u8]> {
+        match self.attribute(kind) {
+            Some(
+                Attribute::Name(m)
+                | Attribute::Serial(m)
+                | Attribute::Hash(m)
+                | Attribute::ParentHash(m)
+                | Attribute::ViaPort(m)
+                | Attribute::WithConnectType(m)
+                | Attribute::Label(m),
+            ) => m
+                .values()
+                .iter()
+                .enumerate()
+                .map(|(at, text)| self.raw_string(kind, at).unwrap_or(text.as_bytes()))
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The trailing comment, the text after the `#`.

@@ -14,6 +14,7 @@ fn device(handle: u32, text: &str) -> Device {
         handle: DeviceHandle(handle),
         target: DeviceTarget::Block,
         rule: rule(text),
+        unreadable: None,
     }
 }
 

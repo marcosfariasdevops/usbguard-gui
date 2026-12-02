@@ -232,7 +232,7 @@ pub fn diff(old: &[Row], new: &[Row]) -> Option<Vec<Change>> {
 pub const fn error_key(error: &Error) -> &'static str {
     match error {
         Error::NotAuthorized => "denied",
-        Error::NotRunning => "notRunning",
+        Error::NotRunning | Error::NotReady => "notRunning",
         _ => "error",
     }
 }

@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::future::{Future, pending, ready};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_executor::LocalPool;
@@ -30,6 +31,11 @@ pub(crate) struct Bus {
     pub(crate) other_inputs: usize,
     /// The helper of ADR 0007: `None` when it is not installed, else whether polkit allows the caller.
     pub(crate) helper: Option<bool>,
+    /// Every wait the loop asked for. None takes any time, unless `sleep_parks`.
+    pub(crate) slept: Vec<Duration>,
+    /// A wait lasts until [`TestBus::wake`], or until something else wakes the loop.
+    pub(crate) sleep_parks: bool,
+    sleepers: Vec<futures_channel::oneshot::Sender<()>>,
     subscribers: Vec<UnboundedSender<Event>>,
 }
 
@@ -55,6 +61,9 @@ impl TestBus {
                 incompatible: None,
                 other_inputs: 0,
                 helper: None,
+                slept: Vec::new(),
+                sleep_parks: false,
+                sleepers: Vec::new(),
                 subscribers: Vec::new(),
             })),
         }
@@ -74,6 +83,13 @@ impl TestBus {
         self.fake.stop();
         self.bus().running = false;
         self.announce(&Event::DaemonStopped);
+    }
+
+    /// Ends the waits of [`Bus::sleep_parks`].
+    pub(crate) fn wake(&self) {
+        for sleeper in self.bus().sleepers.drain(..) {
+            let _ = sleeper.send(());
+        }
     }
 
     pub(crate) fn start(&self) {
@@ -172,6 +188,21 @@ impl Connector for TestBus {
 
     fn other_inputs(&self) -> usize {
         self.bus().other_inputs
+    }
+
+    fn sleep(&self, time: Duration) -> impl Future<Output = ()> + Send {
+        let mut bus = self.bus();
+        bus.slept.push(time);
+        let parked = bus.sleep_parks.then(|| {
+            let (wake, parked) = futures_channel::oneshot::channel();
+            bus.sleepers.push(wake);
+            parked
+        });
+        async move {
+            if let Some(parked) = parked {
+                let _ = parked.await;
+            }
+        }
     }
 
     fn connect(&self) -> impl Future<Output = Result<FakeDaemon, Error>> {
@@ -370,6 +401,497 @@ fn denied_reads_are_their_own_state_not_a_crash() {
         // the user fixes polkit and tries again
         h.retry();
         assert!(matches!(h.states()[1], State::Connected { .. }));
+    }
+}
+
+// #128: what the daemon lists and this app cannot read is shown as such, not a reason to stop
+#[test]
+fn a_rule_and_a_device_that_cannot_be_read_do_not_stop_the_app() {
+    let bus = TestBus::new(true, true);
+    let fake = bus.fake.clone().with_unparsed_rule("allow frobnicate 3");
+    let bus = TestBus { fake, ..bus };
+    let keyboard = keyboard(&bus);
+    let odd = bus.fake.plug_described("id 1234:5679 frobnicate 3");
+
+    let (commands, receiver) = unbounded::<Command>();
+    let mut updates = Vec::new();
+    let mut pool = LocalPool::new();
+    pool.run_until(async {
+        let run = run_with(&bus, receiver, |update| updates.push(update));
+        drop(commands);
+        run.await;
+    });
+    let connected = updates
+        .iter()
+        .find_map(|u| match u {
+            Update::State(State::Connected { devices }) => Some(devices.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("not connected: {updates:?}"));
+    let handles: Vec<DeviceHandle> = connected.iter().map(|d| d.handle).collect();
+    assert_eq!(handles, [keyboard, odd]);
+    assert!(connected[1].unreadable.is_some());
+    assert!(
+        updates.contains(&Update::Policy { empty: false }),
+        "a rule that cannot be read is still a rule"
+    );
+}
+
+// #114: usbguard-dbus takes its name about a second before it reaches the daemon, and says
+// nothing when it does
+#[test]
+fn a_bridge_that_is_not_ready_yet_is_asked_again_until_it_is() {
+    let bus = TestBus::new(true, true);
+    let mut h = Harness::new(&bus);
+    assert!(matches!(h.states()[1], State::Connected { .. }));
+    assert_eq!(h.bus.bus().slept, []);
+
+    h.bus.stop();
+    assert_eq!(h.states(), [State::NotRunning]);
+    h.bus.fake.not_ready_for(3);
+    h.bus.start();
+    let states = h.states();
+    assert_eq!(states.len(), 2, "{states:?}");
+    assert_eq!(states[0], State::Connecting);
+    assert!(matches!(states[1], State::Connected { .. }));
+    assert_eq!(
+        h.bus.bus().slept,
+        [RETRY_FIRST, RETRY_FIRST * 2, RETRY_FIRST * 4],
+        "each wait twice the one before"
+    );
+}
+
+#[test]
+fn a_bridge_that_never_gets_ready_is_not_running_after_the_bound_and_retry_still_works() {
+    let bus = TestBus::new(true, true);
+    bus.fake.set_bridge_connected(false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
+    let slept = std::mem::take(&mut h.bus.bus().slept);
+    let total: Duration = slept.iter().sum();
+    assert!(
+        total >= RETRY_FOR && total < RETRY_FOR + RETRY_LONGEST,
+        "{total:?}"
+    );
+    assert!(slept.iter().all(|wait| *wait <= RETRY_LONGEST));
+    assert!(slept.is_sorted());
+
+    h.bus.fake.set_bridge_connected(true);
+    h.retry();
+    let states = h.states();
+    assert_eq!(states[0], State::Connecting);
+    assert!(matches!(states[1], State::Connected { .. }));
+    assert_eq!(h.bus.bus().slept, []);
+}
+
+#[test]
+fn a_stopped_service_is_not_running_at_once() {
+    let bus = TestBus::new(true, false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
+    assert_eq!(
+        h.bus.bus().slept,
+        [],
+        "nothing to wait for: the name has no owner"
+    );
+}
+
+#[test]
+fn the_wait_for_a_bridge_gives_way_to_a_trigger() {
+    let bus = TestBus::new(true, true);
+    bus.bus().sleep_parks = true;
+    bus.fake.set_bridge_connected(false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting], "waiting");
+
+    h.bus.stop();
+    assert_eq!(h.states(), [State::NotRunning]);
+    h.bus.fake.set_bridge_connected(true);
+    h.bus.start();
+    assert!(matches!(h.states()[1], State::Connected { .. }));
+}
+
+// only usbguard-dbus restarted: the daemon kept the values the hold made, so the hold stays
+#[test]
+fn a_bridge_restart_that_is_slow_to_get_ready_keeps_the_holds_baseline() {
+    use crate::daemon::DeviceTarget;
+    use crate::protection::{Protection, Values, hold_for};
+
+    let bus = TestBus::new(true, true);
+    futures_executor::block_on(
+        bus.fake
+            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)),
+    )
+    .unwrap();
+    let mut pool = LocalPool::new();
+    let (_commands, receiver) = unbounded::<Command>();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (heard, owned) = (Rc::clone(&seen), bus.clone());
+    pool.spawner()
+        .spawn_local(async move {
+            let hold = hold_for(Values::DEFAULT, None, false);
+            run_from(&owned, receiver, Some(hold), |u| heard.borrow_mut().push(u)).await;
+        })
+        .unwrap();
+    pool.run_until_stalled();
+    seen.borrow_mut().clear();
+
+    bus.stop();
+    bus.fake.not_ready_for(2);
+    bus.start();
+    pool.run_until_stalled();
+    let updates = seen.borrow();
+    let states: Vec<&'static str> = updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::State(state) => Some(state.key()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(states, ["notRunning", "connecting", "connected"]);
+    let protection: Vec<(Protection, Values)> = updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Protection { now, baseline, .. } => {
+                Some((Protection::of(*now, *baseline), *baseline))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(protection, [(Protection::Paused, Values::DEFAULT)]);
+}
+
+/// The loop with everything it reports, for the tests of what the bus does not announce.
+struct Loop {
+    pool: LocalPool,
+    bus: TestBus,
+    commands: UnboundedSender<Command>,
+    updates: Rc<RefCell<Vec<Update>>>,
+}
+
+impl Loop {
+    /// Connected, with the updates of connecting read.
+    fn new(bus: &TestBus, hold: Option<Hold>) -> Self {
+        let mut pool = LocalPool::new();
+        let (commands, receiver) = unbounded();
+        let updates = Rc::new(RefCell::new(Vec::new()));
+        let (seen, owned) = (Rc::clone(&updates), bus.clone());
+        pool.spawner()
+            .spawn_local(async move {
+                run_from(&owned, receiver, hold, |u| seen.borrow_mut().push(u)).await;
+            })
+            .unwrap();
+        pool.run_until_stalled();
+        updates.borrow_mut().clear();
+        Self {
+            pool,
+            bus: bus.clone(),
+            commands,
+            updates,
+        }
+    }
+
+    fn updates(&mut self) -> Vec<Update> {
+        self.pool.run_until_stalled();
+        std::mem::take(&mut *self.updates.borrow_mut())
+    }
+
+    fn send(&self, command: Command) {
+        self.commands.unbounded_send(command).unwrap();
+    }
+
+    fn allow(&self, ticket: u64, device: DeviceHandle) {
+        self.send(Command::Act(crate::devices::Request {
+            ticket,
+            device,
+            action: crate::devices::Action::Allow,
+            confirmed: false,
+        }));
+    }
+}
+
+/// The states among `updates`, by key.
+fn keys(updates: &[Update]) -> Vec<&'static str> {
+    updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::State(state) => Some(state.key()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The outcome of each device request among `updates`, by key.
+fn finished(updates: &[Update]) -> Vec<&'static str> {
+    updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Finished { outcome, .. } => Some(outcome.key()),
+            _ => None,
+        })
+        .collect()
+}
+
+// #118: Retry is also how the pages read everything again while connected
+mod retry_during_a_request {
+    use super::*;
+    use crate::daemon::{Call, DeviceTarget};
+
+    fn target(bus: &TestBus, device: DeviceHandle) -> DeviceTarget {
+        let query = crate::rule::Rule::new(crate::rule::Target::Match);
+        futures_executor::block_on(bus.fake.list_devices(&query))
+            .unwrap()
+            .into_iter()
+            .find(|d| d.handle == device)
+            .expect("connected")
+            .target
+    }
+
+    #[test]
+    fn retry_waits_for_the_request_and_reports_its_real_outcome_first() {
+        let bus = TestBus::new(true, true);
+        let device = keyboard(&bus);
+        let mut watch = Loop::new(&bus, None);
+        // the request waits at its password prompt
+        watch.bus.fake.hold_next(Call::ApplyDevicePolicy);
+        watch.allow(1, device);
+        watch.send(Command::Retry);
+        let waiting = watch.updates();
+        assert_eq!(finished(&waiting), [] as [&str; 0], "{waiting:?}");
+        assert_eq!(keys(&waiting), [] as [&str; 0], "the session stays");
+
+        // the user answers the prompt
+        watch.bus.fake.release();
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["done"]);
+        assert_eq!(keys(&updates), ["connecting", "connected"]);
+        let answered = updates
+            .iter()
+            .position(|u| matches!(u, Update::Finished { .. }));
+        let reconnecting = updates.iter().position(|u| matches!(u, Update::State(_)));
+        assert!(answered < reconnecting, "{updates:?}");
+        assert_eq!(target(&watch.bus, device), DeviceTarget::Allow);
+
+        // and the retry was used up: the next request just runs
+        watch.allow(2, device);
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["done"]);
+        assert_eq!(keys(&updates), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn retry_with_no_request_in_flight_connects_again_at_once() {
+        let bus = TestBus::new(true, true);
+        let mut watch = Loop::new(&bus, None);
+        watch.send(Command::Retry);
+        assert_eq!(keys(&watch.updates()), ["connecting", "connected"]);
+    }
+
+    #[test]
+    fn an_owner_change_during_a_request_still_answers_it_not_running() {
+        let bus = TestBus::new(true, true);
+        let device = keyboard(&bus);
+        let mut watch = Loop::new(&bus, None);
+        watch.bus.fake.hold_next(Call::ApplyDevicePolicy);
+        watch.allow(1, device);
+        watch.send(Command::Retry);
+        watch.updates();
+
+        // the handles are void now, whatever was waiting
+        watch.bus.stop();
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["notRunning"]);
+        assert_eq!(keys(&updates), ["notRunning"]);
+        watch.bus.start();
+        assert_eq!(keys(&watch.updates()), ["connecting", "connected"]);
+    }
+}
+
+// #128: a device plugged in while connected comes as signals, with the same description
+#[test]
+fn a_device_plugged_in_that_cannot_be_read_is_listed_and_reported_blocked() {
+    let bus = TestBus::new(true, true);
+    let mut watch = Loop::new(&bus, None);
+    let odd = bus.fake.plug_described("id 1234:5679 frobnicate 3");
+    let updates = watch.updates();
+    let listed = updates
+        .iter()
+        .rev()
+        .find_map(|u| match u {
+            Update::Devices(devices) => Some(devices.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no list: {updates:?}"));
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].handle, odd);
+    assert_eq!(
+        listed[0].unreadable.as_deref(),
+        Some("block id 1234:5679 frobnicate 3")
+    );
+    assert!(
+        updates
+            .iter()
+            .any(|u| matches!(u, Update::Blocked { device, .. } if device.handle == odd)),
+        "{updates:?}"
+    );
+
+    // allowed by its handle, the list follows and the text says what the daemon says now
+    watch.allow(1, odd);
+    let updates = watch.updates();
+    assert_eq!(finished(&updates), ["done"]);
+    let Some(Update::Devices(listed)) = updates.iter().find(|u| matches!(u, Update::Devices(_)))
+    else {
+        panic!("no list: {updates:?}");
+    };
+    assert_eq!(listed[0].target, crate::daemon::DeviceTarget::Allow);
+    assert_eq!(
+        listed[0].unreadable.as_deref(),
+        Some("allow id 1234:5679 frobnicate 3")
+    );
+    let query = crate::rule::Rule::new(crate::rule::Target::Match);
+    assert_eq!(
+        futures_executor::block_on(bus.fake.list_devices(&query)).unwrap(),
+        *listed,
+        "as a new listing would give it"
+    );
+}
+
+// #115: the daemon stops or restarts while usbguard-dbus keeps org.usbguard1
+mod behind_the_bridge {
+    use super::*;
+    use crate::daemon::{Call, DeviceTarget, InsertedDevicePolicy};
+    use crate::protection::{Values, hold_for};
+
+    fn baselines(updates: &[Update]) -> Vec<(Values, Values)> {
+        updates
+            .iter()
+            .filter_map(|u| match u {
+                Update::Protection { now, baseline, .. } => Some((*now, *baseline)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_daemon_that_went_away_is_noticed_at_the_next_refresh_and_found_again_by_itself() {
+        let bus = TestBus::new(true, true);
+        let old = keyboard(&bus);
+        let mut watch = Loop::new(&bus, None);
+        watch.bus.bus().sleep_parks = true;
+
+        watch.bus.fake.set_bridge_connected(false);
+        assert_eq!(watch.updates(), [], "nothing on the bus says so");
+        watch.send(Command::Refresh);
+        let updates = watch.updates();
+        assert_eq!(keys(&updates), ["notRunning", "connecting"]);
+        assert!(!updates.iter().any(|u| matches!(u, Update::Rules(_))));
+
+        // the daemon is back, on its configuration and with new handles
+        watch.bus.fake.restart_behind_bridge();
+        watch.bus.fake.set_bridge_connected(true);
+        watch.bus.wake();
+        let updates = watch.updates();
+        assert_eq!(keys(&updates), ["connected"], "without Retry");
+        let Some(Update::State(State::Connected { devices })) =
+            updates.iter().find(|u| matches!(u, Update::State(_)))
+        else {
+            unreachable!("just checked");
+        };
+        assert_eq!(devices.len(), 1);
+        assert_ne!(devices[0].handle, old, "the old daemon's handle is dropped");
+        assert_eq!(
+            baselines(&updates),
+            [(Values::DEFAULT, Values::DEFAULT)],
+            "fresh values"
+        );
+        assert!(updates.iter().any(|u| matches!(u, Update::Rules(Ok(_)))));
+    }
+
+    #[test]
+    fn a_request_that_finds_the_daemon_gone_says_so_and_ends_the_session() {
+        let bus = TestBus::new(true, true);
+        let device = keyboard(&bus);
+        let mut watch = Loop::new(&bus, None);
+        watch.bus.fake.set_bridge_connected(false);
+        watch.allow(1, device);
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["notRunning"]);
+        // the waits take no time here, so the bound is reached at once
+        assert_eq!(keys(&updates), ["notRunning", "connecting", "notRunning"]);
+        let answered = updates
+            .iter()
+            .position(|u| matches!(u, Update::Finished { .. }));
+        let dropped = updates.iter().position(|u| matches!(u, Update::State(_)));
+        assert!(answered < dropped, "the request is answered first");
+    }
+
+    #[test]
+    fn a_request_in_flight_is_answered_when_a_refresh_finds_the_daemon_gone() {
+        let bus = TestBus::new(true, true);
+        let device = keyboard(&bus);
+        let mut watch = Loop::new(&bus, None);
+        watch.bus.bus().sleep_parks = true;
+        watch.bus.fake.hold_next(Call::ApplyDevicePolicy);
+        watch.allow(1, device);
+        assert_eq!(finished(&watch.updates()), [] as [&str; 0], "waiting");
+
+        watch.bus.fake.set_bridge_connected(false);
+        watch.send(Command::Refresh);
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["notRunning"]);
+        assert_eq!(keys(&updates), ["notRunning", "connecting"]);
+    }
+
+    /// Paused, by a hold over a baseline that is not the daemon's configuration.
+    fn paused() -> (TestBus, Values, Hold) {
+        let baseline = Values {
+            inserted: InsertedDevicePolicy::Reject,
+            implicit: DeviceTarget::Block,
+        };
+        let bus = TestBus::new(true, true);
+        for change in [
+            Parameter::InsertedDevicePolicy(baseline.inserted),
+            Parameter::ImplicitPolicyTarget(DeviceTarget::Allow),
+        ] {
+            futures_executor::block_on(bus.fake.set_parameter(change)).unwrap();
+        }
+        (bus, baseline, hold_for(baseline, Some(u64::MAX), false))
+    }
+
+    #[test]
+    fn a_hold_the_daemon_still_has_keeps_its_baseline() {
+        let (bus, baseline, hold) = paused();
+        let mut watch = Loop::new(&bus, Some(hold));
+        watch.bus.bus().sleep_parks = true;
+        // only the bridge lost the daemon for a moment: the daemon kept its values
+        watch.bus.fake.set_bridge_connected(false);
+        watch.send(Command::Refresh);
+        watch.updates();
+        watch.bus.fake.set_bridge_connected(true);
+        watch.bus.wake();
+        let paused = Values {
+            implicit: DeviceTarget::Allow,
+            ..baseline
+        };
+        assert_eq!(baselines(&watch.updates()), [(paused, baseline)]);
+    }
+
+    #[test]
+    fn a_hold_the_daemon_no_longer_has_is_forgotten() {
+        let (bus, _, hold) = paused();
+        let mut watch = Loop::new(&bus, Some(hold));
+        watch.bus.bus().sleep_parks = true;
+        watch.bus.fake.set_bridge_connected(false);
+        watch.send(Command::Refresh);
+        watch.updates();
+        watch.bus.fake.restart_behind_bridge();
+        watch.bus.fake.set_bridge_connected(true);
+        watch.bus.wake();
+        // the daemon is on its configuration, which is the baseline now
+        assert_eq!(
+            baselines(&watch.updates()),
+            [(Values::DEFAULT, Values::DEFAULT)]
+        );
     }
 }
 
@@ -1153,6 +1675,96 @@ mod protection {
             InsertedDevicePolicy::ApplyPolicy,
         ));
         assert_eq!(states(&watch.updates()), [Protection::Paused]);
+    }
+
+    // #117: what the signals brought so far can be behind the daemon
+    #[test]
+    fn a_request_starts_from_the_daemons_values_not_the_last_ones_heard() {
+        let mut watch = Watch::new(&bus(None));
+        watch.updates();
+        // Locked, set elsewhere, and its signal has not arrived
+        watch.bus.fake.hold_signals();
+        watch.set(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block));
+        assert_eq!(states(&watch.updates()), [], "not heard yet");
+
+        let back = watch.protect(1, Wanted::Protected, false, false);
+        assert_eq!(outcome(&back), Outcome::Done);
+        assert_eq!(values(&watch.bus), Values::DEFAULT, "back at the baseline");
+    }
+
+    #[test]
+    fn two_requests_back_to_back_leave_the_daemon_where_the_second_asked() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        // the first ends before the signal for its own change is taken in
+        watch.bus.fake.hold_signals();
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Locked, true, false)),
+            Outcome::Done
+        );
+        assert_eq!(
+            outcome(&watch.protect(2, Wanted::Protected, false, false)),
+            Outcome::Done
+        );
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+        watch.bus.fake.release_signals();
+        assert_eq!(
+            states(&watch.updates()),
+            [Protection::Locked, Protection::Protected]
+        );
+    }
+
+    #[test]
+    fn a_request_whose_read_fails_fails_with_that_error_and_writes_nothing() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.bus.fake.not_ready_for(1);
+        assert_eq!(
+            outcome(&watch.protect(1, Wanted::Locked, true, false)),
+            Outcome::Failed(Error::NotReady)
+        );
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    // an inactive session may not read by default, and an administrator may still let it use the
+    // helper: the last values heard are what there is to go by
+    #[test]
+    fn a_request_whose_read_is_denied_goes_by_the_last_values_heard() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        assert_eq!(states(&watch.updates()), [Protection::Paused]);
+        watch.bus.fake.fail_next(
+            crate::daemon::Call::GetParameter,
+            crate::daemon::Failure::PolkitDenied,
+        );
+        // unattended: Paused ends through the helper, from the values heard
+        let ended = watch.protect(1, Wanted::Protected, false, true);
+        assert_eq!(outcome(&ended), Outcome::Done);
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn a_check_only_request_still_writes_nothing() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.bus.fake.hold_signals();
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        let paused = values(&watch.bus);
+        for wanted in [Wanted::Protected, Wanted::Locked] {
+            watch
+                .commands
+                .unbounded_send(Command::Protect(Request {
+                    ticket: 1,
+                    wanted,
+                    confirmed: false,
+                    unattended: false,
+                    check_only: true,
+                }))
+                .unwrap();
+            assert_eq!(outcome(&watch.updates()), Outcome::Done);
+            assert_eq!(values(&watch.bus), paused);
+        }
     }
 
     #[test]

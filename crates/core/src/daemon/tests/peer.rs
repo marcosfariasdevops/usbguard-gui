@@ -14,8 +14,13 @@ use super::*;
 fn error(e: Error) -> fdo::Error {
     match e {
         Error::NotAuthorized => fdo::Error::AccessDenied("Not authorized.".to_owned()),
-        Error::NotRunning => fdo::Error::NoServer("not connected to the daemon".to_owned()),
-        Error::Incompatible(m) | Error::Refused(m) | Error::Other(m) => fdo::Error::Failed(m),
+        Error::NotRunning => fdo::Error::ServiceUnknown("org.usbguard1 has no owner".to_owned()),
+        Error::NotReady => {
+            fdo::Error::NoServer("USBGuard DBus service is not connected to the daemon".to_owned())
+        }
+        Error::Incompatible(m) | Error::Refused(m) | Error::Unreadable(m) | Error::Other(m) => {
+            fdo::Error::Failed(m)
+        }
     }
 }
 
@@ -140,7 +145,10 @@ impl Devices {
         let devices = self.0.list_devices(&parse(&query)?).await.map_err(error)?;
         Ok(devices
             .into_iter()
-            .map(|d| (d.handle.0, d.rule.to_string()))
+            .map(|d| {
+                let text = d.unreadable.unwrap_or_else(|| d.rule.to_string());
+                (d.handle.0, text)
+            })
             .collect())
     }
 

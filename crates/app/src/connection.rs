@@ -37,7 +37,7 @@ use crate::{active, activity, rules};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 13] = [
+const ROLES: [&str; 14] = [
     "handle",
     "deviceName",
     "vendor",
@@ -51,6 +51,7 @@ const ROLES: [&str; 13] = [
     "scope",
     "input",
     "label",
+    "unreadable",
 ];
 
 #[cxx_qt::bridge]
@@ -445,6 +446,7 @@ impl ffi::DaemonConnection {
             10 => text(row.scope_key()),
             11 => QVariant::from(&row.input),
             12 => text(row.label()),
+            13 => QVariant::from(&row.unreadable),
             _ => QVariant::default(),
         }
     }

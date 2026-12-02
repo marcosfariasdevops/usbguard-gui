@@ -214,11 +214,10 @@ pub async fn block<R: Reach, A: Authority>(
     device: DeviceHandle,
 ) -> Result<()> {
     let daemon = reach.daemon().await?;
-    let Some(found) = daemon
-        .list_devices(&Rule::new(Target::Match))
-        .await?
-        .into_iter()
-        .find(|d| d.handle == device)
+    let Some(found) =
+        crate::daemon::readable(daemon.list_devices(&Rule::new(Target::Match)).await?)?
+            .into_iter()
+            .find(|d| d.handle == device)
     else {
         return Err(Error::Refused(format!("no device {device} is connected")));
     };
@@ -335,10 +334,13 @@ impl<R, A> Service<R, A> {
 fn to_fdo(error: Error) -> fdo::Error {
     match error {
         Error::NotAuthorized => fdo::Error::AccessDenied("not authorized".to_owned()),
-        Error::NotRunning => fdo::Error::NoServer("the USBGuard daemon is not running".to_owned()),
-        Error::Refused(why) | Error::Incompatible(why) | Error::Other(why) => {
-            fdo::Error::Failed(why)
+        Error::NotRunning | Error::NotReady => {
+            fdo::Error::NoServer("the USBGuard daemon is not running".to_owned())
         }
+        Error::Refused(why)
+        | Error::Incompatible(why)
+        | Error::Unreadable(why)
+        | Error::Other(why) => fdo::Error::Failed(why),
     }
 }
 
