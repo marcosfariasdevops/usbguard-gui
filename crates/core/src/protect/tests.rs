@@ -14,6 +14,8 @@ use crate::rule::{Rule, Target};
 struct FakeAuthority {
     allow: bool,
     asked: Arc<Mutex<Vec<String>>>,
+    /// What each rule change asked with, and whether it could prompt.
+    prompts: Arc<Mutex<Vec<(Details, bool)>>>,
 }
 
 impl FakeAuthority {
@@ -21,6 +23,7 @@ impl FakeAuthority {
         Self {
             allow,
             asked: Arc::default(),
+            prompts: Arc::default(),
         }
     }
 
@@ -32,6 +35,20 @@ impl FakeAuthority {
 impl Authority for FakeAuthority {
     fn allows(&self, sender: &str) -> impl Future<Output = Result<bool>> {
         self.asked.lock().unwrap().push(sender.to_owned());
+        std::future::ready(Ok(self.allow))
+    }
+
+    fn authorizes(
+        &self,
+        sender: &str,
+        details: &Details,
+        interactive: bool,
+    ) -> impl Future<Output = Result<bool>> {
+        self.asked.lock().unwrap().push(sender.to_owned());
+        self.prompts
+            .lock()
+            .unwrap()
+            .push((details.clone(), interactive));
         std::future::ready(Ok(self.allow))
     }
 }
@@ -412,4 +429,122 @@ fn an_unreadable_configuration_refuses_every_loosening_but_not_the_strictest_val
         implicit(DeviceTarget::Reject),
     ));
     assert!(tighter.is_ok(), "{tighter:?}");
+}
+
+fn rules(texts: &[&str]) -> Vec<Rule> {
+    texts
+        .iter()
+        .map(|t| crate::rule::parse_rule(t).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_app_applies_a_rule_change_through_the_bus_with_one_interactive_prompt() {
+    let daemon = FakeDaemon::new().with_rule_file(rules(&["allow id 1111:1111"]));
+    let authority = FakeAuthority::new(true);
+    let (conn, activity) = serve(&daemon, authority.clone());
+    let target = rules(&["allow id 2222:2222", "block id 3333:3333"]);
+    let outcome = block_on(apply_rules_through(
+        &conn,
+        "Office",
+        &rules(&["allow id 1111:1111"]),
+        &target,
+        Options::default(),
+    ))
+    .unwrap();
+    assert_eq!(
+        (outcome.prompts, outcome.appended, outcome.removed),
+        (1, 2, 1)
+    );
+    assert_eq!(daemon.rule_file(), target);
+    let details = Details {
+        label: "Office".to_owned(),
+        added: 2,
+        removed: 1,
+        devices: 0,
+    };
+    assert_eq!(*authority.prompts.lock().unwrap(), vec![(details, true)]);
+    assert_eq!(*activity.lock().unwrap(), vec![true, false]);
+}
+
+#[test]
+fn the_bus_says_whether_a_failed_rule_change_wrote_anything() {
+    let daemon = FakeDaemon::new().with_rule_file(rules(&["allow id 1111:1111"]));
+    let expected = rules(&["allow id 1111:1111"]);
+    let target = rules(&["allow id 2222:2222"]);
+    let (denied, _) = serve(&daemon, FakeAuthority::new(false));
+    let refused = block_on(apply_rules_through(
+        &denied,
+        "Office",
+        &expected,
+        &target,
+        Options::default(),
+    ));
+    assert!(
+        matches!(
+            refused,
+            Err(ApplyError::Daemon {
+                cause: Error::NotAuthorized,
+                left: Left::Unchanged,
+                prompts: 1,
+            })
+        ),
+        "{refused:?}"
+    );
+    let (conn, _) = serve(&daemon, FakeAuthority::new(true));
+    let stale = block_on(apply_rules_through(
+        &conn,
+        "Office",
+        &target,
+        &expected,
+        Options::default(),
+    ));
+    assert!(
+        matches!(
+            stale,
+            Err(ApplyError::Daemon {
+                cause: Error::Refused(_),
+                left: Left::Unchanged,
+                prompts: 0,
+            })
+        ),
+        "{stale:?}"
+    );
+    // the append goes through, the remove does not: the change is unfinished
+    daemon.fail_next(Call::RemoveRule, Failure::PolkitDenied);
+    let half = block_on(apply_rules_through(
+        &conn,
+        "Office",
+        &expected,
+        &target,
+        Options::default(),
+    ));
+    assert!(
+        matches!(
+            half,
+            Err(ApplyError::Daemon {
+                left: Left::Interrupted,
+                ..
+            })
+        ),
+        "{half:?}"
+    );
+    assert_eq!(
+        daemon.rule_file(),
+        rules(&["allow id 1111:1111", "allow id 2222:2222"])
+    );
+}
+
+#[test]
+fn a_label_is_cleaned_and_cut_before_polkit_shows_it() {
+    let plan = block_on(crate::apply::plan(
+        &FakeDaemon::new(),
+        &rules(&["allow"]),
+        Options::default(),
+    ))
+    .unwrap();
+    let details = Details::of(&format!("a\nb{}", "x".repeat(500)), &plan);
+    assert!(!details.label.contains('\n'));
+    assert!(details.label.chars().count() <= LABEL_LIMIT);
+    assert_eq!((details.added, details.removed, details.devices), (1, 0, 0));
 }

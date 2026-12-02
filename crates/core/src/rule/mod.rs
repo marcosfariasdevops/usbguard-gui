@@ -372,6 +372,58 @@ impl Rule {
     }
 }
 
+/// The most bytes a whole rule set may hold, counting a line break after each rule: the cap the
+/// helper, presets, raw text and import share (ADR 0015, #26).
+pub const SET_MAX_BYTES: usize = 1024 * 1024;
+/// The most rules a whole rule set may hold, for the same callers as [`SET_MAX_BYTES`].
+pub const SET_MAX_RULES: usize = 10_000;
+
+/// Why a rule set given as lines was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetError {
+    /// Over [`SET_MAX_RULES`] rules or [`SET_MAX_BYTES`] bytes.
+    TooLarge,
+    /// A line is not exactly one rule; `line` is 1-based.
+    Unparsed { line: usize, error: ParseError },
+}
+
+impl fmt::Display for SetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge => write!(
+                f,
+                "the rule set is over {SET_MAX_RULES} rules or {SET_MAX_BYTES} bytes"
+            ),
+            Self::Unparsed { line, error } => write!(f, "rule {line}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for SetError {}
+
+/// Parses a whole rule set, one rule per line, with [`parse_rule`]: every line must be a rule (no
+/// blank or comment-only line) and the set must be within the caps.
+///
+/// # Errors
+/// [`SetError::TooLarge`], checked before any line is parsed; [`SetError::Unparsed`] for the
+/// first line that does not parse.
+pub fn parse_set<S: AsRef<str>>(lines: &[S]) -> Result<Vec<Rule>, SetError> {
+    let bytes: usize = lines.iter().map(|l| l.as_ref().len() + 1).sum();
+    if lines.len() > SET_MAX_RULES || bytes > SET_MAX_BYTES {
+        return Err(SetError::TooLarge);
+    }
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, text)| {
+            parse_rule(text.as_ref()).map_err(|error| SetError::Unparsed {
+                line: at + 1,
+                error,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests;
 

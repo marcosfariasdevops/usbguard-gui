@@ -428,6 +428,11 @@ msgid "Write Rules"
 msgstr ""
 
 #: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@label the name of a change in the password prompt"
+msgid "the rules for the devices you chose"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@info"
 msgid ""
 "USBGuard is running and has no rules yet, so it blocks every USB device. "
@@ -529,6 +534,16 @@ msgstr ""
 #: crates/app/qml/InterruptedChangePage.qml
 msgctxt "@title"
 msgid "Unfinished Change"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@label the name of a change in the password prompt"
+msgid "the rules from before the unfinished change"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@label the name of a change in the password prompt"
+msgid "the rules of the unfinished change"
 msgstr ""
 
 #: crates/app/qml/InterruptedChangePage.qml

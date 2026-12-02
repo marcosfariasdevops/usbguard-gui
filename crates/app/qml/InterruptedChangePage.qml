@@ -30,13 +30,18 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
+    // What the helper's password prompt calls the change.
+    function promptLabel(restore) {
+        return restore ? i18nc("@label the name of a change in the password prompt", "the rules from before the unfinished change") : i18nc("@label the name of a change in the password prompt", "the rules of the unfinished change");
+    }
+
     function ask(restore) {
         page.restoring = restore;
         page.lockoutNames = restore ? page.setup.restoreLockout : page.setup.finishLockout;
         if (page.lockoutNames.length > 0) {
             lockoutDialog.open();
         } else {
-            page.setup.settle(restore, false);
+            page.setup.settle(restore, false, page.promptLabel(restore));
         }
     }
 
@@ -120,7 +125,7 @@ Kirigami.ScrollablePage {
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();
-                    page.setup.settle(page.restoring, true);
+                    page.setup.settle(page.restoring, true, page.promptLabel(page.restoring));
                 }
             }
         ]

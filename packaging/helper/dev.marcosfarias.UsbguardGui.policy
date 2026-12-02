@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- The helper's one action (ADR 0007, ADR 0011): setting USBGuard's parameters to protective values, and blocking
-     a connected device the policy would not let in. Yes for the active session, so turning protection back on never
-     prompts; loosening goes to USBGuard's own actions, which prompt. -->
+<!-- The helper's two actions. protect (ADR 0007, ADR 0011): setting USBGuard's parameters to protective values, and
+     blocking a connected device the policy would not let in; yes for the active session, so turning protection back on
+     never prompts. apply (ADR 0015): a whole rule change, one prompt that names it; not auth_admin_keep, so every change
+     is seen. The helper passes label, added, removed and devices as details; the counts are its own. -->
 <policyconfig>
   <vendor>USBGuard GUI</vendor>
   <action id="dev.marcosfarias.UsbguardGui.protect">
@@ -13,6 +14,15 @@
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
       <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="dev.marcosfarias.UsbguardGui.apply">
+    <description>Apply a change to the USB rules</description>
+    <message>Authentication is required to apply “$(label)” to the USB policy ($(added) rules added, $(removed) removed, $(devices) devices changed)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
 </policyconfig>
