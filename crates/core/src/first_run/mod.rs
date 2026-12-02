@@ -87,8 +87,19 @@ fn kinds(device: &Device) -> Vec<Kind> {
     Kind::of_interfaces(Subject::from_rule(&device.rule).interfaces())
 }
 
-fn is_root_hub(device: &Device) -> bool {
-    kinds(device) == [Kind::Hub] && Subject::from_rule(&device.rule).parent_hash().is_empty()
+/// A root hub: a hub whose parent is not a USB device. The daemon gives such a device the hash of
+/// its controller's sysfs path as `parent-hash` (`DeviceBase.cpp`), so its parent hash is the hash of
+/// no device in `devices`; a device rule without one counts too.
+fn is_root_hub(device: &Device, devices: &[Device]) -> bool {
+    if kinds(device) != [Kind::Hub] {
+        return false;
+    }
+    let subject = Subject::from_rule(&device.rule);
+    let parent = subject.parent_hash();
+    parent.is_empty()
+        || !devices
+            .iter()
+            .any(|other| Subject::from_rule(&other.rule).hash() == parent)
 }
 
 /// The devices as choices: the ones that are checked by default first, then the called-out ones,
@@ -99,7 +110,7 @@ pub fn candidates(devices: &[Device], ids: &UsbIds) -> Vec<Candidate> {
         .iter()
         .map(|device| {
             let row = Row::new(device, ids);
-            let required = is_root_hub(device);
+            let required = is_root_hub(device, devices);
             let rule = crate::policy::rule_for(device, PolicyOptions::default()).0;
             Candidate {
                 external: !required && connect_type(device) != Some("hardwired"),
@@ -120,7 +131,7 @@ pub fn candidates(devices: &[Device], ids: &UsbIds) -> Vec<Candidate> {
 pub fn rules_for(devices: &[Device], checked: &[DeviceHandle]) -> Vec<Rule> {
     let mut chosen: Vec<Device> = devices
         .iter()
-        .filter(|d| checked.contains(&d.handle) || is_root_hub(d))
+        .filter(|d| checked.contains(&d.handle) || is_root_hub(d, devices))
         .cloned()
         .collect();
     chosen.sort_by_key(|d| d.handle);
