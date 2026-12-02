@@ -544,10 +544,10 @@ impl State {
                 .iter()
                 .find(|r| applies(&r.rule, &device.spec, false))
                 .map_or((self.implicit, MatchedRule::Implicit), |r| {
-                    // The daemon cannot apply `match` or `device` ("Unknown rule target"): the
-                    // device is not authorized.
+                    // The daemon cannot apply `match` or `device` ("Unknown rule target"), and
+                    // `processDeviceInsertion` rejects a device whose insertion throws.
                     let target =
-                        DeviceTarget::from_target(r.rule.target()).unwrap_or(DeviceTarget::Block);
+                        DeviceTarget::from_target(r.rule.target()).unwrap_or(DeviceTarget::Reject);
                     (target, MatchedRule::Rule(r.id))
                 }),
         }

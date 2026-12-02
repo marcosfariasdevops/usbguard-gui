@@ -337,7 +337,7 @@ fn unchanged(cause: Error) -> ApplyError {
 ///
 /// `None` too when the first rule that applies is a `match` or `device` rule. The daemon takes
 /// that rule (`RuleSet::getFirstMatchingRule` does not look at the target) and then fails to
-/// apply it, so at the next plug the device is not authorized: the plan must not allow it now.
+/// apply it, so at the next plug the device is rejected: the plan must not allow it now.
 /// It does not block it either, since the rules name no target for it; the device stays as it
 /// is and the [guard](crate::guard) counts it as lost.
 fn decision(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Option<DeviceTarget> {

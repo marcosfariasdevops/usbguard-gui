@@ -390,8 +390,12 @@ mod happy_path {
         fake.restart();
         assert_eq!(
             states(&fake),
-            [(0xc31c, BLOCK), (0xc077, BLOCK), (0x5567, BLOCK)],
-            "and the daemon authorizes neither when they appear again"
+            [
+                (0xc31c, DeviceTarget::Reject),
+                (0xc077, DeviceTarget::Reject),
+                (0x5567, BLOCK)
+            ],
+            "and the daemon rejects both when they appear again"
         );
     }
 

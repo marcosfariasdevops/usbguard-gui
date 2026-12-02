@@ -579,9 +579,10 @@ fn only_permanent_appends_and_removals_save_the_rule_file() {
 }
 
 // `RuleSet::getFirstMatchingRule` returns the first rule that applies, whatever its target, and
-// `applyDevicePolicy` then throws on `match` and `device`: the device is not authorized.
+// `applyDevicePolicy` then throws on `match` and `device`: `processDeviceInsertion` rejects the
+// device.
 #[test]
-fn a_match_or_device_rule_that_applies_first_leaves_an_inserted_device_blocked() {
+fn a_match_or_device_rule_that_applies_first_rejects_an_inserted_device() {
     block_on(async {
         for first in ["match id 046d:*", "device id 046d:c31c"] {
             let fake =
@@ -590,7 +591,7 @@ fn a_match_or_device_rule_that_applies_first_leaves_an_inserted_device_blocked()
             let listed = fake.list_devices(&rule("match")).await.unwrap();
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].handle, handle);
-            assert_eq!(listed[0].target, DeviceTarget::Block, "{first}");
+            assert_eq!(listed[0].target, DeviceTarget::Reject, "{first}");
         }
         // One that does not apply is passed over.
         let fake = FakeDaemon::new()
