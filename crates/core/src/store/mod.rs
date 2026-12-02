@@ -15,6 +15,7 @@ mod tests;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -319,12 +320,35 @@ impl<T: Document> File<T> {
     }
 }
 
+/// Makes each write's temp file name its own, for holders writing at the same moment.
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Where a write to `path` lands: the file a symlink points to, even when that file does not
+/// exist yet, so the link is kept.
+fn resolve(path: &Path) -> PathBuf {
+    let mut current = path.to_path_buf();
+    for _ in 0..40 {
+        if let Ok(real) = fs::canonicalize(&current) {
+            return real;
+        }
+        match fs::read_link(&current) {
+            Ok(link) => {
+                current = current.parent().map_or(link.clone(), |dir| dir.join(&link));
+            }
+            Err(_) => return current,
+        }
+    }
+    current
+}
+
 pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    // A symlinked file is written through: the temp file sits next to the real one.
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let target = resolve(path);
+    if let Some(dir) = target.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let dir = target.parent().unwrap_or_else(|| Path::new("."));
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let temp = dir.join(format!(
@@ -332,11 +356,16 @@ pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)?;
+    // From here the temp file is ours to remove.
     let written = (|| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)?;
+        if let Ok(meta) = fs::metadata(&target) {
+            file.set_permissions(meta.permissions())?;
+        }
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         fs::rename(&temp, &target)
@@ -345,9 +374,8 @@ pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
         let _ = fs::remove_file(&temp);
         return Err(e);
     }
-    // The rename is only durable once the directory is.
-    fs::File::open(dir)?.sync_all()
+    // why: the file is replaced by now; failing the save over a directory that cannot be synced
+    // would report an error for a write that happened.
+    let _ = fs::File::open(dir).and_then(|d| d.sync_all());
+    Ok(())
 }
-
-/// Makes each write's temp file name its own, for holders writing at the same moment.
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);

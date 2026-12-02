@@ -278,3 +278,36 @@ fn a_version_below_one_is_unreadable_and_left_untouched() {
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
     }
 }
+
+#[test]
+fn saving_through_a_dangling_symlink_keeps_the_link_and_creates_its_target() {
+    let dir = Dir::new("dangling");
+    let link = dir.0.join(SETTINGS_FILE);
+    std::os::unix::fs::symlink("real.toml", &link).unwrap();
+    let mut file = File::<Settings>::open(Some(link.clone()));
+    file.save(Settings::default()).unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(dir.0.join("real.toml"))
+            .unwrap()
+            .contains("version = 1")
+    );
+}
+
+#[test]
+fn a_save_keeps_the_mode_of_the_file_and_makes_new_ones_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("mode");
+    let path = dir.0.join(SETTINGS_FILE);
+    write_atomically(&path, "version = 1\n").unwrap();
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&path), 0o600);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    write_atomically(&path, "version = 1\n").unwrap();
+    assert_eq!(mode(&path), 0o640);
+}
