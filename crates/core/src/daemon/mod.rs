@@ -395,9 +395,12 @@ pub enum Error {
     /// polkit refused the call: the user denied it, dismissed the prompt, or the session may not
     /// do it at all. The daemon reports all of these alike, so they cannot be told apart.
     NotAuthorized,
-    /// `org.usbguard1` has no owner, or `usbguard-dbus` is up but the daemon behind it is not
-    /// (or vanished during the call).
+    /// `org.usbguard1` has no owner (or lost it during the call).
     NotRunning,
+    /// `usbguard-dbus` owns the name but is not connected to the daemon behind it: for its first
+    /// second after it starts, and for as long as the daemon is away under it. The call may work a
+    /// moment later, and the bus says nothing when it does.
+    NotReady,
     /// The service answers, but not as `USBGuard` 1.1.2 or newer does (a missing interface or
     /// method, a reply of an unexpected shape).
     Incompatible(String),
@@ -416,6 +419,9 @@ impl fmt::Display for Error {
         match self {
             Self::NotAuthorized => f.write_str("not authorized"),
             Self::NotRunning => f.write_str("the USBGuard daemon is not running"),
+            Self::NotReady => {
+                f.write_str("the USBGuard D-Bus service is not connected to the daemon")
+            }
             Self::Incompatible(why) => write!(f, "incompatible USBGuard service: {why}"),
             Self::Refused(why) => write!(f, "the daemon refused: {why}"),
             Self::Unreadable(why) | Self::Other(why) => f.write_str(why),

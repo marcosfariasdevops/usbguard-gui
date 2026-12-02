@@ -7,6 +7,11 @@
 //! restarts. A call that hangs only delays the answer to that call; a newer trigger (the name
 //! changing, [`Command::Retry`]) drops the call and starts over.
 //!
+//! The one thing the bus does not announce is `usbguard-dbus` reaching the daemon behind it: for
+//! about a second after the bridge takes the name, every call answers [`Error::NotReady`]. So
+//! connecting asks again by itself, after [`RETRY_FIRST`] and then twice as long each time, for
+//! [`RETRY_FOR`] in all, before it reports [`State::NotRunning`].
+//!
 //! Once connected the loop keeps the daemon's handle in a session: it follows the daemon's device
 //! signals and reports the list again when it changes ([`Update::Devices`]), and runs the
 //! [`Command::Act`] requests of the UI through [`perform`], one at a time, reporting each
@@ -25,6 +30,7 @@ use std::collections::HashSet;
 use std::future::{Future, pending};
 use std::pin::{Pin, pin};
 use std::rc::Rc;
+use std::time::Duration;
 
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
@@ -99,7 +105,7 @@ impl State {
 
     fn from_error(error: Error) -> Self {
         match error {
-            Error::NotRunning => Self::NotRunning,
+            Error::NotRunning | Error::NotReady => Self::NotRunning,
             Error::Incompatible(why) => Self::Incompatible(why),
             other => Self::Error(other.to_string()),
         }
@@ -202,7 +208,19 @@ pub trait Connector {
 
     /// The helper of ADR 0007, when it is installed. Never starts it.
     fn helper(&self) -> impl Future<Output = Option<Self::Helper>> + Send;
+
+    /// Waits for `time`: between two goes at a bridge that is not ready yet.
+    fn sleep(&self, time: Duration) -> impl Future<Output = ()> + Send;
 }
+
+/// The wait after the first go at a bridge that is not connected to the daemon yet (upstream
+/// connects one second after it takes the name). Each wait after it is twice as long, up to
+/// [`RETRY_LONGEST`].
+pub const RETRY_FIRST: Duration = Duration::from_millis(500);
+/// The longest single wait.
+pub const RETRY_LONGEST: Duration = Duration::from_secs(4);
+/// Once the waits add up to this, a bridge that is still not ready is reported as not running.
+pub const RETRY_FOR: Duration = Duration::from_secs(30);
 
 enum Trigger {
     Retry,
@@ -509,7 +527,7 @@ async fn watch<C: Connector>(
             Trigger::Stopped => report(Update::State(State::NotRunning)),
             Trigger::Started | Trigger::Retry => {
                 report(Update::State(State::Connecting));
-                let mut attempt = pin!(attempt(connector));
+                let mut attempt = pin!(connect(connector));
                 loop {
                     match future::select(
                         attempt.as_mut(),
@@ -766,28 +784,72 @@ async fn next<D: Daemon + 'static, H: Tightener + 'static>(
     }
 }
 
+/// Why a go at connecting did not connect.
+enum Refusal {
+    /// The bridge owns the name and is not connected to the daemon: worth another go soon.
+    NotReady,
+    /// The state to report.
+    State(State),
+}
+
+impl Refusal {
+    fn of(error: Error, state: impl FnOnce(Error) -> State) -> Self {
+        match error {
+            Error::NotReady => Self::NotReady,
+            other => Self::State(state(other)),
+        }
+    }
+
+    fn call(error: Error) -> Self {
+        Self::of(error, State::from_error)
+    }
+
+    fn read(error: Error) -> Self {
+        Self::of(error, State::from_read_error)
+    }
+}
+
+/// Connects, asking again for a while as long as the bridge is not ready (#114): nothing on the
+/// bus says when it is, and a service that is up must not wait for the user to press Retry.
+async fn connect<C: Connector>(connector: &C) -> Result<Session<C::Daemon, C::Helper>, State> {
+    let (mut wait, mut waited) = (RETRY_FIRST, Duration::ZERO);
+    loop {
+        match attempt(connector).await {
+            Ok(session) => return Ok(session),
+            Err(Refusal::State(state)) => return Err(state),
+            Err(Refusal::NotReady) if waited >= RETRY_FOR => return Err(State::NotRunning),
+            Err(Refusal::NotReady) => {
+                connector.sleep(wait).await;
+                waited += wait;
+                wait = (wait * 2).min(RETRY_LONGEST);
+            }
+        }
+    }
+}
+
 /// One go at connecting: ask the bus, connect, follow the signals, list the devices.
-async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon, C::Helper>, State> {
+async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon, C::Helper>, Refusal> {
+    let state = |state| Err(Refusal::State(state));
     match connector.availability().await {
         Ok(Availability::Running) => {}
-        Ok(Availability::Stopped) => return Err(State::NotRunning),
-        Ok(Availability::NotInstalled) => return Err(State::NotInstalled),
-        Err(error) => return Err(State::from_error(error)),
+        Ok(Availability::Stopped) => return state(State::NotRunning),
+        Ok(Availability::NotInstalled) => return state(State::NotInstalled),
+        Err(error) => return state(State::from_error(error)),
     }
-    let daemon = connector.connect().await.map_err(State::from_error)?;
+    let daemon = connector.connect().await.map_err(Refusal::call)?;
     // listening first, so a device that appears during the listing is not missed
-    let events = daemon.events().await.map_err(State::from_error)?;
+    let events = daemon.events().await.map_err(Refusal::call)?;
     let devices = daemon
         .list_devices(&Rule::new(Target::Match))
         .await
-        .map_err(State::from_read_error)?;
+        .map_err(Refusal::read)?;
     // as lines: a rule this app cannot read is still a rule of the policy (#128)
     let policy_empty = daemon
         .list_rule_lines(None)
         .await
-        .map_err(State::from_read_error)?
+        .map_err(Refusal::read)?
         .is_empty();
-    let values = read_values(&daemon).await.map_err(State::from_read_error)?;
+    let values = read_values(&daemon).await.map_err(Refusal::read)?;
     let helper = connector.helper().await.map(Rc::new);
     let mut session = Session {
         daemon: Rc::new(daemon),

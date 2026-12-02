@@ -12,6 +12,8 @@
 //!   missing.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -157,7 +159,10 @@ impl DBusDaemon {
                 )
                 .await
                 .map_err(|e| match e {
-                    Error::Other(_) | Error::NotRunning | Error::NotAuthorized => e,
+                    Error::Other(_)
+                    | Error::NotRunning
+                    | Error::NotReady
+                    | Error::NotAuthorized => e,
                     other => Error::Incompatible(format!("{}: {other}", interface.path)),
                 })?;
             verify_interface(&xml, &interface).map_err(Error::Incompatible)?;
@@ -267,9 +272,9 @@ fn classify(name: &str, message: &str) -> Error {
     };
     match name.strip_prefix(PREFIX) {
         Some("AccessDenied" | "InteractiveAuthorizationRequired") => Error::NotAuthorized,
-        Some("ServiceUnknown" | "NameHasNoOwner" | "NoServer" | "Disconnected" | "NoReply") => {
-            Error::NotRunning
-        }
+        Some("ServiceUnknown" | "NameHasNoOwner" | "Disconnected" | "NoReply") => Error::NotRunning,
+        // what usbguard-dbus answers every call with while it has no connection to the daemon
+        Some("NoServer") => Error::NotReady,
         Some(
             "UnknownMethod" | "UnknownInterface" | "UnknownObject" | "UnknownProperty"
             | "InvalidArgs" | "InvalidSignature",
@@ -543,6 +548,19 @@ impl Connector for SystemBus {
     fn other_inputs(&self) -> usize {
         crate::inputs::count(std::path::Path::new("/sys"))
     }
+
+    fn sleep(&self, time: Duration) -> impl Future<Output = ()> + Send {
+        // why: the loop has no runtime of its own to ask for a timer (see the module of `Daemon`)
+        let (done, wait) = futures_channel::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            std::thread::sleep(time);
+            // the loop may have stopped waiting
+            let _ = done.send(());
+        });
+        async move {
+            let _ = wait.await;
+        }
+    }
 }
 
 fn owner_event(message: &Message) -> Event {
@@ -665,9 +683,16 @@ mod tests {
             classify(&fdo("AccessDenied"), "Not authorized."),
             Error::NotAuthorized
         );
-        for gone in ["ServiceUnknown", "NameHasNoOwner", "NoServer", "NoReply"] {
+        for gone in ["ServiceUnknown", "NameHasNoOwner", "NoReply"] {
             assert_eq!(classify(&fdo(gone), "x"), Error::NotRunning, "{gone}");
         }
+        assert_eq!(
+            classify(
+                &fdo("NoServer"),
+                "USBGuard DBus service is not connected to the daemon"
+            ),
+            Error::NotReady
+        );
         assert!(matches!(
             classify(&fdo("UnknownMethod"), ""),
             Error::Incompatible(_)

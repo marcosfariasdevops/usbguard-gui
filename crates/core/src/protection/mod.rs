@@ -172,7 +172,7 @@ impl Outcome {
             Self::NeedsConfirmation { .. } => "confirm",
             Self::NoHelper => "noHelper",
             Self::Failed(Error::NotAuthorized) => "denied",
-            Self::Failed(Error::NotRunning) => "notRunning",
+            Self::Failed(Error::NotRunning | Error::NotReady) => "notRunning",
             Self::Failed(_) => "error",
             Self::Busy => "busy",
         }

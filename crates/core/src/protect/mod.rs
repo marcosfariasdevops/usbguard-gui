@@ -334,7 +334,9 @@ impl<R, A> Service<R, A> {
 fn to_fdo(error: Error) -> fdo::Error {
     match error {
         Error::NotAuthorized => fdo::Error::AccessDenied("not authorized".to_owned()),
-        Error::NotRunning => fdo::Error::NoServer("the USBGuard daemon is not running".to_owned()),
+        Error::NotRunning | Error::NotReady => {
+            fdo::Error::NoServer("the USBGuard daemon is not running".to_owned())
+        }
         Error::Refused(why)
         | Error::Incompatible(why)
         | Error::Unreadable(why)

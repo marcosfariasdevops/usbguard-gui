@@ -14,7 +14,10 @@ use super::*;
 fn error(e: Error) -> fdo::Error {
     match e {
         Error::NotAuthorized => fdo::Error::AccessDenied("Not authorized.".to_owned()),
-        Error::NotRunning => fdo::Error::NoServer("not connected to the daemon".to_owned()),
+        Error::NotRunning => fdo::Error::ServiceUnknown("org.usbguard1 has no owner".to_owned()),
+        Error::NotReady => {
+            fdo::Error::NoServer("USBGuard DBus service is not connected to the daemon".to_owned())
+        }
         Error::Incompatible(m) | Error::Refused(m) | Error::Unreadable(m) | Error::Other(m) => {
             fdo::Error::Failed(m)
         }

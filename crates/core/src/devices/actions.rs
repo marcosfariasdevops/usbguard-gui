@@ -80,7 +80,7 @@ impl Outcome {
                 ..
             } => "denied",
             Self::Failed {
-                error: Error::NotRunning,
+                error: Error::NotRunning | Error::NotReady,
                 ..
             } => "notRunning",
             Self::Failed { .. } => "error",

@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::future::{Future, pending, ready};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_executor::LocalPool;
@@ -30,6 +31,10 @@ pub(crate) struct Bus {
     pub(crate) other_inputs: usize,
     /// The helper of ADR 0007: `None` when it is not installed, else whether polkit allows the caller.
     pub(crate) helper: Option<bool>,
+    /// Every wait the loop asked for. None takes any time, unless `sleep_hangs`.
+    pub(crate) slept: Vec<Duration>,
+    /// A wait never ends: the loop stays in it until something else wakes it.
+    pub(crate) sleep_hangs: bool,
     subscribers: Vec<UnboundedSender<Event>>,
 }
 
@@ -55,6 +60,8 @@ impl TestBus {
                 incompatible: None,
                 other_inputs: 0,
                 helper: None,
+                slept: Vec::new(),
+                sleep_hangs: false,
                 subscribers: Vec::new(),
             })),
         }
@@ -172,6 +179,17 @@ impl Connector for TestBus {
 
     fn other_inputs(&self) -> usize {
         self.bus().other_inputs
+    }
+
+    fn sleep(&self, time: Duration) -> impl Future<Output = ()> + Send {
+        let mut bus = self.bus();
+        bus.slept.push(time);
+        let hangs = bus.sleep_hangs;
+        async move {
+            if hangs {
+                pending::<()>().await;
+            }
+        }
     }
 
     fn connect(&self) -> impl Future<Output = Result<FakeDaemon, Error>> {
@@ -404,6 +422,130 @@ fn a_rule_and_a_device_that_cannot_be_read_do_not_stop_the_app() {
         updates.contains(&Update::Policy { empty: false }),
         "a rule that cannot be read is still a rule"
     );
+}
+
+// #114: usbguard-dbus takes its name about a second before it reaches the daemon, and says
+// nothing when it does
+#[test]
+fn a_bridge_that_is_not_ready_yet_is_asked_again_until_it_is() {
+    let bus = TestBus::new(true, true);
+    let mut h = Harness::new(&bus);
+    assert!(matches!(h.states()[1], State::Connected { .. }));
+    assert_eq!(h.bus.bus().slept, []);
+
+    h.bus.stop();
+    assert_eq!(h.states(), [State::NotRunning]);
+    h.bus.fake.not_ready_for(3);
+    h.bus.start();
+    let states = h.states();
+    assert_eq!(states.len(), 2, "{states:?}");
+    assert_eq!(states[0], State::Connecting);
+    assert!(matches!(states[1], State::Connected { .. }));
+    assert_eq!(
+        h.bus.bus().slept,
+        [RETRY_FIRST, RETRY_FIRST * 2, RETRY_FIRST * 4],
+        "each wait twice the one before"
+    );
+}
+
+#[test]
+fn a_bridge_that_never_gets_ready_is_not_running_after_the_bound_and_retry_still_works() {
+    let bus = TestBus::new(true, true);
+    bus.fake.set_bridge_connected(false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
+    let slept = std::mem::take(&mut h.bus.bus().slept);
+    let total: Duration = slept.iter().sum();
+    assert!(
+        total >= RETRY_FOR && total < RETRY_FOR + RETRY_LONGEST,
+        "{total:?}"
+    );
+    assert!(slept.iter().all(|wait| *wait <= RETRY_LONGEST));
+    assert!(slept.is_sorted());
+
+    h.bus.fake.set_bridge_connected(true);
+    h.retry();
+    let states = h.states();
+    assert_eq!(states[0], State::Connecting);
+    assert!(matches!(states[1], State::Connected { .. }));
+    assert_eq!(h.bus.bus().slept, []);
+}
+
+#[test]
+fn a_stopped_service_is_not_running_at_once() {
+    let bus = TestBus::new(true, false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
+    assert_eq!(
+        h.bus.bus().slept,
+        [],
+        "nothing to wait for: the name has no owner"
+    );
+}
+
+#[test]
+fn the_wait_for_a_bridge_gives_way_to_a_trigger() {
+    let bus = TestBus::new(true, true);
+    bus.bus().sleep_hangs = true;
+    bus.fake.set_bridge_connected(false);
+    let mut h = Harness::new(&bus);
+    assert_eq!(h.states(), [State::Connecting], "waiting");
+
+    h.bus.stop();
+    assert_eq!(h.states(), [State::NotRunning]);
+    h.bus.fake.set_bridge_connected(true);
+    h.bus.start();
+    assert!(matches!(h.states()[1], State::Connected { .. }));
+}
+
+// only usbguard-dbus restarted: the daemon kept the values the hold made, so the hold stays
+#[test]
+fn a_bridge_restart_that_is_slow_to_get_ready_keeps_the_holds_baseline() {
+    use crate::daemon::DeviceTarget;
+    use crate::protection::{Protection, Values, hold_for};
+
+    let bus = TestBus::new(true, true);
+    futures_executor::block_on(
+        bus.fake
+            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)),
+    )
+    .unwrap();
+    let mut pool = LocalPool::new();
+    let (_commands, receiver) = unbounded::<Command>();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (heard, owned) = (Rc::clone(&seen), bus.clone());
+    pool.spawner()
+        .spawn_local(async move {
+            let hold = hold_for(Values::DEFAULT, None, false);
+            run_from(&owned, receiver, Some(hold), |u| heard.borrow_mut().push(u)).await;
+        })
+        .unwrap();
+    pool.run_until_stalled();
+    seen.borrow_mut().clear();
+
+    bus.stop();
+    bus.fake.not_ready_for(2);
+    bus.start();
+    pool.run_until_stalled();
+    let updates = seen.borrow();
+    let states: Vec<&'static str> = updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::State(state) => Some(state.key()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(states, ["notRunning", "connecting", "connected"]);
+    let protection: Vec<(Protection, Values)> = updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Protection { now, baseline, .. } => {
+                Some((Protection::of(*now, *baseline), *baseline))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(protection, [(Protection::Paused, Values::DEFAULT)]);
 }
 
 mod live {

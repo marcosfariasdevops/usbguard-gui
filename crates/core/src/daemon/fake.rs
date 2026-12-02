@@ -132,6 +132,11 @@ struct State {
     implicit: DeviceTarget,
     rules_with_port: bool,
     failures: VecDeque<(Call, Failure)>,
+    /// `usbguard-dbus` has no connection to the daemon: every call answers [`Error::NotReady`].
+    bridge_down: bool,
+    /// How many of the next calls answer [`Error::NotReady`], as the bridge does when it has just
+    /// started.
+    unready: usize,
     /// Rules `appendRule` refuses, with the reason.
     rejected: Vec<(Rule, &'static str)>,
     subscribers: Vec<UnboundedSender<Event>>,
@@ -170,6 +175,8 @@ impl FakeDaemon {
                 implicit: DeviceTarget::Block,
                 rules_with_port: false,
                 failures: VecDeque::new(),
+                bridge_down: false,
+                unready: 0,
                 rejected: Vec::new(),
                 subscribers: Vec::new(),
             })),
@@ -227,6 +234,19 @@ impl FakeDaemon {
     /// Makes the next call of kind `call` fail.
     pub fn fail_next(&self, call: Call, failure: Failure) {
         self.lock().failures.push_back((call, failure));
+    }
+
+    /// Makes the next `calls` calls of any kind answer [`Error::NotReady`], then work: a
+    /// `usbguard-dbus` that owns its name and connects to the daemon a moment later. Nobody is
+    /// told when it is ready.
+    pub fn not_ready_for(&self, calls: usize) {
+        self.lock().unready = calls;
+    }
+
+    /// Whether `usbguard-dbus` is connected to the daemon. While it is not, every call answers
+    /// [`Error::NotReady`]; nothing else changes and no event says so.
+    pub fn set_bridge_connected(&self, connected: bool) {
+        self.lock().bridge_down = !connected;
     }
 
     /// The rules the daemon would have on disk: what the last save wrote.
@@ -334,6 +354,13 @@ impl FakeDaemon {
         let mut state = self.lock();
         if !state.running {
             return Err(Error::NotRunning);
+        }
+        if state.bridge_down {
+            return Err(Error::NotReady);
+        }
+        if state.unready > 0 {
+            state.unready -= 1;
+            return Err(Error::NotReady);
         }
         if let Some(at) = state.failures.iter().position(|(c, _)| *c == call) {
             let (_, failure) = state.failures.remove(at).expect("position is in range");

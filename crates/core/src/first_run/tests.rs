@@ -461,6 +461,10 @@ impl Connector for Bus {
     fn other_inputs(&self) -> usize {
         0
     }
+
+    fn sleep(&self, _time: std::time::Duration) -> impl Future<Output = ()> + Send {
+        ready(())
+    }
 }
 
 #[test]
