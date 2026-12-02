@@ -166,3 +166,17 @@ fn the_json_has_every_group_and_a_handle_of_minus_one_for_an_unlisted_device() {
     assert_eq!(json["tree"][0]["depth"], 0);
     assert_eq!(json["tree"][1]["port"]["id"], "pci0000:00/02.1/00.0#1");
 }
+
+#[test]
+fn a_port_is_named_by_the_user_else_by_the_kernel_in_either_half() {
+    let map = map_of("laptop");
+    let plain = Outline::new(&map, &[], None);
+    assert_eq!(plain.port_name("1-2").as_deref(), Some("1-2"));
+    let id = side(&plain, Side::Left)[1].port.id.clone();
+    let mut layout = Layout::default();
+    layout.correct(&id, |c| c.name = "Left USB-C".to_owned());
+    let named = Outline::new(&map, &[], Some(&layout));
+    assert_eq!(named.port_name("1-2").as_deref(), Some("Left USB-C"));
+    assert_eq!(named.port_name("2-1").as_deref(), Some("Left USB-C"));
+    assert_eq!(named.port_name("9-9"), None);
+}

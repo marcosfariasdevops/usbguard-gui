@@ -299,6 +299,20 @@ impl Outline {
         }
     }
 
+    /// What to call the port a device named `via_port` (the daemon's `via-port`, such as `1-2`)
+    /// is in: the name the user gave its socket, else `via_port` itself. `None` when no port in
+    /// the map has that name, so the caller keeps what it has.
+    #[must_use]
+    pub fn port_name(&self, via_port: &str) -> Option<String> {
+        self.tree.iter().find_map(|line| match line {
+            Line::Port { entry, .. } if entry.port.via_ports().any(|v| v == via_port) => {
+                let name = entry.correction.name.trim();
+                Some(if name.is_empty() { via_port } else { name }.to_owned())
+            }
+            _ => None,
+        })
+    }
+
     /// Whether any port has a side, so the outline is worth drawing.
     #[must_use]
     pub fn placed(&self) -> bool {

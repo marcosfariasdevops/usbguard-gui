@@ -141,6 +141,10 @@ pub enum Update {
         request: protection::Request,
         outcome: protection::Outcome,
     },
+    /// A device was plugged in and the daemon decided it, whatever it decided: `device.target` is
+    /// the first policy applied to it (#27). Sent before [`Update::Blocked`] or [`Update::LetIn`],
+    /// which say more about the same insertion.
+    Plugged { device: Device },
     /// A device was plugged in and the daemon blocked or rejected it. `second_keyboard`: it is a
     /// keyboard and another keyboard is connected.
     Blocked {
@@ -597,15 +601,19 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
             if let Some(first) = first {
                 let handle = first.handle();
                 if let Some(device) = session.devices.iter().find(|d| d.handle == handle) {
-                    report(match first {
-                        First::Blocked(_) => Update::Blocked {
+                    report(Update::Plugged {
+                        device: device.clone(),
+                    });
+                    match first {
+                        First::Blocked(_) => report(Update::Blocked {
                             device: device.clone(),
                             second_keyboard: second_keyboard(&session.devices, handle),
-                        },
-                        First::LetIn(_) => Update::LetIn {
+                        }),
+                        First::LetIn(_) => report(Update::LetIn {
                             device: device.clone(),
-                        },
-                    });
+                        }),
+                        First::Allowed(_) => {}
+                    }
                 }
             }
             if let Event::ParameterChanged { name, new, .. } = &event
@@ -654,12 +662,14 @@ enum First {
     Blocked(DeviceHandle),
     /// It was allowed although no rule matched: the implicit target let it in.
     LetIn(DeviceHandle),
+    /// A rule allowed it.
+    Allowed(DeviceHandle),
 }
 
 impl First {
     const fn handle(&self) -> DeviceHandle {
         match self {
-            Self::Blocked(handle) | Self::LetIn(handle) => *handle,
+            Self::Blocked(handle) | Self::LetIn(handle) | Self::Allowed(handle) => *handle,
         }
     }
 }
@@ -695,7 +705,11 @@ fn first_policy(fresh: &mut HashSet<DeviceHandle>, event: &Event) -> Option<Firs
             } else if *target != DeviceTarget::Allow {
                 Some(First::Blocked(*device))
             } else {
-                (*matched == MatchedRule::Implicit).then_some(First::LetIn(*device))
+                Some(if *matched == MatchedRule::Implicit {
+                    First::LetIn(*device)
+                } else {
+                    First::Allowed(*device)
+                })
             }
         }
         _ => None,
