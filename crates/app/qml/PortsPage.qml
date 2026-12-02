@@ -25,6 +25,12 @@ Kirigami.ScrollablePage {
     // The id of the port the dialog shows, and that port as the outline has it now.
     property string chosenId: ""
     readonly property var chosen: page.find(page.chosenId)
+    // The layouts, see usbguard_gui_core::ports::Layouts::to_json; active is -1 while there is none.
+    readonly property var layouts: JSON.parse(page.connection.portLayouts)
+    readonly property bool hasLayout: page.layouts.active >= 0
+    // What the layout dialog does: "new", "duplicate" or "rename".
+    property string layoutMode: "new"
+
     // Whether any port is corrected, so Reset All to Firmware has something to do.
     readonly property bool corrected: page.outline.tree.some(line => line.depth > 0 && line.port.corrected)
 
@@ -40,6 +46,33 @@ Kirigami.ScrollablePage {
             checkable: true
             checked: page.treeShown
             onToggled: page.treeShown = checked
+        },
+        Kirigami.Action {
+            text: i18nc("@action:intoolbar", "New Layout…")
+            icon.name: "list-add"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: page.askLayoutName("new")
+        },
+        Kirigami.Action {
+            text: i18nc("@action:intoolbar", "Duplicate Layout…")
+            icon.name: "edit-copy"
+            enabled: page.hasLayout
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: page.askLayoutName("duplicate")
+        },
+        Kirigami.Action {
+            text: i18nc("@action:intoolbar", "Rename Layout…")
+            icon.name: "edit-rename"
+            enabled: page.hasLayout
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: page.askLayoutName("rename")
+        },
+        Kirigami.Action {
+            text: i18nc("@action:intoolbar", "Delete Layout…")
+            icon.name: "edit-delete"
+            enabled: page.hasLayout
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: deleteLayoutDialog.open()
         },
         Kirigami.Action {
             text: i18nc("@action:intoolbar", "Reset All to Firmware")
@@ -118,6 +151,49 @@ Kirigami.ScrollablePage {
     // The user's name for the port, else its kernel names.
     function portName(port) {
         return port.name.length > 0 ? port.name : i18nc("@label %1 is the kernel's names for a USB port, such as 1-2", "Port %1", page.names(port));
+    }
+
+    function layoutName(name) {
+        return name.length > 0 ? name : i18nc("@item a port layout the user did not name", "Unnamed layout");
+    }
+
+    function activeLayoutName() {
+        return page.hasLayout ? page.layoutName(page.layouts.names[page.layouts.active]) : "";
+    }
+
+    function askLayoutName(mode) {
+        page.layoutMode = mode;
+        layoutNameField.text = mode === "rename" ? page.layouts.names[page.layouts.active] : "";
+        layoutDialog.open();
+        layoutNameField.forceActiveFocus();
+    }
+
+    function layoutSaveText() {
+        return page.layoutMode === "rename" ? i18nc("@action:button", "Rename") : i18nc("@action:button", "Create");
+    }
+
+    function layoutHint() {
+        switch (page.layoutMode) {
+        case "duplicate":
+            return i18nc("@info %1 is a layout's name", "The new layout starts with the corrections of “%1”.", page.activeLayoutName());
+        case "new":
+            return i18nc("@info", "The new layout starts with the ports where the firmware puts them.");
+        default:
+            return i18nc("@info", "A name such as “Laptop alone” or “Laptop + dock”.");
+        }
+    }
+
+    function saveLayoutName() {
+        const name = layoutNameField.text.trim();
+        if (name.length === 0) {
+            return;
+        }
+        if (page.layoutMode === "rename") {
+            page.connection.renameLayout(page.layouts.active, name);
+        } else {
+            page.connection.addLayout(name, page.layoutMode === "duplicate");
+        }
+        layoutDialog.close();
     }
 
     function chosenName() {
@@ -269,6 +345,39 @@ Kirigami.ScrollablePage {
     ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
 
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.smallSpacing
+            visible: page.outline.tree.length > 0
+
+            QQC2.Label {
+                text: i18nc("@label:listbox", "Layout:")
+            }
+
+            QQC2.ComboBox {
+                id: layoutBox
+
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 10
+                enabled: page.hasLayout
+                model: page.hasLayout ? page.layouts.names.map(name => page.layoutName(name)) : [i18nc("@item:inlistbox no port layout yet", "As the firmware says")]
+                currentIndex: Math.max(0, page.layouts.active)
+                onActivated: index => page.connection.switchLayout(index)
+                Accessible.name: i18nc("@label", "Port layout")
+            }
+
+            QQC2.ToolButton {
+                text: i18nc("@action:button", "New Layout…")
+                icon.name: "list-add"
+                display: QQC2.AbstractButton.IconOnly
+                onClicked: page.askLayoutName("new")
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
+        }
+
         Kirigami.PlaceholderMessage {
             Layout.fillWidth: true
             visible: page.outline.tree.length === 0
@@ -399,6 +508,23 @@ Kirigami.ScrollablePage {
             }
         }
 
+        // A dock's ports, or another hub's that can be unplugged.
+        Kirigami.ListSectionHeader {
+            Layout.fillWidth: true
+            visible: !page.treeShown && page.outline.dock.length > 0
+            text: i18nc("@title", "Ports on a Hub or Dock")
+        }
+
+        Repeater {
+            model: page.treeShown ? [] : page.outline.dock
+
+            PortRow {
+                required property var modelData
+
+                port: modelData
+            }
+        }
+
         QQC2.Label {
             Layout.fillWidth: true
             Layout.leftMargin: Kirigami.Units.largeSpacing
@@ -439,6 +565,70 @@ Kirigami.ScrollablePage {
                 }
             }
         }
+    }
+
+    KirigamiDialogs.Dialog {
+        id: layoutDialog
+
+        title: {
+            switch (page.layoutMode) {
+            case "rename":
+                return i18nc("@title:window", "Rename Layout");
+            case "duplicate":
+                return i18nc("@title:window", "Duplicate Layout");
+            default:
+                return i18nc("@title:window", "New Layout");
+            }
+        }
+        padding: Kirigami.Units.largeSpacing
+        preferredWidth: Kirigami.Units.gridUnit * 22
+        standardButtons: KirigamiDialogs.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: page.layoutSaveText()
+                icon.name: "dialog-ok-apply"
+                enabled: layoutNameField.text.trim().length > 0
+                onTriggered: page.saveLayoutName()
+            }
+        ]
+
+        ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: page.layoutHint()
+            }
+
+            QQC2.TextField {
+                id: layoutNameField
+
+                Layout.fillWidth: true
+                maximumLength: 200
+                placeholderText: i18nc("@info:placeholder", "For example, Laptop + dock")
+                onAccepted: page.saveLayoutName()
+            }
+        }
+    }
+
+    KirigamiDialogs.PromptDialog {
+        id: deleteLayoutDialog
+
+        title: i18nc("@title:window %1 is a layout's name", "Delete “%1”?", page.activeLayoutName())
+        subtitle: i18nc("@info", "Its corrections to the ports are lost. Nothing in USBGuard changes.")
+        dialogType: KirigamiDialogs.PromptDialog.Warning
+        standardButtons: KirigamiDialogs.PromptDialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Delete")
+                icon.name: "edit-delete"
+                onTriggered: {
+                    deleteLayoutDialog.close();
+                    page.connection.removeLayout(page.layouts.active);
+                }
+            }
+        ]
     }
 
     KirigamiDialogs.Dialog {

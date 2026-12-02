@@ -1096,6 +1096,26 @@ msgstr ""
 
 #: crates/app/qml/PortsPage.qml
 msgctxt "@action:intoolbar"
+msgid "New Layout…"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:intoolbar"
+msgid "Duplicate Layout…"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:intoolbar"
+msgid "Rename Layout…"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:intoolbar"
+msgid "Delete Layout…"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:intoolbar"
 msgid "Reset All to Firmware"
 msgstr ""
 
@@ -1139,6 +1159,36 @@ msgstr[1] ""
 #: crates/app/qml/PortsPage.qml
 msgctxt "@label %1 is the kernel's names for a USB port, such as 1-2"
 msgid "Port %1"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item a port layout the user did not name"
+msgid "Unnamed layout"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Create"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Rename"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is a layout's name"
+msgid "The new layout starts with the corrections of “%1”."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "The new layout starts with the ports where the firmware puts them."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "A name such as “Laptop alone” or “Laptop + dock”."
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1219,6 +1269,26 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@label:listbox"
+msgid "Layout:"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox no port layout yet"
+msgid "As the firmware says"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label"
+msgid "Port layout"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "New Layout…"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@info"
 msgid "No USB ports were found"
 msgstr ""
@@ -1247,6 +1317,11 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@title"
+msgid "Ports on a Hub or Dock"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@info"
 msgid "%1 port is hidden. Show as Tree to see it."
 msgid_plural "%1 ports are hidden. Show as Tree to see them."
@@ -1256,6 +1331,42 @@ msgstr[1] ""
 #: crates/app/qml/PortsPage.qml
 msgctxt "@title %1 is where the USB controller is in the computer"
 msgid "USB controller %1"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title:window"
+msgid "Rename Layout"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title:window"
+msgid "Duplicate Layout"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title:window"
+msgid "New Layout"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info:placeholder"
+msgid "For example, Laptop + dock"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title:window %1 is a layout's name"
+msgid "Delete “%1”?"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "Its corrections to the ports are lost. Nothing in USBGuard changes."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml crates/app/qml/PresetRulesPage.qml
+#: crates/app/qml/PresetsPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@action:button"
+msgid "Delete"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1597,12 +1708,6 @@ msgctxt "@info %1 is a device name"
 msgid ""
 "The rule for “%1” is removed from the preset. The rules USBGuard has now do "
 "not change until the preset is applied."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetsPage.qml
-#: crates/app/qml/RulesPage.qml
-msgctxt "@action:button"
-msgid "Delete"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
@@ -1984,17 +2089,7 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
-msgid "Rename"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@action:button"
 msgid "Duplicate"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@action:button"
-msgid "Create"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml

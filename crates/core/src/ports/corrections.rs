@@ -104,6 +104,86 @@ impl Layouts {
         &mut self.layouts[self.active]
     }
 
+    /// The layouts' names, in order; the one made by the first correction has none.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.layouts.iter().map(|l| l.name.as_str())
+    }
+
+    /// `name` made safe, or with a number after it when a layout already has it: "Dock 2".
+    fn free_name(&self, name: &str) -> String {
+        let base = sanitize(name, LIMIT);
+        let taken = |candidate: &str| self.names().any(|n| n == candidate);
+        if !taken(&base) {
+            return base;
+        }
+        // one more number than there are layouts is always free
+        (2..=self.layouts.len() + 1)
+            .map(|n| format!("{base} {n}"))
+            .find(|candidate| !taken(candidate))
+            .unwrap_or(base)
+    }
+
+    /// Adds a layout named `name`, a copy of the active one when `copy` (else with no
+    /// corrections), and makes it active. Returns its index.
+    pub fn add(&mut self, name: &str, copy: bool) -> usize {
+        let ports = if copy {
+            self.current().map_or_default(|l| l.ports.clone())
+        } else {
+            BTreeMap::new()
+        };
+        let name = self.free_name(name);
+        self.layouts.push(Layout { name, ports });
+        self.active = self.layouts.len() - 1;
+        self.active
+    }
+
+    /// Renames the layout at `index`; an empty name changes nothing. `false` when there is none.
+    pub fn rename(&mut self, index: usize, name: &str) -> bool {
+        if index >= self.layouts.len() {
+            return false;
+        }
+        if sanitize(name, LIMIT).is_empty() {
+            return true;
+        }
+        // its own name is free for it
+        self.layouts[index].name.clear();
+        self.layouts[index].name = self.free_name(name);
+        true
+    }
+
+    /// Removes the layout at `index`; the active one stays active, or the one before takes its
+    /// place. With none left the firmware's outline shows.
+    pub fn remove(&mut self, index: usize) -> bool {
+        if index >= self.layouts.len() {
+            return false;
+        }
+        self.layouts.remove(index);
+        if self.active > index || (self.active == index && self.active > 0) {
+            self.active -= 1;
+        }
+        true
+    }
+
+    /// Makes the layout at `index` active; `false` when there is none.
+    pub fn switch(&mut self, index: usize) -> bool {
+        if index >= self.layouts.len() {
+            return false;
+        }
+        self.active = index;
+        true
+    }
+
+    /// The layouts for the QML: `{active, names: [..]}`, `active` -1 when there is none.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        let active = if self.active < self.layouts.len() {
+            i64::try_from(self.active).unwrap_or(-1)
+        } else {
+            -1
+        };
+        serde_json::json!({"active": active, "names": self.names().collect::<Vec<_>>()}).to_string()
+    }
+
     /// Back to what the firmware says for one port.
     pub fn reset(&mut self, id: &PortId) {
         if let Some(layout) = self.layouts.get_mut(self.active) {

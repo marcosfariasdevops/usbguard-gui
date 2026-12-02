@@ -172,3 +172,60 @@ fn corrections_are_saved_and_read_back() {
     assert_eq!(again.problem(), None::<&Problem>);
     std::fs::remove_dir_all(&dir).expect("removes");
 }
+
+#[test]
+fn layouts_are_made_renamed_copied_switched_and_removed() {
+    let map = map_of("laptop");
+    let mut layouts = Layouts::default();
+    assert_eq!(layouts.to_json(), r#"{"active":-1,"names":[]}"#);
+    assert_eq!(layouts.add("Laptop alone", false), 0);
+    layouts
+        .current_mut()
+        .correct(&id("2"), |c| c.side = Some(Side::Right));
+    // a copy keeps the corrections, then goes its own way
+    assert_eq!(layouts.add("Laptop + dock", true), 1);
+    assert_eq!(chains(&outline(&map, &layouts), Side::Right), ["2"]);
+    layouts.reset(&id("2"));
+    assert_eq!(
+        chains(&outline(&map, &layouts), Side::Right),
+        Vec::<String>::new()
+    );
+    assert!(layouts.switch(0));
+    assert_eq!(chains(&outline(&map, &layouts), Side::Right), ["2"]);
+    assert!(!layouts.switch(5));
+    // names stay apart
+    assert_eq!(layouts.add("Laptop alone", false), 2);
+    assert_eq!(
+        layouts.names().collect::<Vec<_>>(),
+        ["Laptop alone", "Laptop + dock", "Laptop alone 2"]
+    );
+    assert!(layouts.rename(2, "Desk"));
+    assert!(layouts.rename(1, ""));
+    assert_eq!(
+        layouts.names().collect::<Vec<_>>(),
+        ["Laptop alone", "Laptop + dock", "Desk"]
+    );
+    assert_eq!(
+        layouts.to_json(),
+        r#"{"active":2,"names":["Laptop alone","Laptop + dock","Desk"]}"#
+    );
+}
+
+#[test]
+fn removing_a_layout_keeps_the_active_one_or_takes_the_one_before() {
+    let mut layouts = Layouts::default();
+    for name in ["A", "B", "C"] {
+        layouts.add(name, false);
+    }
+    layouts.switch(2);
+    assert!(layouts.remove(0));
+    assert_eq!(layouts.current().map(|l| l.name.as_str()), Some("C"));
+    assert!(layouts.remove(1));
+    assert_eq!(layouts.current().map(|l| l.name.as_str()), Some("B"));
+    assert!(layouts.remove(0));
+    assert_eq!(layouts.current(), None);
+    assert!(!layouts.remove(0));
+    // with none left the outline is the firmware's
+    let map = map_of("laptop");
+    assert_eq!(outline(&map, &layouts), Outline::new(&map, &[], None));
+}

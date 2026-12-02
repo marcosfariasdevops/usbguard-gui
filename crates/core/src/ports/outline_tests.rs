@@ -113,14 +113,16 @@ fn sockets_go_on_their_side_in_order_and_internal_ports_only_in_the_tree() {
 }
 
 #[test]
-fn a_docks_ports_are_not_on_the_outline_and_sit_under_its_socket_in_the_tree() {
+fn a_docks_ports_are_in_their_own_group_and_sit_under_its_socket_in_the_tree() {
     let outline = Outline::new(&map_of("dock"), &[], None);
-    let docked: Vec<&Entry> = outline
-        .unplaced
-        .iter()
-        .filter(|e| e.port.behind_removable_hub)
-        .collect();
-    assert_eq!(docked.len(), 4);
+    assert_eq!(outline.docked.len(), 4);
+    assert!(outline.docked.iter().all(|e| e.port.behind_removable_hub));
+    assert!(
+        outline
+            .unplaced
+            .iter()
+            .all(|e| !e.port.behind_removable_hub)
+    );
     assert!(Side::ALL.iter().all(|s| {
         side(&outline, *s)
             .iter()

@@ -85,7 +85,8 @@ mod ffi {
         /// offered then (ADR 0009, ADR 0010). `portMap` is the computer's USB ports with what is in
         /// them, as JSON (`usbguard_gui_core::ports::Outline::to_json`), read again whenever the
         /// devices change (ADR 0013) and when `refreshPorts` asks, with the user's corrections from
-        /// `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty.
+        /// `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
+        /// `portLayouts` is the layouts as JSON `{active, names}` (`Layouts::to_json`).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -105,6 +106,7 @@ mod ffi {
         #[qproperty(QString, state_path)]
         #[qproperty(QString, port_map)]
         #[qproperty(QString, ports_problem)]
+        #[qproperty(QString, port_layouts)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -252,6 +254,19 @@ mod ffi {
         #[qinvokable]
         fn reset_ports(self: Pin<&mut DaemonConnection>, id: &QString);
 
+        /// Adds a layout named `name` and makes it active, a copy of the active one when `copy`.
+        #[qinvokable]
+        fn add_layout(self: Pin<&mut DaemonConnection>, name: &QString, copy: bool);
+
+        #[qinvokable]
+        fn rename_layout(self: Pin<&mut DaemonConnection>, index: i32, name: &QString);
+
+        #[qinvokable]
+        fn remove_layout(self: Pin<&mut DaemonConnection>, index: i32);
+
+        #[qinvokable]
+        fn switch_layout(self: Pin<&mut DaemonConnection>, index: i32);
+
         /// Move to a protection state: `protected`, `locked` or `paused`. `confirmed`: the user has seen
         /// the lock-out warning. `unattended`: nobody can answer a password prompt.
         #[qinvokable]
@@ -323,6 +338,7 @@ pub struct DaemonConnectionRust {
     state_path: QString,
     port_map: QString,
     ports_problem: QString,
+    port_layouts: QString,
     ports_file: File<Layouts>,
     outline: Outline,
     rows: Vec<Row>,
@@ -352,6 +368,7 @@ impl Default for DaemonConnectionRust {
             state_path: QString::default(),
             port_map: QString::from(Outline::default().to_json().as_str()),
             ports_problem: QString::default(),
+            port_layouts: QString::from(Layouts::default().to_json().as_str()),
             ports_file: File::open(ports_path()),
             outline: Outline::default(),
             rows: Vec::new(),
@@ -437,7 +454,9 @@ impl ffi::DaemonConnection {
     fn refresh_ports(mut self: Pin<&mut Self>) {
         let outline = outline_of(&self.rust().rows, self.rust().ports_file.value().current());
         let json = QString::from(outline.to_json().as_str());
+        let layouts = QString::from(self.rust().ports_file.value().to_json().as_str());
         self.as_mut().rust_mut().outline = outline;
+        self.as_mut().set_port_layouts(layouts);
         self.as_mut().set_port_map(json);
     }
 
@@ -487,6 +506,38 @@ impl ffi::DaemonConnection {
         self.correct_ports(|layouts, outline| {
             layouts.move_along(outline, &id, step);
         });
+    }
+
+    fn add_layout(self: Pin<&mut Self>, name: &QString, copy: bool) {
+        let name = name.to_string();
+        self.correct_ports(|layouts, _| {
+            layouts.add(&name, copy);
+        });
+    }
+
+    fn rename_layout(self: Pin<&mut Self>, index: i32, name: &QString) {
+        let name = name.to_string();
+        if let Ok(index) = usize::try_from(index) {
+            self.correct_ports(|layouts, _| {
+                layouts.rename(index, &name);
+            });
+        }
+    }
+
+    fn remove_layout(self: Pin<&mut Self>, index: i32) {
+        if let Ok(index) = usize::try_from(index) {
+            self.correct_ports(|layouts, _| {
+                layouts.remove(index);
+            });
+        }
+    }
+
+    fn switch_layout(self: Pin<&mut Self>, index: i32) {
+        if let Ok(index) = usize::try_from(index) {
+            self.correct_ports(|layouts, _| {
+                layouts.switch(index);
+            });
+        }
     }
 
     fn reset_ports(self: Pin<&mut Self>, id: &QString) {
