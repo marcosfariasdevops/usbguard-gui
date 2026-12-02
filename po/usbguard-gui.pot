@@ -72,7 +72,7 @@ msgctxt "@action:button"
 msgid "Retry"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@title"
 msgid "Devices"
 msgstr ""
@@ -1096,6 +1096,11 @@ msgstr ""
 
 #: crates/app/qml/PortsPage.qml
 msgctxt "@action:intoolbar"
+msgid "Reset All to Firmware"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:intoolbar"
 msgid "Refresh"
 msgstr ""
 
@@ -1137,6 +1142,26 @@ msgid "Port %1"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Left"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Right"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Back"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Front"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt ""
 "@info accessible name of a port: %1 its name, %2 what is in it, %3 its state"
 msgid "%1: %2, %3"
@@ -1158,6 +1183,11 @@ msgid "Reject"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@label %1 is the user's name for a port, %2 what is in it"
+msgid "%1: %2"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@info:tooltip %1 is a port's name, %2 its state"
 msgid "%1 · %2"
 msgstr ""
@@ -1173,8 +1203,19 @@ msgid "On a hub"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@label a port the user hid from the outline"
+msgid "Hidden"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@label"
 msgid "USB 3"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"Changes to the ports last until the app quits: they could not be saved. %1"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1189,28 +1230,8 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Back"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Left"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
 msgctxt "@label the outline of the computer"
 msgid "This computer"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Right"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Front"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1226,6 +1247,13 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "%1 port is hidden. Show as Tree to see it."
+msgid_plural "%1 ports are hidden. Show as Tree to see them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@title %1 is where the USB controller is in the computer"
 msgid "USB controller %1"
 msgstr ""
@@ -1233,6 +1261,73 @@ msgstr ""
 #: crates/app/qml/PortsPage.qml
 msgctxt "@title:window"
 msgid "Port"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml crates/app/qml/PresetsPage.qml
+msgctxt "@label:textbox"
+msgid "Name:"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info:placeholder"
+msgid "For example, left USB-C"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label:listbox"
+msgid "Side:"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox %1 is the side the firmware gives"
+msgid "As the firmware says (%1)"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox"
+msgid "As the firmware says (none)"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label"
+msgid "Place along the side:"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button move a port along its side"
+msgid "Move Left"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button move a port along its side"
+msgid "Move Up"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button move a port along its side"
+msgid "Move Down"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button move a port along its side"
+msgid "Move Right"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@option:check"
+msgid "Hide this port"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info:tooltip"
+msgid ""
+"For a port inside the computer, such as the webcam's. A hidden port stays in "
+"the tree."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Reset to Firmware"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -2120,11 +2215,6 @@ msgctxt "@info"
 msgid ""
 "The preset gets one rule for each USB device that is allowed now. Devices "
 "that are blocked now get none."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@label:textbox"
-msgid "Name:"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml

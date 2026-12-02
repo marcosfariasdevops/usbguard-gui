@@ -22,8 +22,11 @@ Kirigami.ScrollablePage {
     readonly property var outline: JSON.parse(page.connection.portMap)
     // Every port as a tree, instead of the outline.
     property bool treeShown: false
-    // The port the dialog shows.
-    property var chosen: null
+    // The id of the port the dialog shows, and that port as the outline has it now.
+    property string chosenId: ""
+    readonly property var chosen: page.find(page.chosenId)
+    // Whether any port is corrected, so Reset All to Firmware has something to do.
+    readonly property bool corrected: page.outline.tree.some(line => line.depth > 0 && line.port.corrected)
 
     // A device action asked for from the port dialog; Main runs it on the Devices page.
     signal deviceAction(int handle, string action)
@@ -37,6 +40,13 @@ Kirigami.ScrollablePage {
             checkable: true
             checked: page.treeShown
             onToggled: page.treeShown = checked
+        },
+        Kirigami.Action {
+            text: i18nc("@action:intoolbar", "Reset All to Firmware")
+            icon.name: "edit-reset"
+            enabled: page.corrected
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: page.connection.resetPorts("")
         },
         Kirigami.Action {
             text: i18nc("@action:intoolbar", "Refresh")
@@ -105,8 +115,40 @@ Kirigami.ScrollablePage {
         return port.viaPorts.join(", ");
     }
 
+    // The user's name for the port, else its kernel names.
     function portName(port) {
-        return i18nc("@label %1 is the kernel's names for a USB port, such as 1-2", "Port %1", page.names(port));
+        return port.name.length > 0 ? port.name : i18nc("@label %1 is the kernel's names for a USB port, such as 1-2", "Port %1", page.names(port));
+    }
+
+    function chosenName() {
+        return page.chosen === null ? "" : page.chosen.name;
+    }
+
+    // The port with this id, from the tree, which holds every port; null when there is none.
+    function find(id) {
+        const line = page.outline.tree.find(l => l.depth > 0 && l.port.id === id);
+        return line === undefined ? null : line.port;
+    }
+
+    function sideLabel(key) {
+        switch (key) {
+        case "left":
+            return i18nc("@label side of the computer", "Left");
+        case "right":
+            return i18nc("@label side of the computer", "Right");
+        case "back":
+            return i18nc("@label side of the computer", "Back");
+        default:
+            return i18nc("@label side of the computer", "Front");
+        }
+    }
+
+    // The side the port is drawn on: the user's, else the firmware's; "" for none or hidden.
+    function sideOf(port) {
+        if (port === null || port.hidden) {
+            return "";
+        }
+        return port.side.length > 0 ? port.side : port.firmwareSide;
     }
 
     function accessibleName(port) {
@@ -114,7 +156,7 @@ Kirigami.ScrollablePage {
     }
 
     function open(port) {
-        page.chosen = port;
+        page.chosenId = port.id;
         portDialog.open();
     }
 
@@ -144,7 +186,7 @@ Kirigami.ScrollablePage {
         required property var modelData
 
         icon.name: page.statusIcon(button.modelData.status)
-        text: page.contents(button.modelData)
+        text: button.modelData.name.length > 0 ? i18nc("@label %1 is the user's name for a port, %2 what is in it", "%1: %2", button.modelData.name, page.contents(button.modelData)) : page.contents(button.modelData)
         flat: false
         display: QQC2.AbstractButton.TextUnderIcon
         Layout.maximumWidth: Kirigami.Units.gridUnit * 9
@@ -200,6 +242,9 @@ Kirigami.ScrollablePage {
                         if (row.port.dock) {
                             parts.push(i18nc("@label a port on a dock or another hub that can be unplugged", "On a hub"));
                         }
+                        if (row.port.hidden) {
+                            parts.push(i18nc("@label a port the user hid from the outline", "Hidden"));
+                        }
                         if (row.port.usb3) {
                             parts.push(i18nc("@label", "USB 3"));
                         }
@@ -211,6 +256,14 @@ Kirigami.ScrollablePage {
                 }
             }
         }
+    }
+
+    header: Kirigami.InlineMessage {
+        visible: page.connection.portsProblem.length > 0
+        type: Kirigami.MessageType.Error
+        text: i18nc("@info %1 is the system's error message", "Changes to the ports last until the app quits: they could not be saved. %1", page.connection.portsProblem)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
     }
 
     ColumnLayout {
@@ -346,6 +399,16 @@ Kirigami.ScrollablePage {
             }
         }
 
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            visible: !page.treeShown && page.outline.hidden > 0
+            wrapMode: Text.Wrap
+            text: i18ncp("@info", "%1 port is hidden. Show as Tree to see it.", "%1 ports are hidden. Show as Tree to see them.", page.outline.hidden)
+            opacity: 0.8
+        }
+
         // Every port, below its controller and its hub.
         Repeater {
             model: page.treeShown ? page.outline.tree : []
@@ -385,9 +448,83 @@ Kirigami.ScrollablePage {
         padding: Kirigami.Units.largeSpacing
         preferredWidth: Kirigami.Units.gridUnit * 38
         standardButtons: KirigamiDialogs.Dialog.Close
+        // a name still being typed is kept when the dialog closes
+        onClosed: nameField.editingFinished()
 
         ColumnLayout {
             spacing: Kirigami.Units.largeSpacing
+
+            Kirigami.FormLayout {
+                Layout.fillWidth: true
+                visible: page.chosen !== null
+
+                QQC2.TextField {
+                    id: nameField
+
+                    Kirigami.FormData.label: i18nc("@label:textbox", "Name:")
+                    placeholderText: i18nc("@info:placeholder", "For example, left USB-C")
+                    maximumLength: 200
+                    text: page.chosenName()
+                    onEditingFinished: {
+                        if (page.chosen !== null && text !== page.chosen.name) {
+                            page.connection.renamePort(page.chosenId, text);
+                        }
+                    }
+                }
+
+                QQC2.ComboBox {
+                    id: sideBox
+
+                    readonly property var keys: ["", "left", "right", "back", "front"]
+
+                    Kirigami.FormData.label: i18nc("@label:listbox", "Side:")
+                    model: [page.chosen !== null && page.chosen.firmwareSide.length > 0 ? i18nc("@item:inlistbox %1 is the side the firmware gives", "As the firmware says (%1)", page.sideLabel(page.chosen.firmwareSide)) : i18nc("@item:inlistbox", "As the firmware says (none)"), page.sideLabel("left"), page.sideLabel("right"), page.sideLabel("back"), page.sideLabel("front")]
+                    currentIndex: page.chosen === null ? 0 : Math.max(0, sideBox.keys.indexOf(page.chosen.side))
+                    onActivated: index => page.connection.placePort(page.chosenId, sideBox.keys[index])
+                }
+
+                RowLayout {
+                    Kirigami.FormData.label: i18nc("@label", "Place along the side:")
+                    enabled: page.sideOf(page.chosen).length > 0
+
+                    QQC2.Button {
+                        readonly property bool across: page.sideOf(page.chosen) === "back" || page.sideOf(page.chosen) === "front"
+
+                        text: across ? i18nc("@action:button move a port along its side", "Move Left") : i18nc("@action:button move a port along its side", "Move Up")
+                        icon.name: across ? "go-previous" : "go-up"
+                        onClicked: page.connection.movePort(page.chosenId, -1)
+                    }
+
+                    QQC2.Button {
+                        readonly property bool across: page.sideOf(page.chosen) === "back" || page.sideOf(page.chosen) === "front"
+
+                        text: across ? i18nc("@action:button move a port along its side", "Move Right") : i18nc("@action:button move a port along its side", "Move Down")
+                        icon.name: across ? "go-next" : "go-down"
+                        onClicked: page.connection.movePort(page.chosenId, 1)
+                    }
+                }
+
+                QQC2.CheckBox {
+                    text: i18nc("@option:check", "Hide this port")
+                    checked: page.chosen !== null && page.chosen.hidden
+                    onToggled: page.connection.hidePort(page.chosenId, checked)
+                    QQC2.ToolTip.text: i18nc("@info:tooltip", "For a port inside the computer, such as the webcam's. A hidden port stays in the tree.")
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+
+                QQC2.Button {
+                    text: i18nc("@action:button", "Reset to Firmware")
+                    icon.name: "edit-reset"
+                    enabled: page.chosen !== null && page.chosen.corrected
+                    onClicked: page.connection.resetPorts(page.chosenId)
+                }
+            }
+
+            Kirigami.ListSectionHeader {
+                Layout.fillWidth: true
+                text: i18nc("@title", "Devices")
+            }
 
             QQC2.Label {
                 Layout.fillWidth: true

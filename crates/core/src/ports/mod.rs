@@ -37,9 +37,12 @@
 //! Device names that come out of a device are untrusted and are made safe to show with
 //! [`crate::devices::text::sanitize`].
 
+mod corrections;
 mod outline;
 mod scan;
 
+#[cfg(test)]
+mod corrections_tests;
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
@@ -51,7 +54,8 @@ use std::fmt;
 
 use crate::daemon::{Event, Presence};
 
-pub use outline::{Entry, Line, Outline, Plugged, Side, Status, along};
+pub use corrections::{Correction, Layout, Layouts};
+pub use outline::{Entry, Line, Outline, Plugged, Side, Status, along, firmware_side};
 pub use scan::scan;
 
 /// A physical socket's stable name, see the module's "The id".
@@ -59,6 +63,12 @@ pub use scan::scan;
 pub struct PortId(String);
 
 impl PortId {
+    /// The id as [`PortId::as_str`] gave it, such as one the QML hands back.
+    #[must_use]
+    pub const fn from_string(id: String) -> Self {
+        Self(id)
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
