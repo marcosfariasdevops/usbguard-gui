@@ -58,6 +58,20 @@ Kirigami.ScrollablePage {
         return keys.split(",").map(key => page.kindLabel(key)).join(", ");
     }
 
+    // How a device reaches the computer, in words; empty when the daemon does not say.
+    function linkLabel(key, hub) {
+        switch (key) {
+        case "builtIn":
+            return i18nc("@info how a device is connected", "Built in");
+        case "computer":
+            return i18nc("@info how a device is connected", "Plugged into the computer");
+        case "hub":
+            return hub.length > 0 ? i18nc("@info how a device is connected, %1 is the hub's name", "Behind hub “%1”", hub) : i18nc("@info how a device is connected", "Behind a hub");
+        default:
+            return "";
+        }
+    }
+
     function stateLabel(key) {
         switch (key) {
         case "allowed":
@@ -334,9 +348,13 @@ Kirigami.ScrollablePage {
             required property string label
             // the daemon describes it in words this app cannot read: deviceName is that text
             required property bool unreadable
+            // how it reaches the computer: builtIn, computer, hub (behind hubName, empty when not listed) or unknown
+            required property string link
+            required property string hubName
 
             readonly property string title: unreadable ? i18nc("@label a device this app cannot read", "Unreadable device") : page.nameOf(label)
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
+            readonly property string linkText: page.linkLabel(link, hubName)
             readonly property string kindText: alsoKinds.length > 0 ? i18nc("@info %1 is the kind of device, %2 more kinds", "%1, also %2", page.kindLabel(kind), page.alsoLabel(alsoKinds)) : page.kindLabel(kind)
 
             width: ListView.view.width
@@ -344,7 +362,7 @@ Kirigami.ScrollablePage {
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, page.stateLabel(deviceState))
+            Accessible.name: linkText.length > 0 ? i18nc("@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, %4 port, %5 state", "%1, %2, %3, port %4, %5", title, kindText, linkText, port, page.stateLabel(deviceState)) : i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, page.stateLabel(deviceState))
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -381,7 +399,7 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindText, row.port)
+                        text: row.linkText.length > 0 ? i18nc("@info %1 is the kind of device, %2 how it is connected, %3 the port", "%1 · %2 · port %3", row.kindText, row.linkText, row.port) : i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindText, row.port)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
