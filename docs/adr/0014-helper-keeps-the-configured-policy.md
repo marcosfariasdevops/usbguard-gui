@@ -1,6 +1,6 @@
 # 0014: The helper keeps the daemon's configured policy
 
-Status: accepted, 2026-12-01. Amends [ADR 0007](0007-protect-helper.md) (the value check).
+Status: accepted, 2026-12-01. Amends [ADR 0007](0007-protect-helper.md) (the value check); amended by [ADR 0025](0025-helper-keeps-paused-and-the-active-preset.md): a hold ends at its baseline, or at the configured value where that is stricter.
 
 ## Context
 The helper of [ADR 0007](0007-protect-helper.md) sets a parameter without a password when the value only tightens protection, judged against the daemon's current values and the app's own states. It did not know what the administrator configured in `usbguard-daemon.conf`: with `ImplicitPolicyTarget=reject` it still accepted `block`, and with `InsertedDevicePolicy=block` it accepted `apply-policy`. The helper exists to leave the app's own Locked and Paused, not to undo a stricter baseline, and any process in the active session may call it.
