@@ -234,7 +234,7 @@ msgctxt "@info"
 msgid "Waiting for the password prompt…"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@title:window"
 msgid "Block a keyboard or mouse?"
 msgstr ""
@@ -1085,6 +1085,16 @@ msgid "Device not changed"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is a preset's name"
+msgid "The template was written into “%1”. Apply the preset to make it work."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is the reason"
+msgid "The template was not written: %1"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@title"
 msgid "Ports"
 msgstr ""
@@ -1192,6 +1202,85 @@ msgid "A name such as “Laptop alone” or “Laptop + dock”."
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@info the lines that follow are device names"
+msgid ""
+"With this template the preset leaves no keyboard or mouse that is known to "
+"keep working. These would stop working once it is applied:"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Keyboards, mice and other input devices"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Storage"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Audio"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Cameras"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Printers"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Network adapters and modems"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Smart card readers"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Hubs and docks"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@item:inlistbox kind of USB device"
+msgid "Bluetooth adapters"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "No template: the preset's other rules decide what this port lets in."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "Blocks every device in this port."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "Allows %1 listed device in this port and blocks the rest."
+msgid_plural "Allows %1 listed devices in this port and blocks the rest."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is a kind of device, as the list of kinds names it"
+msgid "Allows one kind of device in this port and blocks the rest: %1."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid "This port's template rules were changed by hand."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@label side of the computer"
 msgid "Left"
 msgstr ""
@@ -1269,6 +1358,11 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Go to Presets"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@label:listbox"
 msgid "Layout:"
 msgstr ""
@@ -1331,6 +1425,59 @@ msgstr[1] ""
 #: crates/app/qml/PortsPage.qml
 msgctxt "@title %1 is where the USB controller is in the computer"
 msgid "USB controller %1"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title:window"
+msgid "Only Devices I List"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Write Template"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"The devices you tick are allowed in this port, each matched as Allow always "
+"matches it; every other device in this port is blocked. They need to be "
+"plugged in now, in any port."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@option:check %1 is a device name, %2 the port it is in"
+msgid "%1 (port %2)"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title:window"
+msgid "Only a Kind of Device"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"A device is allowed in this port only when everything it is belongs to the "
+"kind; every other device in this port is blocked."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label"
+msgid "Kind of device"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"A stick that attacks the computer (BadUSB) shows up as a keyboard, so this "
+"lets it in through this port. Safer: Only Devices I List, with your own "
+"keyboard or mouse."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Write Anyway"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1439,6 +1586,57 @@ msgstr ""
 #: crates/app/qml/PortsPage.qml
 msgctxt "@action:button"
 msgid "Reset to Firmware"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@title"
+msgid "Rule Template"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"A template is written into the active preset, and there is none. Apply a "
+"preset first, or save the rules USBGuard has now as one."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info"
+msgid ""
+"The computer names this port differently since the template was written, so "
+"the template no longer matches it."
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Regenerate"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Block Everything"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Only Devices I List…"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Only a Kind of Device…"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Remove Template"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is a preset's name"
+msgid ""
+"Written first in “%1”, so it decides before the preset's other rules. "
+"Nothing changes until the preset is applied."
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml

@@ -24,6 +24,8 @@ use usbguard_gui_core::editor::{
     rule_for_device,
 };
 use usbguard_gui_core::first_run;
+use usbguard_gui_core::ports::PortId;
+use usbguard_gui_core::ports::templates::{self, Applied, Kind};
 use usbguard_gui_core::presets::{Preset, Presets, presets_dir};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
@@ -102,7 +104,8 @@ mod ffi {
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
-        /// An edit ended. `action` is `add`, `target`, `delete`, `moveUp`, `moveDown` or `text`; `key` is
+        /// An edit ended. `action` is `add`, `target`, `delete`, `moveUp`, `moveDown`, `text` or
+        /// `portTemplate`; `key` is
         /// empty when it was saved, else `lockout` (`names`: the input devices that would stop
         /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule` (`detail`: the parser's words with the line, column
@@ -160,6 +163,26 @@ mod ffi {
         #[qinvokable]
         fn add_rule(self: Pin<&mut PresetRules>, text: &QString, confirmed: bool);
 
+        /// Writes a rule template for the port `portId`, whose kernel names are `viaPorts`
+        /// (comma-separated), at the top of the preset, in place of the port's old one (#21).
+        /// `choice` is `block`, `devices` (the connected devices `handles`, comma-separated),
+        /// `kind:<key>` (`usbguard_gui_core::ports::templates::Kind::key`), `regenerate` (the
+        /// port's template with its names now) or `remove`. Ends with `edited("portTemplate", …)`.
+        #[qinvokable]
+        fn port_template(
+            self: Pin<&mut PresetRules>,
+            port_id: &QString,
+            via_ports: &QString,
+            choice: &QString,
+            handles: &QString,
+            confirmed: bool,
+        );
+
+        /// The template the port has in the preset, as JSON `{template, kind, devices, stale}`
+        /// (`usbguard_gui_core::ports::templates::Applied`), or "" for none.
+        #[qinvokable]
+        fn port_template_of(self: &PresetRules, port_id: &QString, via_ports: &QString) -> QString;
+
         /// Adds the rule Allow always writes for a connected device, in any port unless `only_port`.
         #[qinvokable]
         fn add_device(self: Pin<&mut PresetRules>, handle: i32, only_port: bool, confirmed: bool);
@@ -205,6 +228,21 @@ enum Pending {
         handle: DeviceHandle,
         only_port: bool,
     },
+    PortTemplate {
+        id: PortId,
+        via: Vec<String>,
+        choice: String,
+        handles: Vec<DeviceHandle>,
+    },
+}
+
+fn split(list: &QString) -> Vec<String> {
+    list.to_string()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 pub struct PresetRulesRust {
@@ -260,6 +298,16 @@ const fn action_of(edit: &Edit) -> &'static str {
         Edit::MoveDown { .. } => "moveDown",
         Edit::Text(_) => "text",
     }
+}
+
+fn applied_json(applied: &Applied) -> String {
+    serde_json::json!({
+        "template": applied.template,
+        "kind": applied.kind.map_or("", Kind::key),
+        "devices": applied.devices,
+        "stale": applied.stale,
+    })
+    .to_string()
 }
 
 /// Where the rule is once `edit` is made in a preset of `count` rules (before the edit).
@@ -411,6 +459,45 @@ impl ffi::PresetRules {
         }
     }
 
+    fn port_template(
+        self: Pin<&mut Self>,
+        port_id: &QString,
+        via_ports: &QString,
+        choice: &QString,
+        handles: &QString,
+        confirmed: bool,
+    ) {
+        let expected = self.text().to_string();
+        let handles = split(handles)
+            .iter()
+            .filter_map(|h| h.parse().ok().map(DeviceHandle))
+            .collect();
+        self.start(
+            Pending::PortTemplate {
+                id: PortId::from_string(port_id.to_string()),
+                via: split(via_ports),
+                choice: choice.to_string(),
+                handles,
+            },
+            expected,
+            confirmed,
+        );
+    }
+
+    fn port_template_of(&self, port_id: &QString, via_ports: &QString) -> QString {
+        let id = PortId::from_string(port_id.to_string());
+        let found = self
+            .rust()
+            .presets
+            .get(&self.preset_id().to_string())
+            .and_then(|p| templates::applied(p.document(), &id, &split(via_ports)));
+        QString::from(
+            found
+                .map_or_else(String::new, |a| applied_json(&a))
+                .as_str(),
+        )
+    }
+
     fn add_device(self: Pin<&mut Self>, handle: i32, only_port: bool, confirmed: bool) {
         let handle = DeviceHandle(u32::try_from(handle).unwrap_or(u32::MAX));
         self.start(
@@ -503,8 +590,26 @@ impl ffi::PresetRules {
             );
         }
         let around = around.unwrap_or_default();
+        let templating = matches!(pending, Pending::PortTemplate { .. });
+        // the file may have changed since the list was made: edit what is on disk
+        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
         let edit = match pending {
             Pending::Edit(edit) => edit,
+            Pending::PortTemplate {
+                id,
+                via,
+                choice,
+                handles,
+            } => {
+                let preset = self.preset_id().to_string();
+                let Some(document) = self.rust().presets.get(&preset).map(Preset::document) else {
+                    return self.finish("portTemplate", -1, &Err(EditError::NotFound));
+                };
+                match templates::edited(document, (&id, &via, &choice, &handles), &around.devices) {
+                    Ok(document) => Edit::Text(document),
+                    Err(error) => return self.finish("portTemplate", -1, &Err(error)),
+                }
+            }
             Pending::Device { handle, only_port } => {
                 match rule_for_device(&around.devices, handle, only_port) {
                     Ok(rule) => Edit::Add(rule),
@@ -518,15 +623,17 @@ impl ffi::PresetRules {
             expected: expected.to_owned(),
             confirmed,
         };
-        // the file may have changed since the list was made: edit what is on disk
-        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
         let count = self
             .rust()
             .presets
             .get(&request.preset)
             .map_or(0, Preset::rule_count);
         let result = apply_edit(&mut self.as_mut().rust_mut().presets, &request, &around);
-        let action = action_of(&request.edit);
+        let action = if templating {
+            "portTemplate"
+        } else {
+            action_of(&request.edit)
+        };
         self.finish(action, position_after(&request.edit, count), &result);
     }
 

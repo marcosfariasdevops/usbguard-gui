@@ -17,6 +17,7 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
     required property RulesModel rules
+    required property ActivePreset active
 
     // The ports as core groups them, see usbguard_gui_core::ports::Outline::to_json.
     readonly property var outline: JSON.parse(page.connection.portMap)
@@ -36,6 +37,55 @@ Kirigami.ScrollablePage {
 
     // A device action asked for from the port dialog; Main runs it on the Devices page.
     signal deviceAction(int handle, string action)
+    // The user wants the Presets page, to apply the preset a template was written into.
+    signal showPresets
+    // A template changed the active preset's file.
+    signal presetEdited
+
+    // Goes up when a template is written, so what the dialog says about the port's template is read again.
+    property int templateRevision: 0
+    // The last template asked for, to send again once a lock-out warning is confirmed.
+    property string templateChoice: ""
+    property string templateHandles: ""
+    property string lockoutNames: ""
+    // The port's template in the active preset, see PresetRules.portTemplateOf; null for none.
+    readonly property var template: {
+        page.templateRevision;
+        if (page.chosen === null || page.active.activeId.length === 0) {
+            return null;
+        }
+        const json = templateRules.portTemplateOf(page.chosenId, page.chosen.viaPorts.join(","));
+        return json.length > 0 ? JSON.parse(json) : null;
+    }
+
+    PresetRules {
+        id: templateRules
+
+        onEdited: (action, key, detail, names, position) => {
+            if (action !== "portTemplate") {
+                return;
+            }
+            page.templateRevision++;
+            if (key === "") {
+                page.presetEdited();
+                page.showTemplateMessage(Kirigami.MessageType.Positive, i18nc("@info %1 is a preset's name", "The template was written into “%1”. Apply the preset to make it work.", page.active.activeName));
+            } else if (key === "lockout") {
+                page.lockoutNames = names;
+                templateLockoutDialog.open();
+            } else {
+                page.showTemplateMessage(Kirigami.MessageType.Error, i18nc("@info %1 is the reason", "The template was not written: %1", detail.length > 0 ? detail : key));
+            }
+        }
+    }
+
+    Connections {
+        target: page.active
+
+        function onActiveIdChanged() {
+            templateRules.open(page.active.activeId);
+            page.templateRevision++;
+        }
+    }
 
     title: i18nc("@title", "Ports")
 
@@ -88,7 +138,10 @@ Kirigami.ScrollablePage {
         }
     ]
 
-    Component.onCompleted: page.connection.refreshPorts()
+    Component.onCompleted: {
+        page.connection.refreshPorts();
+        templateRules.open(page.active.activeId);
+    }
 
     function stateLabel(key) {
         switch (key) {
@@ -194,6 +247,64 @@ Kirigami.ScrollablePage {
             page.connection.addLayout(name, page.layoutMode === "duplicate");
         }
         layoutDialog.close();
+    }
+
+    function writeTemplate(choice, handles, confirmed) {
+        page.templateChoice = choice;
+        page.templateHandles = handles;
+        templateMessage.visible = false;
+        templateRules.portTemplate(page.chosenId, page.chosen.viaPorts.join(","), choice, handles, confirmed);
+    }
+
+    function templateLockoutText() {
+        return i18nc("@info the lines that follow are device names", "With this template the preset leaves no keyboard or mouse that is known to keep working. These would stop working once it is applied:") + "\n" + page.lockoutNames;
+    }
+
+    function showTemplateMessage(type, text) {
+        templateMessage.type = type;
+        templateMessage.text = text;
+        templateMessage.visible = true;
+    }
+
+    function kindLabel(key) {
+        switch (key) {
+        case "input":
+            return i18nc("@item:inlistbox kind of USB device", "Keyboards, mice and other input devices");
+        case "storage":
+            return i18nc("@item:inlistbox kind of USB device", "Storage");
+        case "audio":
+            return i18nc("@item:inlistbox kind of USB device", "Audio");
+        case "camera":
+            return i18nc("@item:inlistbox kind of USB device", "Cameras");
+        case "printer":
+            return i18nc("@item:inlistbox kind of USB device", "Printers");
+        case "network":
+            return i18nc("@item:inlistbox kind of USB device", "Network adapters and modems");
+        case "smartCard":
+            return i18nc("@item:inlistbox kind of USB device", "Smart card readers");
+        case "hub":
+            return i18nc("@item:inlistbox kind of USB device", "Hubs and docks");
+        default:
+            return i18nc("@item:inlistbox kind of USB device", "Bluetooth adapters");
+        }
+    }
+
+    // What the port's template does, in a sentence.
+    function templateText() {
+        const t = page.template;
+        if (t === null) {
+            return i18nc("@info", "No template: the preset's other rules decide what this port lets in.");
+        }
+        switch (t.template) {
+        case "block":
+            return i18nc("@info", "Blocks every device in this port.");
+        case "devices":
+            return i18ncp("@info", "Allows %1 listed device in this port and blocks the rest.", "Allows %1 listed devices in this port and blocks the rest.", t.devices);
+        case "kind":
+            return i18nc("@info %1 is a kind of device, as the list of kinds names it", "Allows one kind of device in this port and blocks the rest: %1.", page.kindLabel(t.kind));
+        default:
+            return i18nc("@info", "This port's template rules were changed by hand.");
+        }
     }
 
     function chosenName() {
@@ -334,12 +445,35 @@ Kirigami.ScrollablePage {
         }
     }
 
-    header: Kirigami.InlineMessage {
-        visible: page.connection.portsProblem.length > 0
-        type: Kirigami.MessageType.Error
-        text: i18nc("@info %1 is the system's error message", "Changes to the ports last until the app quits: they could not be saved. %1", page.connection.portsProblem)
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: text
+    header: ColumnLayout {
+        spacing: 0
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.connection.portsProblem.length > 0
+            type: Kirigami.MessageType.Error
+            text: i18nc("@info %1 is the system's error message", "Changes to the ports last until the app quits: they could not be saved. %1", page.connection.portsProblem)
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+
+        Kirigami.InlineMessage {
+            id: templateMessage
+
+            Layout.fillWidth: true
+            visible: false
+            showCloseButton: true
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+            actions: [
+                Kirigami.Action {
+                    text: i18nc("@action:button", "Go to Presets")
+                    icon.name: "document-multiple"
+                    visible: templateMessage.type === Kirigami.MessageType.Positive
+                    onTriggered: page.showPresets()
+                }
+            ]
+        }
     }
 
     ColumnLayout {
@@ -568,6 +702,135 @@ Kirigami.ScrollablePage {
     }
 
     KirigamiDialogs.Dialog {
+        id: devicesDialog
+
+        title: i18nc("@title:window", "Only Devices I List")
+        padding: Kirigami.Units.largeSpacing
+        preferredWidth: Kirigami.Units.gridUnit * 28
+        standardButtons: KirigamiDialogs.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Write Template")
+                icon.name: "dialog-ok-apply"
+                enabled: devicesDialog.picked().length > 0
+                onTriggered: {
+                    const handles = devicesDialog.picked().join(",");
+                    devicesDialog.close();
+                    page.writeTemplate("devices", handles, false);
+                }
+            }
+        ]
+
+        // Each device's box, by handle: true when ticked.
+        property var ticked: ({})
+
+        function mark(handle, on) {
+            const next = Object.assign({}, devicesDialog.ticked);
+            next[handle] = on;
+            devicesDialog.ticked = next;
+        }
+
+        function picked() {
+            return Object.keys(devicesDialog.ticked).filter(handle => devicesDialog.ticked[handle]);
+        }
+
+        ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: i18nc("@info", "The devices you tick are allowed in this port, each matched as Allow always matches it; every other device in this port is blocked. They need to be plugged in now, in any port.")
+            }
+
+            Repeater {
+                id: deviceChoices
+
+                model: page.connection
+
+                QQC2.CheckBox {
+                    id: choice
+
+                    required property int handle
+                    required property string label
+                    required property string port
+
+                    text: i18nc("@option:check %1 is a device name, %2 the port it is in", "%1 (port %2)", page.nameOf(choice.label), choice.port)
+                    checked: page.chosen !== null && page.chosen.viaPorts.indexOf(choice.port) >= 0
+                    onCheckedChanged: devicesDialog.mark(choice.handle, choice.checked)
+                    Component.onCompleted: devicesDialog.mark(choice.handle, choice.checked)
+                }
+            }
+        }
+    }
+
+    KirigamiDialogs.Dialog {
+        id: kindDialog
+
+        readonly property var kinds: ["input", "storage", "audio", "camera", "printer", "network", "smartCard", "hub", "bluetooth"]
+        readonly property string picked: kindDialog.kinds[kindBox.currentIndex]
+
+        title: i18nc("@title:window", "Only a Kind of Device")
+        padding: Kirigami.Units.largeSpacing
+        preferredWidth: Kirigami.Units.gridUnit * 28
+        standardButtons: KirigamiDialogs.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Write Template")
+                icon.name: "dialog-ok-apply"
+                onTriggered: {
+                    kindDialog.close();
+                    page.writeTemplate("kind:" + kindDialog.picked, "", false);
+                }
+            }
+        ]
+
+        ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: i18nc("@info", "A device is allowed in this port only when everything it is belongs to the kind; every other device in this port is blocked.")
+            }
+
+            QQC2.ComboBox {
+                id: kindBox
+
+                Layout.fillWidth: true
+                model: kindDialog.kinds.map(key => page.kindLabel(key))
+                Accessible.name: i18nc("@label", "Kind of device")
+            }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: kindDialog.picked === kindDialog.kinds[0]
+                type: Kirigami.MessageType.Warning
+                text: i18nc("@info", "A stick that attacks the computer (BadUSB) shows up as a keyboard, so this lets it in through this port. Safer: Only Devices I List, with your own keyboard or mouse.")
+            }
+        }
+    }
+
+    KirigamiDialogs.PromptDialog {
+        id: templateLockoutDialog
+
+        title: i18nc("@title:window", "Block a keyboard or mouse?")
+        dialogType: KirigamiDialogs.PromptDialog.Warning
+        subtitle: page.templateLockoutText()
+        standardButtons: KirigamiDialogs.PromptDialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Write Anyway")
+                icon.name: "dialog-warning"
+                onTriggered: {
+                    templateLockoutDialog.close();
+                    page.writeTemplate(page.templateChoice, page.templateHandles, true);
+                }
+            }
+        ]
+    }
+
+    KirigamiDialogs.Dialog {
         id: layoutDialog
 
         title: {
@@ -709,6 +972,90 @@ Kirigami.ScrollablePage {
                     enabled: page.chosen !== null && page.chosen.corrected
                     onClicked: page.connection.resetPorts(page.chosenId)
                 }
+            }
+
+            Kirigami.ListSectionHeader {
+                Layout.fillWidth: true
+                text: i18nc("@title", "Rule Template")
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.active.activeId.length === 0
+                wrapMode: Text.Wrap
+                text: i18nc("@info", "A template is written into the active preset, and there is none. Apply a preset first, or save the rules USBGuard has now as one.")
+            }
+
+            QQC2.Button {
+                visible: page.active.activeId.length === 0
+                text: i18nc("@action:button", "Go to Presets")
+                icon.name: "document-multiple"
+                onClicked: {
+                    portDialog.close();
+                    page.showPresets();
+                }
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.active.activeId.length > 0
+                wrapMode: Text.Wrap
+                text: page.templateText()
+            }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: page.template !== null && page.template.stale
+                type: Kirigami.MessageType.Warning
+                text: i18nc("@info", "The computer names this port differently since the template was written, so the template no longer matches it.")
+                actions: [
+                    Kirigami.Action {
+                        text: i18nc("@action:button", "Regenerate")
+                        icon.name: "view-refresh"
+                        enabled: !templateRules.busy
+                        onTriggered: page.writeTemplate("regenerate", "", false)
+                    }
+                ]
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                visible: page.active.activeId.length > 0
+                spacing: Kirigami.Units.smallSpacing
+                enabled: !templateRules.busy
+
+                QQC2.Button {
+                    text: i18nc("@action:button", "Block Everything")
+                    icon.name: "dialog-cancel"
+                    onClicked: page.writeTemplate("block", "", false)
+                }
+
+                QQC2.Button {
+                    text: i18nc("@action:button", "Only Devices I List…")
+                    icon.name: "view-list-details"
+                    onClicked: devicesDialog.open()
+                }
+
+                QQC2.Button {
+                    text: i18nc("@action:button", "Only a Kind of Device…")
+                    icon.name: "view-filter"
+                    onClicked: kindDialog.open()
+                }
+
+                QQC2.Button {
+                    text: i18nc("@action:button", "Remove Template")
+                    icon.name: "edit-delete"
+                    enabled: page.template !== null
+                    onClicked: page.writeTemplate("remove", "", false)
+                }
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.active.activeId.length > 0
+                wrapMode: Text.Wrap
+                opacity: 0.8
+                text: i18nc("@info %1 is a preset's name", "Written first in “%1”, so it decides before the preset's other rules. Nothing changes until the preset is applied.", page.active.activeName)
             }
 
             Kirigami.ListSectionHeader {
