@@ -14,7 +14,7 @@ trap 'rm -f "$err"' EXIT
 # why: the QML calls the root-context functions i18n, i18nc, i18np, i18ncp (ADR 0006)
 find crates -name '*.qml' -not -path '*/target/*' | LC_ALL=C sort | xargs xgettext \
     --language=JavaScript --from-code=UTF-8 --add-location=file --sort-by-file \
-    --package-name="$name" --msgid-bugs-address= --copyright-holder= \
+    --no-git --package-name="$name" --msgid-bugs-address=none --copyright-holder= \
     -ki18n:1 -ki18nc:1c,2 -ki18np:1,2 -ki18ncp:1c,2,3 \
     -kKI18n.i18n:1 -kKI18n.i18nc:1c,2 -kKI18n.i18np:1,2 -kKI18n.i18ncp:1c,2,3 \
     -kxi18n:1 -kxi18nc:1c,2 -kxi18np:1,2 -kxi18ncp:1c,2,3 \
@@ -26,7 +26,8 @@ if [ -s "$err" ]; then
     echo "xgettext warned: fix the call above, or the string is missing from the template" >&2
     exit 1
 fi
-sed -i -e '/^"POT-Creation-Date:/d' -e 's/charset=CHARSET/charset=UTF-8/' "$out"
+# why: --msgid-bugs-address must not be empty (xgettext warns that it was not specified), and the template has none
+sed -i -e '/^"POT-Creation-Date:/d' -e 's/charset=CHARSET/charset=UTF-8/' -e 's/^"Report-Msgid-Bugs-To: none\\n"$/"Report-Msgid-Bugs-To: \\n"/' "$out"
 
 [ $# -eq 0 ] || exit 0
 for po in po/*.po; do
