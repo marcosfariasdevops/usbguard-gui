@@ -9,8 +9,12 @@
 //! active session) allows. Loosening still goes to the daemon and its prompt.
 //!
 //! It also applies a whole rule change behind one password prompt (ADR 0015): [`apply_rules`]
-//! runs the checks of [`crate::apply::check`] before it asks polkit about [`APPLY_ACTION`]
-//! (`auth_admin`, with the change's name and counts as details), then writes as root.
+//! runs the checks of [`crate::apply::check`] before it lets polkit prompt about
+//! [`APPLY_ACTION`] (`auth_admin`, with the change's name and counts as details), then writes as
+//! root.
+//!
+//! A caller polkit would never allow gets no answer about the daemon's state (ADR 0017): every
+//! method asks polkit, without a prompt, before it reaches the daemon.
 //!
 //! [`protect`], [`block`] and [`apply_rules`] are the whole rule, over the [`Daemon`] and
 //! [`Authority`] seams so the tests run it against the fake daemon; [`Service`] puts it on D-Bus;
@@ -132,6 +136,10 @@ pub trait Authority {
     /// Never prompts: an action that needs a password is a no here.
     fn allows(&self, sender: &str) -> impl Future<Output = Result<bool>> + Send;
 
+    /// Whether `sender` could apply a rule change at all ([`APPLY_ACTION`]): allowed already, or
+    /// after a password prompt. Never prompts. A no is a caller polkit would never allow.
+    fn may_apply(&self, sender: &str) -> impl Future<Output = Result<bool>> + Send;
+
     /// Whether `sender` may apply the rule change `details` describes ([`APPLY_ACTION`]). Prompts
     /// only when `interactive` (the call allowed interactive authorization); a dismissed prompt is
     /// a no.
@@ -154,12 +162,14 @@ pub trait Reach {
     fn configured(&self) -> Configured;
 }
 
-/// Sets `change` for `sender` when it is protective and polkit allows the caller, and returns the
-/// value the parameter had.
+/// Sets `change` for `sender` when polkit allows the caller and the value is protective, and
+/// returns the value the parameter had. polkit is asked first (it never prompts here), so a caller
+/// it refuses learns nothing about the daemon (ADR 0017).
 ///
 /// # Errors
-/// [`Error::Refused`] for a value that is not protective or looser than configured, checked first so a refusal costs no
-/// authorization; [`Error::NotAuthorized`] when polkit says no; the daemon's own errors.
+/// [`Error::NotAuthorized`] when polkit says no, whatever the value and the daemon's state;
+/// [`Error::Refused`] for a value that is not protective or looser than configured; the daemon's
+/// own errors.
 pub async fn protect<R: Reach, A: Authority>(
     reach: &R,
     authority: &A,
@@ -170,6 +180,9 @@ pub async fn protect<R: Reach, A: Authority>(
         change,
         Parameter::InsertedDevicePolicy(InsertedDevicePolicy::ApplyPolicy)
     );
+    if !authority.allows(sender).await? {
+        return Err(Error::NotAuthorized);
+    }
     let daemon = reach.daemon().await?;
     let implicit = if needs_implicit {
         match daemon
@@ -193,26 +206,27 @@ pub async fn protect<R: Reach, A: Authority>(
             change.value()
         )));
     }
-    if !authority.allows(sender).await? {
-        return Err(Error::NotAuthorized);
-    }
     daemon.set_parameter(change).await
 }
 
 /// Blocks `device` for `sender`, for as long as it stays connected (no rule is written), when
-/// [`blockable`] says the policy would not let it in and polkit allows the caller. A device that is
-/// blocked already is left as it is.
+/// polkit allows the caller and [`blockable`] says the policy would not let it in. A device that is
+/// blocked already is left as it is. polkit is asked first (it never prompts here), so a caller it
+/// refuses learns nothing about the devices or the rules (ADR 0017).
 ///
 /// # Errors
-/// [`Error::Refused`] for a device that is not connected or not blockable, checked first so a
-/// refusal costs no authorization; [`Error::NotAuthorized`] when polkit says no; the daemon's own
-/// errors, also when a rule cannot be read (then nothing can be said about the device).
+/// [`Error::NotAuthorized`] when polkit says no, whatever the device; [`Error::Refused`] for a
+/// device that is not connected or not blockable; the daemon's own errors, also when a rule cannot
+/// be read (then nothing can be said about the device).
 pub async fn block<R: Reach, A: Authority>(
     reach: &R,
     authority: &A,
     sender: &str,
     device: DeviceHandle,
 ) -> Result<()> {
+    if !authority.allows(sender).await? {
+        return Err(Error::NotAuthorized);
+    }
     let daemon = reach.daemon().await?;
     let Some(found) = daemon
         .list_devices(&Rule::new(Target::Match))
@@ -244,9 +258,6 @@ pub async fn block<R: Reach, A: Authority>(
             "device {device} is one the policy may let in"
         )));
     }
-    if !authority.allows(sender).await? {
-        return Err(Error::NotAuthorized);
-    }
     daemon
         .apply_device_policy(device, DeviceTarget::Block, false)
         .await
@@ -261,17 +272,44 @@ fn unchanged(cause: Error) -> ApplyError {
     }
 }
 
-/// Applies `request` for `sender` on `daemon`: [`apply::check`] first, so a refusal costs no
-/// prompt; then polkit about [`APPLY_ACTION`] with the [`Details`], prompting only when
-/// `interactive`; then [`apply::recheck`], since the rules, Paused or the devices may have changed
-/// while the prompt
-/// was open; then [`apply::write`]. A change with nothing to write asks nobody.
+/// Refuses a `sender` polkit would never let apply a rule change, without a prompt and before the
+/// daemon is reached, so the answer says nothing about the daemon's state (ADR 0017).
+async fn could_apply<A: Authority>(
+    authority: &A,
+    sender: &str,
+) -> std::result::Result<(), ApplyError> {
+    if authority.may_apply(sender).await.map_err(unchanged)? {
+        Ok(())
+    } else {
+        Err(unchanged(Error::NotAuthorized))
+    }
+}
+
+/// Applies `request` for `sender` on `daemon`: polkit first, without a prompt, about whether the
+/// caller could apply a change at all ([`Authority::may_apply`]); then [`apply::check`], so a
+/// refused change costs no prompt; then polkit about [`APPLY_ACTION`] with the [`Details`],
+/// prompting only when `interactive`; then [`apply::recheck`], since the rules, Paused or the
+/// devices may have changed while the prompt was open; then [`apply::write`]. A change with nothing
+/// to write prompts nobody.
 ///
 /// # Errors
 /// [`ApplyError::Lockout`]; [`ApplyError::Daemon`] with [`Left::Unchanged`] for a refusal or when
 /// polkit says no ([`Error::NotAuthorized`]), with [`Left::Interrupted`] when a write failed after
 /// another went through.
 pub async fn apply_rules_on<D: Daemon, A: Authority>(
+    daemon: &D,
+    authority: &A,
+    sender: &str,
+    interactive: bool,
+    label: &str,
+    request: &apply::Request,
+) -> std::result::Result<Outcome, ApplyError> {
+    could_apply(authority, sender).await?;
+    apply_for_allowed(daemon, authority, sender, interactive, label, request).await
+}
+
+/// [`apply_rules_on`] from its checks on, for a caller [`could_apply`] let through.
+async fn apply_for_allowed<D: Daemon, A: Authority>(
     daemon: &D,
     authority: &A,
     sender: &str,
@@ -295,7 +333,7 @@ pub async fn apply_rules_on<D: Daemon, A: Authority>(
     apply::write(daemon, &plan).await
 }
 
-/// [`apply_rules_on`] with the daemon `reach` gives.
+/// [`apply_rules_on`] with the daemon `reach` gives, reached only for a caller polkit could allow.
 ///
 /// # Errors
 /// As [`apply_rules_on`]; [`Left::Unchanged`] when the daemon cannot be reached.
@@ -307,8 +345,9 @@ pub async fn apply_rules<R: Reach, A: Authority>(
     label: &str,
     request: &apply::Request,
 ) -> std::result::Result<Outcome, ApplyError> {
+    could_apply(authority, sender).await?;
     let daemon = reach.daemon().await.map_err(unchanged)?;
-    apply_rules_on(&daemon, authority, sender, interactive, label, request).await
+    apply_for_allowed(&daemon, authority, sender, interactive, label, request).await
 }
 
 /// The helper's interface on the bus: `SetParameter(name, value) -> previous`, with the daemon's
@@ -489,15 +528,17 @@ impl Polkit {
 
 impl Polkit {
     /// `CheckAuthorization` of `action` for `sender`, with `details`; may prompt when `interactive`.
+    /// Returns whether the caller is authorized, and whether it could be after a prompt
+    /// (`is_challenge`).
     async fn check(
         &self,
         sender: &str,
         action: &str,
         details: std::collections::HashMap<&str, String>,
         interactive: bool,
-    ) -> Result<bool> {
+    ) -> Result<(bool, bool)> {
         if sender.is_empty() {
-            return Ok(false);
+            return Ok((false, false));
         }
         let subject = (
             "system-bus-name",
@@ -505,7 +546,7 @@ impl Polkit {
         );
         // AllowUserInteraction is flag 1
         let flags = u32::from(interactive);
-        let (allowed, _challenge, _details): (
+        let (allowed, challenge, _details): (
             bool,
             bool,
             std::collections::HashMap<String, String>,
@@ -519,19 +560,36 @@ impl Polkit {
             &(subject, action, details, flags, ""),
         )
         .await?;
-        Ok(allowed)
+        Ok((allowed, challenge))
     }
 }
 
 impl Authority for Polkit {
     async fn allows(&self, sender: &str) -> Result<bool> {
-        self.check(sender, ACTION, std::collections::HashMap::new(), false)
-            .await
+        let (allowed, _) = self
+            .check(sender, ACTION, std::collections::HashMap::new(), false)
+            .await?;
+        Ok(allowed)
+    }
+
+    async fn may_apply(&self, sender: &str) -> Result<bool> {
+        let (allowed, challenge) = self
+            .check(
+                sender,
+                APPLY_ACTION,
+                std::collections::HashMap::new(),
+                false,
+            )
+            .await?;
+        Ok(allowed || challenge)
     }
 
     async fn authorizes(&self, sender: &str, details: &Details, interactive: bool) -> Result<bool> {
         let details = details.pairs().into_iter().collect();
-        self.check(sender, APPLY_ACTION, details, interactive).await
+        let (allowed, _) = self
+            .check(sender, APPLY_ACTION, details, interactive)
+            .await?;
+        Ok(allowed)
     }
 }
 

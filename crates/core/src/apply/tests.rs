@@ -749,6 +749,10 @@ mod one_prompt {
             std::future::ready(Ok(false))
         }
 
+        fn may_apply(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
         fn authorizes(
             &self,
             _sender: &str,
@@ -978,6 +982,10 @@ mod one_prompt {
     impl Authority for Meddling<'_> {
         fn allows(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
             std::future::ready(Ok(false))
+        }
+
+        fn may_apply(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
+            std::future::ready(Ok(true))
         }
 
         fn authorizes(
