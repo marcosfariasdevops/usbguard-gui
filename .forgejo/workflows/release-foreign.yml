@@ -1,0 +1,200 @@
+name: release-foreign
+
+# Adds the aarch64 and riscv64 packages to the release of an existing v* tag, built under qemu-user-static. Run by hand
+# (workflow_dispatch), never on a tag: an emulated build takes 30-70 minutes, so release.yml keeps its fast x86_64 release
+# (ADR 0003). Same steps as release.yml: build, try in a clean container, then upload only if every try passed.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach the packages to (v1.2.3); it must point at a commit on master'
+        required: true
+      arches:
+        description: 'Architectures: aarch64, riscv64 or both'
+        required: true
+        default: both
+      distros:
+        description: 'Targets, comma-separated (fedora-45, debian-13, ubuntu-26.04, arch), or all; Fedora has no riscv64 image. Run scripts/release/foreign-images.sh on the runner host first'
+        required: false
+        default: all
+
+env:
+  CI_COMMIT_TAG: ${{ github.event.inputs.tag }}
+
+jobs:
+  # why: the tag must point at a commit on master (as in release.yml), and the matrix is chosen from the inputs by one script
+  plan:
+    runs-on: docker
+    timeout-minutes: 10
+    container:
+      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - name: tools
+        run: dnf install -y -q git
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: plan
+        id: plan
+        # why: the inputs reach the shell through the environment, never spliced into the script
+        env:
+          TAG: ${{ github.event.inputs.tag }}
+          ARCHES: ${{ github.event.inputs.arches }}
+          DISTROS: ${{ github.event.inputs.distros }}
+        run: |
+          # why: the tag is only resolved and checked here; the plan's scripts are the dispatched ref's, which know the foreign architectures
+          sha=$(git rev-parse --verify -q "refs/tags/$TAG^{commit}") || { echo "no tag $TAG"; exit 1; }
+          git merge-base --is-ancestor "$sha" origin/master || { echo "release tags must point at a commit on master"; exit 1; }
+          matrix=$(sh scripts/release/foreign-matrix.sh "$ARCHES" "$DISTROS")
+          targets=$(sh scripts/release/foreign-matrix.sh --targets "$ARCHES" "$DISTROS")
+          # why: the jobs run the tag's own build.sh and try.sh, so a tag from before the foreign architectures were supported fails here, not after hours
+          old=$(mktemp)
+          git show "$sha:scripts/package/image.sh" > "$old" 2>/dev/null || { echo "$TAG has no scripts/package/image.sh: it cannot build for foreign architectures"; exit 1; }
+          for t in $targets; do
+            sh "$old" "${t%-*}" "${t##*-}" >/dev/null 2>&1 || { echo "$TAG cannot build $t (scripts/package/image.sh does not support it): release a newer tag"; exit 1; }
+          done
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      # why: the runner host has ~11 GB of RAM and an emulated Rust/C++ build is heavy
+      max-parallel: 2
+      # why: the matrix comes from the plan job's output (job outputs and fromJSON in a matrix work in forgejo-runner v13, the version on the
+      # runner host; not exercised there yet). If a runner lacks it, list the seven pairs here statically and give each job an
+      # if: that checks its target-arch against needs.plan.outputs.targets
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: docker
+    container:
+      # why: a local tag made by scripts/release/foreign-images.sh for the architecture (see that script); the runner ignores --platform
+      image: ${{ matrix.image }}
+    env:
+      CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/cargo
+      RUSTUP_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/rustup
+      CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/target
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/dist
+    steps:
+      # why: stops at once, not hours into an emulated build, if the container is not the architecture of this job
+      - name: arch
+        run: '[ "$(uname -m)" = "${{ matrix.arch }}" ] || { echo "container is $(uname -m), expected ${{ matrix.arch }}: run scripts/release/foreign-images.sh on the runner host"; exit 1; }'
+      - name: tools
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+          elif command -v dnf >/dev/null; then
+            dnf install -y -q git
+          else
+            pacman -Syu --noconfirm --needed git >/dev/null
+          fi
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ needs.plan.outputs.sha }}'
+      - name: build
+        run: |
+          rm -rf "$PACKAGE_DIR"
+          APP_VERSION="$(sh scripts/release/version.sh)" sh scripts/package/build.sh "$PACKAGE_DIR"
+
+  # why: a bare distro image, where build.sh never ran, so a runtime dependency the package forgets to declare is missing (ADR 0003)
+  try:
+    needs: [plan, build]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      # why: the matrix comes from the plan job's output (job outputs and fromJSON in a matrix work in forgejo-runner v13, the version on the
+      # runner host; not exercised there yet). If a runner lacks it, list the seven pairs here statically and give each job an
+      # if: that checks its target-arch against needs.plan.outputs.targets
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: docker
+    container:
+      # why: a local tag made by scripts/release/foreign-images.sh for the architecture (see that script); the runner ignores --platform
+      image: ${{ matrix.image }}
+    env:
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/dist
+    steps:
+      # why: stops at once, not hours into an emulated build, if the container is not the architecture of this job
+      - name: arch
+        run: '[ "$(uname -m)" = "${{ matrix.arch }}" ] || { echo "container is $(uname -m), expected ${{ matrix.arch }}: run scripts/release/foreign-images.sh on the runner host"; exit 1; }'
+      - name: tools
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+          elif command -v dnf >/dev/null; then
+            dnf install -y -q git
+          else
+            pacman -Syu --noconfirm --needed git >/dev/null
+          fi
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ needs.plan.outputs.sha }}'
+      - name: try
+        run: sh scripts/package/try.sh "$PACKAGE_DIR"
+
+  # why: one job after every try, so a package that failed its try is not attached (build, try and upload share one runner host's /ci-cache)
+  upload:
+    needs: [plan, try]
+    runs-on: docker
+    container:
+      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
+    steps:
+      - name: tools
+        run: dnf install -y -q git curl jq
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ needs.plan.outputs.sha }}'
+      - name: upload
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+          PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
+          TARGETS: ${{ needs.plan.outputs.targets }}
+        run: |
+          files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" $TARGETS)
+          sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" $files

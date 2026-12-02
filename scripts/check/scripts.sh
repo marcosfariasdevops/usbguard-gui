@@ -113,6 +113,9 @@ for arch in aarch64 riscv64; do
   image=$(sh scripts/package/image.sh arch "$arch")
   case $image in *@sha256:*) ;; *) fail "image.sh: $image (arch, $arch) is not pinned by a digest" ;; esac
 done
+# why: package-build runs in localhost/usbguard-gui-package-build (ci-image.sh), whose base is the Fedora 45 digest image.sh names
+fedora=$(sh scripts/package/image.sh fedora-45 x86_64)
+grep -q "^FROM $fedora\$" .forgejo/package-build.Containerfile || fail "package-build.Containerfile does not start FROM $fedora"
 unpinned=$(grep -h 'image: ' .forgejo/workflows/*.yml | grep -v 'localhost/' | grep -v 'matrix.image' | grep -v '@sha256:' || true)
 [ -z "$unpinned" ] || fail "a workflow image is not pinned by a digest: $unpinned"
 

@@ -42,6 +42,8 @@ log=$(mktemp)
 code=0
 # why: Fedora's base image has no runuser (util-linux has); a test tool, not a dependency of the app
 command -v runuser >/dev/null || dnf install -y -q util-linux
+# why: an app whose QML fails to load exits non-zero at once (it must not keep running windowless), which the check below
+# reports as an early exit; the grep names the likely cause
 (cd / && runuser -u tester -- env HOME=/home/tester QT_QPA_PLATFORM=offscreen timeout 10 "$app") > "$log" 2>&1 || code=$?
 cat "$log"
 if grep -Eq 'is not installed|failed to load|Cannot load library|error while loading shared libraries' "$log"; then

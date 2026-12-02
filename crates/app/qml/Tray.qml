@@ -28,6 +28,11 @@ QtObject {
 
     readonly property string shown: connection.state !== "connected" ? "notConnected" : tray.failure.length > 0 ? "failed" : connection.protection
 
+    // Why the helper cannot be used, as a clause; Main shows it too.
+    function helperMissing() {
+        return i18nc("@info", "the USBGuard GUI helper that turns protection back on without a password is missing or not allowed");
+    }
+
     function stateLabel(key) {
         switch (key) {
         case "protected":
@@ -96,7 +101,7 @@ QtObject {
         const items = [
             {
                 key: "open",
-                label: i18nc("@action:inmenu", "Open USBGuard"),
+                label: i18nc("@action:inmenu", "Open USBGuard GUI"),
                 icon: "window"
             },
             {
@@ -106,7 +111,8 @@ QtObject {
                 key: "protected",
                 label: i18nc("@action:inmenu protection state", "Protected"),
                 checked: now === "protected",
-                enabled: connected && now !== "protected"
+                // a baseline that allows unknown devices has no Protected state to reach
+                enabled: connected && now !== "protected" && tray.connection.baselineGuarded
             },
             {
                 key: "locked",
@@ -167,7 +173,7 @@ QtObject {
     function update() {
         const look = {
             icon: tray.icon(tray.shown),
-            title: i18nc("@title tray icon, %1 is the protection state", "USBGuard: %1", tray.stateLabel(tray.shown)),
+            title: i18nc("@title tray icon, %1 is the protection state", "USBGuard GUI: %1", tray.stateLabel(tray.shown)),
             tooltip: tray.stateText(tray.shown),
             attention: tray.shown === "paused" || tray.shown === "failed"
         };
@@ -185,7 +191,16 @@ QtObject {
             tray.update();
         }
 
+        // The daemon restarting, or another tool setting the parameters back, ends the failure
+        // without a protectFinished: the state is not what failed any more.
+        function onStateChanged() {
+            tray.failure = "";
+        }
+
         function onProtectionChanged() {
+            if (tray.connection.protection === "protected" || tray.connection.protection === "locked") {
+                tray.failure = "";
+            }
             tray.update();
         }
 
@@ -197,7 +212,7 @@ QtObject {
             if (result === "done" && wanted !== "paused") {
                 tray.failure = "";
             } else if (wanted !== "paused" && (result === "noHelper" || result === "error" || result === "notRunning")) {
-                tray.failure = result === "noHelper" ? i18nc("@info:tooltip", "Protection could not be turned back on without a password: the USBGuard GUI helper is missing or not allowed.") : i18nc("@info:tooltip %1 is the system's error message", "Protection could not be turned back on: %1", detail);
+                tray.failure = i18nc("@info:tooltip %1 is why, in words", "Protection could not be turned back on: %1", result === "noHelper" ? tray.helperMissing() : detail);
             }
         }
     }
