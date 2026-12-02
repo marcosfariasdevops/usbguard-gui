@@ -27,6 +27,9 @@ if [ -z "$id" ]; then
   [ -n "$id" ] || { echo "no release for $tag and it could not be made" >&2; exit 1; }
 fi
 for f; do
+  # why: a second run for the same tag (a rerun, or another architecture's dispatch after a failed try) must replace its earlier assets, not abort on them
+  old=$(curl -sf -H "@$hdr" "$api/releases/$id/assets" | jq -r --arg n "$(basename "$f")" '.[] | select(.name == $n) | .id')
+  for a in $old; do curl -sf -X DELETE -H "@$hdr" "$api/releases/$id/assets/$a"; done
   curl -sf -X POST -H "@$hdr" -F "attachment=@$f" "$api/releases/$id/assets?name=$(basename "$f")" >/dev/null
   echo "uploaded $(basename "$f") to release $tag"
 done
