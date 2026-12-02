@@ -1,0 +1,65 @@
+[package]
+name = "usbguard-gui-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# why: cargo-fuzz needs a nightly toolchain, so this crate is not a member of the workspace (see the exclude in the root
+# Cargo.toml) and has a lock file of its own that is not versioned; cargo deny and the Flatpak crate list read the workspace only
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+usbguard-gui-core = { path = "../crates/core" }
+
+[workspace]
+
+[[bin]]
+name = "rule"
+path = "fuzz_targets/rule.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rule_set"
+path = "fuzz_targets/rule_set.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "presets_strict"
+path = "fuzz_targets/presets_strict.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "presets_rules"
+path = "fuzz_targets/presets_rules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "store"
+path = "fuzz_targets/store.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "journal"
+path = "fuzz_targets/journal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "protect_config"
+path = "fuzz_targets/protect_config.rs"
+test = false
+doc = false
+bench = false

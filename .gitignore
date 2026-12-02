@@ -2,3 +2,9 @@
 /build
 /dist
 /.flatpak-builder
+# cargo-fuzz (scripts/fuzz/run.sh): its build, crashes and the inputs a run finds; only the seeds are versioned
+/fuzz/target
+/fuzz/artifacts
+/fuzz/Cargo.lock
+/fuzz/corpus/*/*
+!/fuzz/corpus/*/seed-*

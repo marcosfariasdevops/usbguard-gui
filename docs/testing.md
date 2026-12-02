@@ -11,6 +11,7 @@ The gate is `scripts/check/rust.sh`, run by CI in the dev box's image; run it wi
 | The Flatpak's crate list, manifest and metainfo | `sh scripts/dev/box sh scripts/check/flatpak.sh` (CI runs it); `sh scripts/package/flatpak.sh --bundle` builds it offline | `scripts/check/flatpak.sh`, `packaging/flatpak/` |
 | The packaging files (desktop file, helper unit, polkit policy, D-Bus configuration) | `sh scripts/dev/box sh scripts/check/packaging.sh` (CI runs it); CI also builds and tries the Fedora package when a pull request touches the packaging (the build in the image `scripts/package/ci-image.sh` builds, the try on the bare Fedora image) | `scripts/check/packaging.sh`, `packaging/helper/` |
 | The release and packaging scripts (version check, `tag.sh` promotion and `origin/master` check, `newest.sh`, `metainfo.sh`, pinned images, `extract.sh`) | A case in `scripts/check/scripts.sh`, which runs them in a throwaway git repository: `sh scripts/dev/box sh scripts/check/scripts.sh` (CI runs it) | `scripts/check/scripts.sh` |
+| A parser of untrusted text (the rule, preset, store, journal and helper-config parsers) | A property test in `crates/core/tests/parser_props.rs` (never panics on arbitrary text and on text built from the grammar's tokens; what a printer prints reads back); a cargo-fuzz target in `fuzz/fuzz_targets` with seeds in `fuzz/corpus` | `crates/core/tests/`, `fuzz/` |
 | The crates' advisories, licences and sources | `sh scripts/dev/box cargo deny --locked check` (CI runs it; the rules are in `deny.toml`) | `deny.toml` |
 | A package's runtime dependencies | `sh scripts/package/smoke.sh <target> [arch]` after `run.sh`: installs it in a fresh container and starts the app | `scripts/package/deps.sh`, `packaging/package.env` |
 
@@ -20,6 +21,9 @@ The gate is `scripts/check/rust.sh`, run by CI in the dev box's image; run it wi
 No mocking libraries: write a fake that behaves like the real thing.
 
 A fake on a socket pair serves its interfaces as its connection is built (`serve_at` on the builder, as `crates/core/src/desktop/tests/fake.rs` does): served afterwards, a call that comes first is dropped and the test waits for its answer forever. A test that waits for a signal bounds the wait (`within` there), so a signal that never comes fails the test instead of hanging the run.
+
+## Fuzzing
+`sh scripts/fuzz/run.sh [seconds per target] [target ...]` runs the cargo-fuzz targets from the seeds in `fuzz/corpus` (in the box: `sh scripts/dev/box sh scripts/fuzz/run.sh 60`). cargo-fuzz needs a nightly toolchain, so the script installs rustup, the nightly and cargo-fuzz under `FUZZ_HOME` (`/ci-cache/fuzz` in CI) the first time. The `fuzz` job in `.forgejo/workflows/ci.yml` runs it on the schedule only, two minutes per target; GitHub does not run it. `fuzz/` is outside the workspace, so `cargo deny` and the Flatpak crate list do not read it. A crash leaves its input in `fuzz/artifacts/<target>/`: turn it into a regression test in `crates/core`, fix the parser, and add a small seed if it helps.
 
 ## Hunting a bug
 1. Reproduce it in a failing test in `crates/core`.

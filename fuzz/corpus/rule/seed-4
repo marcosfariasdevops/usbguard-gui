@@ -1,0 +1,1 @@
+allow hash "6CJS2jC_" id 5cBE:fc52 with-interface equals { 00:c1:A6 2E:*:* 1e:*:* c6:ae:0F 9F:*:* 3C:*:* } serial "=5G-xMpI" parent-hash { "S/jizvNq" "Iv?at~-p" "xX'-L[Rh" "l i}~|dJ" "y,pb@rb;" "klo/3LRA" "2[U$~|x~" "##GJ'tW|" } via-port "A?DY5T+{"

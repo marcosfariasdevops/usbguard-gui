@@ -1,0 +1,1 @@
+allow hash "4pAg0-_k" with-interface equals-ordered { Cd:*:* D7:Ff:ae E2:*:* 52:B0:* 4D:*:* 0d:21:* } via-port "<Q~kbL2x" name equals { "wSNm}ee/" "ZlGma_Cc" }

@@ -18,6 +18,8 @@ zbus.workspace = true
 zbus_xml.workspace = true
 
 [dev-dependencies]
+# why: property tests of the parsers the helper reads as root (#189)
+proptest = { workspace = true }
 futures-executor.workspace = true
 # why: the tests serve the daemon's interfaces on a socket pair, which needs zbus's peer-to-peer mode
 zbus = { workspace = true, features = ["p2p"] }
