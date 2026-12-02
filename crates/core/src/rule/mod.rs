@@ -78,7 +78,7 @@ use std::fmt;
 use std::str::FromStr;
 
 pub use condition::{Condition, ConditionError, ConditionName};
-pub use file::{Document, Line};
+pub use file::{DISABLED_MARKER, Document, Line};
 pub use parse::{ParseError, parse_rule};
 pub use print::quote_string;
 

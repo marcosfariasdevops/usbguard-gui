@@ -13,9 +13,16 @@ pub enum Line {
     Comment(String),
     /// A rule, printed in canonical form.
     Rule(Rule),
+    /// A rule the user turned off: kept in its place, not part of the policy. Printed as the
+    /// comment [`DISABLED_MARKER`] followed by the rule; [`Document::parse_marked`] reads it back.
+    Disabled(Rule),
     /// Text the model does not understand, kept as written with the reason.
     Unparsed { raw: String, error: ParseError },
 }
+
+/// What a disabled rule is printed after, in rule text (the text view and an export): a comment to
+/// `USBGuard`, so a file that holds one is still a rule file. A preset file stores it apart (ADR 0021).
+pub const DISABLED_MARKER: &str = "# off: ";
 
 impl Line {
     fn parse(raw: &str, number: usize) -> Self {
@@ -44,6 +51,7 @@ impl fmt::Display for Line {
         match self {
             Self::Blank(raw) | Self::Comment(raw) | Self::Unparsed { raw, .. } => f.write_str(raw),
             Self::Rule(rule) => rule.fmt(f),
+            Self::Disabled(rule) => write!(f, "{DISABLED_MARKER}{rule}"),
         }
     }
 }
@@ -76,6 +84,75 @@ impl Document {
             lines,
             final_newline,
         }
+    }
+
+    /// As [`Document::parse`], and a comment that is [`DISABLED_MARKER`] and a rule is a
+    /// [`Line::Disabled`]. For the text of a preset: the text view, an import, a stored preset.
+    #[must_use]
+    pub fn parse_marked(text: &str) -> Self {
+        let mut document = Self::parse(text);
+        for line in &mut document.lines {
+            if let Line::Comment(raw) = line
+                && let Some(rest) = raw.strip_prefix(DISABLED_MARKER)
+                && let Ok(rule) = parse_rule(rest)
+            {
+                *line = Line::Disabled(rule);
+            }
+        }
+        document
+    }
+
+    /// The rules and the disabled rules, in order, each with whether it is disabled.
+    pub fn entries(&self) -> impl Iterator<Item = (&Rule, bool)> {
+        self.lines.iter().filter_map(|l| match l {
+            Line::Rule(r) => Some((r, false)),
+            Line::Disabled(r) => Some((r, true)),
+            _ => None,
+        })
+    }
+
+    /// How many rules are disabled.
+    #[must_use]
+    pub fn disabled_count(&self) -> usize {
+        self.lines
+            .iter()
+            .filter(|l| matches!(l, Line::Disabled(_)))
+            .count()
+    }
+
+    /// The document without its disabled rules, and them with the place each had among all the
+    /// lines: what a preset file stores. [`Document::with_disabled`] puts them back.
+    #[must_use]
+    pub fn split_disabled(&self) -> (Self, Vec<(usize, Rule)>) {
+        let mut enabled = Self {
+            lines: Vec::new(),
+            final_newline: self.final_newline,
+        };
+        let mut disabled = Vec::new();
+        for (at, line) in self.lines.iter().enumerate() {
+            match line {
+                Line::Disabled(rule) => disabled.push((at, rule.clone())),
+                other => enabled.lines.push(other.clone()),
+            }
+        }
+        if enabled.lines.is_empty() {
+            enabled.final_newline = false;
+        }
+        (enabled, disabled)
+    }
+
+    /// Inserts disabled rules at the places [`Document::split_disabled`] gave (past the end: last).
+    #[must_use]
+    pub fn with_disabled(mut self, mut disabled: Vec<(usize, Rule)>) -> Self {
+        if self.lines.is_empty() && !disabled.is_empty() {
+            self.final_newline = true;
+        }
+        disabled.sort_by_key(|(at, _)| *at);
+        for (at, rule) in disabled {
+            let at = at.min(self.lines.len());
+            self.lines.insert(at, Line::Disabled(rule));
+        }
+        self
     }
 
     /// The rules, in order.

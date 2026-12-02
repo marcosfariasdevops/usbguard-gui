@@ -12,7 +12,7 @@ impl Presets {
     /// [`Error::NotFound`] or [`Error::Unwritable`]; nothing is changed then.
     pub fn set_rules(&mut self, id: &str, rules: &str) -> Result<(), Error> {
         let mut preset = self.get(id).cloned().ok_or(Error::NotFound)?;
-        preset.rules = rule::Document::parse(rules);
+        preset.rules = rule::Document::parse_marked(rules);
         self.write(&preset)?;
         self.remove_entry(id);
         self.insert(preset);

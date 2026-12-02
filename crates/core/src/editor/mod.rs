@@ -19,10 +19,18 @@
 //! [`crate::rule::SET_MAX_RULES`]). It is then saved with [`Presets::set_rules`], so the rules are
 //! stored in canonical form.
 //!
+//! # Disabled rules
+//!
+//! A rule can be turned off ([`Edit::SetEnabled`]): it stays in the preset, in its place, and is
+//! not applied. The list shows rules on and off, and `at` counts both. A disabled rule is left out
+//! of everything that decides what the policy is: the lock-out guard, the apply plan and the
+//! active preset's Modified comparison all read [`Document::rules`]. Turning a rule off or on is
+//! guarded like any edit, since it can leave no keyboard working.
+//!
 //! # Rule text
 //!
 //! [`Edit::Text`] replaces the whole preset with text the user wrote ([`parse_text`]): it must be
-//! within the shared cap, hold no NUL, and every line must be a rule, a comment or blank; the first
+//! within the shared cap, hold no NUL, and every line must be a rule, a comment or blank (a comment `# off: ` and a rule is a disabled rule, as the view shows it); the first
 //! line that is not is refused with the parser's line, column and token ([`EditError::Invalid`]).
 //! Its `expected` is the preset's text as the view showed it. Rules are kept as the parser reads
 //! them, so a clause the list does not describe (a condition, a label, a hash) survives an edit
@@ -66,6 +74,11 @@ pub enum Edit {
     Delete {
         at: usize,
     },
+    /// Turns a rule off (kept in the preset, not applied) or on again.
+    SetEnabled {
+        at: usize,
+        enabled: bool,
+    },
     /// Swaps a rule with the one before it.
     MoveUp {
         at: usize,
@@ -85,6 +98,7 @@ impl Edit {
             Self::Add(_) | Self::Text(_) => None,
             Self::SetTarget { at, .. }
             | Self::Delete { at }
+            | Self::SetEnabled { at, .. }
             | Self::MoveUp { at }
             | Self::MoveDown { at } => Some(*at),
         }
@@ -233,13 +247,13 @@ impl From<presets::Error> for EditError {
     }
 }
 
-/// The places of the rule lines in `document`, in order.
+/// The places of the rule lines in `document`, in order, the disabled ones too.
 fn rule_lines(document: &Document) -> Vec<usize> {
     document
         .lines
         .iter()
         .enumerate()
-        .filter_map(|(at, line)| matches!(line, Line::Rule(_)).then_some(at))
+        .filter_map(|(at, line)| matches!(line, Line::Rule(_) | Line::Disabled(_)).then_some(at))
         .collect()
 }
 
@@ -301,22 +315,23 @@ pub fn rule_for_device(
     Ok(rule_for(device, Options { via_port }).0)
 }
 
-/// The preset's rules as rows of the list, in plain terms as the rules page shows them; a row's
-/// `id` is its place, from 0.
+/// The preset's rules, on and off, as rows of the list, in plain terms as the rules page shows
+/// them, each with whether it is disabled; a row's `id` is its place, from 0.
 #[must_use]
-pub fn rows(document: &Document, ids: &UsbIds) -> Vec<Row> {
+pub fn rows(document: &Document, ids: &UsbIds) -> Vec<(Row, bool)> {
     document
-        .rules()
+        .entries()
         .zip(0..)
-        .map(|(rule, at)| {
-            Row::new(
+        .map(|((rule, disabled), at)| {
+            let row = Row::new(
                 &RuleLine {
                     id: RuleId(at),
                     text: rule.to_string(),
                     rule: Ok(rule.clone()),
                 },
                 ids,
-            )
+            );
+            (row, disabled)
         })
         .collect()
 }
@@ -329,7 +344,7 @@ fn edited(document: &Document, edit: &Edit, expected: &str) -> Result<Document, 
         Some(at) => {
             let place = *places.get(at).ok_or(EditError::Changed)?;
             match &document.lines[place] {
-                Line::Rule(rule) if rule.to_string() == expected => {}
+                Line::Rule(rule) | Line::Disabled(rule) if rule.to_string() == expected => {}
                 _ => return Err(EditError::Changed),
             }
             Some((at, place))
@@ -350,8 +365,18 @@ fn edited(document: &Document, edit: &Edit, expected: &str) -> Result<Document, 
             if !decides(*target) {
                 return Err(EditError::NotDeciding);
             }
-            if let Line::Rule(rule) = &mut out.lines[place] {
+            if let Line::Rule(rule) | Line::Disabled(rule) = &mut out.lines[place] {
                 rule.set_target(*target);
+            }
+        }
+        (Edit::SetEnabled { enabled, .. }, Some((_, place))) => {
+            if let Line::Rule(rule) | Line::Disabled(rule) = &out.lines[place] {
+                let rule = rule.clone();
+                out.lines[place] = if *enabled {
+                    Line::Rule(rule)
+                } else {
+                    Line::Disabled(rule)
+                };
             }
         }
         (Edit::Delete { .. }, Some((_, place))) => {
