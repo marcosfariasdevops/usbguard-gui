@@ -19,8 +19,37 @@ QtObject {
     // The window has to take over: "allow", "block" or "always" for a device, or "" to show it.
     signal act(int handle, string action)
 
+    // The open notifications of devices, by handle, with what they described: {label, port}. A handle
+    // is the daemon's own counter and is used again, so a click acts only on a device that still matches.
+    property var shown: ({})
+
     // Devices acted on from a notification, by handle, with the name to report a failure by.
     property var acting: ({})
+
+    // Shows the notification of a device and remembers what it described.
+    function notifyDevice(handle, device, payload) {
+        notes.shown[handle] = {
+            label: device.label,
+            port: device.port,
+            payload: payload
+        };
+        notes.desktop.notify("device-" + handle, payload);
+    }
+
+    function withdraw(handle) {
+        notes.desktop.closeNotification("device-" + handle);
+        delete notes.shown[handle];
+    }
+
+    // Withdraws the notifications of the devices that left, or that another device now has the handle of.
+    function reconcile() {
+        for (const key of Object.keys(notes.shown)) {
+            const was = notes.shown[key];
+            if (!notes.connection.sameDevice(parseInt(key), was.label, was.port)) {
+                notes.withdraw(key);
+            }
+        }
+    }
 
     function name(label) {
         return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
@@ -73,7 +102,7 @@ QtObject {
         if (secondKeyboard) {
             body = i18nc("@info %1 describes the device", "%1\n\nIt says it is a keyboard, and a keyboard is already connected. A device that types can take control of this computer: allow it only if you plugged in a keyboard yourself.", body);
         }
-        notes.desktop.notify("device-" + handle, JSON.stringify({
+        notes.notifyDevice(handle, device, JSON.stringify({
             title: secondKeyboard ? i18nc("@title notification", "Second keyboard blocked") : i18nc("@title notification", "USB device blocked"),
             body: body,
             icon: device.kind === "keyboard" ? "input-keyboard" : "drive-removable-media-usb",
@@ -89,7 +118,7 @@ QtObject {
         if (device.label === undefined || !device.input) {
             return;
         }
-        notes.desktop.notify("device-" + handle, JSON.stringify({
+        notes.notifyDevice(handle, device, JSON.stringify({
             title: i18nc("@title notification", "Input device allowed while Paused"),
             body: i18nc("@info %1 describes the device", "%1\n\nUSBGuard is Paused, so a device that no rule matches was allowed. A device that types can take control of this computer: block it unless you plugged it in yourself.", notes.describe(device)),
             icon: device.kind === "keyboard" ? "input-keyboard" : "drive-removable-media-usb",
@@ -113,7 +142,7 @@ QtObject {
             urgent: late
         }));
         for (const d of devices) {
-            notes.desktop.notify("device-" + d.handle, JSON.stringify({
+            notes.notifyDevice(d.handle, d.device, JSON.stringify({
                 title: i18nc("@title notification", "Device allowed while Paused"),
                 body: notes.describe(d.device),
                 icon: d.device.kind === "keyboard" ? "input-keyboard" : "drive-removable-media-usb",
@@ -132,14 +161,14 @@ QtObject {
             const name = device.label === undefined ? "" : notes.describe(device);
             switch (r.result) {
             case "blocked":
-                notes.desktop.closeNotification("device-" + r.handle);
+                notes.withdraw(r.handle);
                 if (name.length > 0) {
                     blocked.push(name);
                 }
                 break;
             case "lastInput":
                 if (name.length > 0) {
-                    notes.desktop.notify("device-" + r.handle, JSON.stringify({
+                    notes.notifyDevice(r.handle, device, JSON.stringify({
                         title: i18nc("@title notification", "Device allowed while Paused stays allowed"),
                         body: i18nc("@info %1 is a device name", "%1\n\nIt was not blocked because it is the only keyboard or mouse that works. If you did not plug it in yourself, unplug it.", name),
                         icon: device.kind === "keyboard" ? "input-keyboard" : "input-mouse",
@@ -150,7 +179,7 @@ QtObject {
                 break;
             case "failed":
                 if (name.length > 0) {
-                    notes.desktop.notify("device-" + r.handle, JSON.stringify({
+                    notes.notifyDevice(r.handle, device, JSON.stringify({
                         title: i18nc("@title notification", "Device allowed while Paused was not blocked"),
                         body: i18nc("@info %1 is a device name, %2 the system's error message", "%1\n\nIt stays allowed: %2", name, r.detail),
                         icon: "dialog-error",
@@ -194,6 +223,10 @@ QtObject {
     }
 
     function failed(handle, result, detail) {
+        if (result === "busy") {
+            // an action that was dropped: the running one for this handle may still fail
+            return;
+        }
         const name = notes.acting[handle];
         delete notes.acting[handle];
         if (name === undefined || notes.windowShown) {
@@ -230,6 +263,19 @@ QtObject {
     property Connections fromConnection: Connections {
         target: notes.connection
 
+        function onRowsRemoved() {
+            notes.reconcile();
+        }
+
+        // after a restart of the daemon the handles start again: none of the notifications is true
+        function onStateChanged() {
+            if (notes.connection.state !== "connected") {
+                for (const key of Object.keys(notes.shown)) {
+                    notes.withdraw(key);
+                }
+            }
+        }
+
         function onDeviceBlocked(handle, secondKeyboard) {
             notes.blocked(handle, secondKeyboard);
         }
@@ -263,8 +309,33 @@ QtObject {
                 return;
             }
             const handle = parseInt(key.slice(7));
+            const acts = action === "allow" || action === "block" || action === "always";
+            if (acts && notes.connection.busy) {
+                // the notification stays, to be tried again: the desktop closed it with the click
+                const shown = notes.shown[handle];
+                if (shown !== undefined) {
+                    notes.desktop.notify(key, shown.payload);
+                }
+                notes.desktop.notify("busy", JSON.stringify({
+                    title: i18nc("@title notification", "Device not changed"),
+                    body: i18nc("@info", "Another change is waiting for the password. Try again when it is done."),
+                    icon: "dialog-password"
+                }));
+                return;
+            }
             notes.desktop.closeNotification(key);
             const device = JSON.parse(notes.connection.describe(handle));
+            const was = notes.shown[handle];
+            delete notes.shown[handle];
+            if (was !== undefined && !notes.connection.sameDevice(handle, was.label, was.port)) {
+                // the device this was about is gone and the handle is another device's now
+                notes.desktop.notify("result-" + handle, JSON.stringify({
+                    title: i18nc("@title notification", "Device not changed"),
+                    body: i18nc("@info %1 is a device name", "“%1” is no longer connected, so nothing was changed.", notes.name(was.label)),
+                    icon: "dialog-error"
+                }));
+                return;
+            }
             if (device.label !== undefined && (action === "allow" || action === "block")) {
                 notes.acting[handle] = notes.name(device.label);
             }

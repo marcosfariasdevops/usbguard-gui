@@ -16,11 +16,9 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
 
-    // What the last action was for, to name it in the message and the dialogs that follow.
-    property int actingHandle: -1
-    property string actingLabel: ""
-    property string actingPort: ""
-    property string actingScope: ""
+    // The devices actions were begun for, by handle: {label, port, scope}. The messages and dialogs
+    // that follow an action name the device of its own handle, not the last one begun.
+    property var known: ({})
     // The input devices a confirmed Block would stop, one per line, and how sure that is.
     property string lockoutNames: ""
     property bool lockoutCertain: false
@@ -87,21 +85,50 @@ Kirigami.ScrollablePage {
     }
 
     function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. You may not be able to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. You may not be able to allow anything again from this computer.", page.actingLabel);
+        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. You may not be able to allow anything again from this computer.", lockoutDialog.label) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. You may not be able to allow anything again from this computer.", lockoutDialog.label);
         return i18nc("@info %1 is why blocking is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
     }
 
+    // Closes the dialogs without their answer being taken as a Cancel.
+    function closeDialogs() {
+        lockoutDialog.answered = true;
+        lockoutDialog.close();
+        alwaysDialog.close();
+    }
+
+    // An action starts for this device: a dialog still open for another one is closed first.
     function begin(handle, label, port, scope) {
+        page.closeDialogs();
         message.visible = false;
-        actingHandle = handle;
-        actingLabel = nameOf(label);
-        actingPort = port;
-        actingScope = scope;
+        const devices = page.known;
+        devices[handle] = {
+            label: nameOf(label),
+            port: port,
+            scope: scope
+        };
+        page.known = devices;
     }
 
     // Allow Always for the device begin() named, as from its button.
-    function askAlways() {
+    function askAlways(handle) {
+        const device = page.known[handle];
+        alwaysDialog.handle = handle;
+        alwaysDialog.label = device.label;
+        alwaysDialog.port = device.port;
+        alwaysDialog.scope = device.scope;
         alwaysDialog.open();
+    }
+
+    // Closes a dialog whose device is not in the list any more.
+    function closeGoneDialogs() {
+        for (const dialog of [lockoutDialog, alwaysDialog]) {
+            if (dialog.opened && page.connection.describe(dialog.handle) === "{}") {
+                if (dialog === lockoutDialog) {
+                    lockoutDialog.answered = true;
+                }
+                dialog.close();
+            }
+        }
     }
 
     function show(type, text) {
@@ -111,7 +138,7 @@ Kirigami.ScrollablePage {
     }
 
     function finished(handle, result, detail, names, policyChanged) {
-        const device = page.actingLabel;
+        const device = page.known[handle] === undefined ? "" : page.known[handle].label;
         switch (result) {
         case "done":
             message.visible = false;
@@ -120,6 +147,8 @@ Kirigami.ScrollablePage {
         case "confirmPossible":
             page.lockoutCertain = result === "confirmCertain";
             page.lockoutNames = names;
+            lockoutDialog.handle = handle;
+            lockoutDialog.label = device;
             lockoutDialog.open();
             break;
         case "denied":
@@ -147,6 +176,16 @@ Kirigami.ScrollablePage {
         function onActionFinished(handle, result, detail, names, policyChanged) {
             page.finished(handle, result, detail, names, policyChanged);
         }
+
+        function onRowsRemoved() {
+            page.closeGoneDialogs();
+        }
+
+        function onStateChanged() {
+            if (page.connection.state !== "connected") {
+                page.closeDialogs();
+            }
+        }
     }
 
     header: ColumnLayout {
@@ -173,6 +212,12 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
+        // The device this dialog was opened for, and whether it was answered with Block Anyway (or
+        // closed by the page); a close without either is a Cancel.
+        property int handle: -1
+        property string label: ""
+        property bool answered: false
+
         title: page.lockoutCertain ? i18nc("@title:window", "Block the Only Keyboard or Mouse?") : i18nc("@title:window", "Block a Keyboard or Mouse?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
         plainSubtitle: page.lockoutText()
@@ -182,15 +227,29 @@ Kirigami.ScrollablePage {
                 text: i18nc("@action:button", "Block Anyway")
                 icon.name: "dialog-cancel"
                 onTriggered: {
+                    const handle = lockoutDialog.handle;
+                    lockoutDialog.answered = true;
                     lockoutDialog.close();
-                    page.connection.block(page.actingHandle, true);
+                    page.connection.block(handle, true);
                 }
             }
         ]
+        onAboutToShow: answered = false
+        onClosed: {
+            if (!answered) {
+                page.show(Kirigami.MessageType.Information, i18nc("@info %1 is a device name", "“%1” was not blocked and stays allowed.", label));
+            }
+        }
     }
 
     KirigamiDialogs.PromptDialog {
         id: alwaysDialog
+
+        // The device this dialog was opened for.
+        property int handle: -1
+        property string label: ""
+        property string port: ""
+        property string scope: ""
 
         title: i18nc("@title:window", "Allow Always")
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -199,8 +258,11 @@ Kirigami.ScrollablePage {
                 text: i18nc("@action:button", "Allow Always")
                 icon.name: "dialog-ok-apply"
                 onTriggered: {
+                    // read before close(): without animations the dialog is reset inside it
+                    const handle = alwaysDialog.handle;
+                    const only = onlyPort.checked;
                     alwaysDialog.close();
-                    page.connection.allowAlways(page.actingHandle, onlyPort.checked);
+                    page.connection.allowAlways(handle, only);
                 }
             }
         ]
@@ -211,13 +273,13 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: {
-                    if (page.actingScope === "anyOfModel" && !onlyPort.checked) {
-                        return i18nc("@info %1 is a device name", "“%1” has no serial number, so the rule allows any device of this model, in any port.", page.actingLabel);
+                    if (alwaysDialog.scope === "anyOfModel" && !onlyPort.checked) {
+                        return i18nc("@info %1 is a device name", "“%1” has no serial number, so the rule allows any device of this model, in any port.", alwaysDialog.label);
                     }
                     if (onlyPort.checked) {
-                        return i18nc("@info %1 is a device name, %2 a port", "The rule allows “%1” only in port %2.", page.actingLabel, page.actingPort);
+                        return i18nc("@info %1 is a device name, %2 a port", "The rule allows “%1” only in port %2.", alwaysDialog.label, alwaysDialog.port);
                     }
-                    return i18nc("@info %1 is a device name", "The rule allows “%1” in any port.", page.actingLabel);
+                    return i18nc("@info %1 is a device name", "The rule allows “%1” in any port.", alwaysDialog.label);
                 }
             }
 
@@ -236,7 +298,7 @@ Kirigami.ScrollablePage {
             }
         }
 
-        onClosed: onlyPort.checked = false
+        onAboutToShow: onlyPort.checked = false
     }
 
     ListView {
@@ -374,7 +436,7 @@ Kirigami.ScrollablePage {
                             enabled: !page.connection.busy
                             onTriggered: {
                                 page.begin(row.handle, row.label, row.port, row.scope);
-                                alwaysDialog.open();
+                                page.askAlways(row.handle);
                             }
                         }
                     ]

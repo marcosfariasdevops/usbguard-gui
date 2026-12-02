@@ -112,8 +112,13 @@ Kirigami.ApplicationWindow {
         root.show("devices", devicesPage);
         const page = pageStack.currentItem as DevicesPage;
         const device = JSON.parse(appConnection.describe(handle));
-        if (page === null || device.label === undefined) {
+        if (page === null || device.label === undefined || action === "") {
             root.raiseWindow();
+            return;
+        }
+        if (appConnection.busy) {
+            // one change at a time: this one is not started, nor does it touch the page of the running one
+            root.showPassiveNotification(i18nc("@info", "Another change is waiting for the password. Try again when it is done."));
             return;
         }
         page.begin(handle, device.label, device.port, device.scope);
@@ -124,7 +129,7 @@ Kirigami.ApplicationWindow {
         } else {
             root.raiseWindow();
             if (action === "always") {
-                page.askAlways();
+                page.askAlways(handle);
             }
         }
     }
@@ -360,6 +365,14 @@ Kirigami.ApplicationWindow {
 
     Connections {
         target: appConnection
+
+        // Block from a notification runs with the window hidden: a question about locking the user out
+        // needs the window.
+        function onActionFinished(handle, result, detail, names, policyChanged) {
+            if (result === "confirmCertain" || result === "confirmPossible") {
+                root.raiseWindow();
+            }
+        }
 
         function onProtectFinished(wanted, result, detail, names) {
             if (root.quitAfterEnding && wanted === "protected") {

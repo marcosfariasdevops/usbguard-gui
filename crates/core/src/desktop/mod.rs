@@ -110,6 +110,23 @@ pub fn describe_row(row: &crate::devices::Row) -> String {
     .to_string()
 }
 
+/// Whether `described` (the JSON of `describe_row`, or `{}` for a device that is gone) is still the
+/// device a notification was posted for. Handles are the daemon's own counters and are used again,
+/// so a click acts only when the label and port still match.
+#[must_use]
+pub fn same_device(described: &str, label: &str, port: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(described).is_ok_and(|device| {
+        device["label"].as_str() == Some(label) && device["port"].as_str() == Some(port)
+    })
+}
+
+/// The result a device action is answered with when it is not started: `busy` while another one
+/// waits for its password prompt.
+#[must_use]
+pub fn refused_while_busy(busy: bool) -> Option<&'static str> {
+    busy.then_some("busy")
+}
+
 /// Reads the look of the tray icon the QML sends as JSON.
 ///
 /// # Errors
