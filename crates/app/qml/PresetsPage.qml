@@ -598,6 +598,30 @@ Kirigami.ScrollablePage {
                 text: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the change. These would stop working:\n%1", page.active.lockout)
             }
 
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.active.heldHubCount > 0
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: i18ncp("@info %2 is a list of device names, one per line", "Apply leaves this device blocked: the hub it is plugged into is not allowed:\n%2", "Apply leaves these devices blocked: the hub they are plugged into is not allowed:\n%2", page.active.heldHubCount, page.active.heldHub)
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.active.heldConditionCount > 0
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: i18ncp("@info %2 is a list of device names, one per line", "The rules do not settle this device (a condition decides), so Apply leaves it as it is:\n%2", "The rules do not settle these devices (a condition decides), so Apply leaves them as they are:\n%2", page.active.heldConditionCount, page.active.heldCondition)
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.active.heldUnapplicableCount > 0
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: i18ncp("@info %2 is a list of device names, one per line", "A match or device rule decides this device, which USBGuard cannot apply, so Apply leaves it as it is:\n%2", "A match or device rule decides these devices, which USBGuard cannot apply, so Apply leaves them as they are:\n%2", page.active.heldUnapplicableCount, page.active.heldUnapplicable)
+            }
+
             BroadRules {
                 Layout.fillWidth: true
                 rules: page.active.broad
