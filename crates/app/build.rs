@@ -1,3 +1,5 @@
+#![expect(unsafe_code, reason = "CxxQtBuilder::cc_builder is an unsafe fn")]
+
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
 const QML_MODULE: &str = "dev.marcosfarias.usbguardgui";
@@ -32,6 +34,7 @@ fn main() {
     println!("cargo::rerun-if-env-changed=QT_INCLUDE_DIR");
 
     // why: cc_builder is unsafe because the closure gets cxx-qt's whole cc::Build; this one only adds an include path
+    // SAFETY: the closure only calls `include` on the cc::Build it is given, and keeps no reference to it.
     unsafe {
         CxxQtBuilder::new_qml_module(
             QmlModule::new(QML_MODULE)

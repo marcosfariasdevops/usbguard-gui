@@ -8,9 +8,6 @@
 //! runs one. A change goes through the helper, one password prompt, whenever it is installed, and
 //! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
 
-// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
-
 use core::future::Future;
 use core::pin::Pin;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -281,7 +278,10 @@ impl ffi::PolicySetup {
     }
 
     // why: a Qt override has to take self, the roles are the same for every model
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt override has to take self, the roles are the same for every model"
+    )]
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         let mut names = QHash::<QHashPair_i32_QByteArray>::default();
         for (at, name) in (USER_ROLE..).zip(ROLES) {
@@ -291,7 +291,10 @@ impl ffi::PolicySetup {
     }
 
     // why: the command texts are fixed strings of core, the key only picks one
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "the command texts are fixed strings of core, the key only picks one"
+    )]
     fn command(&self, key: &QString) -> QString {
         QString::from(commands::by_key(&key.to_string()).unwrap_or_default())
     }
@@ -318,7 +321,7 @@ impl ffi::PolicySetup {
 
     fn got_candidates(mut self: Pin<&mut Self>, result: Result<Vec<Candidate>, Failure>) {
         self.as_mut().finish_job();
-        // why: the begin and end calls bracket the one edit of the rows between them, as Qt requires
+        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
         let ok = result.is_ok();
         let (key, detail) = match result {
@@ -339,6 +342,7 @@ impl ffi::PolicySetup {
                 (failure.key(), failure.detail())
             }
         };
+        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
         self.as_mut()
             .load_done(&QString::from(key), &QString::from(detail.as_str()));

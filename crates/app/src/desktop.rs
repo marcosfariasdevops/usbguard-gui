@@ -4,7 +4,10 @@
 //! converts and forwards.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
+#![expect(
+    clippy::unnecessary_box_returns,
+    reason = "cxx-qt generates the boxed Rust struct of the QObject"
+)]
 
 use core::pin::Pin;
 use std::sync::Mutex;

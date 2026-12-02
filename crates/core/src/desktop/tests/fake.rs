@@ -44,7 +44,10 @@ struct Bus;
 #[interface(name = "org.freedesktop.DBus")]
 impl Bus {
     // why: the interface macro serves every method from &self
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "the interface macro fixes these signatures"
+    )]
     fn get_name_owner(&self, name: &str) -> fdo::Result<String> {
         if name.starts_with("org.") {
             Ok(OWNER.to_owned())
@@ -57,7 +60,11 @@ impl Bus {
 struct Notifications(Shared);
 
 // why: the interface macro serves every method from &self and reads each argument into an owned value
-#[allow(clippy::unused_self, clippy::needless_pass_by_value)]
+#[expect(
+    clippy::unused_self,
+    clippy::needless_pass_by_value,
+    reason = "the interface macro fixes these signatures"
+)]
 #[interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
     fn get_capabilities(&self) -> Vec<String> {
@@ -65,7 +72,10 @@ impl Notifications {
     }
 
     // why: the method's arguments are the specification's
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the interface macro fixes these signatures"
+    )]
     fn notify(
         &self,
         app_name: &str,
@@ -104,7 +114,10 @@ impl ScreenSaver {
 struct Inhibit(Shared);
 
 // why: the interface macro reads each argument into an owned value
-#[allow(clippy::needless_pass_by_value)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the interface macro fixes these signatures"
+)]
 #[interface(name = "org.freedesktop.portal.Inhibit")]
 impl Inhibit {
     fn create_monitor(

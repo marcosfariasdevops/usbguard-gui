@@ -9,6 +9,9 @@
 //! In the Flatpak the sandbox sets `XDG_CONFIG_HOME` and `XDG_STATE_HOME` to directories under
 //! `~/.var/app/<id>`, writable and kept across updates (ADR 0005), so the same lookup works there.
 
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 #[cfg(test)]
 mod tests;
 

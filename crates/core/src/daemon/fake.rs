@@ -239,9 +239,10 @@ impl FakeDaemon {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
+        // why: the fake's code never panics under the lock, so it is never poisoned; if it were, the data is still plain
         self.state
             .lock()
-            .expect("the fake's lock is never poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Makes `appendRule` refuse `rule` with `why`, as the daemon refuses a rule it cannot use.
@@ -426,8 +427,8 @@ impl FakeDaemon {
             state.unready -= 1;
             return Err(Error::NotReady);
         }
-        if let Some(at) = state.failures.iter().position(|(c, _)| *c == call) {
-            let (_, failure) = state.failures.remove(at).expect("position is in range");
+        let at = state.failures.iter().position(|(c, _)| *c == call);
+        if let Some((_, failure)) = at.and_then(|at| state.failures.remove(at)) {
             return Err(match failure {
                 Failure::PolkitDenied => Error::NotAuthorized,
                 Failure::DaemonVanished => {
@@ -561,7 +562,9 @@ impl State {
     }
 
     fn on_insert(&mut self, handle: DeviceHandle) {
-        let at = self.position(handle).expect("just plugged");
+        let Some(at) = self.position(handle) else {
+            return;
+        };
         let new = self.devices[at].listed_as(DeviceTarget::Block);
         self.emit(&Event::DevicePresenceChanged {
             device: handle,
@@ -644,6 +647,8 @@ fn build_device_rule(
 ) -> Rule {
     let mut rule = Rule::new(target);
     let text = |s: &str| Multi::one(s.to_owned());
+    // why: each attribute kind is pushed once, so a duplicate (the only error) cannot happen
+    #[expect(clippy::expect_used, reason = "each attribute kind is pushed once")]
     let mut push = |attribute: Attribute| {
         rule.push_attribute(attribute)
             .expect("each attribute kind once");

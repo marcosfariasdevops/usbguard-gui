@@ -8,9 +8,6 @@
 //! makes a preset, it never applies one. Generating from the connected devices reads the
 //! daemon on a thread of its own, the way the first-run assistant does, and never writes to it.
 
-// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
-
 use core::pin::Pin;
 use std::path::PathBuf;
 use std::thread;
@@ -349,7 +346,10 @@ impl ffi::PresetLibrary {
     }
 
     // why: a Qt override has to take self, the roles are the same for every model
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt override has to take self, the roles are the same for every model"
+    )]
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         let mut names = QHash::<QHashPair_i32_QByteArray>::default();
         for (at, name) in (USER_ROLE..).zip(ROLES) {
@@ -360,10 +360,11 @@ impl ffi::PresetLibrary {
 
     /// Shows the presets as they are now and why the directory is not usable, if it is not.
     fn show(mut self: Pin<&mut Self>) {
-        // why: the begin and end calls bracket the one edit of the rows between them, as Qt requires
+        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
         let new = rows(&self.rust().presets);
         self.as_mut().rust_mut().rows = new;
+        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
         let count = index_of(self.rust().presets.presets().len());
         let (key, detail) = self.rust().presets.problem().map_or_else(
@@ -654,17 +655,7 @@ impl ffi::PresetLibrary {
                 move || (id.clone(), saved::delete(&id)),
                 |mut object, (id, result)| {
                     if result.is_ok() {
-                        let rust = object.as_mut().rust_mut();
-                        let rust = rust.get_mut();
-                        // its draft, if it has one, goes with it
-                        if let Err(error) = rust.presets.discard(&id)
-                            && error != Error::NotFound
-                        {
-                            log::warn!("presets: the draft stays: {}", error.key());
-                        }
-                        if let Err(problem) = rust.state.update(|s| s.drop_unreviewed(&id)) {
-                            log::warn!("state file: the mark is not dropped: {}", problem.key());
-                        }
+                        drop_draft(object.as_mut().rust_mut().get_mut(), &id);
                     }
                     object.helper_done("remove", &id, result.map(|()| String::new()));
                 },
@@ -729,7 +720,10 @@ impl ffi::PresetLibrary {
     }
 
     // why: a QML invokable has to take self, though the name is the same for every list
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the name is the same for every list"
+    )]
     fn export_name(&self, name: &QString) -> QString {
         QString::from(export_file_name(&name.to_string()).as_str())
     }
@@ -840,5 +834,17 @@ impl cxx_qt::Initialize for ffi::PresetLibrary {
         if saved::needs_read() {
             self.read_store();
         }
+    }
+}
+
+/// A removed preset's draft, if it has one, and its unreviewed mark go with it.
+fn drop_draft(rust: &mut PresetLibraryRust, id: &str) {
+    if let Err(error) = rust.presets.discard(id)
+        && error != Error::NotFound
+    {
+        log::warn!("presets: the draft stays: {}", error.key());
+    }
+    if let Err(problem) = rust.state.update(|s| s.drop_unreviewed(id)) {
+        log::warn!("state file: the mark is not dropped: {}", problem.key());
     }
 }

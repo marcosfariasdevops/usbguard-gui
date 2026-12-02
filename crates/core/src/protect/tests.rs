@@ -1,3 +1,5 @@
+#![expect(clippy::string_slice, reason = "the test strings are ASCII")]
+
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 

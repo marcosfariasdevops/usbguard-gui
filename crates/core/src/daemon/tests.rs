@@ -105,6 +105,10 @@ async fn unparsed_behaviour<D: Daemon>(d: &D) {
 }
 
 /// Changes the policy; only for implementations that are ours to change.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one scripted scenario, read top to bottom"
+)]
 async fn write_behaviour<D: Daemon>(d: &D) {
     let a = d
         .append_rule(
