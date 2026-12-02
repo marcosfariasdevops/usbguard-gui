@@ -18,7 +18,9 @@ mod screen;
 mod tests;
 mod tray;
 
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
+use std::time::Duration;
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt;
@@ -164,6 +166,32 @@ impl Desktop {
     }
 }
 
+/// What `future` gives, or `None` when it gives nothing within `limit`.
+pub(crate) async fn within<T>(limit: Duration, future: impl Future<Output = T>) -> Option<T> {
+    let (late, timer) = futures_channel::oneshot::channel::<()>();
+    let (done, waiting) = mpsc::channel::<()>();
+    // why: the crate has no async timer; the thread ends as soon as the future does, when `done` is dropped
+    let spawned = thread::Builder::new()
+        .name("usbguard-timeout".to_owned())
+        .spawn(move || {
+            if waiting.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+                // why: nobody listens once the future is done
+                late.send(()).ok();
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("cannot start a timer, so waiting without one: {error}");
+        return Some(future.await);
+    }
+    futures_util::pin_mut!(future);
+    let out = match future::select(future, timer).await {
+        Either::Left((value, _)) => Some(value),
+        Either::Right(_) => None,
+    };
+    drop(done);
+    out
+}
+
 enum Wake {
     Request(Option<Request>),
     Watcher(tray::Watch),
@@ -195,7 +223,7 @@ async fn run(
         gate.open(&events);
     }
     let tray_events = std::sync::Arc::clone(&events);
-    let tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
+    let mut tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
         Ok(tray) => Some(tray),
         Err(error) => {
             log::warn!("cannot put up the tray item: {error}");
@@ -217,7 +245,7 @@ async fn run(
         screen.map(Wake::Screen),
     )
     .boxed();
-    if let Some(tray) = &tray {
+    if let Some(tray) = &mut tray {
         tray.watched(tray::Watch::Owner(true)).await;
     }
     loop {
@@ -240,7 +268,7 @@ async fn run(
             Wake::Request(Some(Request::Notify(key, note))) => notifier.notify(&key, &note).await,
             Wake::Request(Some(Request::Close(key))) => notifier.close(&key).await,
             Wake::Watcher(change) => {
-                if let Some(tray) = &tray {
+                if let Some(tray) = &mut tray {
                     tray.watched(change).await;
                 }
             }

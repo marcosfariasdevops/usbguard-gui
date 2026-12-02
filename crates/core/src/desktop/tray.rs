@@ -5,7 +5,6 @@
 //! icon is not possible on Wayland, so everything goes in the menu, and a click is [`Event::Activated`].
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_util::StreamExt;
@@ -85,23 +84,33 @@ const UNKEYED: i32 = 1 << 30;
 #[derive(Default)]
 struct Ids {
     /// By the key and which of the items with that key in one menu it is (0 for the first).
+    // why: only the keys of the menu shown now are kept ([`Ids::keep`]): a key names a device by
+    // its handle, and every device plugged in while the app runs would add one for good
     given: HashMap<(String, usize), i32>,
+    /// The last id given. It only grows, so an id is never given twice.
+    last: i32,
 }
 
 impl Ids {
-    /// The id of the `nth` item with `key`: the one it had before, or the next unused one. `None`
-    /// when the range of the keyed ids is used up.
+    /// The id of the `nth` of the items that share `key` in one menu (0 for the first; each has
+    /// an id of its own): the one it has had since it was first shown, or the next unused one.
+    /// `None` when the range of the keyed ids is used up.
     fn of(&mut self, key: &str, nth: usize) -> Option<i32> {
         let entry = (key.to_owned(), nth);
         if let Some(id) = self.given.get(&entry) {
             return Some(*id);
         }
-        // nothing is ever removed, so the count of the ids given is the last one given
-        let id = i32::try_from(self.given.len() + 1)
-            .ok()
-            .filter(|id| *id < UNKEYED)?;
+        let id = self.last.checked_add(1).filter(|id| *id < UNKEYED)?;
+        self.last = id;
         self.given.insert(entry, id);
         Some(id)
+    }
+
+    /// Forgets the keys a menu no longer has, `seen` being how many items with each key it has.
+    /// Their ids stay used up: a key that comes back gets a new one.
+    fn keep(&mut self, seen: &HashMap<String, usize>) {
+        self.given
+            .retain(|(key, nth), _| seen.get(key).is_some_and(|count| nth < count));
     }
 }
 
@@ -153,10 +162,13 @@ impl Node {
             seen: HashMap::new(),
             unkeyed: UNKEYED,
         };
+        let children = numbering.number(items);
+        let seen = numbering.seen;
+        ids.keep(&seen);
         Self {
             id: 0,
             item: MenuItem::default(),
-            children: numbering.number(items),
+            children,
         }
     }
 
@@ -537,7 +549,7 @@ pub struct Tray {
     /// The bus name the watcher finds the item by.
     name: Option<String>,
     /// Whether the watcher running now took the item.
-    registered: AtomicBool,
+    registered: bool,
 }
 
 /// What the watcher told.
@@ -581,7 +593,7 @@ impl Tray {
             shown,
             report,
             name,
-            registered: AtomicBool::new(false),
+            registered: false,
         })
     }
 
@@ -604,7 +616,7 @@ impl Tray {
             shown,
             report,
             name: None,
-            registered: AtomicBool::new(false),
+            registered: false,
         })
     }
 
@@ -658,15 +670,14 @@ impl Tray {
 
     /// Takes in what the watcher told and reports [`Event::TrayAvailable`]: whether the icon is
     /// shown, which takes a watcher that took the item and a host that draws it. A watcher that
-    /// came is asked to take the item; `Watch::Owner(true)` is also how the item is put up first.
-    pub async fn watched(&self, change: Watch) {
-        let registered = match change {
-            Watch::Owner(true) => self.register().await,
-            Watch::Owner(false) => false,
-            Watch::Hosts => self.registered.load(Ordering::Relaxed),
+    /// came is asked to take the item, and so is one that did not take it before when its hosts
+    /// change; `Watch::Owner(true)` is also how the item is put up first.
+    pub async fn watched(&mut self, change: Watch) {
+        self.registered = match change {
+            Watch::Owner(owned) => owned && self.register().await,
+            Watch::Hosts => self.registered || self.register().await,
         };
-        self.registered.store(registered, Ordering::Relaxed);
-        let shown = registered && self.hosted().await;
+        let shown = self.registered && self.hosted().await;
         (self.report)(Event::TrayAvailable(shown));
     }
 

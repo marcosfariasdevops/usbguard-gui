@@ -23,6 +23,8 @@ const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_NOTIFICATION: &str = "org.freedesktop.portal.Notification";
+/// How long the server has to say what it can do.
+const CAPABILITIES_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A button on a notification. `key` comes back in [`super::Event::NotificationAction`].
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -131,23 +133,26 @@ impl Notifier {
         notifier
     }
 
-    /// Whether the server running now reads markup in the body.
+    /// Whether the server running now reads markup in the body. It is not started to be asked
+    /// and has [`CAPABILITIES_WITHIN`] to answer, so a server that hangs cannot hold up the rest.
     async fn reads_markup(&self) -> bool {
         if self.portal {
             return false;
         }
-        let capabilities: crate::daemon::Result<Vec<String>> = call_on(
+        let asked = call_on::<_, Vec<String>>(
             &self.conn,
             NOTIFICATIONS,
             NOTIFICATIONS_PATH,
             NOTIFICATIONS,
             "GetCapabilities",
-            MethodFlags::empty(),
+            MethodFlags::NO_AUTO_START,
             &(),
-        )
-        .await;
+        );
+        let capabilities = super::within(CAPABILITIES_WITHIN, asked).await;
         // a server that cannot say is taken to read markup: escaping is then the safe side
-        capabilities.map_or(true, |c| c.iter().any(|c| c == "body-markup"))
+        capabilities
+            .and_then(Result::ok)
+            .is_none_or(|c| c.iter().any(|c| c == "body-markup"))
     }
 
     /// The signals that say a button was chosen or a notification closed, only those the server

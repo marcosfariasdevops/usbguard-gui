@@ -29,17 +29,6 @@ pub enum Guarded {
     Owner(bool),
 }
 
-impl Guarded {
-    /// The signal, when it is one.
-    #[must_use]
-    pub fn signal(self) -> Option<Message> {
-        match self {
-            Self::Signal(message) => Some(message),
-            Self::Owner(_) => None,
-        }
-    }
-}
-
 /// Whether `owner`, a unique bus name, sent `message`. A message with no sender, or a service
 /// with no owner, is nobody's.
 #[must_use]

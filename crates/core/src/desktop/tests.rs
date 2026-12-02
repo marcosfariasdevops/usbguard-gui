@@ -775,7 +775,7 @@ async fn tray_on(
     let seen = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&seen);
     let name = Some(fake::APP.to_owned());
-    let tray = Tray::serve_as(&conn, name, move |e| heard.lock().unwrap().push(e))
+    let mut tray = Tray::serve_as(&conn, name, move |e| heard.lock().unwrap().push(e))
         .await
         .unwrap();
     let watcher = tray::watcher(&conn).await.unwrap();
@@ -804,7 +804,7 @@ fn a_watcher_that_cannot_say_whether_it_has_a_host_is_no_tray() {
 #[test]
 fn the_tray_comes_and_goes_with_the_host() {
     block_on(async {
-        let (desk, tray, mut watcher, seen) = tray_on(Some(false)).await;
+        let (desk, mut tray, mut watcher, seen) = tray_on(Some(false)).await;
         // another process says a host came: the watcher's property is what counts, and it is not asked
         desk.state().host = Some(true);
         desk.signal(
@@ -863,7 +863,7 @@ fn the_tray_comes_and_goes_with_the_host() {
 #[test]
 fn a_watcher_that_restarts_is_given_the_item_again() {
     block_on(async {
-        let (desk, tray, mut watcher, seen) = tray_on(Some(true)).await;
+        let (desk, mut tray, mut watcher, seen) = tray_on(Some(true)).await;
         desk.owner_changed(WATCHER, "").await;
         let change = within(watcher.next()).await.unwrap();
         assert_eq!(change, tray::Watch::Owner(false));
@@ -881,6 +881,114 @@ fn a_watcher_that_restarts_is_given_the_item_again() {
         );
         assert_eq!(desk.state().items.len(), 2);
     });
+}
+
+#[test]
+fn a_watcher_that_did_not_take_the_item_is_asked_again_when_a_host_comes() {
+    block_on(async {
+        let state = State {
+            host: Some(false),
+            refuses_items: true,
+            ..State::default()
+        };
+        let (desk, conn) = Desk::serve(state).await;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&seen);
+        let name = Some(fake::APP.to_owned());
+        let mut tray = Tray::serve_as(&conn, name, move |e| heard.lock().unwrap().push(e))
+            .await
+            .unwrap();
+        let mut watcher = tray::watcher(&conn).await.unwrap();
+        tray.watched(tray::Watch::Owner(true)).await;
+        assert_eq!(desk.state().items, [""; 0]);
+        desk.state().refuses_items = false;
+        desk.state().host = Some(true);
+        desk.signal(
+            OWNER,
+            WATCHER_PATH,
+            WATCHER,
+            "StatusNotifierHostRegistered",
+            &(),
+        )
+        .await;
+        let change = within(watcher.next()).await.unwrap();
+        tray.watched(change).await;
+        assert_eq!(desk.state().items, [fake::APP]);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [Event::TrayAvailable(false), Event::TrayAvailable(true)]
+        );
+    });
+}
+
+#[test]
+fn a_screen_saver_that_restarts_is_asked_for_the_lock_state() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let mut locks = screen::follow(&conn, false).await;
+        assert_eq!(within(locks.next()).await, Some(false));
+        desk.state().locked = true;
+        let next = ":1.50";
+        desk.owner_changed(SCREENSAVER, next).await;
+        assert_eq!(within(locks.next()).await, Some(true));
+        // and the new one is the one believed
+        let path = "/org/freedesktop/ScreenSaver";
+        desk.signal(OWNER, path, SCREENSAVER, "ActiveChanged", &(true,))
+            .await;
+        desk.signal(next, path, SCREENSAVER, "ActiveChanged", &(false,))
+            .await;
+        assert_eq!(within(locks.next()).await, Some(false));
+    });
+}
+
+#[test]
+fn a_portal_that_restarts_is_asked_for_the_monitor_again() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let mut locks = screen::portal_as(&conn, fake::APP).await.unwrap();
+        let next = ":1.50";
+        desk.owner_changed(PORTAL, next).await;
+        let mine = session_handle(fake::APP, &desk.state().monitors[0]);
+        let mine = zbus::ObjectPath::try_from(mine.as_str()).unwrap();
+        let inhibit = "org.freedesktop.portal.Inhibit";
+        let locked = monitor_state(true, 1);
+        desk.signal(
+            next,
+            PORTAL_PATH,
+            inhibit,
+            "StateChanged",
+            &(&mine, &locked),
+        )
+        .await;
+        // the stream makes the monitor again on its way to the new portal's first word
+        assert_eq!(within(locks.next()).await, Some(true));
+        let monitors = desk.state().monitors.clone();
+        assert_eq!(monitors.len(), 2);
+        assert_eq!(monitors[0], monitors[1]);
+    });
+}
+
+#[test]
+fn a_key_that_left_the_menu_and_came_back_has_a_new_id() {
+    let (tray, conn, seen) = serve();
+    let mut with_device = menu();
+    with_device.insert(0, device("device-7"));
+    block_on(tray.update(Look::default(), with_device.clone()));
+    let (_, (_, _, items)) = layout(&conn, 0, -1);
+    let before = child(&items[0]).0;
+    block_on(tray.update(Look::default(), menu()));
+    block_on(tray.update(Look::default(), with_device));
+    let (_, root) = layout(&conn, 0, -1);
+    let after = child(&root.2[0]).0;
+    assert_ne!(before, after);
+    assert!(!ids(&root).contains(&before));
+    click(&conn, before);
+    assert_eq!(*seen.lock().unwrap(), []);
+    click(&conn, after);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [Event::Triggered("device-7".to_owned())]
+    );
 }
 
 #[test]

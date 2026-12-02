@@ -6,8 +6,6 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use futures_channel::oneshot;
-use futures_util::future::{self, Either};
 use zbus::{Connection, connection, fdo, interface};
 
 /// The unique name the services' owner has on the fake bus.
@@ -31,6 +29,8 @@ pub struct State {
     pub items: Vec<String>,
     /// The watcher's `IsStatusNotifierHostRegistered`; `None` for a watcher without the property.
     pub host: Option<bool>,
+    /// The watcher takes no item.
+    pub refuses_items: bool,
     /// The `session_handle_token` of each `CreateMonitor`.
     pub monitors: Vec<String>,
     /// The session handle of each `QueryEndResponse`.
@@ -131,8 +131,13 @@ struct Watcher(Shared);
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
 impl Watcher {
-    fn register_status_notifier_item(&self, service: &str) {
-        lock(&self.0).items.push(service.to_owned());
+    fn register_status_notifier_item(&self, service: &str) -> fdo::Result<()> {
+        let mut state = lock(&self.0);
+        if state.refuses_items {
+            return Err(fdo::Error::Failed("no items taken".to_owned()));
+        }
+        state.items.push(service.to_owned());
+        Ok(())
     }
 
     #[zbus(property)]
@@ -232,14 +237,7 @@ impl Desk {
 /// What `future` gives, or a panic when it gives nothing in ten seconds: a test waiting for a
 /// signal that was dropped fails instead of hanging.
 pub async fn within<T>(future: impl Future<Output = T>) -> T {
-    let (late, timer) = oneshot::channel::<()>();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(10));
-        // why: nobody listens once the future is done, which is the usual end
-        late.send(()).ok();
-    });
-    match future::select(Box::pin(future), timer).await {
-        Either::Left((value, _)) => value,
-        Either::Right(_) => panic!("nothing came in ten seconds"),
-    }
+    crate::desktop::within(Duration::from_secs(10), future)
+        .await
+        .expect("nothing came in ten seconds")
 }

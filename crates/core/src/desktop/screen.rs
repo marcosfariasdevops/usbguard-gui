@@ -4,12 +4,11 @@
 use std::collections::HashMap;
 
 use futures_util::StreamExt;
-use futures_util::future;
 use futures_util::stream::{self, BoxStream};
 use zbus::proxy::MethodFlags;
 use zbus::{Connection, MatchRule, Message, OwnedObjectPath, Proxy, Variant};
 
-use super::owner;
+use super::owner::{self, Guarded};
 use crate::daemon::call_on;
 
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
@@ -62,9 +61,8 @@ pub(super) fn native_rule() -> zbus::Result<MatchRule<'static>> {
     owner::rule(SCREENSAVER, SCREENSAVER, Some("ActiveChanged"))
 }
 
-async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
-    // only the screen saver's own signals: another session process cannot fake a lock change
-    let changes = owner::follow(conn, SCREENSAVER, native_rule()?).await?;
+/// Whether the screen saver running now says the screen is locked.
+async fn active(conn: &Connection) -> Option<bool> {
     let now: crate::daemon::Result<bool> = call_on(
         conn,
         SCREENSAVER,
@@ -75,13 +73,24 @@ async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
         &(),
     )
     .await;
-    let first = stream::iter(now.ok());
-    let later = changes.filter_map(|guarded| {
-        future::ready(
-            guarded
-                .signal()
-                .and_then(|m| m.body().deserialize::<bool>().ok()),
-        )
+    now.ok()
+}
+
+async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
+    // only the screen saver's own signals: another session process cannot fake a lock change
+    let changes = owner::follow(conn, SCREENSAVER, native_rule()?).await?;
+    let first = stream::iter(active(conn).await);
+    let conn = conn.clone();
+    let later = changes.filter_map(move |guarded| {
+        let conn = conn.clone();
+        async move {
+            match guarded {
+                Guarded::Signal(message) => message.body().deserialize::<bool>().ok(),
+                // a screen saver that came says nothing of the state it starts in: it is asked
+                Guarded::Owner(true) => active(&conn).await,
+                Guarded::Owner(false) => None,
+            }
+        }
     });
     Ok(first.chain(later).boxed())
 }
@@ -114,6 +123,32 @@ pub(super) async fn portal_as(
     // only the portal's own signals: another session process cannot fake a lock change
     let rule = owner::rule(PORTAL, INHIBIT, Some("StateChanged"))?;
     let changes = owner::follow(conn, PORTAL, rule).await?;
+    create_monitor(conn).await?;
+    let conn = conn.clone();
+    Ok(changes
+        .filter_map(move |guarded| {
+            let conn = conn.clone();
+            let handle = handle.clone();
+            async move {
+                match guarded {
+                    Guarded::Signal(message) => monitored(&conn, &handle, &message).await,
+                    Guarded::Owner(true) => {
+                        // a portal that came knows no session of the one before: the monitor is
+                        // made again, under the same token and so the same handle
+                        if let Err(error) = create_monitor(&conn).await {
+                            log::warn!("cannot follow the screen lock again: {error}");
+                        }
+                        None
+                    }
+                    Guarded::Owner(false) => None,
+                }
+            }
+        })
+        .boxed())
+}
+
+/// Asks the portal for the session monitor, whose handle ends in [`SESSION_TOKEN`].
+async fn create_monitor(conn: &Connection) -> zbus::Result<()> {
     let options = HashMap::from([
         ("handle_token", Variant::from("usbguard_gui_screen")),
         ("session_handle_token", Variant::from(SESSION_TOKEN)),
@@ -128,15 +163,9 @@ pub(super) async fn portal_as(
         &("", options),
     )
     .await;
-    created.map_err(|e| zbus::Error::Failure(e.to_string()))?;
-    let conn = conn.clone();
-    Ok(changes
-        .filter_map(move |guarded| {
-            let conn = conn.clone();
-            let handle = handle.clone();
-            async move { monitored(&conn, &handle, &guarded.signal()?).await }
-        })
-        .boxed())
+    created
+        .map(|_request| ())
+        .map_err(|e| zbus::Error::Failure(e.to_string()))
 }
 
 /// Takes in a `StateChanged` of the monitor `handle`: the lock state it tells. A session that is
