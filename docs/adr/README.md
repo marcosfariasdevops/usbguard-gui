@@ -17,3 +17,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0011](0011-block-what-paused-let-in.md) | The helper blocks what Paused let in, once the policy would not | Accepted |
 | [0012](0012-presets-one-file-each.md) | Presets as one TOML file each in the data directory | Accepted |
 | [0014](0014-helper-keeps-the-configured-policy.md) | The helper keeps the daemon's configured policy | Accepted |
+| [0015](0015-apply-rules-with-one-prompt.md) | Apply a rule change with one password prompt, through the helper | Accepted |
