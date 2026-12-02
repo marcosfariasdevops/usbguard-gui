@@ -21,7 +21,10 @@ mod edit;
 mod tests;
 mod transfer;
 
-pub use transfer::{ImportError, check_rule_count, check_text, parse_strict, read_text};
+pub use transfer::{
+    EXPORT_EXTENSION, ImportError, check_rule_count, check_text, export_file_name, parse_strict,
+    read_text,
+};
 
 use std::fs;
 use std::io;
@@ -143,6 +146,9 @@ pub enum Error {
     NotFound,
     /// The file or the directory cannot be written; the text says why.
     Unwritable(String),
+    /// The preset has this many lines the parser does not understand, so it is not rule text
+    /// `USBGuard` reads: it is not exported.
+    Unparsed(usize),
 }
 
 impl Error {
@@ -155,14 +161,16 @@ impl Error {
             Self::Name(NameProblem::Taken) => "nameTaken",
             Self::NotFound => "notFound",
             Self::Unwritable(_) => "unwritable",
+            Self::Unparsed(_) => "unparsed",
         }
     }
 
-    /// The system's own words, for `unwritable`.
+    /// The system's own words, for `unwritable`; the number of lines, for `unparsed`.
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
             Self::Unwritable(why) => why.clone(),
+            Self::Unparsed(n) => n.to_string(),
             _ => String::new(),
         }
     }

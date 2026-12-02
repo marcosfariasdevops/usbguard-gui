@@ -575,3 +575,59 @@ fn a_preset_file_with_too_many_rules_is_damaged() {
     dir.put("many", toml::to_string(&file).unwrap().as_bytes());
     assert_eq!(dir.open().damaged().len(), 1);
 }
+
+#[test]
+fn an_exported_file_name_reads_back_as_the_preset_name() {
+    assert_eq!(export_file_name("Home dock"), "Home dock.conf");
+    assert_eq!(export_file_name("a/b\\c\td"), "a-b-c-d.conf");
+    assert_eq!(export_file_name(".hidden"), "hidden.conf");
+    assert_eq!(export_file_name("  "), "preset.conf");
+    let dir = Dir::new("export-name");
+    let mut presets = dir.open();
+    let id = presets
+        .create("Travel: café", &format!("{STICK}\n"))
+        .unwrap();
+    let out = dir.0.join(export_file_name("Travel: café"));
+    presets.export(&id, &out).unwrap();
+    let mut elsewhere = Presets::open(Some(dir.0.join("other")));
+    let again = elsewhere.import(&out).unwrap();
+    assert_eq!(elsewhere.get(&again).unwrap().name(), "Travel: café");
+}
+
+#[test]
+fn a_preset_with_a_line_that_is_not_a_rule_is_not_exported() {
+    let dir = Dir::new("export-unparsed");
+    let mut presets = dir.open();
+    let id = presets
+        .create("Odd", &format!("{STICK}\nallow frobnicate 1\n"))
+        .unwrap();
+    let out = dir.0.join("odd.conf");
+    assert_eq!(presets.export(&id, &out), Err(Error::Unparsed(1)));
+    assert!(!out.exists());
+    assert_eq!(Error::Unparsed(1).key(), "unparsed");
+    assert_eq!(Error::Unparsed(1).detail(), "1");
+}
+
+#[test]
+fn import_errors_carry_the_words_the_page_shows() {
+    let dir = Dir::new("import-detail");
+    let file = dir.outside("bad.conf", b"allow\nblock nmae \"x\"\n");
+    let error = dir.open().import(&file).unwrap_err();
+    assert_eq!(error.key(), "invalidRule");
+    assert!(
+        error.detail().starts_with("line 2, column 7:") && error.detail().contains("`nmae`"),
+        "{}",
+        error.detail()
+    );
+    let missing = dir.open().import(&dir.0.join("gone.conf")).unwrap_err();
+    assert!(
+        missing.detail().contains("gone.conf"),
+        "{}",
+        missing.detail()
+    );
+    assert_eq!(ImportError::TooLarge.detail(), "");
+    assert_eq!(
+        ImportError::Preset(Error::Unwritable("disk full".to_owned())).detail(),
+        "disk full"
+    );
+}
