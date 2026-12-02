@@ -5,6 +5,7 @@ use usbguard_gui_core::desktop::instance::{self, Claim};
 mod active;
 mod connection;
 mod desktop;
+mod editor;
 mod identity;
 mod localization;
 mod logging;

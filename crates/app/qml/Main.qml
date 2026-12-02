@@ -230,13 +230,30 @@ Kirigami.ApplicationWindow {
     PresetLibrary {
         id: presetLibrary
 
-        onFinished: activePreset.reload()
+        onFinished: {
+            activePreset.reload();
+            presetRules.reload();
+        }
+    }
+
+    PresetRules {
+        id: presetRules
+
+        onEdited: (action, key, detail, names, position) => {
+            if (key === "") {
+                presetLibrary.reload();
+                activePreset.reload();
+            }
+        }
     }
 
     ActivePreset {
         id: activePreset
 
-        onPresetsChanged: presetLibrary.reload()
+        onPresetsChanged: {
+            presetLibrary.reload();
+            presetRules.reload();
+        }
         onApplyDone: (id, key, detail, names, unfinished) => {
             if (unfinished) {
                 setup.checkPending();
@@ -629,6 +646,7 @@ Kirigami.ApplicationWindow {
             connection: connection
             library: presetLibrary
             active: activePreset
+            presetRules: presetRules
         }
     }
 
