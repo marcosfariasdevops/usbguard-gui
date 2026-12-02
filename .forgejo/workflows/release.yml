@@ -9,6 +9,10 @@ on:
 env:
   CI_COMMIT_TAG: ${{ github.ref_name }}
 
+# why: the jobs read the repository and nothing else; a job that writes asks for it itself
+permissions:
+  contents: read
+
 jobs:
   # why: the tag is on master, but nothing has run the gate on that commit as a whole (see ci.yml); a failing check stops the release
   check:
@@ -16,7 +20,7 @@ jobs:
     timeout-minutes: 30
     container:
       # why: the CI job's image (keep the tag in step with ci.yml)
-      image: localhost/usbguard-gui-ci:7
+      image: localhost/usbguard-gui-ci:8
     env:
       CARGO_HOME: /ci-cache/cargo-home
       # why: a release does not share the pull requests' target dir, so it does not race a run that holds it. Under another name, as the
@@ -158,6 +162,9 @@ jobs:
   upload:
     needs: try
     runs-on: docker
+    # why: attaches the packages to the release through the job token
+    permissions:
+      contents: write
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
     steps:
@@ -185,6 +192,8 @@ jobs:
         # targets' files and fails unless each holds only this version's, so a stale file is never published
         run: |
           files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
+          # why: the file list is one path per word and a few targets, split on purpose
+          # shellcheck disable=SC2086
           sh scripts/release/upload.sh '${{ github.server_url }}/api/v1/repos/${{ github.repository }}' "$CI_COMMIT_TAG" $files
 
       # why: the Forgejo is private; the GitHub mirror is where the packages are published (ADR 0023)
@@ -194,12 +203,17 @@ jobs:
           PACKAGES: /ci-cache/package/${{ github.event.repository.name }}
         run: |
           files=$(sh scripts/release/assets.sh "$PACKAGES" "$(sh scripts/release/version.sh)" fedora-45-x86_64 debian-13-x86_64 ubuntu-26.04-x86_64 arch-x86_64)
+          # why: the file list is one path per word and a few targets, split on purpose
+          # shellcheck disable=SC2086
           sh scripts/release/github.sh "$CI_COMMIT_TAG" $files
 
   # why: flatpak-builder runs bubblewrap, which needs the privileged container (the runner allows it)
   flatpak:
     needs: check
     runs-on: docker
+    # why: attaches the bundle to the release through the job token
+    permissions:
+      contents: write
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
       options: --privileged
