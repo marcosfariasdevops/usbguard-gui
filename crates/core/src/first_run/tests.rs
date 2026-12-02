@@ -241,6 +241,42 @@ fn a_review_counts_the_prompts_and_sees_a_lockout() {
     assert_eq!(kept.lockout, None);
 }
 
+/// A root hub, a hub in one of its ports and the only keyboard behind that hub.
+fn behind_a_desk_hub() -> (FakeDaemon, DeviceHandle, DeviceHandle) {
+    let fake = FakeDaemon::new();
+    let _ = fake.plug(root_hub());
+    let mut desk = PluggedDevice::new(0x05e3, 0x0608, "USB2.0 Hub");
+    desk.interfaces = vec![InterfaceType::Protocol(9, 0, 1)];
+    desk.hash = "hash-desk-hub".to_owned();
+    let desk = fake.plug(desk);
+    let mut keyboard = PluggedDevice::new(0x046d, 0xc31c, "Keyboard");
+    keyboard.parent_hash = "hash-desk-hub".to_owned();
+    let keyboard = fake.plug(keyboard);
+    (fake, desk, keyboard)
+}
+
+// The kernel never enumerates what is behind a hub that is not authorized.
+#[test]
+fn a_keyboard_whose_hub_is_not_ticked_is_a_lockout() {
+    let (fake, desk, keyboard) = behind_a_desk_hub();
+    let alone = block_on(review(&fake, &ids(), 0, false, &[keyboard])).unwrap();
+    assert_eq!(alone.lockout, Some(vec!["Keyboard".to_owned()]));
+    let with_hub = block_on(review(&fake, &ids(), 0, false, &[desk, keyboard])).unwrap();
+    assert_eq!(with_hub.lockout, None);
+
+    let dir = TempDir::new();
+    let result = block_on(generate(
+        &fake,
+        &dir.store(),
+        &ids(),
+        0,
+        PER_WRITE,
+        &[keyboard],
+    ));
+    assert_eq!(result, Err(Failure::Lockout(vec!["Keyboard".to_owned()])));
+    assert_eq!(fake.save_count(), 0);
+}
+
 #[test]
 fn generating_writes_the_rules_over_the_daemon_and_allows_the_present_devices() {
     let w = world();

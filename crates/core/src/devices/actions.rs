@@ -177,7 +177,9 @@ pub fn lockout_names(devices: &[Device], lockout: &Lockout) -> Vec<String> {
 
 /// What Allow always does to the policy. Policy is first match wins, so the new rule has to come
 /// before a block rule that already matches the device, and is not needed when an allow rule already
-/// decides it.
+/// decides it. A `match` or `device` rule that applies counts as a block rule here: the daemon
+/// takes the first rule that applies whatever its target, cannot apply those two and rejects the
+/// device (see [`crate::guard`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Placement {
     /// An allow rule already decides it: write nothing.
@@ -192,12 +194,9 @@ enum Placement {
 
 fn placement(rules: &[PolicyRule], device: &Device) -> Placement {
     let subject = Subject::from_rule(&device.rule);
-    let deciding = rules.iter().position(|r| {
-        matches!(
-            r.rule.target(),
-            Target::Allow | Target::Block | Target::Reject
-        ) && guard::applies(&r.rule, &subject) == Verdict::Yes
-    });
+    let deciding = rules
+        .iter()
+        .position(|r| guard::applies(&r.rule, &subject) == Verdict::Yes);
     match deciding {
         None => Placement::At(Position::Last),
         Some(at) if rules[at].rule.target() == Target::Allow => Placement::Present,

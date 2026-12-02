@@ -106,8 +106,9 @@ pub struct Plan {
     pub remove: Vec<PolicyRule>,
     /// Devices to authorize or block now: allows first.
     pub devices: Vec<DeviceChange>,
-    /// Devices whose outcome depends on a condition (`if`) that cannot be evaluated here: left as
-    /// they are.
+    /// Devices whose outcome is not a target the app can set: it depends on a condition (`if`)
+    /// that cannot be evaluated here, or the first rule that applies is a `match` or `device`
+    /// rule, which the daemon cannot apply either. Left as they are.
     pub undetermined: Vec<DeviceHandle>,
     /// What the new set does at the next enumeration (re-plug, resume, boot).
     pub lockout: Option<Lockout>,
@@ -333,12 +334,15 @@ fn unchanged(cause: Error) -> ApplyError {
 }
 
 /// What the rules decide for a device, or `None` when a condition makes it unknowable offline.
+///
+/// `None` too when the first rule that applies is a `match` or `device` rule. The daemon takes
+/// that rule (`RuleSet::getFirstMatchingRule` does not look at the target) and then fails to
+/// apply it, so at the next plug the device is rejected: the plan must not allow it now.
+/// It does not block it either, since the rules name no target for it; the device stays as it
+/// is and the [guard](crate::guard) counts it as lost.
 fn decision(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Option<DeviceTarget> {
     let subject = Subject::from_rule(&device.rule);
     for rule in rules {
-        if matches!(rule.target(), Target::Match | Target::Device) {
-            continue;
-        }
         match guard::applies(rule, &subject) {
             Verdict::No => {}
             Verdict::Yes => return DeviceTarget::from_target(rule.target()),

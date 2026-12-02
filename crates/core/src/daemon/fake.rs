@@ -542,12 +542,14 @@ impl State {
             InsertedDevicePolicy::ApplyPolicy => self
                 .rules
                 .iter()
-                .find_map(|r| {
-                    DeviceTarget::from_target(r.rule.target())
-                        .filter(|_| applies(&r.rule, &device.spec, false))
-                        .map(|t| (t, MatchedRule::Rule(r.id)))
-                })
-                .unwrap_or((self.implicit, MatchedRule::Implicit)),
+                .find(|r| applies(&r.rule, &device.spec, false))
+                .map_or((self.implicit, MatchedRule::Implicit), |r| {
+                    // The daemon cannot apply `match` or `device` ("Unknown rule target"), and
+                    // `processDeviceInsertion` rejects a device whose insertion throws.
+                    let target =
+                        DeviceTarget::from_target(r.rule.target()).unwrap_or(DeviceTarget::Reject);
+                    (target, MatchedRule::Rule(r.id))
+                }),
         }
     }
 

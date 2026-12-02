@@ -871,3 +871,44 @@ fn the_bus_tells_a_refused_caller_only_that_it_is_refused() {
         "{stale:?}"
     );
 }
+
+#[test]
+fn a_device_is_blockable_only_when_the_rules_are_certain_not_to_let_it_in() {
+    let keyboard = Device {
+        handle: DeviceHandle(1),
+        target: DeviceTarget::Allow,
+        rule: "allow id 046d:c31c with-interface 03:01:01"
+            .parse()
+            .unwrap(),
+        unreadable: None,
+    };
+    let block = DeviceTarget::Block;
+    let rules =
+        |texts: &[&str]| -> Vec<Rule> { texts.iter().map(|t| t.parse().unwrap()).collect() };
+    assert!(blockable(&keyboard, &[], block));
+    assert!(!blockable(
+        &keyboard,
+        &rules(&["allow id 046d:c31c"]),
+        block
+    ));
+    assert!(!blockable(
+        &keyboard,
+        &rules(&["allow id 046d:c31c if random"]),
+        block
+    ));
+    // The daemon takes the first rule that applies and rejects the device over `match` and
+    // `device`: the allow rule after it lets nothing in.
+    for first in ["match id 046d:*", "device id 046d:c31c"] {
+        assert!(
+            blockable(&keyboard, &rules(&[first, "allow id 046d:c31c"]), block),
+            "{first}"
+        );
+    }
+    assert!(!blockable(
+        &keyboard,
+        &rules(&["match id 1234:*", "allow id 046d:c31c"]),
+        block
+    ));
+    // Paused: nothing is blockable.
+    assert!(!blockable(&keyboard, &[], DeviceTarget::Allow));
+}
