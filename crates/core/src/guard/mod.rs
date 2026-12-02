@@ -9,7 +9,9 @@
 //!   daemon evaluates a device that appears. The daemon does not re-evaluate devices that are
 //!   already connected when rules change, so this is what happens at the next re-plug, KVM switch,
 //!   resume that re-enumerates the device, or boot ([`When::Reenumeration`]). The same goes for
-//!   Locked, which affects devices as they appear, not those connected now.
+//!   Locked, which affects devices as they appear, not those connected now. A device behind a
+//!   hub, dock or dongle the rules do not allow is lost with it ([`fates`]): the kernel never
+//!   enumerates what is behind a hub that is not authorized.
 //! - [`after_blocking`]: devices authorized as blocked right now ([`When::Now`]), together with
 //!   everything behind them: blocking a hub, dock or dongle takes down the devices whose
 //!   `parent-hash` chain leads to it.
@@ -143,14 +145,63 @@ pub fn fate(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Fate {
     }
 }
 
+impl Fate {
+    /// The worse of two: [`Self::Lost`], then [`Self::Unsure`], then [`Self::Stays`].
+    const fn worse(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Lost, _) | (_, Self::Lost) => Self::Lost,
+            (Self::Unsure, _) | (_, Self::Unsure) => Self::Unsure,
+            (Self::Stays, Self::Stays) => Self::Stays,
+        }
+    }
+}
+
+/// What `rules` then `implicit` do with each of `devices`, in their order, counting what is in
+/// the way: a device is reached only through the hubs its `parent-hash` chain leads to, so it
+/// gets the worst [`fate`] of itself and of them. A hub the rules block makes everything behind
+/// it [`Fate::Lost`], one that a condition decides makes it [`Fate::Unsure`] at best.
+///
+/// A parent that is not in `devices` (the controller a root hub hangs from) is ignored. Where
+/// several devices have the parent's hash (the daemon's hash does not cover the port, so two
+/// hubs of the same model can share it), the worst of them counts.
+#[must_use]
+pub fn fates(devices: &[Device], rules: &[Rule], implicit: DeviceTarget) -> Vec<Fate> {
+    let subjects: Vec<Subject> = devices
+        .iter()
+        .map(|d| Subject::from_rule(&d.rule))
+        .collect();
+    let mut fates: Vec<Fate> = devices.iter().map(|d| fate(d, rules, implicit)).collect();
+    // A fate only gets worse, so this ends, whatever the chains look like.
+    loop {
+        let mut changed = false;
+        for child in 0..devices.len() {
+            let parent = subjects[child].parent_hash();
+            if parent.is_empty() {
+                continue;
+            }
+            let reached = (0..devices.len())
+                .filter(|&p| subjects[p].hash() == parent)
+                .fold(fates[child], |fate, p| fate.worse(fates[p]));
+            if reached != fates[child] {
+                fates[child] = reached;
+                changed = true;
+            }
+        }
+        if !changed {
+            return fates;
+        }
+    }
+}
+
 /// The input devices that would stop working once `rules` and `implicit` are in force, if that
 /// leaves no input device.
 ///
 /// `devices` are the connected devices (`Daemon::list_devices` with a `match` query),
 /// `rules` the whole rule set in evaluation order and `other_inputs` the number of input
-/// devices that are not USB. A device that is blocked now and stays blocked does not stop
-/// working, so it is not listed; one that is blocked now and would be allowed counts as
-/// remaining, since it works from the next enumeration.
+/// devices that are not USB. Each device counts with what is in its way ([`fates`]). A device
+/// that is blocked now and stays blocked does not stop working, so it is not listed; one that is
+/// blocked now and would be allowed counts as remaining, since it works from the next
+/// enumeration.
 #[must_use]
 pub fn after_rules(
     devices: &[Device],
@@ -160,8 +211,8 @@ pub fn after_rules(
 ) -> Option<Lockout> {
     let entries = devices
         .iter()
-        .filter(|d| is_input(d))
-        .map(|d| (d, fate(d, rules, implicit)));
+        .zip(fates(devices, rules, implicit))
+        .filter(|(d, _)| is_input(d));
     decide(entries, other_inputs, When::Reenumeration)
 }
 

@@ -302,23 +302,23 @@ pub async fn open<C: Connector>(bus: &C) -> Result<C::Daemon, Failure> {
 /// The connected input devices, when `rules` leave none of them working after the next boot or
 /// re-plug. Unlike [`guard::after_rules`] it counts the devices that are blocked now too: the daemon
 /// blocks every device while the policy is empty, and the point of the generated policy is that
-/// something works once it is applied.
+/// something works once it is applied. Like it, it counts a device behind a hub the rules do not
+/// allow as not working ([`guard::fates`]).
 fn input_lockout(
     devices: &[Device],
     rules: &[Rule],
     implicit: DeviceTarget,
     other_inputs: usize,
 ) -> Option<Vec<DeviceHandle>> {
-    let inputs: Vec<&Device> = devices.iter().filter(|d| guard::is_input(d)).collect();
-    if inputs.is_empty()
-        || other_inputs > 0
-        || inputs
-            .iter()
-            .any(|d| guard::fate(d, rules, implicit) == Fate::Stays)
-    {
+    let inputs: Vec<(&Device, Fate)> = devices
+        .iter()
+        .zip(guard::fates(devices, rules, implicit))
+        .filter(|(d, _)| guard::is_input(d))
+        .collect();
+    if inputs.is_empty() || other_inputs > 0 || inputs.iter().any(|(_, f)| *f == Fate::Stays) {
         return None;
     }
-    Some(inputs.iter().map(|d| d.handle).collect())
+    Some(inputs.iter().map(|(d, _)| d.handle).collect())
 }
 
 async fn implicit_target<D: Daemon>(daemon: &D) -> Result<DeviceTarget, Failure> {

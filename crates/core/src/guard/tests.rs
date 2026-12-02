@@ -384,6 +384,62 @@ fn a_condition_makes_the_lockout_only_possible() {
 }
 
 #[test]
+fn a_keyboard_behind_a_hub_the_rules_block_is_lost() {
+    let devices = [hub(1), behind_hub(keyboard(2), 1)];
+    let keyboard_only = rules(&["allow id 046d:c31c"]);
+    let lockout =
+        after_rules(&devices, &keyboard_only, DeviceTarget::Block, 0).expect("locked out");
+    assert_eq!(lockout.certainty, Certainty::Certain);
+    assert_eq!(lockout.when, When::Reenumeration);
+    assert_eq!(
+        lockout.devices,
+        [AtRisk {
+            device: DeviceHandle(2),
+            fate: Fate::Lost
+        }]
+    );
+    // With a rule for the hub the keyboard is reached.
+    let both = rules(&["allow id 046d:c31c", "allow id 05e3:0610"]);
+    assert_eq!(after_rules(&devices, &both, DeviceTarget::Block, 0), None);
+    // A keyboard on another port keeps the machine usable.
+    let devices = [hub(1), behind_hub(keyboard(2), 1), keyboard(3)];
+    assert_eq!(
+        after_rules(&devices, &keyboard_only, DeviceTarget::Block, 0),
+        None
+    );
+}
+
+#[test]
+fn a_hub_decided_by_an_unknown_condition_makes_the_lockout_possible() {
+    let devices = [hub(1), behind_hub(keyboard(2), 1)];
+    let timed = rules(&["allow id 046d:c31c", "allow id 05e3:0610 if random"]);
+    let lockout = after_rules(&devices, &timed, DeviceTarget::Block, 0).expect("maybe locked out");
+    assert_eq!(lockout.certainty, Certainty::Possible);
+    assert_eq!(
+        lockout.devices,
+        [AtRisk {
+            device: DeviceHandle(2),
+            fate: Fate::Unsure
+        }]
+    );
+    // A keyboard the rules block stays lost behind a hub that may be allowed.
+    let hub_only = rules(&["allow id 05e3:0610 if random"]);
+    let lockout = after_rules(&devices, &hub_only, DeviceTarget::Block, 0).expect("locked out");
+    assert_eq!(lockout.certainty, Certainty::Certain);
+}
+
+#[test]
+fn a_blocked_hub_anywhere_up_the_chain_counts() {
+    // Listed child first: the order of the list does not matter.
+    let devices = [behind_hub(keyboard(3), 2), behind_hub(hub(2), 1), hub(1)];
+    let rules = rules(&["allow id 046d:c31c", "allow hash \"hub2\""]);
+    let lockout = after_rules(&devices, &rules, DeviceTarget::Block, 0).expect("locked out");
+    assert_eq!(lockout.devices.len(), 1);
+    assert_eq!(lockout.devices[0].device, DeviceHandle(3));
+    assert_eq!(lockout.devices[0].fate, Fate::Lost);
+}
+
+#[test]
 fn blocking_the_only_keyboard_now() {
     let devices = [keyboard(1), flash_drive(2)];
     let lockout = after_blocking(&devices, &[DeviceHandle(1)], 0).expect("locked out");
