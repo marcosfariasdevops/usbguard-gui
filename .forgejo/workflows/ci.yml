@@ -128,6 +128,31 @@ jobs:
       - name: advisories
         run: cargo deny --locked check advisories
 
+  # why: parser input the root helper reads (#189): the property tests in cargo test run on every pull request, this runs each cargo-fuzz
+  # target for two minutes, on the schedule only. It needs a nightly toolchain, which the image does not carry: scripts/fuzz/run.sh
+  # installs rustup, the nightly and cargo-fuzz under /ci-cache/fuzz on the first run and reuses them. GitHub does not run it
+  fuzz:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: light
+    timeout-minutes: 30
+    container:
+      image: localhost/usbguard-gui-ci:8
+    steps:
+      - name: checkout
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: fuzz
+        run: sh scripts/fuzz/run.sh 120
+
   # why: the packaging path (build.sh, stage.sh, native.sh, the helper's files) otherwise runs first on release day. One target, the
   # box's own distro, with the release's scripts; a pull request runs it when it touches what the package is made of, a push always
   package-build:

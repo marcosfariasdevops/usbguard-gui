@@ -1,0 +1,5 @@
+# usbguard-gui rule change journal, version 1
+[old]
+allow id 1d6b:0002
+[target]
+block
