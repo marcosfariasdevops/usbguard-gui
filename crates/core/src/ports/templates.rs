@@ -21,7 +21,8 @@
 //! allows anywhere. Writing them is an edit of the preset's text ([`crate::editor::Edit::Text`]),
 //! so the lock-out guard runs, and applying the preset runs it again.
 
-use crate::daemon::Device;
+use crate::daemon::{Device, DeviceHandle};
+use crate::editor::EditError;
 use crate::policy::{Options, ViaPort, rule_for};
 use crate::rule::{
     Attribute, AttributeKind, Document, InterfaceType, Line, Multi, Rule, SetOp, Target,
@@ -302,4 +303,40 @@ pub fn applied(document: &Document, id: &PortId, via: &[String]) -> Option<Appli
         },
         stale,
     })
+}
+
+/// The preset's `document` after what the user chose for the port: `block`, `devices` (the
+/// connected `devices` whose handles are given), `kind:<key>` ([`Kind::key`]), `regenerate` or
+/// `remove`.
+///
+/// # Errors
+/// [`EditError::Gone`] when none of the chosen devices is connected, [`EditError::NotFound`] for
+/// a choice there is no template for.
+pub fn edited(
+    document: &Document,
+    pending: (&PortId, &[String], &str, &[DeviceHandle]),
+    devices: &[Device],
+) -> Result<Document, EditError> {
+    let (id, via, choice, handles) = pending;
+    let template = match choice {
+        "remove" => return Ok(remove(document, id)),
+        "regenerate" => return Ok(regenerate(document, id, via)),
+        "block" => Template::BlockAll,
+        "devices" => {
+            let chosen: Vec<Device> = devices
+                .iter()
+                .filter(|d| handles.contains(&d.handle))
+                .cloned()
+                .collect();
+            if chosen.is_empty() {
+                return Err(EditError::Gone);
+            }
+            Template::Devices(chosen)
+        }
+        other => match other.strip_prefix("kind:").and_then(Kind::from_key) {
+            Some(kind) => Template::Kind(kind),
+            None => return Err(EditError::NotFound),
+        },
+    };
+    Ok(write(document, id, rules(&template, id, via)))
 }

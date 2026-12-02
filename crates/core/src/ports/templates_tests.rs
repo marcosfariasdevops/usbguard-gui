@@ -195,3 +195,30 @@ fn every_template_prints_rules_that_parse_back_and_the_fake_daemon_takes() {
     // block everything is one rule; the others an allow and the block
     assert_eq!(fake.rule_file().len(), 1 + 2 + Kind::ALL.len() * 2);
 }
+
+#[test]
+fn a_choice_from_the_page_writes_regenerates_or_removes() {
+    use crate::editor::EditError;
+    let names = via(&["1-1", "2-2"]);
+    let devices = [mouse()];
+    let empty = Document::default();
+    let choose = |doc: &Document, choice: &str, handles: &[DeviceHandle]| {
+        edited(doc, (&id(), &names, choice, handles), &devices)
+    };
+    let kind = |doc: &Document| applied(doc, &id(), &names).map(|a| (a.template, a.kind));
+    let doc = choose(&empty, "kind:storage", &[]).expect("written");
+    assert_eq!(kind(&doc), Some(("kind", Some(Kind::Storage))));
+    let doc = choose(&doc, "devices", &[DeviceHandle(1)]).expect("written");
+    assert_eq!(kind(&doc), Some(("devices", None)));
+    assert_eq!(
+        choose(&doc, "devices", &[DeviceHandle(9)]),
+        Err(EditError::Gone)
+    );
+    assert_eq!(choose(&doc, "kind:teapot", &[]), Err(EditError::NotFound));
+    let doc = choose(&doc, "block", &[]).expect("written");
+    assert_eq!(kind(&doc), Some(("block", None)));
+    assert_eq!(
+        choose(&doc, "remove", &[]).map(|d| d.rules().count()),
+        Ok(0)
+    );
+}
