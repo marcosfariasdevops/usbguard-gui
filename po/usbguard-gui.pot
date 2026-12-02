@@ -2632,7 +2632,9 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
-msgid "A name has at most 100 characters and no line breaks."
+msgid ""
+"A name has at most 100 characters, single spaces between words, and no line "
+"breaks or invisible characters."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml

@@ -256,7 +256,7 @@ Kirigami.ScrollablePage {
         case "nameTaken":
             return i18nc("@info", "Another preset already has this name.");
         case "invalidName":
-            return i18nc("@info", "A name has at most 100 characters and no line breaks.");
+            return i18nc("@info", "A name has at most 100 characters, single spaces between words, and no line breaks or invisible characters.");
         default:
             return "";
         }

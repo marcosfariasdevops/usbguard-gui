@@ -1,6 +1,6 @@
 # 0020: Presets in a root-owned store, written and applied through the helper
 
-Status: accepted, 2026-12-02; amended by [ADR 0021](0021-disabled-rules-in-presets.md) (version 2 of the file holds disabled rules, and `SavePreset` carries them as `# off: ` comments). Amends [ADR 0007](0007-protect-helper.md) (the helper keeps files), [ADR 0012](0012-presets-one-file-each.md) (the file in the data directory becomes a draft) and [ADR 0015](0015-apply-rules-with-one-prompt.md) (`ApplyPreset`, and `ApplyRules` no longer shows the caller's label). Builds on [ADR 0019](0019-authorize-before-reading-the-daemon.md).
+Status: accepted, 2026-12-02; amended by [ADR 0021](0021-disabled-rules-in-presets.md) (version 2 of the file holds disabled rules, and `SavePreset` carries them as `# off: ` comments) and [ADR 0022](0022-preset-names-and-draft-provenance.md) (names as the prompt shows them, a new preset's own prompt, which file is a saved preset's draft). Amends [ADR 0007](0007-protect-helper.md) (the helper keeps files), [ADR 0012](0012-presets-one-file-each.md) (the file in the data directory becomes a draft) and [ADR 0015](0015-apply-rules-with-one-prompt.md) (`ApplyPreset`, and `ApplyRules` no longer shows the caller's label). Builds on [ADR 0019](0019-authorize-before-reading-the-daemon.md).
 
 ## Context
 A preset is a file in the user's data directory ([ADR 0012](0012-presets-one-file-each.md)): any process of the user can rewrite it at any time, with no password and nothing to see. The next time the user applies "Home dock" they approve whatever the file holds by then. The one prompt of [ADR 0015](0015-apply-rules-with-one-prompt.md) does not help: its label is the caller's word, so a process can also call `ApplyRules` itself with any rules and the label "Home dock" (#30).
@@ -55,6 +55,7 @@ After a save, rename or delete prompt the helper reads the stored copy again and
 ### Migration
 - Nothing moves into the store without a password: copying the files of the home directory would bless whatever they hold at that moment. With a helper that has the store, every preset the user has is a draft of a preset not saved yet. The app lists them as such and Save takes each in, with the prompt counting all its rules as added; Save All is one prompt per preset.
 - When the helper returns another id than the draft's (the id is taken in the store), the app moves the `active-preset` key to it. The active preset stays active through the save when its rules equal the live policy.
+- To be clear: the key always moves, whatever the rules; Active or Modified then tells whether the saved preset's rules equal the live policy.
 - Going back to an app without the store shows only the drafts left; Export reads a saved preset out through the helper first.
 
 ### Packaging
