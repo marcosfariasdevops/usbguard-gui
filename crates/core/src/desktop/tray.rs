@@ -70,31 +70,89 @@ struct Node {
     children: Vec<Node>,
 }
 
-fn number(items: &[MenuItem], next: &mut i32) -> Vec<Node> {
-    items
-        .iter()
-        .map(|item| {
-            let id = *next;
-            *next += 1;
-            Node {
-                id,
-                item: MenuItem {
-                    children: Vec::new(),
-                    ..item.clone()
-                },
-                children: number(&item.children, next),
-            }
-        })
-        .collect()
+/// Where the ids of the items without a key start: separators and submenu headers, which
+/// trigger nothing, are numbered by their position from here on in every menu.
+const UNKEYED: i32 = 1 << 30;
+
+/// The id of each key shown since the app started. A panel sends the id of the row it drew, from
+/// the layout it fetched, which may be older than the menu shown now: an id that stood for one
+/// key never stands for another, so a click on a stale menu reaches the item that was clicked or
+/// nothing.
+#[derive(Default)]
+struct Ids {
+    /// By the key and which of the items with that key in one menu it is (0 for the first).
+    given: HashMap<(String, usize), i32>,
+}
+
+impl Ids {
+    /// The id of the `nth` item with `key`: the one it had before, or the next unused one. `None`
+    /// when the range of the keyed ids is used up.
+    fn of(&mut self, key: &str, nth: usize) -> Option<i32> {
+        let entry = (key.to_owned(), nth);
+        if let Some(id) = self.given.get(&entry) {
+            return Some(*id);
+        }
+        // nothing is ever removed, so the count of the ids given is the last one given
+        let id = i32::try_from(self.given.len() + 1)
+            .ok()
+            .filter(|id| *id < UNKEYED)?;
+        self.given.insert(entry, id);
+        Some(id)
+    }
+}
+
+/// The numbering of one menu.
+struct Numbering<'a> {
+    ids: &'a mut Ids,
+    /// How many items with each key the menu has so far.
+    seen: HashMap<String, usize>,
+    /// The id of the next item without a key.
+    unkeyed: i32,
+}
+
+impl Numbering<'_> {
+    fn number(&mut self, items: &[MenuItem]) -> Vec<Node> {
+        items.iter().map(|item| self.node(item)).collect()
+    }
+
+    fn node(&mut self, item: &MenuItem) -> Node {
+        let keyed = if item.key.is_empty() {
+            None
+        } else {
+            let nth = self.seen.entry(item.key.clone()).or_default();
+            let id = self.ids.of(&item.key, *nth);
+            *nth += 1;
+            id
+        };
+        let id = keyed.unwrap_or_else(|| {
+            let id = self.unkeyed;
+            self.unkeyed = self.unkeyed.saturating_add(1);
+            id
+        });
+        Node {
+            id,
+            item: MenuItem {
+                // an item that got no id of its own triggers nothing: its id is its position
+                key: keyed.map_or_else(String::new, |_| item.key.clone()),
+                children: Vec::new(),
+                ..item.clone()
+            },
+            children: self.number(&item.children),
+        }
+    }
 }
 
 impl Node {
-    fn root(items: &[MenuItem]) -> Self {
-        let mut next = 1;
+    fn root(items: &[MenuItem], ids: &mut Ids) -> Self {
+        let mut numbering = Numbering {
+            ids,
+            seen: HashMap::new(),
+            unkeyed: UNKEYED,
+        };
         Self {
             id: 0,
             item: MenuItem::default(),
-            children: number(items, &mut next),
+            children: numbering.number(items),
         }
     }
 
@@ -194,6 +252,7 @@ struct Shown {
     look: Look,
     root: Node,
     revision: u32,
+    ids: Ids,
 }
 
 type Shared = Arc<Mutex<Shown>>;
@@ -544,7 +603,7 @@ impl Tray {
     pub async fn update(&self, look: Look, menu: Vec<MenuItem>) {
         let (look_changed, menu_changed, revision) = {
             let mut shown = lock(&self.shown);
-            let root = Node::root(&menu);
+            let root = Node::root(&menu, &mut shown.ids);
             let look_changed = shown.look != look;
             let menu_changed = shown.root != root;
             shown.look = look;

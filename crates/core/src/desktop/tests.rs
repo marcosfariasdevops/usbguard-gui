@@ -195,6 +195,114 @@ fn clicks_and_chosen_items_are_reported_by_key() {
     );
 }
 
+fn click(conn: &Connection, id: i32) {
+    let nothing = zbus::Variant::from(0_i32);
+    let () = call(
+        conn,
+        MENU_PATH,
+        "com.canonical.dbusmenu",
+        "Event",
+        &(id, "clicked", &nothing, 0_u32),
+    );
+}
+
+fn device(key: &str) -> MenuItem {
+    MenuItem {
+        key: key.to_owned(),
+        label: key.to_owned(),
+        enabled: true,
+        ..MenuItem::default()
+    }
+}
+
+/// Every id of a layout, the root's first.
+fn ids((id, _, children): &Layout) -> Vec<i32> {
+    let mut all = vec![*id];
+    for item in children {
+        all.extend(ids(&child(item)));
+    }
+    all
+}
+
+#[test]
+fn a_click_on_a_stale_menu_reaches_the_item_that_was_clicked() {
+    let (tray, conn, seen) = serve();
+    block_on(tray.update(Look::default(), menu()));
+    let (_, (_, _, items)) = layout(&conn, 0, -1);
+    let quit = child(&items[3]).0;
+    // a device is plugged in while the panel shows the menu it fetched
+    let mut longer = menu();
+    longer.insert(0, device("device-7"));
+    block_on(tray.update(Look::default(), longer));
+    let (_, (_, _, items)) = layout(&conn, 0, -1);
+    assert_eq!(child(&items[4]).0, quit);
+    click(&conn, quit);
+    assert_eq!(*seen.lock().unwrap(), [Event::Triggered("quit".to_owned())]);
+}
+
+#[test]
+fn a_click_on_an_item_that_is_gone_does_nothing() {
+    let (tray, conn, seen) = serve();
+    let mut with_device = menu();
+    with_device.insert(0, device("device-7"));
+    block_on(tray.update(Look::default(), with_device));
+    let (_, (_, _, items)) = layout(&conn, 0, -1);
+    let gone = child(&items[0]).0;
+    let quit = child(&items[4]).0;
+    // the device is unplugged and another one comes: it does not get the id that is free
+    let mut other = menu();
+    other.insert(0, device("device-8"));
+    block_on(tray.update(Look::default(), other));
+    click(&conn, gone);
+    assert_eq!(*seen.lock().unwrap(), []);
+    let nothing = zbus::Variant::from(0_i32);
+    let unknown: Vec<i32> = call(
+        &conn,
+        MENU_PATH,
+        "com.canonical.dbusmenu",
+        "EventGroup",
+        &(vec![
+            (gone, "clicked", &nothing, 0_u32),
+            (quit, "clicked", &nothing, 0_u32),
+        ],),
+    );
+    assert_eq!(unknown, [gone]);
+    assert_eq!(*seen.lock().unwrap(), [Event::Triggered("quit".to_owned())]);
+}
+
+#[test]
+fn ids_are_unique_in_a_layout_and_the_root_is_zero() {
+    let (tray, conn, seen) = serve();
+    // two items with one key, and items without a key at both levels
+    let mut items = menu();
+    items.push(device("quit"));
+    items.push(MenuItem {
+        separator: true,
+        ..MenuItem::default()
+    });
+    block_on(tray.update(Look::default(), items));
+    let (_, root) = layout(&conn, 0, -1);
+    let all = ids(&root);
+    assert_eq!(all[0], 0);
+    assert_eq!(all.len(), 9);
+    let unique: std::collections::HashSet<i32> = all.iter().copied().collect();
+    assert_eq!(unique.len(), all.len(), "{all:?}");
+    // an item without a key triggers nothing, wherever it is
+    click(&conn, child(&root.2[1]).0);
+    click(&conn, child(&root.2[2]).0);
+    assert_eq!(*seen.lock().unwrap(), []);
+    // each of the two items with one key is reported by it
+    click(&conn, child(&root.2[3]).0);
+    click(&conn, child(&root.2[4]).0);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            Event::Triggered("quit".to_owned()),
+            Event::Triggered("quit".to_owned())
+        ]
+    );
+}
+
 #[test]
 fn a_new_menu_raises_the_revision_and_the_same_one_does_not() {
     let (tray, conn, _) = serve();
