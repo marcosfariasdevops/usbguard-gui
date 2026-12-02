@@ -1,0 +1,476 @@
+//! Presets: named, complete rule sets the app keeps for one user (ADR 0012).
+//!
+//! A preset is one TOML file, `<id>.toml`, in the `presets` directory of the app's data directory
+//! (`$XDG_DATA_HOME/usbguard-gui`, else `~/.local/share/usbguard-gui`; ADR 0009 names the
+//! directory, ADR 0012 the layout). It carries a `version` like every file the app keeps, the
+//! preset's `name` and its `rules` as the text of a rule file. The text goes through
+//! [`crate::rule::Document`], so a comment or a line the model does not understand (a clause a newer
+//! `USBGuard` added) is kept as written, and the rules come out in canonical form.
+//!
+//! One file per preset keeps a damaged one from hiding the others. A file that cannot be read, is
+//! not a preset this version knows or was written by a newer one is listed in [`Presets::damaged`]
+//! with the reason and is never read as empty, rewritten or deleted by this module: its id is
+//! taken, so no new preset can reuse the path. The id is the file's name and never changes, so a
+//! rename only rewrites the file and a reference to a preset (the active one, #23) survives it.
+//!
+//! The daemon knows nothing of presets: this module reads and writes files and never calls it,
+//! except [`from_connected`], which only lists devices.
+
+#[cfg(test)]
+mod tests;
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::daemon::{Daemon, Device, DeviceTarget, Result as DaemonResult};
+use crate::policy::{Options, generate_from};
+use crate::rule::{self, Rule, Target};
+use crate::store::{self, Problem, app_dir, write_atomically};
+
+/// The directory of the presets inside the app's data directory.
+pub const DIR: &str = "presets";
+/// The extension of a preset file; anything else in the directory is not one.
+pub const EXTENSION: &str = "toml";
+/// The longest name, in characters.
+pub const NAME_LIMIT: usize = 100;
+/// The longest id a name makes (a file name); a suffix may follow.
+const ID_LIMIT: usize = 40;
+
+/// The presets directory of this user.
+#[must_use]
+pub fn presets_dir() -> Option<PathBuf> {
+    app_dir(
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("HOME"),
+        ".local/share",
+    )
+    .map(|dir| dir.join(DIR))
+}
+
+/// What a preset file holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct PresetFile {
+    version: i64,
+    name: String,
+    rules: String,
+}
+
+impl store::Document for PresetFile {
+    const VERSION: i64 = 1;
+}
+
+/// A named, complete rule set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preset {
+    id: String,
+    name: String,
+    rules: rule::Document,
+}
+
+impl Preset {
+    /// The file's name without its extension; never changes.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The rule file as lines: rules, and the comments, blanks and unparsed lines kept with them.
+    #[must_use]
+    pub const fn document(&self) -> &rule::Document {
+        &self.rules
+    }
+
+    /// The rules the model understands, in order.
+    pub fn rules(&self) -> impl Iterator<Item = &Rule> {
+        self.rules.rules()
+    }
+
+    #[must_use]
+    pub fn rule_count(&self) -> usize {
+        self.rules.rules().count()
+    }
+
+    /// How many lines the model does not understand: they are kept and written back as they are.
+    #[must_use]
+    pub fn unparsed_count(&self) -> usize {
+        self.rules.unparsed().count()
+    }
+
+    /// The rule file as text, as it is stored.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.rules.to_string()
+    }
+}
+
+/// A preset file that is not used, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Damaged {
+    pub id: String,
+    pub path: PathBuf,
+    pub problem: Problem,
+}
+
+/// Why a name is not accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameProblem {
+    /// Nothing but blanks.
+    Empty,
+    /// A control character, or more than [`NAME_LIMIT`] characters.
+    Invalid,
+    /// Another preset has it (compared without regard to case).
+    Taken,
+}
+
+/// Why a change was not made. Nothing was written in any case.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    Name(NameProblem),
+    /// No preset has this id (it may have been removed meanwhile).
+    NotFound,
+    /// The file or the directory cannot be written; the text says why.
+    Unwritable(String),
+}
+
+impl Error {
+    /// A stable name for the QML: no UI text.
+    #[must_use]
+    pub const fn key(&self) -> &'static str {
+        match self {
+            Self::Name(NameProblem::Empty) => "emptyName",
+            Self::Name(NameProblem::Invalid) => "invalidName",
+            Self::Name(NameProblem::Taken) => "nameTaken",
+            Self::NotFound => "notFound",
+            Self::Unwritable(_) => "unwritable",
+        }
+    }
+
+    /// The system's own words, for `unwritable`.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Unwritable(why) => why.clone(),
+            _ => String::new(),
+        }
+    }
+}
+
+/// The presets of one user, read from a directory.
+#[derive(Clone, Debug)]
+pub struct Presets {
+    dir: Option<PathBuf>,
+    items: Vec<Preset>,
+    damaged: Vec<Damaged>,
+    problem: Option<Problem>,
+}
+
+impl Presets {
+    /// Reads every preset file in `dir`, sorted by name. A missing directory is an empty list;
+    /// `None` (no home directory) is one too, and nothing can then be saved.
+    #[must_use]
+    pub fn open(dir: Option<PathBuf>) -> Self {
+        let mut this = Self {
+            dir,
+            items: Vec::new(),
+            damaged: Vec::new(),
+            problem: None,
+        };
+        let Some(dir) = this.dir.clone() else {
+            this.problem = Some(Problem::Unwritable("no home directory".to_owned()));
+            return this;
+        };
+        match fs::read_dir(&dir) {
+            Ok(entries) => {
+                for entry in entries {
+                    match entry {
+                        Ok(entry) => this.read(&entry.path()),
+                        Err(e) => {
+                            this.problem =
+                                Some(Problem::Unreadable(format!("{}: {e}", dir.display())));
+                        }
+                    }
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                this.problem = Some(Problem::Unreadable(format!("{}: {e}", dir.display())));
+            }
+        }
+        this.items
+            .sort_by_cached_key(|p| (p.name.to_lowercase(), p.id.clone()));
+        this.damaged.sort_by(|a, b| a.id.cmp(&b.id));
+        this
+    }
+
+    fn read(&mut self, path: &Path) {
+        if path.extension().is_none_or(|e| e != EXTENSION) || path.is_dir() {
+            return;
+        }
+        let Some(id) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+            return;
+        };
+        match load(path, &id) {
+            Ok(preset) => self.items.push(preset),
+            Err(problem) => self.damaged.push(Damaged {
+                id,
+                path: path.to_owned(),
+                problem,
+            }),
+        }
+    }
+
+    /// The presets, sorted by name.
+    #[must_use]
+    pub fn presets(&self) -> &[Preset] {
+        &self.items
+    }
+
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<&Preset> {
+        self.items.iter().find(|p| p.id == id)
+    }
+
+    /// The files that are not used, by id.
+    #[must_use]
+    pub fn damaged(&self) -> &[Damaged] {
+        &self.damaged
+    }
+
+    /// Why the directory as a whole is not usable (it cannot be listed, or there is none), if so.
+    #[must_use]
+    pub const fn problem(&self) -> Option<&Problem> {
+        self.problem.as_ref()
+    }
+
+    #[must_use]
+    pub fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    /// Why `name` cannot be given to a preset, if it cannot; `except` is the preset being renamed,
+    /// which may keep its own name.
+    #[must_use]
+    pub fn name_problem(&self, name: &str, except: Option<&str>) -> Option<NameProblem> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Some(NameProblem::Empty);
+        }
+        if name.chars().count() > NAME_LIMIT || name.chars().any(char::is_control) {
+            return Some(NameProblem::Invalid);
+        }
+        let lower = name.to_lowercase();
+        self.items
+            .iter()
+            .any(|p| Some(p.id.as_str()) != except && p.name.to_lowercase() == lower)
+            .then_some(NameProblem::Taken)
+    }
+
+    /// Makes a preset from the text of a rule file (empty: no rules) and returns its id.
+    ///
+    /// # Errors
+    /// [`Error::Name`], or [`Error::Unwritable`] when it cannot be saved.
+    pub fn create(&mut self, name: &str, rules: &str) -> Result<String, Error> {
+        let name = self.checked_name(name, None)?;
+        let preset = Preset {
+            id: self.free_id(&name),
+            name,
+            rules: rule::Document::parse(rules),
+        };
+        self.write(&preset)?;
+        let id = preset.id.clone();
+        self.insert(preset);
+        Ok(id)
+    }
+
+    /// Makes a preset that allows the devices now connected (see [`from_connected`]).
+    ///
+    /// # Errors
+    /// As [`Presets::create`].
+    pub fn create_from_devices(&mut self, name: &str, devices: &[Device]) -> Result<String, Error> {
+        self.create(name, &rules_text(&rules_for_devices(devices)))
+    }
+
+    /// Gives a preset another name; its file, id and rules stay.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`], [`Error::Name`] or [`Error::Unwritable`].
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), Error> {
+        let name = self.checked_name(name, Some(id))?;
+        let mut preset = self.get(id).cloned().ok_or(Error::NotFound)?;
+        preset.name = name;
+        self.write(&preset)?;
+        self.remove_entry(id);
+        self.insert(preset);
+        Ok(())
+    }
+
+    /// Copies a preset under another name and returns the copy's id.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`], [`Error::Name`] or [`Error::Unwritable`].
+    pub fn duplicate(&mut self, id: &str, name: &str) -> Result<String, Error> {
+        let name = self.checked_name(name, None)?;
+        let original = self.get(id).ok_or(Error::NotFound)?;
+        let copy = Preset {
+            id: self.free_id(&name),
+            name,
+            rules: original.rules.clone(),
+        };
+        self.write(&copy)?;
+        let id = copy.id.clone();
+        self.insert(copy);
+        Ok(id)
+    }
+
+    /// Deletes a preset's file. A file that is already gone is fine.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] or [`Error::Unwritable`].
+    pub fn delete(&mut self, id: &str) -> Result<(), Error> {
+        self.get(id).ok_or(Error::NotFound)?;
+        let path = self.path_of(id)?;
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Error::Unwritable(format!("{}: {e}", path.display()))),
+        }
+        self.remove_entry(id);
+        Ok(())
+    }
+
+    fn checked_name(&self, name: &str, except: Option<&str>) -> Result<String, Error> {
+        match self.name_problem(name, except) {
+            Some(problem) => Err(Error::Name(problem)),
+            None => Ok(name.trim().to_owned()),
+        }
+    }
+
+    fn path_of(&self, id: &str) -> Result<PathBuf, Error> {
+        self.dir
+            .as_ref()
+            .map(|dir| dir.join(format!("{id}.{EXTENSION}")))
+            .ok_or_else(|| Error::Unwritable("no home directory".to_owned()))
+    }
+
+    /// An id no preset, no damaged file and no file on disk has.
+    fn free_id(&self, name: &str) -> String {
+        let base = slug(name);
+        let taken = |id: &str| {
+            self.items.iter().any(|p| p.id == id)
+                || self.damaged.iter().any(|d| d.id == id)
+                || self.path_of(id).is_ok_and(|path| path.exists())
+        };
+        if !taken(&base) {
+            return base;
+        }
+        (2..=u32::MAX)
+            .map(|n| format!("{base}-{n}"))
+            .find(|id| !taken(id))
+            .unwrap_or(base)
+    }
+
+    fn write(&self, preset: &Preset) -> Result<(), Error> {
+        let path = self.path_of(&preset.id)?;
+        let file = PresetFile {
+            version: <PresetFile as store::Document>::VERSION,
+            name: preset.name.clone(),
+            rules: preset.text(),
+        };
+        let text = toml::to_string(&file).map_err(|e| Error::Unwritable(e.to_string()))?;
+        write_atomically(&path, &text)
+            .map_err(|e| Error::Unwritable(format!("{}: {e}", path.display())))
+    }
+
+    fn insert(&mut self, preset: Preset) {
+        let key = (preset.name.to_lowercase(), preset.id.clone());
+        let at = self
+            .items
+            .partition_point(|p| (p.name.to_lowercase(), p.id.clone()) < key);
+        self.items.insert(at, preset);
+    }
+
+    fn remove_entry(&mut self, id: &str) {
+        self.items.retain(|p| p.id != id);
+    }
+}
+
+/// Reads one preset file.
+fn load(path: &Path, id: &str) -> Result<Preset, Problem> {
+    let text = fs::read_to_string(path)
+        .map_err(|e| Problem::Unreadable(format!("{}: {e}", path.display())))?;
+    let file: PresetFile = store::parse(&text)?;
+    let name = file.name.trim();
+    if name.is_empty() || name.chars().any(char::is_control) {
+        return Err(Problem::Unreadable("the name is not usable".to_owned()));
+    }
+    Ok(Preset {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        rules: rule::Document::parse(&file.rules),
+    })
+}
+
+/// A file name from a name: its ASCII letters and digits in lower case, one hyphen between the
+/// rest; `preset` when nothing is left.
+fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.truncate(ID_LIMIT);
+    let out = out.trim_end_matches('-');
+    if out.is_empty() {
+        "preset".to_owned()
+    } else {
+        out.to_owned()
+    }
+}
+
+/// The rules as the text of a rule file, one per line.
+#[must_use]
+pub fn rules_text(rules: &[Rule]) -> String {
+    let mut text = String::new();
+    for rule in rules {
+        text.push_str(&rule.to_string());
+        text.push('\n');
+    }
+    text
+}
+
+/// The rules that allow the devices that are allowed now, as `generate-policy` writes them
+/// ([`crate::policy`]), equal rules once, in handle order. A device that is blocked or rejected
+/// gets none: the user has not approved it, and a preset must not quietly do it for them.
+#[must_use]
+pub fn rules_for_devices(devices: &[Device]) -> Vec<Rule> {
+    let mut allowed: Vec<Device> = devices
+        .iter()
+        .filter(|d| d.target == DeviceTarget::Allow)
+        .cloned()
+        .collect();
+    allowed.sort_by_key(|d| d.handle);
+    generate_from(&allowed, Options::default())
+        .into_iter()
+        .map(|g| g.rule)
+        .collect()
+}
+
+/// Lists the devices now connected through `daemon`, for [`Presets::create_from_devices`].
+///
+/// # Errors
+/// What `list_devices` fails with.
+pub async fn from_connected<D: Daemon>(daemon: &D) -> DaemonResult<Vec<Device>> {
+    daemon.list_devices(&Rule::new(Target::Match)).await
+}

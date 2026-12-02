@@ -54,6 +54,7 @@ fn main() {
                     "qml/Tray.qml",
                     "qml/Notifications.qml",
                     "qml/SettingsPage.qml",
+                    "qml/PresetsPage.qml",
                 ]),
         )
         .file("src/connection.rs")
@@ -61,6 +62,7 @@ fn main() {
         .file("src/setup.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")
+        .file("src/presets.rs")
         .file("src/rules.rs")
         .file("src/settings.rs")
         .cpp_file("src/localization.cpp")

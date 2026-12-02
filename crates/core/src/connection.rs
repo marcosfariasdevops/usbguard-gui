@@ -38,9 +38,10 @@ use crate::daemon::{
 use crate::devices::{Outcome, Request, apply_event, perform, second_keyboard};
 use crate::keeper::{BlockOutcome, LetIn, block_let_in};
 use crate::protect::Tightener;
-use crate::protection::{self, Values};
+use crate::protection::{self, Values, baseline_after_restart, values_of};
 use crate::rule::{Rule, Target};
 use crate::rules_view::{Removal, RemoveOutcome, perform_removal};
+use crate::store::Hold;
 
 /// Where the app stands with the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,7 +128,8 @@ pub enum Update {
         outcome: RemoveOutcome,
     },
     /// The daemon's parameters now, the baseline they are judged against (the values found when the
-    /// daemon was first reached since it started) and whether the helper of ADR 0007 is installed.
+    /// daemon was first reached since it started, or the hold's while the daemon keeps the values
+    /// the hold made) and whether the helper of ADR 0007 is installed.
     /// Sent with each `State::Connected` and whenever a parameter changes.
     Protection {
         now: Values,
@@ -168,6 +170,10 @@ pub enum Command {
     /// Block, through the helper, the devices Paused let in (#61). Answered by one
     /// [`Update::LetInBlocked`], always.
     BlockLetIn(Vec<DeviceHandle>),
+    /// The hold the app keeps now (#13, #16), or none. When `org.usbguard1` gets a new owner and the
+    /// daemon still has the values the hold made, only the bridge restarted: the hold's baseline
+    /// stays. Answered by nothing.
+    Hold(Option<Hold>),
 }
 
 /// The bus, as [`run`] needs it. [`SystemBus`](crate::daemon::SystemBus) is the real one.
@@ -336,6 +342,7 @@ enum Wake {
     Trigger(Trigger),
     Act(Job),
     Refresh,
+    Hold(Option<Hold>),
     Session(Step),
 }
 
@@ -362,15 +369,17 @@ pub async fn run_with<C: Connector>(
     run_from(connector, commands, None, report).await;
 }
 
-/// [`run_with`], judging the state against `baseline` instead of the values found on connecting
-/// until the daemon restarts: the values a stored hold goes back to, when the app starts while
-/// Paused or Locked.
+/// [`run_with`] for an app that keeps `hold` from an earlier run: the state is judged against the
+/// values the hold goes back to instead of the values found on connecting, so a Paused or Locked
+/// the app left behind is seen as such. When the daemon restarts, the baseline is taken again
+/// ([`baseline_after_restart`]) against the hold [`Command::Hold`] last named.
 pub async fn run_from<C: Connector>(
     connector: &C,
     mut commands: UnboundedReceiver<Command>,
-    mut baseline: Option<Values>,
+    mut hold: Option<Hold>,
     mut report: impl FnMut(Update),
 ) {
+    let mut baseline = hold.as_ref().and_then(values_of);
     loop {
         match connector.owner_events().await {
             Ok(mut owner) => {
@@ -378,7 +387,10 @@ pub async fn run_from<C: Connector>(
                     connector,
                     &mut owner,
                     &mut commands,
-                    &mut baseline,
+                    &mut Known {
+                        baseline: &mut baseline,
+                        hold: &mut hold,
+                    },
                     &mut report,
                 )
                 .await
@@ -405,6 +417,7 @@ pub async fn run_from<C: Connector>(
                     not_connected(&mut report, Job::BlockLetIn(handles));
                 }
                 Some(Command::Refresh) => {}
+                Some(Command::Hold(kept)) => hold = kept,
             }
         }
     }
@@ -436,12 +449,18 @@ fn not_connected(report: &mut impl FnMut(Update), job: Job) {
     });
 }
 
+/// What the loop keeps across connections: the baseline, once taken, and the app's hold.
+struct Known<'a> {
+    baseline: &'a mut Option<Values>,
+    hold: &'a mut Option<Hold>,
+}
+
 /// The loop proper. `true` when the commands ended, `false` when the bus stream did.
 async fn watch<C: Connector>(
     connector: &C,
     owner: &mut Events,
     commands: &mut UnboundedReceiver<Command>,
-    baseline: &mut Option<Values>,
+    known: &mut Known<'_>,
     report: &mut impl FnMut(Update),
 ) -> bool {
     let mut pending = Some(Trigger::Retry);
@@ -461,6 +480,10 @@ async fn watch<C: Connector>(
                     }
                     continue;
                 }
+                Ok(Wake::Hold(hold)) => {
+                    *known.hold = hold;
+                    continue;
+                }
                 Ok(Wake::Session(step)) => {
                     if let Some(session) = session.as_mut() {
                         advance(session, step, report);
@@ -474,9 +497,9 @@ async fn watch<C: Connector>(
         if let Some(acting) = session.take().and_then(|s| s.acting) {
             not_connected(report, acting.job);
         }
-        // a daemon that starts again is back to its configuration: the values found then are the baseline
+        // a new owner of org.usbguard1: the baseline is taken again from the values found then
         if matches!(trigger, Trigger::Started | Trigger::Stopped) {
-            *baseline = None;
+            *known.baseline = None;
         }
         match trigger {
             Trigger::Stopped => report(Update::State(State::NotRunning)),
@@ -491,7 +514,9 @@ async fn watch<C: Connector>(
                     .await
                     {
                         Either::Left((Ok(mut connected), _)) => {
-                            connected.baseline = *baseline.get_or_insert(connected.values);
+                            connected.baseline = *known.baseline.get_or_insert_with(|| {
+                                baseline_after_restart(known.hold.as_ref(), connected.values)
+                            });
                             report(protection_update(&connected));
                             report(Update::Policy {
                                 empty: connected.policy_empty,
@@ -513,6 +538,7 @@ async fn watch<C: Connector>(
                         Either::Right((Ok(Wake::Act(job)), _)) => {
                             not_connected(report, job);
                         }
+                        Either::Right((Ok(Wake::Hold(hold)), _)) => *known.hold = hold,
                         Either::Right((Ok(Wake::Refresh | Wake::Session(_)), _)) => {}
                         Either::Right((Err(commands_ended), _)) => return commands_ended,
                     }
@@ -709,6 +735,7 @@ async fn next<D: Daemon + 'static, H: Tightener + 'static>(
                     return Ok(Wake::Act(Job::BlockLetIn(handles)));
                 }
                 Either::Right((Some(Command::Refresh), _)) => return Ok(Wake::Refresh),
+                Either::Right((Some(Command::Hold(hold)), _)) => return Ok(Wake::Hold(hold)),
                 Either::Right((None, _)) => return Err(true),
             }
         }
