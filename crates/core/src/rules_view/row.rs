@@ -122,7 +122,6 @@ impl Row {
                 },
                 // the daemon writes `serial ""` for a device that has none
                 Attribute::Serial(_) => named_a_unit = crate::policy::has_serial(rule),
-                Attribute::Hash(_) => narrowed = true,
                 Attribute::ViaPort(m) => {
                     self.port = sanitize(&m.values().join(", "), LIMIT);
                     narrowed = true;
@@ -131,7 +130,10 @@ impl Row {
                     self.kinds = Kind::of_interfaces(m.values());
                     narrowed = true;
                 }
-                Attribute::ParentHash(_) | Attribute::WithConnectType(_) => narrowed = true,
+                // a hash is the same for every unit of a model that has no serial: it names no unit
+                Attribute::Hash(_) | Attribute::ParentHash(_) | Attribute::WithConnectType(_) => {
+                    narrowed = true;
+                }
                 Attribute::If(_) => self.conditional = true,
                 Attribute::Label(_) => {}
             }
