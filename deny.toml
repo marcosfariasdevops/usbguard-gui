@@ -1,4 +1,4 @@
-# cargo deny check, run by CI (the "deps" step of .forgejo/workflows/ci.yml): advisories, licences and where crates come from.
+# cargo deny check, run by CI (the "deps" step of .forgejo/workflows/ci.yml and release.yml, and the daily advisories job): advisories, licences and where crates come from.
 # Every list is the full standard set; a crate that trips one is fixed or replaced, and an exception carries a `why:` comment.
 
 [graph]
@@ -8,8 +8,8 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "riscv64gc-u
 # why: a yanked or unmaintained crate in a root helper's tree is a finding too
 yanked = "deny"
 unmaintained = "all"
-# why: zbus_names, zvariant and zvariant_derive moved into zbus 6 and have no release of their own; the app's zbus 5 pulls them in, and
-# leaving them needs the zbus 6 migration (crates/core, crates/helper). Drop these three when that lands
+# why: zbus_names, zvariant and zvariant_derive moved into zbus 6 and have no release of their own; zbus_xml 5.2.1 pulls zvariant 5 and
+# zbus_names 4 in beside the zbus 6.6.0 the lock holds, and leaving them needs zbus_xml on zbus 6. Drop these three when that lands
 ignore = ["RUSTSEC-2026-0370", "RUSTSEC-2026-0371", "RUSTSEC-2026-0372"]
 
 [licenses]
