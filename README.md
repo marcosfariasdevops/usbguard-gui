@@ -77,4 +77,4 @@ sh scripts/dev/box sh scripts/check/rust.sh   # the checks CI runs
 sh scripts/package/run.sh fedora-45           # a native package into dist/ (also debian-13, ubuntu-26.04, arch)
 ```
 
-The code is a Cargo workspace: `crates/core` holds the logic and its tests with no Qt, `crates/app` the CXX-Qt bridges and the QML, `crates/helper` the root helper ([the stack](docs/adr/0002-stack.md)). [`AGENTS.md`](AGENTS.md) describes the workflow and [`docs/testing.md`](docs/testing.md) what to test and where.
+The code is a Cargo workspace: `crates/core` holds the logic and its tests with no Qt, `crates/app` the CXX-Qt bridges and the QML, `crates/helper` the root helper ([the stack](docs/adr/0002-stack.md)). [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to send a change, [`SECURITY.md`](SECURITY.md) how to report a vulnerability, [`AGENTS.md`](AGENTS.md) describes the workflow and [`docs/testing.md`](docs/testing.md) what to test and where.
