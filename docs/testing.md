@@ -13,6 +13,8 @@ The gate is `scripts/check/rust.sh`, run by CI in the dev box's image; run it wi
 
 No mocking libraries: write a fake that behaves like the real thing.
 
+A fake on a socket pair serves its interfaces as its connection is built (`serve_at` on the builder, as `crates/core/src/desktop/tests/fake.rs` does): served afterwards, a call that comes first is dropped and the test waits for its answer forever. A test that waits for a signal bounds the wait (`within` there), so a signal that never comes fails the test instead of hanging the run.
+
 ## Hunting a bug
 1. Reproduce it in a failing test in `crates/core`.
 2. Fix the code until it passes, and keep the test.
