@@ -108,6 +108,8 @@ struct State {
     implicit: DeviceTarget,
     rules_with_port: bool,
     failures: VecDeque<(Call, Failure)>,
+    /// Rules `appendRule` refuses, with the reason.
+    rejected: Vec<(Rule, &'static str)>,
     subscribers: Vec<UnboundedSender<Event>>,
 }
 
@@ -144,6 +146,7 @@ impl FakeDaemon {
                 implicit: DeviceTarget::Block,
                 rules_with_port: false,
                 failures: VecDeque::new(),
+                rejected: Vec::new(),
                 subscribers: Vec::new(),
             })),
         }
@@ -190,6 +193,11 @@ impl FakeDaemon {
         self.state
             .lock()
             .expect("the fake's lock is never poisoned")
+    }
+
+    /// Makes `appendRule` refuse `rule` with `why`, as the daemon refuses a rule it cannot use.
+    pub fn reject(&self, rule: Rule, why: &'static str) {
+        self.lock().rejected.push((rule, why));
     }
 
     /// Makes the next call of kind `call` fail.
@@ -666,6 +674,9 @@ impl Daemon for FakeDaemon {
     ) -> impl Future<Output = Result<RuleId>> + Send {
         ready((|| {
             let mut state = self.enter(Call::AppendRule)?;
+            if let Some((_, why)) = state.rejected.iter().find(|(r, _)| r == rule) {
+                return refused(why);
+            }
             let at = match position {
                 Position::Last => state.rules.len(),
                 Position::After(parent) => match state.rules.iter().position(|r| r.id == parent) {

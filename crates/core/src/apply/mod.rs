@@ -195,6 +195,59 @@ pub enum ApplyError {
         /// Writes issued before it failed.
         prompts: usize,
     },
+    /// The daemon refused to append this rule ([`Error::Refused`] from `appendRule`), with its
+    /// reason. What is left is as for [`ApplyError::Daemon`].
+    Rejected {
+        rule: Rule,
+        reason: String,
+        left: Left,
+        prompts: usize,
+    },
+}
+
+impl ApplyError {
+    /// The failure of a write: [`ApplyError::Rejected`] when the daemon refused the rule `rule`
+    /// being appended, else [`ApplyError::Daemon`].
+    pub(crate) fn of_write(failed: Failed, left: Left, prompts: usize) -> Self {
+        match failed {
+            Failed {
+                cause: Error::Refused(reason),
+                rule: Some(rule),
+            } => Self::Rejected {
+                rule,
+                reason,
+                left,
+                prompts,
+            },
+            Failed { cause, .. } => Self::Daemon {
+                cause,
+                left,
+                prompts,
+            },
+        }
+    }
+
+    /// What the change left, for the failures that reached the daemon.
+    #[must_use]
+    pub const fn left(&self) -> Option<Left> {
+        match self {
+            Self::Daemon { left, .. } | Self::Rejected { left, .. } => Some(*left),
+            _ => None,
+        }
+    }
+}
+
+/// A write that failed: the daemon's error and, for an append, the rule it was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failed {
+    pub(crate) cause: Error,
+    pub(crate) rule: Option<Rule>,
+}
+
+impl From<Error> for Failed {
+    fn from(cause: Error) -> Self {
+        Self { cause, rule: None }
+    }
 }
 
 impl fmt::Display for ApplyError {
@@ -206,6 +259,18 @@ impl fmt::Display for ApplyError {
             Self::Daemon { cause, left, .. } => match left {
                 Left::Unchanged => write!(f, "{cause}; the policy is unchanged"),
                 Left::Interrupted => write!(f, "{cause}; the change was left unfinished"),
+            },
+            Self::Rejected {
+                rule, reason, left, ..
+            } => match left {
+                Left::Unchanged => write!(
+                    f,
+                    "the daemon rejected the rule `{rule}`: {reason}; the policy is unchanged"
+                ),
+                Left::Interrupted => write!(
+                    f,
+                    "the daemon rejected the rule `{rule}`: {reason}; the change was left unfinished"
+                ),
             },
         }
     }
@@ -507,29 +572,36 @@ async fn run<D: Daemon>(
             store.remove().map_err(ApplyError::Journal)?;
             Ok(outcome)
         }
-        Err(cause) => {
+        Err(failed) => {
             // why: these two mean the daemon did not take the write; any other failure may have
             // happened on the daemon's side before the answer was lost
-            let refused = matches!(cause, Error::NotAuthorized | Error::Refused(_));
+            let refused = matches!(failed.cause, Error::NotAuthorized | Error::Refused(_));
             let left = if discard && refused && !outcome.changed() {
                 store.remove().map_err(ApplyError::Journal)?;
                 Left::Unchanged
             } else {
                 Left::Interrupted
             };
-            Err(ApplyError::Daemon {
-                cause,
-                left,
-                prompts: outcome.prompts,
-            })
+            Err(ApplyError::of_write(failed, left, outcome.prompts))
         }
     }
 }
 
-async fn write_all<D: Daemon>(daemon: &D, plan: &Plan, outcome: &mut Outcome) -> Result<()> {
+/// The writes of `plan`, in order. A failed append names its rule.
+async fn write_all<D: Daemon>(
+    daemon: &D,
+    plan: &Plan,
+    outcome: &mut Outcome,
+) -> std::result::Result<(), Failed> {
     for rule in &plan.append {
         outcome.prompts += 1;
-        daemon.append_rule(rule, Position::Last, false).await?;
+        daemon
+            .append_rule(rule, Position::Last, false)
+            .await
+            .map_err(|cause| Failed {
+                cause,
+                rule: Some(rule.clone()),
+            })?;
         outcome.appended += 1;
     }
     for rule in &plan.remove {
@@ -546,7 +618,7 @@ async fn write_all<D: Daemon>(daemon: &D, plan: &Plan, outcome: &mut Outcome) ->
             Ok(_) => outcome.devices_updated += 1,
             // why: the only refusal for a temporary change is a device that is no longer there
             Err(Error::Refused(_)) => outcome.devices_gone.push(change.device),
-            Err(other) => return Err(other),
+            Err(other) => return Err(other.into()),
         }
     }
     Ok(())
@@ -661,6 +733,10 @@ fn settle_journal(
             | ApplyError::Daemon {
                 left: Left::Unchanged,
                 ..
+            }
+            | ApplyError::Rejected {
+                left: Left::Unchanged,
+                ..
             }),
         ) if discard => {
             store.remove().map_err(ApplyError::Journal)?;
@@ -668,6 +744,17 @@ fn settle_journal(
         }
         Err(ApplyError::Daemon { cause, prompts, .. }) => Err(ApplyError::Daemon {
             cause,
+            left: Left::Interrupted,
+            prompts,
+        }),
+        Err(ApplyError::Rejected {
+            rule,
+            reason,
+            prompts,
+            ..
+        }) => Err(ApplyError::Rejected {
+            rule,
+            reason,
             left: Left::Interrupted,
             prompts,
         }),

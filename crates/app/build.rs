@@ -56,6 +56,7 @@ fn main() {
                     "qml/SettingsPage.qml",
                     "qml/PresetsPage.qml",
                     "qml/PresetRulesPage.qml",
+                    "qml/PresetTextPage.qml",
                 ]),
         )
         .file("src/active.rs")

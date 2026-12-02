@@ -91,6 +91,8 @@ mod ffi {
         /// The last review (`reviewDone`): `added`, `removed` and `moved` are rules, one per line,
         /// with their counts; `prompts` is how many password prompts applying costs (one with the
         /// helper); `lockout` names the input devices that would stop working, one per line.
+        ///
+        /// The last apply: `rejectedRule` is the rule USBGuard refused, empty when none.
         #[qobject]
         #[qml_element]
         #[qproperty(QString, active_id)]
@@ -106,6 +108,7 @@ mod ffi {
         #[qproperty(i32, moved_count)]
         #[qproperty(i32, prompts)]
         #[qproperty(QString, lockout)]
+        #[qproperty(QString, rejected_rule)]
         type ActivePreset = super::ActivePresetRust;
 
         /// A review ended: `key` is `ok`, `notFound`, `unparsed` (`detail`: how many lines),
@@ -114,8 +117,9 @@ mod ffi {
         fn review_done(self: Pin<&mut ActivePreset>, id: &QString, key: &QString, detail: &QString);
 
         /// An apply ended: `key` is `done`, as `reviewDone`, `lockout` (`names`, one per line),
-        /// `pending` or `journal`. `unfinished`: some writes went through and the change is left to
-        /// settle on the interrupted-change page.
+        /// `pending`, `journal` or `rejected` (USBGuard refused the rule `rejectedRule`; `detail` is
+        /// its reason). `unfinished`: some writes went through and the change is left to settle on
+        /// the interrupted-change page.
         #[qsignal]
         fn apply_done(
             self: Pin<&mut ActivePreset>,
@@ -181,6 +185,7 @@ pub struct ActivePresetRust {
     moved_count: i32,
     prompts: i32,
     lockout: QString,
+    rejected_rule: QString,
     tracker: Tracker,
     presets: Presets,
 }
@@ -205,6 +210,7 @@ impl Default for ActivePresetRust {
             moved_count: 0,
             prompts: 0,
             lockout: QString::default(),
+            rejected_rule: QString::default(),
             tracker,
             presets: Presets::open(presets_dir()),
         }
@@ -400,7 +406,7 @@ impl ffi::ActivePreset {
         if let Err(problem) = self.as_mut().rust_mut().tracker.applied(id, result) {
             log::warn!("active preset not saved: {}", problem.key());
         }
-        let (key, detail, names, unfinished) = match result {
+        let (key, detail, names, rule, unfinished) = match result {
             Ok(outcome) => {
                 log::info!(
                     "preset applied: {} rules added, {} removed, {} devices changed",
@@ -408,7 +414,7 @@ impl ffi::ActivePreset {
                     outcome.removed,
                     outcome.devices_updated
                 );
-                ("done", String::new(), String::new(), false)
+                ("done", String::new(), String::new(), String::new(), false)
             }
             Err(failure) => {
                 log::warn!("applying a preset failed: {}", failure.key());
@@ -416,11 +422,14 @@ impl ffi::ActivePreset {
                     failure.key(),
                     failure.detail(),
                     failure.names().join("\n"),
+                    failure.rejected_rule(),
                     failure.unfinished(),
                 )
             }
         };
         self.as_mut().show();
+        self.as_mut()
+            .set_rejected_rule(QString::from(rule.as_str()));
         self.apply_done(
             &QString::from(id),
             &QString::from(key),

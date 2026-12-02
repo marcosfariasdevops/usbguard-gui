@@ -518,6 +518,16 @@ impl Failure {
         matches!(self, Self::Change(failure) if failure.unfinished())
     }
 
+    /// The rule the daemon refused to take, in canonical form, for `rejected` (its reason is
+    /// [`Failure::detail`]); else empty.
+    #[must_use]
+    pub fn rejected_rule(&self) -> String {
+        match self {
+            Self::Change(failure) => failure.rejected_rule().to_owned(),
+            _ => String::new(),
+        }
+    }
+
     /// The input devices that would stop working, for a lock-out.
     #[must_use]
     pub fn names(&self) -> Vec<String> {

@@ -585,3 +585,257 @@ mod guarded {
         assert_eq!(around.devices.len(), 1);
     }
 }
+
+mod text {
+    use super::*;
+
+    /// The text of a preset with a comment, a blank line, and clauses the list does not describe:
+    /// a condition, a label and a hash.
+    const RICH: &str = "# office\nallow id 0001:0001 label \"desk\" if !rule-applied\n\nblock id 0002:0002 hash \"abc\" # old dock\nallow id 0003:0003\n";
+
+    fn save(presets: &mut Presets, id: &str, text: &str) -> Result<(), EditError> {
+        let shown = presets.get(id).expect("preset").text();
+        let document = parse_text(text)?;
+        apply_edit(
+            presets,
+            &request(id, Edit::Text(document), &shown),
+            &Surroundings::default(),
+        )
+    }
+
+    /// Saving `text` into a preset of two rules fails with `check` and leaves the file as it was.
+    fn refused(text: &str, check: impl FnOnce(EditError)) {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "# two\nallow id 0001:0001\nallow id 0002:0002\n");
+        let before = std::fs::read(dir.file(&id)).unwrap();
+        check(save(&mut presets, &id, text).expect_err("refused"));
+        assert_eq!(std::fs::read(dir.file(&id)).unwrap(), before);
+        assert_eq!(
+            dir.presets().get(&id).unwrap().text(),
+            "# two\nallow id 0001:0001\nallow id 0002:0002\n"
+        );
+    }
+
+    #[test]
+    fn the_whole_text_is_saved_with_its_comments_and_rules_in_canonical_form() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\n");
+        save(
+            &mut presets,
+            &id,
+            "# office\n\nallow   id 0001:0001   name \"A\"  # first\nblock\n",
+        )
+        .expect("saved");
+        assert_eq!(
+            dir.presets().get(&id).unwrap().text(),
+            "# office\n\nallow id 0001:0001 name \"A\" # first\nblock\n"
+        );
+    }
+
+    #[test]
+    fn invalid_text_names_the_line_column_and_token_and_is_not_saved() {
+        refused(
+            "# fine\nallow id 0001:0001\nallow id 0002:0002 nmae \"x\"\n",
+            |error| match error {
+                EditError::Invalid(error) => {
+                    assert_eq!((error.line, error.column), (3, 20));
+                    assert_eq!(error.token, "nmae");
+                    assert!(
+                        EditError::Invalid(error.clone())
+                            .detail()
+                            .starts_with("line 3, column 20:"),
+                        "{error}"
+                    );
+                }
+                other => panic!("expected the parser's error, got {other:?}"),
+            },
+        );
+        refused("allow\nnot a rule\n", |error| {
+            assert!(
+                matches!(&error, EditError::Invalid(e) if e.line == 2 && e.column == 1 && e.token == "not"),
+                "{error:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn text_over_the_shared_cap_or_with_a_nul_is_not_saved() {
+        refused(&"allow id 0001:0001\n".repeat(SET_MAX_RULES + 1), |error| {
+            assert_eq!(error, EditError::TooManyRules);
+        });
+        refused(&format!("#{}\n", "x".repeat(SET_MAX_BYTES)), |error| {
+            assert_eq!(error, EditError::TooLarge);
+        });
+        refused("allow\n# a\0b\n", |error| assert_eq!(error, EditError::Nul));
+    }
+
+    #[test]
+    fn text_written_over_a_preset_that_changed_meanwhile_is_not_saved() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\n");
+        let shown = presets.get(&id).unwrap().text();
+        presets
+            .set_rules(&id, "allow id 0001:0001\nallow id 0009:0009\n")
+            .expect("changed elsewhere");
+        let document = parse_text("block\n").expect("valid");
+        assert_eq!(
+            apply_edit(
+                &mut presets,
+                &request(&id, Edit::Text(document), &shown),
+                &Surroundings::default()
+            ),
+            Err(EditError::Changed)
+        );
+        assert_eq!(
+            texts(&presets, &id),
+            ["allow id 0001:0001", "allow id 0009:0009"]
+        );
+    }
+
+    #[test]
+    fn clauses_the_list_does_not_describe_survive_edits_in_either_view() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "");
+        save(&mut presets, &id, RICH).expect("saved as text");
+        assert_eq!(presets.get(&id).unwrap().text(), RICH);
+
+        // the list: the conditional rule is described as such, and edits keep its clauses
+        let listed = rows(presets.get(&id).unwrap().document(), &UsbIds::default());
+        assert!(listed[0].conditional);
+        apply_edit(
+            &mut presets,
+            &request(
+                &id,
+                Edit::SetTarget {
+                    at: 0,
+                    target: Target::Block,
+                },
+                "allow id 0001:0001 label \"desk\" if !rule-applied",
+            ),
+            &Surroundings::default(),
+        )
+        .expect("retargeted");
+        apply_edit(
+            &mut presets,
+            &request(
+                &id,
+                Edit::MoveDown { at: 1 },
+                "block id 0002:0002 hash \"abc\" # old dock",
+            ),
+            &Surroundings::default(),
+        )
+        .expect("moved");
+        let after_list = "# office\nblock id 0001:0001 label \"desk\" if !rule-applied\n\nallow id 0003:0003\nblock id 0002:0002 hash \"abc\" # old dock\n";
+        assert_eq!(dir.presets().get(&id).unwrap().text(), after_list);
+
+        // the text again: what the list wrote is what the text view shows, and saving it as it
+        // is changes nothing
+        save(&mut presets, &id, after_list).expect("saved unchanged");
+        assert_eq!(dir.presets().get(&id).unwrap().text(), after_list);
+        let edited =
+            after_list.replace("hash \"abc\"", "hash \"abc\" with-connect-type \"hotplug\"");
+        save(&mut presets, &id, &edited).expect("saved as text");
+        apply_edit(
+            &mut presets,
+            &request(&id, Edit::Delete { at: 1 }, "allow id 0003:0003"),
+            &Surroundings::default(),
+        )
+        .expect("deleted");
+        assert_eq!(
+            dir.presets().get(&id).unwrap().text(),
+            "# office\nblock id 0001:0001 label \"desk\" if !rule-applied\n\nblock id 0002:0002 hash \"abc\" with-connect-type \"hotplug\" # old dock\n"
+        );
+    }
+
+    #[test]
+    fn text_that_would_lock_out_the_keyboard_warns_until_confirmed() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, &format!("{KEYBOARD_ID}\n{STICK_ID}\n"));
+        let shown = presets.get(&id).unwrap().text();
+        let document = parse_text(&format!("{STICK_ID}\n")).expect("valid");
+        let mut ask = request(&id, Edit::Text(document), &shown);
+        assert!(matches!(
+            apply_edit(&mut presets, &ask, &computer()),
+            Err(EditError::Lockout { .. })
+        ));
+        ask.confirmed = true;
+        apply_edit(&mut presets, &ask, &computer()).expect("saved once confirmed");
+        assert_eq!(texts(&presets, &id), [STICK_ID]);
+    }
+
+    #[test]
+    fn saving_the_active_preset_as_text_shows_it_modified() {
+        let dir = TempDir::new();
+        let (mut presets, id) = home(&dir, "allow id 0001:0001\n");
+        let fake =
+            FakeDaemon::new().with_rule_file(presets.get(&id).unwrap().rules().cloned().collect());
+        let mut tracker = Tracker::new(File::<State>::open(Some(dir.0.join("state.toml"))));
+        tracker.applied::<()>(&id, &Ok(())).expect("noted");
+        let live = block_on(fake.list_rule_lines(None)).expect("running");
+        tracker.listed(Some(live.clone()), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+        save(
+            &mut presets,
+            &id,
+            "# now with a comment\nallow id 0001:0001\n",
+        )
+        .expect("saved");
+        tracker.listed(Some(live.clone()), &mut presets);
+        assert_eq!(
+            tracker.status(&presets),
+            Status::Active,
+            "a comment does not count"
+        );
+        save(&mut presets, &id, "allow id 0001:0001\nblock\n").expect("saved");
+        tracker.listed(Some(live), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Modified);
+    }
+
+    #[test]
+    fn a_rule_the_daemon_rejects_on_apply_is_named_with_its_reason() {
+        let dir = TempDir::new();
+        let refused_rule = "block id 0002:0002 if !rule-applied";
+        let fake = FakeDaemon::new();
+        fake.reject(rule(refused_rule), "Invalid rule");
+        let (mut presets, id) = home(&dir, "");
+        let store = Store::at(dir.0.join("journal"));
+        let apply_it = |presets: &Presets| {
+            block_on(active::apply(
+                &fake,
+                &store,
+                0,
+                (None::<&NoHelper>, "Home"),
+                presets.get(&id).unwrap(),
+                false,
+            ))
+        };
+
+        // the first write: nothing is changed and no journal is left
+        save(
+            &mut presets,
+            &id,
+            &format!("{refused_rule}\nallow id 0001:0001\n"),
+        )
+        .expect("saved");
+        let failure = apply_it(&presets).expect_err("rejected");
+        assert_eq!(failure.key(), "rejected");
+        assert_eq!(failure.rejected_rule(), refused_rule);
+        assert_eq!(failure.detail(), "Invalid rule");
+        assert!(!failure.unfinished());
+        assert_eq!(store.read(), Ok(None));
+        assert_eq!(block_on(fake.list_rules(None)).unwrap(), []);
+
+        // after another rule went in: the journal is kept for the interrupted-change page
+        save(
+            &mut presets,
+            &id,
+            &format!("allow id 0001:0001\n{refused_rule}\n"),
+        )
+        .expect("saved");
+        let failure = apply_it(&presets).expect_err("rejected");
+        assert_eq!(failure.key(), "rejected");
+        assert_eq!(failure.rejected_rule(), refused_rule);
+        assert!(failure.unfinished());
+        assert!(store.read().expect("readable").is_some());
+    }
+}

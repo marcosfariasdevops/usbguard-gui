@@ -117,19 +117,15 @@ pub async fn write<D: Daemon>(daemon: &D, plan: &Plan) -> Result<Outcome, ApplyE
     outcome.prompts = 1;
     match result {
         Ok(()) => Ok(outcome),
-        Err(cause) => {
+        Err(failed) => {
             // why: as in run, these two mean the daemon did not take the write
-            let refused = matches!(cause, Error::NotAuthorized | Error::Refused(_));
+            let refused = matches!(failed.cause, Error::NotAuthorized | Error::Refused(_));
             let left = if refused && !outcome.changed() {
                 Left::Unchanged
             } else {
                 Left::Interrupted
             };
-            Err(ApplyError::Daemon {
-                cause,
-                left,
-                prompts: 1,
-            })
+            Err(ApplyError::of_write(failed, left, 1))
         }
     }
 }

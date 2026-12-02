@@ -1,5 +1,6 @@
 //! The rule editor (#24): a preset's rules as an ordered list that the user adds to, retargets,
-//! reorders and deletes from, one rule at a time. Raw text for the whole preset is #25.
+//! reorders and deletes from, one rule at a time; and the whole preset as rule text (#25), its
+//! comments included, edited at once.
 //!
 //! # Order
 //!
@@ -17,6 +18,15 @@
 //! preset must stay within the cap presets, raw text and import share ([`crate::rule::SET_MAX_BYTES`],
 //! [`crate::rule::SET_MAX_RULES`]). It is then saved with [`Presets::set_rules`], so the rules are
 //! stored in canonical form.
+//!
+//! # Rule text
+//!
+//! [`Edit::Text`] replaces the whole preset with text the user wrote ([`parse_text`]): it must be
+//! within the shared cap, hold no NUL, and every line must be a rule, a comment or blank; the first
+//! line that is not is refused with the parser's line, column and token ([`EditError::Invalid`]).
+//! Its `expected` is the preset's text as the view showed it. Rules are kept as the parser reads
+//! them, so a clause the list does not describe (a condition, a label, a hash) survives an edit
+//! in either view, and comments and blank lines stay where they were written.
 //!
 //! Saving never writes to `USBGuard`. When the edited preset is the active one it no longer equals
 //! the live policy, so it shows modified ([`crate::active::Tracker::status`]) until it is applied.
@@ -39,7 +49,7 @@ use crate::daemon::{
 use crate::devices::{UsbIds, lockout_names};
 use crate::guard::{self, Lockout};
 use crate::policy::{Options, ViaPort, rule_for};
-use crate::presets::{self, ImportError, Presets, check_rule_count, check_text};
+use crate::presets::{self, ImportError, Presets, check_rule_count, check_text, parse_strict};
 use crate::rule::{Document, Line, ParseError, Rule, Target, parse_rule};
 use crate::rules_view::Row;
 
@@ -64,13 +74,15 @@ pub enum Edit {
     MoveDown {
         at: usize,
     },
+    /// Replaces the whole preset with this text, read by [`parse_text`].
+    Text(Document),
 }
 
 impl Edit {
     /// The rule the edit is about, if it names one.
     const fn at(&self) -> Option<usize> {
         match self {
-            Self::Add(_) => None,
+            Self::Add(_) | Self::Text(_) => None,
             Self::SetTarget { at, .. }
             | Self::Delete { at }
             | Self::MoveUp { at }
@@ -84,7 +96,8 @@ impl Edit {
 pub struct Request {
     pub preset: String,
     pub edit: Edit,
-    /// The rule at `at` as the list showed it (canonical form); ignored for [`Edit::Add`].
+    /// The rule at `at` as the list showed it (canonical form); for [`Edit::Text`] the preset's
+    /// whole text as the view showed it; ignored for [`Edit::Add`].
     pub expected: String,
     /// The user has seen the lock-out warning and wants the edit anyway.
     pub confirmed: bool,
@@ -155,8 +168,10 @@ pub enum EditError {
     Empty,
     /// The typed text is more than one line.
     NotOneRule,
-    /// The typed text is not a rule.
+    /// The typed text is not a rule; for [`Edit::Text`], the first line that is not one.
     Invalid(ParseError),
+    /// The text holds a NUL character, so it is not rule text.
+    Nul,
     /// The rule decides nothing: its target is not allow, block or reject.
     NotDeciding,
     /// The device is no longer connected.
@@ -185,6 +200,7 @@ impl EditError {
             Self::Empty => "empty",
             Self::NotOneRule => "notOneRule",
             Self::Invalid(_) => "invalidRule",
+            Self::Nul => "nul",
             Self::NotDeciding => "notDeciding",
             Self::Gone => "gone",
             Self::TooLarge => "tooLarge",
@@ -247,6 +263,17 @@ pub fn parse_one(text: &str) -> Result<Rule, EditError> {
     } else {
         Err(EditError::NotDeciding)
     }
+}
+
+/// Reads the whole text of a preset written by the user: within the shared cap, no NUL, and every
+/// line a rule, a comment or blank. Rules may decide nothing (`match`), as in a rule file.
+///
+/// # Errors
+/// [`EditError::TooLarge`], [`EditError::Nul`], [`EditError::Invalid`] for the first line that is
+/// not a rule (its line, column and token), [`EditError::TooManyRules`].
+pub fn parse_text(text: &str) -> Result<Document, EditError> {
+    check_text(text).map_err(|e| from_import(&e))?;
+    parse_strict(text).map_err(|e| from_import(&e))
 }
 
 /// The rule Allow always writes for a connected device (`crate::devices::actions`): it allows the
@@ -338,6 +365,12 @@ fn edited(document: &Document, edit: &Edit, expected: &str) -> Result<Document, 
             let other = places.get(at + 1).ok_or(EditError::AtEdge)?;
             out.lines.swap(place, *other);
         }
+        (Edit::Text(text), _) => {
+            if document.to_string() != expected {
+                return Err(EditError::Changed);
+            }
+            out = text.clone();
+        }
         (_, None) => return Err(EditError::Changed),
     }
     Ok(out)
@@ -347,6 +380,14 @@ fn cap(error: &ImportError) -> EditError {
     match error {
         ImportError::TooManyRules => EditError::TooManyRules,
         _ => EditError::TooLarge,
+    }
+}
+
+fn from_import(error: &ImportError) -> EditError {
+    match error {
+        ImportError::Invalid(error) => EditError::Invalid(error.clone()),
+        ImportError::Nul => EditError::Nul,
+        other => cap(other),
     }
 }
 

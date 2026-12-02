@@ -1,6 +1,7 @@
 //! The rule editor (#24) as a `QAbstractListModel`: one preset's rules, in the order `USBGuard`
-//! decides in, and the edits the Presets page makes to them. Everything it decides is
-//! `usbguard_gui_core::editor`; this file converts and forwards.
+//! decides in, and the edits the Presets page makes to them, one rule at a time or as the whole
+//! rule text (the Edit as Text page). Everything it decides is `usbguard_gui_core::editor`; this
+//! file converts and forwards.
 //!
 //! An edit first reads the connected devices and the default for unknown devices on a thread of its
 //! own, for the lock-out guard, the way an apply does; it is then made and saved on the GUI thread.
@@ -19,7 +20,8 @@ use usbguard_gui_core::connection::Connector;
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor::{
-    Edit, EditError, Request, Surroundings, apply_edit, parse_one, rows, rule_for_device,
+    Edit, EditError, Request, Surroundings, apply_edit, parse_one, parse_text, rows,
+    rule_for_device,
 };
 use usbguard_gui_core::first_run;
 use usbguard_gui_core::presets::{Preset, Presets, presets_dir};
@@ -66,7 +68,10 @@ mod ffi {
         /// The rules of the preset `presetId` (`presetName`), in order: the first that matches a
         /// device decides it. `found` is false when no preset has that id. `unreadableLines` counts
         /// the lines the parser does not understand, which are kept and not listed. `busy` is true
-        /// while an edit reads the connected devices.
+        /// while an edit reads the connected devices. `textProblem` and `textProblemDetail` are
+        /// what `checkText` found, as `edited`'s keys and details; empty when the text can be
+        /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
+        /// 1, the column in characters), else 0.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -76,6 +81,10 @@ mod ffi {
         #[qproperty(i32, count)]
         #[qproperty(i32, unreadable_lines)]
         #[qproperty(bool, busy)]
+        #[qproperty(QString, text_problem)]
+        #[qproperty(QString, text_problem_detail)]
+        #[qproperty(i32, text_problem_line)]
+        #[qproperty(i32, text_problem_column)]
         type PresetRules = super::PresetRulesRust;
 
         #[cxx_override]
@@ -93,10 +102,11 @@ mod ffi {
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
-        /// An edit ended. `action` is `add`, `target`, `delete`, `moveUp` or `moveDown`; `key` is
+        /// An edit ended. `action` is `add`, `target`, `delete`, `moveUp`, `moveDown` or `text`; `key` is
         /// empty when it was saved, else `lockout` (`names`: the input devices that would stop
         /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
-        /// `empty`, `notOneRule`, `invalidRule` (`detail`: the parser's words), `notDeciding`,
+        /// `empty`, `notOneRule`, `invalidRule` (`detail`: the parser's words with the line, column
+        /// and token), `nul`, `notDeciding`,
         /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`detail`: the system's words).
         /// `position` is the rule's place after the edit, -1 for none.
         #[qsignal]
@@ -124,6 +134,27 @@ mod ffi {
         /// The parser's words for why a typed rule cannot be added, or empty.
         #[qinvokable]
         fn rule_problem_detail(self: &PresetRules, text: &QString) -> QString;
+
+        /// The preset's whole text as it is stored: its rules in canonical form, with its comments
+        /// and blank lines.
+        #[qinvokable]
+        fn text(self: &PresetRules) -> QString;
+
+        /// Checks text written for the whole preset and sets `textProblem` and
+        /// `textProblemDetail`.
+        #[qinvokable]
+        fn check_text(self: Pin<&mut PresetRules>, text: &QString);
+
+        /// Makes `text` the whole preset. `expected` is the text the page started from (`text()`),
+        /// so a preset changed meanwhile is not overwritten; `confirmed`: the user saw the
+        /// lock-out.
+        #[qinvokable]
+        fn save_text(
+            self: Pin<&mut PresetRules>,
+            text: &QString,
+            expected: &QString,
+            confirmed: bool,
+        );
 
         /// Adds a typed rule after the last one.
         #[qinvokable]
@@ -183,6 +214,10 @@ pub struct PresetRulesRust {
     count: i32,
     unreadable_lines: i32,
     busy: bool,
+    text_problem: QString,
+    text_problem_detail: QString,
+    text_problem_line: i32,
+    text_problem_column: i32,
     presets: Presets,
     ids: UsbIds,
     rows: Vec<Row>,
@@ -197,6 +232,10 @@ impl Default for PresetRulesRust {
             count: 0,
             unreadable_lines: 0,
             busy: false,
+            text_problem: QString::default(),
+            text_problem_detail: QString::default(),
+            text_problem_line: 0,
+            text_problem_column: 0,
             presets: Presets::open(presets_dir()),
             ids: UsbIds::load(),
             rows: Vec::new(),
@@ -219,6 +258,7 @@ const fn action_of(edit: &Edit) -> &'static str {
         Edit::Delete { .. } => "delete",
         Edit::MoveUp { .. } => "moveUp",
         Edit::MoveDown { .. } => "moveDown",
+        Edit::Text(_) => "text",
     }
 }
 
@@ -227,7 +267,7 @@ fn position_after(edit: &Edit, count: usize) -> i32 {
     match edit {
         Edit::Add(_) => index_of(count),
         Edit::SetTarget { at, .. } => index_of(*at),
-        Edit::Delete { .. } => -1,
+        Edit::Delete { .. } | Edit::Text(_) => -1,
         Edit::MoveUp { at } => index_of(at.saturating_sub(1)),
         Edit::MoveDown { at } => index_of(at + 1),
     }
@@ -327,6 +367,41 @@ impl ffi::PresetRules {
                 .map_or_else(String::new, |e| e.detail())
                 .as_str(),
         )
+    }
+
+    fn text(&self) -> QString {
+        let id = self.preset_id().to_string();
+        self.rust()
+            .presets
+            .get(&id)
+            .map_or_else(QString::default, |p| QString::from(p.text().as_str()))
+    }
+
+    fn check_text(mut self: Pin<&mut Self>, text: &QString) {
+        let error = parse_text(&text.to_string()).err();
+        let (key, detail) = error
+            .as_ref()
+            .map_or_else(Default::default, |e| (e.key(), e.detail()));
+        let (line, column) = match &error {
+            Some(EditError::Invalid(at)) => (index_of(at.line), index_of(at.column)),
+            _ => (0, 0),
+        };
+        self.as_mut().set_text_problem(QString::from(key));
+        self.as_mut()
+            .set_text_problem_detail(QString::from(detail.as_str()));
+        self.as_mut().set_text_problem_line(line);
+        self.set_text_problem_column(column);
+    }
+
+    fn save_text(self: Pin<&mut Self>, text: &QString, expected: &QString, confirmed: bool) {
+        match parse_text(&text.to_string()) {
+            Ok(document) => self.start(
+                Pending::Edit(Edit::Text(document)),
+                expected.to_string(),
+                confirmed,
+            ),
+            Err(error) => self.finish("text", -1, &Err(error)),
+        }
     }
 
     fn add_rule(self: Pin<&mut Self>, text: &QString, confirmed: bool) {

@@ -97,6 +97,18 @@ Kirigami.ScrollablePage {
         applicationWindow().pageStack.push(rulesEditor);
     }
 
+    // The preset as rule text, as the next page.
+    function editText(id) {
+        page.presetRules.open(id);
+        applicationWindow().pageStack.push(textEditor);
+    }
+
+    // Leaves the editors and asks to apply.
+    function applyFromEditor(id, name) {
+        applicationWindow().pageStack.pop(page);
+        page.askApply(id, name);
+    }
+
     // Apply: read what changes first, the dialog follows the answer.
     function askApply(id, name) {
         page.applyId = id;
@@ -119,6 +131,8 @@ Kirigami.ScrollablePage {
             return i18nc("@info", "Not applied: the USBGuard service is not running.");
         case "pending":
             return i18nc("@info", "Not applied: an earlier change to the rules is unfinished. Settle it first.");
+        case "rejected":
+            return i18nc("@info %1 is a rule, %2 USBGuard's reason", "USBGuard did not take the rule “%1”: %2. Nothing was changed. Fix the rule in the preset, then apply it again.", page.active.rejectedRule, detail);
         default:
             return i18nc("@info %1 is the system's error message", "Not applied: %1", detail);
         }
@@ -266,6 +280,13 @@ Kirigami.ScrollablePage {
             case "lockout":
                 page.active.review(id);
                 break;
+            case "rejected":
+                if (unfinished) {
+                    page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a rule, %2 USBGuard's reason", "USBGuard did not take the rule “%1”: %2. The change stopped half way; settle it on the page that follows, then fix the rule in the preset.", page.active.rejectedRule, detail));
+                } else {
+                    page.show(Kirigami.MessageType.Error, page.failureText(key, detail));
+                }
+                break;
             default:
                 if (unfinished) {
                     page.show(Kirigami.MessageType.Error, i18nc("@info", "The change stopped half way. The rules USBGuard has now are kept safe; settle the change on the page that follows."));
@@ -376,10 +397,19 @@ Kirigami.ScrollablePage {
             connection: page.connection
             rules: page.presetRules
             active: page.active
-            onApplyRequested: (id, name) => {
-                applicationWindow().pageStack.pop(page);
-                page.askApply(id, name);
-            }
+            onApplyRequested: (id, name) => page.applyFromEditor(id, name)
+            onTextRequested: applicationWindow().pageStack.push(textEditor)
+        }
+    }
+
+    Component {
+        id: textEditor
+
+        PresetTextPage {
+            connection: page.connection
+            rules: page.presetRules
+            active: page.active
+            onApplyRequested: (id, name) => page.applyFromEditor(id, name)
         }
     }
 
@@ -681,6 +711,12 @@ Kirigami.ScrollablePage {
                             text: i18nc("@action:button", "Edit Rules")
                             icon.name: "document-edit"
                             onTriggered: page.editRules(row.presetId)
+                        },
+                        Kirigami.Action {
+                            text: i18nc("@action:button", "Edit as Text")
+                            icon.name: "text-plain"
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: page.editText(row.presetId)
                         },
                         Kirigami.Action {
                             text: i18nc("@action:button", "Rename…")

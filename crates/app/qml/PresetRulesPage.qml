@@ -21,6 +21,8 @@ Kirigami.ScrollablePage {
 
     // Apply the preset: the Presets page shows what changes and applies it.
     signal applyRequested(string id, string name)
+    // Edit the whole preset as rule text, on the next page.
+    signal textRequested
 
     // The last edit, to send again once the user confirmed a lock-out: what it was and to which rule.
     property string pendingAction: ""
@@ -263,6 +265,13 @@ Kirigami.ScrollablePage {
             onTriggered: page.openAdd()
         },
         Kirigami.Action {
+            text: i18nc("@action:button", "Edit as Text")
+            icon.name: "text-plain"
+            enabled: page.rules.found
+            tooltip: i18nc("@info:tooltip", "Edit the whole preset in USBGuard's rule language, comments included")
+            onTriggered: page.textRequested()
+        },
+        Kirigami.Action {
             text: i18nc("@action:button", "Apply…")
             icon.name: "dialog-ok-apply"
             visible: page.isActive && page.active.status === "modified"
@@ -309,6 +318,13 @@ Kirigami.ScrollablePage {
             text: i18ncp("@info", "%1 line of this preset is not understood. It is kept as written and not listed here, and the preset cannot be applied until it is fixed or removed.", "%1 lines of this preset are not understood. They are kept as written and not listed here, and the preset cannot be applied until they are fixed or removed.", page.rules.unreadableLines)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
+            actions: [
+                Kirigami.Action {
+                    text: i18nc("@action:button", "Edit as Text")
+                    icon.name: "text-plain"
+                    onTriggered: page.textRequested()
+                }
+            ]
         }
 
         Kirigami.InlineMessage {
