@@ -145,7 +145,7 @@ Kirigami.ScrollablePage {
         if (page.active.prompts === 0) {
             return i18nc("@info", "The rules USBGuard has are already these. Nothing is written.");
         }
-        return i18ncp("@info", "This asks for your password once.", "This asks for your password %1 times, once for each change.", page.active.prompts);
+        return i18ncp("@info", "The password is asked for once.", "The password is asked for %1 times, once for each change.", page.active.prompts);
     }
 
     function dialogTitle() {
@@ -284,6 +284,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: i18nc("@action:button", "New Preset…")
             icon.name: "list-add"
+            shortcut: StandardKey.New
             onTriggered: page.openDialog("new", "", "")
         },
         Kirigami.Action {
@@ -747,6 +748,7 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
+                    Accessible.ignored: true
                     source: row.damaged ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium

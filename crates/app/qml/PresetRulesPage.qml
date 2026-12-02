@@ -564,6 +564,7 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Icon {
+                    Accessible.ignored: true
                     source: page.targetIcon(row.target)
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium

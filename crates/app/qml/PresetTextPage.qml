@@ -160,7 +160,7 @@ Kirigami.Page {
             icon.name: "dialog-ok-apply"
             visible: page.isActive && page.active.status === "modified"
             enabled: !page.changed && page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
-            tooltip: page.changed ? i18nc("@info:tooltip", "Save or discard your changes first") : i18nc("@info:tooltip", "Make the rules USBGuard has this preset's")
+            tooltip: page.changed ? i18nc("@info:tooltip", "Save or discard changes first") : i18nc("@info:tooltip", "Make the rules USBGuard has this preset's")
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
     ]
@@ -187,7 +187,7 @@ Kirigami.Page {
     KirigamiDialogs.PromptDialog {
         id: discardDialog
 
-        title: i18nc("@title:window", "Discard your changes?")
+        title: i18nc("@title:window", "Discard changes?")
         subtitle: i18nc("@info", "The rule text was changed and not saved. Going back discards the changes.")
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
