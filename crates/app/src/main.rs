@@ -2,8 +2,11 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use usbguard_gui_core::about;
 use usbguard_gui_core::desktop::instance::{self, Claim};
 
+mod active;
+mod activity;
 mod connection;
 mod desktop;
+mod editor;
 mod identity;
 mod localization;
 mod logging;
@@ -24,7 +27,13 @@ fn main() {
             log::info!("already running; asked it to show its window");
             return;
         }
-        Claim::First(conn) => desktop::keep(conn),
+        Claim::Unanswered => {
+            eprintln!(
+                "usbguard-gui is already running but did not answer; not starting a second one"
+            );
+            std::process::exit(1);
+        }
+        Claim::First(owner) => desktop::keep(owner),
         Claim::Alone => log::info!("no session bus: running without the single-instance guard"),
     }
 

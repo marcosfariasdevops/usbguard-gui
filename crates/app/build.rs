@@ -55,10 +55,19 @@ fn main() {
                     "qml/Notifications.qml",
                     "qml/SettingsPage.qml",
                     "qml/PresetsPage.qml",
+                    "qml/PresetRulesPage.qml",
+                    "qml/PresetTextPage.qml",
+                    "qml/PortsPage.qml",
+                    "qml/ActivityPage.qml",
+                    "qml/PlainMessage.qml",
+                    "qml/PlainPromptDialog.qml",
                 ]),
         )
+        .file("src/active.rs")
+        .file("src/activity.rs")
         .file("src/connection.rs")
         .file("src/desktop.rs")
+        .file("src/editor.rs")
         .file("src/setup.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")

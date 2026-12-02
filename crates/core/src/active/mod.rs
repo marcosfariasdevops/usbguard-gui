@@ -1,0 +1,645 @@
+//! The active preset (#23): the preset the live policy was last moved to, whether it still equals
+//! it, and moving the live policy to a preset.
+//!
+//! # Equals
+//!
+//! The live policy equals a preset when the preset's rules, in order and in canonical form (the
+//! rule printer), are the rules `listRules` gives. Comments and blank lines in the preset do not
+//! count. A preset with a line the parser does not understand cannot be applied, and so never
+//! equals the live policy.
+//!
+//! # The active preset
+//!
+//! Its id is the optional `active-preset` key of the state file (ADR 0009): missing means none. It
+//! changes only when an apply has succeeded ([`Tracker::applied`]), when an apply left unfinished
+//! is settled by finishing it ([`Tracker::settled`]; the preset it was for is noted in the state
+//! file as `applying-preset` until then), or when the user saves the live
+//! policy as a new preset that equals it ([`Tracker::adopt`]). A preset that was deleted or became
+//! damaged clears it ([`Tracker::check`]).
+//!
+//! The daemon says nothing when its rules change, so the app lists them on start, on window focus
+//! and every few minutes while connected (the connection loop's `Command::Refresh`), and hands each
+//! listing to [`Tracker::listed`]. Listing never writes and never prompts. When the listing no
+//! longer equals the active preset, [`Status::Modified`]: the user can save the live policy into the
+//! preset or apply the preset again.
+//!
+//! Allow always adds its rule to the active preset too, but only while the preset is not modified:
+//! [`Tracker::allow_always_started`] notes whether it equals the live policy then, and the first
+//! listing after the request that is the preset plus that one allow rule (and minus the block rule
+//! Allow always may have replaced) is written into it. Anything else is drift and stays drift.
+//!
+//! # Applying
+//!
+//! [`review`] reads what applying would do: the [`Diff`] against the live rules (each rule added,
+//! removed or moved; a removal can be a rule an administrator put in `rules.d`, since the daemon lists
+//! the rules of every file there and does not say which file a rule is in), the password prompts it
+//! costs and a lock-out. [`apply`] goes through [`crate::apply`]: through the helper in one prompt
+//! when it is installed, else one prompt per write. Both are refused while Paused is on: the
+//! lock-out guard and what the rules decide are judged against the live `ImplicitPolicyTarget`,
+//! which is allow while Paused. Locked does not stop them.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::apply::{self, Helper, Resolution, Store};
+use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleLine};
+use crate::devices::{UsbIds, lockout_names};
+use crate::first_run;
+use crate::presets::{self, Preset, Presets};
+use crate::rule::{Rule, Target};
+use crate::store::{File, Problem, State};
+
+/// How the live policy stands against the active preset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// There is no active preset.
+    None,
+    /// The live rules are not known (not connected, or the listing failed).
+    Unknown,
+    /// The live policy equals the active preset.
+    Active,
+    /// It no longer does.
+    Modified,
+}
+
+impl Status {
+    /// A stable name for the QML: no UI text.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Unknown => "unknown",
+            Self::Active => "active",
+            Self::Modified => "modified",
+        }
+    }
+}
+
+/// A live rule in canonical form, or as the daemon wrote it when the parser does not understand it.
+fn canonical(line: &RuleLine) -> String {
+    line.rule
+        .as_ref()
+        .map_or_else(|_| line.text.clone(), ToString::to_string)
+}
+
+fn texts(rules: &[Rule]) -> Vec<String> {
+    rules.iter().map(ToString::to_string).collect()
+}
+
+/// Whether the live policy equals `preset` (see the module documentation).
+#[must_use]
+pub fn equals(preset: &Preset, live: &[RuleLine]) -> bool {
+    preset.unparsed_count() == 0
+        && preset.rule_count() == live.len()
+        && preset.rules().zip(live).all(|(rule, line)| {
+            line.rule
+                .as_ref()
+                .is_ok_and(|l| l.to_string() == rule.to_string())
+        })
+}
+
+/// The rules of a preset that can be applied.
+///
+/// # Errors
+/// [`Failure::Unparsed`] with the number of lines the parser does not understand.
+pub fn applicable(preset: &Preset) -> Result<Vec<Rule>, Failure> {
+    match preset.unparsed_count() {
+        0 => Ok(preset.rules().cloned().collect()),
+        n => Err(Failure::Unparsed(n)),
+    }
+}
+
+/// What moving the live rules to a preset adds, removes and moves, as rules in canonical form.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Diff {
+    /// In the preset and not live, in the preset's order.
+    pub added: Vec<String>,
+    /// Live and not in the preset, in the live order. Rules from any file of `rules.d` are among them.
+    pub removed: Vec<String>,
+    /// In both, but in another place relative to the others, in the preset's order.
+    pub moved: Vec<String>,
+}
+
+impl Diff {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.moved.is_empty()
+    }
+}
+
+/// The [`Diff`] from `live` to `to`. The k-th copy of a rule in one pairs with its k-th copy in the
+/// other; of the pairs, the longest run that keeps its order stays, and the rest moved.
+#[must_use]
+pub fn diff(live: &[String], to: &[String]) -> Diff {
+    let mut at: HashMap<&str, VecDeque<usize>> = HashMap::new();
+    for (i, text) in live.iter().enumerate() {
+        at.entry(text.as_str()).or_default().push_back(i);
+    }
+    let mut out = Diff::default();
+    let mut pairs = Vec::new();
+    let mut paired = vec![false; live.len()];
+    for (j, text) in to.iter().enumerate() {
+        match at.get_mut(text.as_str()).and_then(VecDeque::pop_front) {
+            Some(i) => {
+                paired[i] = true;
+                pairs.push((j, i));
+            }
+            None => out.added.push(text.clone()),
+        }
+    }
+    out.removed = live
+        .iter()
+        .zip(&paired)
+        .filter(|(_, p)| !**p)
+        .map(|(t, _)| t.clone())
+        .collect();
+    let order: Vec<usize> = pairs.iter().map(|p| p.1).collect();
+    let kept = longest_increasing(&order);
+    out.moved = pairs
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !kept[*k])
+        .map(|(_, (j, _))| to[*j].clone())
+        .collect();
+    out
+}
+
+/// Which items of `seq` make up one longest strictly increasing subsequence.
+fn longest_increasing(seq: &[usize]) -> Vec<bool> {
+    // tails[l]: the index in seq of the smallest last item of an increasing run of length l + 1
+    let mut tails: Vec<usize> = Vec::new();
+    let mut before = vec![None; seq.len()];
+    for (k, &value) in seq.iter().enumerate() {
+        let len = tails.partition_point(|&t| seq[t] < value);
+        before[k] = len.checked_sub(1).map(|l| tails[l]);
+        if len == tails.len() {
+            tails.push(k);
+        } else {
+            tails[len] = k;
+        }
+    }
+    let mut kept = vec![false; seq.len()];
+    let mut at = tails.last().copied();
+    while let Some(k) = at {
+        kept[k] = true;
+        at = before[k];
+    }
+    kept
+}
+
+/// Whether `live` is `preset` with the change Allow always makes: one allow rule inserted, or the
+/// first rule (a block or reject rule) removed and an allow rule appended.
+fn allow_always_of(preset: &[String], live: &[RuleLine]) -> bool {
+    let is_allow = |line: &RuleLine| {
+        line.rule
+            .as_ref()
+            .is_ok_and(|r| r.target() == Target::Allow)
+    };
+    let live_texts: Vec<String> = live.iter().map(canonical).collect();
+    if live.len() == preset.len() + 1 {
+        let split = live_texts
+            .iter()
+            .zip(preset)
+            .take_while(|(l, p)| l == p)
+            .count();
+        return is_allow(&live[split]) && live_texts[split + 1..] == preset[split..];
+    }
+    if live.len() == preset.len() && !preset.is_empty() {
+        let first_blocks = crate::rule::parse_rule(&preset[0])
+            .is_ok_and(|r| matches!(r.target(), Target::Block | Target::Reject));
+        let last = live.len() - 1;
+        return first_blocks && is_allow(&live[last]) && live_texts[..last] == preset[1..];
+    }
+    false
+}
+
+/// What [`Tracker::listed`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Heard {
+    Nothing,
+    /// The rule Allow always added was written into the active preset.
+    Absorbed,
+    /// It could not be written; the preset shows modified.
+    NotAbsorbed(presets::Error),
+}
+
+/// An Allow always that may add its rule to the active preset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Absorb {
+    Off,
+    /// The preset equalled the live policy when it started. `ended`: the request is over, and
+    /// `listings` have come since.
+    Armed {
+        ended: bool,
+        listings: u8,
+    },
+}
+
+/// The active preset and the last listing of the live rules.
+#[derive(Debug)]
+pub struct Tracker {
+    file: File<State>,
+    live: Option<Vec<RuleLine>>,
+    absorb: Absorb,
+}
+
+impl Tracker {
+    #[must_use]
+    pub const fn new(file: File<State>) -> Self {
+        Self {
+            file,
+            live: None,
+            absorb: Absorb::Off,
+        }
+    }
+
+    /// The active preset's id, if there is one.
+    #[must_use]
+    pub fn active(&self) -> Option<&str> {
+        self.file.value().active_preset.as_deref()
+    }
+
+    /// Why the state file is not used, if it is not.
+    #[must_use]
+    pub const fn problem(&self) -> Option<&Problem> {
+        self.file.problem()
+    }
+
+    /// The live rules as last listed, if they are known.
+    #[must_use]
+    pub fn live(&self) -> Option<&[RuleLine]> {
+        self.live.as_deref()
+    }
+
+    /// The live rules as the text of a rule file.
+    #[must_use]
+    pub fn live_text(&self) -> Option<String> {
+        self.live.as_ref().map(|lines| {
+            let mut text = String::new();
+            for line in lines {
+                text.push_str(&canonical(line));
+                text.push('\n');
+            }
+            text
+        })
+    }
+
+    #[must_use]
+    pub fn status(&self, presets: &Presets) -> Status {
+        let Some(id) = self.active() else {
+            return Status::None;
+        };
+        let Some(live) = &self.live else {
+            return Status::Unknown;
+        };
+        match presets.get(id) {
+            Some(preset) if equals(preset, live) => Status::Active,
+            _ => Status::Modified,
+        }
+    }
+
+    /// The diff from the live rules to `preset`, when they are known.
+    #[must_use]
+    pub fn diff(&self, preset: &Preset) -> Option<Diff> {
+        let live: Vec<String> = self.live.as_ref()?.iter().map(canonical).collect();
+        let to: Vec<String> = preset.rules().map(ToString::to_string).collect();
+        Some(diff(&live, &to))
+    }
+
+    /// Whether to offer saving the live policy as a preset: there is no active preset, the live
+    /// rules are known, and no preset equals them.
+    #[must_use]
+    pub fn offers_save(&self, presets: &Presets) -> bool {
+        self.active().is_none()
+            && self
+                .live
+                .as_ref()
+                .is_some_and(|live| !presets.presets().iter().any(|p| equals(p, live)))
+    }
+
+    fn set(&mut self, id: Option<String>) -> Result<(), Problem> {
+        self.file.update(|state| state.active_preset = id)
+    }
+
+    /// Clears an active preset that was deleted or became damaged; `true` when it did. A presets
+    /// directory that cannot be listed says nothing about the preset, so it stays.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn check(&mut self, presets: &Presets) -> Result<bool, Problem> {
+        match self.active() {
+            Some(id) if presets.problem().is_none() && presets.get(id).is_none() => {
+                self.set(None)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// An apply of the preset `id` is about to start: it is noted, so a change left unfinished
+    /// still knows which preset it was for after the app restarts.
+    ///
+    /// # Errors
+    /// The state file's problem when the note cannot be written.
+    pub fn applying(&mut self, id: &str) -> Result<(), Problem> {
+        let id = id.to_owned();
+        self.file.update(|state| state.applying_preset = Some(id))
+    }
+
+    /// An apply of the preset `id` ended: it becomes the active preset only if it succeeded. If it
+    /// was left unfinished the note of [`Tracker::applying`] stays for [`Tracker::settled`];
+    /// otherwise it goes.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn applied<T>(&mut self, id: &str, result: &Result<T, Failure>) -> Result<(), Problem> {
+        let id = id.to_owned();
+        match result {
+            Ok(_) => self.file.update(|state| {
+                state.active_preset = Some(id);
+                state.applying_preset = None;
+            }),
+            Err(failure) if failure.unfinished() => Ok(()),
+            Err(_) => self.file.update(|state| state.applying_preset = None),
+        }
+    }
+
+    /// An unfinished change was settled (`done`) the way `resolution` says: finishing it makes the
+    /// preset it was moving to active, restoring the old rules keeps the active preset as it was.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn settled(&mut self, resolution: Resolution, done: bool) -> Result<(), Problem> {
+        if !done || self.file.value().applying_preset.is_none() {
+            return Ok(());
+        }
+        self.file.update(|state| {
+            let target = state.applying_preset.take();
+            if resolution == Resolution::FinishTarget && target.is_some() {
+                state.active_preset = target;
+            }
+        })
+    }
+
+    /// Makes `id` the active preset when it equals the live policy, as a preset just made from it
+    /// does; `false` when it does not.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn adopt(&mut self, presets: &Presets, id: &str) -> Result<bool, Problem> {
+        let equal =
+            matches!((presets.get(id), &self.live), (Some(p), Some(live)) if equals(p, live));
+        if equal {
+            self.set(Some(id.to_owned()))?;
+        }
+        Ok(equal)
+    }
+
+    /// Save into preset: the active preset's rules become the live ones.
+    ///
+    /// # Errors
+    /// [`presets::Error::NotFound`] with no active preset or no listing; what writing fails with.
+    pub fn save_into(&self, presets: &mut Presets) -> Result<(), presets::Error> {
+        let (Some(id), Some(text)) = (self.active(), self.live_text()) else {
+            return Err(presets::Error::NotFound);
+        };
+        presets.set_rules(id, &text)
+    }
+
+    /// An Allow always was asked for: its rule goes into the active preset if that equals the live
+    /// policy now.
+    pub fn allow_always_started(&mut self, presets: &Presets) {
+        self.absorb = if self.status(presets) == Status::Active {
+            Absorb::Armed {
+                ended: false,
+                listings: 0,
+            }
+        } else {
+            Absorb::Off
+        };
+    }
+
+    /// The Allow always ended; `changed`: it may have written to the policy.
+    pub fn allow_always_ended(&mut self, changed: bool) {
+        self.absorb = match self.absorb {
+            Absorb::Armed { .. } if changed => Absorb::Armed {
+                ended: true,
+                listings: 0,
+            },
+            _ => Absorb::Off,
+        };
+    }
+
+    /// A listing of the live rules, or `None` when they are not known now (not connected, the
+    /// listing failed). Writes the rule an Allow always added into the active preset, as the module
+    /// documentation says; never writes to the daemon.
+    pub fn listed(&mut self, live: Option<Vec<RuleLine>>, presets: &mut Presets) -> Heard {
+        self.live = live;
+        let Absorb::Armed {
+            ended: true,
+            listings,
+        } = self.absorb
+        else {
+            return Heard::Nothing;
+        };
+        let (Some(id), Some(live)) = (self.active().map(str::to_owned), self.live.as_ref()) else {
+            self.absorb = Absorb::Off;
+            return Heard::Nothing;
+        };
+        let Some(preset) = presets.get(&id) else {
+            self.absorb = Absorb::Off;
+            return Heard::Nothing;
+        };
+        if equals(preset, live) {
+            // a listing made before the rule was written may still come; after two, give up
+            self.absorb = if listings >= 1 {
+                Absorb::Off
+            } else {
+                Absorb::Armed {
+                    ended: true,
+                    listings: listings + 1,
+                }
+            };
+            return Heard::Nothing;
+        }
+        self.absorb = Absorb::Off;
+        let before: Vec<String> = preset.rules().map(ToString::to_string).collect();
+        if preset.unparsed_count() > 0 || !allow_always_of(&before, live) {
+            return Heard::Nothing;
+        }
+        let text = self.live_text().unwrap_or_default();
+        match presets.set_rules(&id, &text) {
+            Ok(()) => Heard::Absorbed,
+            Err(error) => Heard::NotAbsorbed(error),
+        }
+    }
+}
+
+/// Why a preset was not applied, or not entirely.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// No preset has this id.
+    NotFound,
+    /// The preset has this many lines the parser does not understand. Nothing was written.
+    Unparsed(usize),
+    /// Paused is on: end it first. Nothing was written.
+    Paused,
+    /// The change itself failed, as the first-run policy's does.
+    Change(first_run::Failure),
+}
+
+impl Failure {
+    /// A stable name for the QML: no UI text.
+    #[must_use]
+    pub const fn key(&self) -> &'static str {
+        match self {
+            Self::NotFound => "notFound",
+            Self::Unparsed(_) => "unparsed",
+            Self::Paused => "paused",
+            Self::Change(failure) => failure.key(),
+        }
+    }
+
+    /// The system's own words, for the failures that have any.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Unparsed(n) => n.to_string(),
+            Self::Change(failure) => failure.detail(),
+            _ => String::new(),
+        }
+    }
+
+    /// Some writes went through and the journal is kept: the interrupted-change page settles it.
+    #[must_use]
+    pub const fn unfinished(&self) -> bool {
+        matches!(self, Self::Change(failure) if failure.unfinished())
+    }
+
+    /// The rule the daemon refused to take, in canonical form, for `rejected` (its reason is
+    /// [`Failure::detail`]); else empty.
+    #[must_use]
+    pub fn rejected_rule(&self) -> String {
+        match self {
+            Self::Change(failure) => failure.rejected_rule().to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    /// The input devices that would stop working, for a lock-out.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        match self {
+            Self::Change(first_run::Failure::Lockout(names)) => names.clone(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self::Change(error.into())
+    }
+}
+
+/// Refuses while Paused is on.
+async fn not_paused<D: Daemon>(daemon: &D) -> Result<(), Failure> {
+    match daemon
+        .get_parameter(ParameterName::ImplicitPolicyTarget)
+        .await?
+    {
+        Parameter::ImplicitPolicyTarget(DeviceTarget::Allow) => Err(Failure::Paused),
+        Parameter::ImplicitPolicyTarget(_) => Ok(()),
+        Parameter::InsertedDevicePolicy(_) => Err(Error::Incompatible(
+            "ImplicitPolicyTarget came back as another parameter".to_owned(),
+        )
+        .into()),
+    }
+}
+
+async fn devices_of<D: Daemon>(daemon: &D) -> Result<Vec<Device>, Failure> {
+    Ok(daemon.list_devices(&Rule::new(Target::Match)).await?)
+}
+
+const fn options(other_inputs: usize, allow_lockout: bool, helper: bool) -> apply::Options {
+    apply::Options {
+        other_inputs,
+        allow_lockout,
+        through_helper: helper,
+    }
+}
+
+/// What applying a preset would do, from reads only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Review {
+    pub diff: Diff,
+    /// The password prompts it costs: one with the helper, else one per write; 0 when the live
+    /// policy already is the preset and every device follows it.
+    pub prompts: usize,
+    /// The input devices that would stop working, when that leaves none: applying then needs the
+    /// user's confirmation.
+    pub lockout: Option<Vec<String>>,
+}
+
+/// The dry run of [`apply`]; `helper`: the helper is installed.
+///
+/// # Errors
+/// [`Failure::Unparsed`], [`Failure::Paused`]; what the reads fail with.
+pub async fn review<D: Daemon>(
+    daemon: &D,
+    preset: &Preset,
+    other_inputs: usize,
+    helper: bool,
+) -> Result<Review, Failure> {
+    let target = applicable(preset)?;
+    not_paused(daemon).await?;
+    let live: Vec<String> = daemon
+        .list_rules(None)
+        .await?
+        .iter()
+        .map(|r| r.rule.to_string())
+        .collect();
+    let devices = devices_of(daemon).await?;
+    let plan = apply::plan(daemon, &target, options(other_inputs, false, helper)).await?;
+    Ok(Review {
+        diff: diff(&live, &texts(&target)),
+        prompts: plan.prompts(),
+        lockout: plan
+            .lockout_to_confirm()
+            .map(|lockout| lockout_names(&devices, lockout)),
+    })
+}
+
+/// Moves the live policy to `preset` with [`crate::apply`]: through the `helper` in one prompt that
+/// names `label`, or without it one prompt per write; `confirmed`: the user saw the lock-out. The
+/// caller then hands the result to [`Tracker::applied`].
+///
+/// # Errors
+/// [`Failure::Unparsed`] and [`Failure::Paused`] before anything is read or written;
+/// [`Failure::Change`], whose [`Failure::unfinished`] says whether a journal is left to settle.
+pub async fn apply<D: Daemon, H: Helper>(
+    daemon: &D,
+    store: &Store,
+    other_inputs: usize,
+    (helper, label): (Option<&H>, &str),
+    preset: &Preset,
+    confirmed: bool,
+) -> Result<apply::Outcome, Failure> {
+    let target = applicable(preset)?;
+    not_paused(daemon).await?;
+    let devices = devices_of(daemon).await?;
+    let options = options(other_inputs, confirmed, helper.is_some());
+    match helper {
+        Some(helper) => apply::apply_through(daemon, helper, store, label, &target, options).await,
+        None => apply::apply(daemon, store, &target, options).await,
+    }
+    .map_err(|e| {
+        Failure::Change(first_run::Failure::from_apply(
+            e,
+            &devices,
+            &UsbIds::default(),
+        ))
+    })
+}

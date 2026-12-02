@@ -16,8 +16,15 @@
 //! The daemon knows nothing of presets: this module reads and writes files and never calls it,
 //! except [`from_connected`], which only lists devices.
 
+mod edit;
 #[cfg(test)]
 mod tests;
+mod transfer;
+
+pub use transfer::{
+    EXPORT_EXTENSION, ImportError, check_rule_count, check_text, export_file_name, parse_strict,
+    read_text,
+};
 
 use std::fs;
 use std::io;
@@ -139,6 +146,9 @@ pub enum Error {
     NotFound,
     /// The file or the directory cannot be written; the text says why.
     Unwritable(String),
+    /// The preset has this many lines the parser does not understand, so it is not rule text
+    /// `USBGuard` reads: it is not exported.
+    Unparsed(usize),
 }
 
 impl Error {
@@ -151,14 +161,16 @@ impl Error {
             Self::Name(NameProblem::Taken) => "nameTaken",
             Self::NotFound => "notFound",
             Self::Unwritable(_) => "unwritable",
+            Self::Unparsed(_) => "unparsed",
         }
     }
 
-    /// The system's own words, for `unwritable`.
+    /// The system's own words, for `unwritable`; the number of lines, for `unparsed`.
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
             Self::Unwritable(why) => why.clone(),
+            Self::Unparsed(n) => n.to_string(),
             _ => String::new(),
         }
     }
@@ -403,19 +415,22 @@ impl Presets {
     }
 }
 
-/// Reads one preset file.
+/// Reads one preset file. A file over the shared cap ([`rule::SET_MAX_BYTES`], [`rule::SET_MAX_RULES`]), that is not a
+/// regular file or is not text is damaged, not dropped.
 fn load(path: &Path, id: &str) -> Result<Preset, Problem> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| Problem::Unreadable(format!("{}: {e}", path.display())))?;
+    let text = read_text(path).map_err(|e| Problem::Unreadable(e.to_string()))?;
     let file: PresetFile = store::parse(&text)?;
     let name = file.name.trim();
     if name.is_empty() || name.chars().any(char::is_control) {
         return Err(Problem::Unreadable("the name is not usable".to_owned()));
     }
+    check_text(&file.rules).map_err(|e| Problem::Unreadable(e.to_string()))?;
+    let rules = rule::Document::parse(&file.rules);
+    check_rule_count(&rules).map_err(|e| Problem::Unreadable(e.to_string()))?;
     Ok(Preset {
         id: id.to_owned(),
         name: name.to_owned(),
-        rules: rule::Document::parse(&file.rules),
+        rules,
     })
 }
 

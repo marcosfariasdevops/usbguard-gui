@@ -41,7 +41,18 @@
 //!
 //! The lock-out guard runs on the set the change moves to, before any write; a change that would
 //! leave no input device is refused ([`ApplyError::Lockout`]) unless [`Options::allow_lockout`].
+//!
+//! # One prompt, through the helper
+//!
+//! Where the helper is installed (ADR 0015), [`apply_through`] and [`resolve_through`] keep the
+//! journal as above but hand the writes to it in one call ([`Helper::apply_rules`]), behind one
+//! password prompt. The helper sends rule sets, not a plan: [`check`] is what it runs before polkit
+//! is asked (the sets parse and are within the caps, Paused is off, the live rules are the ones the
+//! caller journaled, the plan computed here, the guard), [`recheck`] the same again after (the plan
+//! must not have changed while the prompt was open), and
+//! [`write`] the writes, whose failure says whether anything was written.
 
+mod checked;
 mod journal;
 #[cfg(test)]
 mod tests;
@@ -55,6 +66,7 @@ use crate::daemon::{
 use crate::guard::{self, Lockout, Subject, Verdict};
 use crate::rule::{Rule, Target};
 
+pub use checked::{Request, check, recheck, write};
 pub use journal::{FILE_NAME, Journal, Store};
 
 /// What the caller knows that the daemon does not, and what it has already confirmed.
@@ -64,6 +76,9 @@ pub struct Options {
     pub other_inputs: usize,
     /// The user saw the lock-out and wants the change anyway.
     pub allow_lockout: bool,
+    /// The helper writes the change, in one prompt ([`apply_through`]); only [`Plan::prompts`]
+    /// reads it.
+    pub through_helper: bool,
 }
 
 /// A present device the change authorizes or blocks right away.
@@ -98,19 +113,32 @@ pub struct Plan {
     pub lockout: Option<Lockout>,
     /// What blocking `devices` does right now.
     pub lockout_now: Option<Lockout>,
+    /// From [`Options::through_helper`].
+    pub through_helper: bool,
 }
 
 impl Plan {
-    /// How many polkit prompts the change costs: every write is its own `auth_admin` prompt.
+    /// How many writes the change takes.
+    #[must_use]
+    pub const fn writes(&self) -> usize {
+        self.append.len() + self.remove.len() + self.devices.len()
+    }
+
+    /// How many polkit prompts the change costs: one through the helper, else every write is its
+    /// own `auth_admin` prompt. None when there is nothing to write.
     #[must_use]
     pub const fn prompts(&self) -> usize {
-        self.append.len() + self.remove.len() + self.devices.len()
+        match self.writes() {
+            0 => 0,
+            _ if self.through_helper => 1,
+            writes => writes,
+        }
     }
 
     /// Whether there is nothing to write.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.prompts() == 0
+        self.writes() == 0
     }
 
     /// The lock-out that stops the change unless the caller overrides it. A plan with nothing to
@@ -167,6 +195,59 @@ pub enum ApplyError {
         /// Writes issued before it failed.
         prompts: usize,
     },
+    /// The daemon refused to append this rule ([`Error::Refused`] from `appendRule`), with its
+    /// reason. What is left is as for [`ApplyError::Daemon`].
+    Rejected {
+        rule: Rule,
+        reason: String,
+        left: Left,
+        prompts: usize,
+    },
+}
+
+impl ApplyError {
+    /// The failure of a write: [`ApplyError::Rejected`] when the daemon refused the rule `rule`
+    /// being appended, else [`ApplyError::Daemon`].
+    pub(crate) fn of_write(failed: Failed, left: Left, prompts: usize) -> Self {
+        match failed {
+            Failed {
+                cause: Error::Refused(reason),
+                rule: Some(rule),
+            } => Self::Rejected {
+                rule,
+                reason,
+                left,
+                prompts,
+            },
+            Failed { cause, .. } => Self::Daemon {
+                cause,
+                left,
+                prompts,
+            },
+        }
+    }
+
+    /// What the change left, for the failures that reached the daemon.
+    #[must_use]
+    pub const fn left(&self) -> Option<Left> {
+        match self {
+            Self::Daemon { left, .. } | Self::Rejected { left, .. } => Some(*left),
+            _ => None,
+        }
+    }
+}
+
+/// A write that failed: the daemon's error and, for an append, the rule it was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failed {
+    pub(crate) cause: Error,
+    pub(crate) rule: Option<Rule>,
+}
+
+impl From<Error> for Failed {
+    fn from(cause: Error) -> Self {
+        Self { cause, rule: None }
+    }
 }
 
 impl fmt::Display for ApplyError {
@@ -178,6 +259,18 @@ impl fmt::Display for ApplyError {
             Self::Daemon { cause, left, .. } => match left {
                 Left::Unchanged => write!(f, "{cause}; the policy is unchanged"),
                 Left::Interrupted => write!(f, "{cause}; the change was left unfinished"),
+            },
+            Self::Rejected {
+                rule, reason, left, ..
+            } => match left {
+                Left::Unchanged => write!(
+                    f,
+                    "the daemon rejected the rule `{rule}`: {reason}; the policy is unchanged"
+                ),
+                Left::Interrupted => write!(
+                    f,
+                    "the daemon rejected the rule `{rule}`: {reason}; the change was left unfinished"
+                ),
             },
         }
     }
@@ -330,6 +423,7 @@ fn compute(
         },
         devices,
         undetermined,
+        through_helper: options.through_helper,
     }
 }
 
@@ -478,29 +572,36 @@ async fn run<D: Daemon>(
             store.remove().map_err(ApplyError::Journal)?;
             Ok(outcome)
         }
-        Err(cause) => {
+        Err(failed) => {
             // why: these two mean the daemon did not take the write; any other failure may have
             // happened on the daemon's side before the answer was lost
-            let refused = matches!(cause, Error::NotAuthorized | Error::Refused(_));
+            let refused = matches!(failed.cause, Error::NotAuthorized | Error::Refused(_));
             let left = if discard && refused && !outcome.changed() {
                 store.remove().map_err(ApplyError::Journal)?;
                 Left::Unchanged
             } else {
                 Left::Interrupted
             };
-            Err(ApplyError::Daemon {
-                cause,
-                left,
-                prompts: outcome.prompts,
-            })
+            Err(ApplyError::of_write(failed, left, outcome.prompts))
         }
     }
 }
 
-async fn write_all<D: Daemon>(daemon: &D, plan: &Plan, outcome: &mut Outcome) -> Result<()> {
+/// The writes of `plan`, in order. A failed append names its rule.
+async fn write_all<D: Daemon>(
+    daemon: &D,
+    plan: &Plan,
+    outcome: &mut Outcome,
+) -> std::result::Result<(), Failed> {
     for rule in &plan.append {
         outcome.prompts += 1;
-        daemon.append_rule(rule, Position::Last, false).await?;
+        daemon
+            .append_rule(rule, Position::Last, false)
+            .await
+            .map_err(|cause| Failed {
+                cause,
+                rule: Some(rule.clone()),
+            })?;
         outcome.appended += 1;
     }
     for rule in &plan.remove {
@@ -517,8 +618,146 @@ async fn write_all<D: Daemon>(daemon: &D, plan: &Plan, outcome: &mut Outcome) ->
             Ok(_) => outcome.devices_updated += 1,
             // why: the only refusal for a temporary change is a device that is no longer there
             Err(Error::Refused(_)) => outcome.devices_gone.push(change.device),
-            Err(other) => return Err(other),
+            Err(other) => return Err(other.into()),
         }
     }
     Ok(())
+}
+
+/// The helper of ADR 0015 as the app reaches it: one call applies a whole change, behind one
+/// password prompt.
+pub trait Helper {
+    /// Moves the live rules from `expected` to `target`, as [`check`], [`recheck`] and
+    /// [`write`] say, and returns what it did. `label` names the change in the prompt.
+    ///
+    /// # Errors
+    /// [`ApplyError::Daemon`] with [`Left::Unchanged`] when nothing was written (a refusal, a
+    /// dismissed or refused prompt), [`Left::Interrupted`] when something may have been.
+    fn apply_rules(
+        &self,
+        label: &str,
+        expected: &[Rule],
+        target: &[Rule],
+        options: Options,
+    ) -> impl std::future::Future<Output = std::result::Result<Outcome, ApplyError>>;
+}
+
+/// [`apply`] through the helper: the same checks and journal, then one call and one prompt. A
+/// prompt that is dismissed or refused is reported as [`Error::NotAuthorized`] and the journal is
+/// deleted; nothing is then written another way.
+///
+/// # Errors
+/// As [`apply`].
+pub async fn apply_through<D: Daemon, H: Helper>(
+    daemon: &D,
+    helper: &H,
+    store: &Store,
+    label: &str,
+    target: &[Rule],
+    options: Options,
+) -> std::result::Result<Outcome, ApplyError> {
+    if store.read().map_err(ApplyError::Journal)?.is_some() {
+        return Err(ApplyError::Pending);
+    }
+    let (journal, plan) = journal_and_plan(daemon, target, options)
+        .await
+        .map_err(unchanged)?;
+    if let Some(lockout) = plan.lockout_to_confirm()
+        && !options.allow_lockout
+    {
+        return Err(ApplyError::Lockout(lockout.clone()));
+    }
+    if plan.is_empty() {
+        return Ok(Outcome::default());
+    }
+    store.write(&journal).map_err(ApplyError::Journal)?;
+    let result = helper
+        .apply_rules(label, &journal.old, &journal.target, options)
+        .await;
+    settle_journal(store, result, true)
+}
+
+/// [`resolve`] through the helper: one call, with the live rules as the ones expected and the
+/// journal's old set or target as the target.
+///
+/// # Errors
+/// As [`resolve`].
+pub async fn resolve_through<D: Daemon, H: Helper>(
+    daemon: &D,
+    helper: &H,
+    store: &Store,
+    journal: &Journal,
+    resolution: Resolution,
+    label: &str,
+    options: Options,
+) -> std::result::Result<Outcome, ApplyError> {
+    let interrupted = |cause| ApplyError::Daemon {
+        cause,
+        left: Left::Interrupted,
+        prompts: 0,
+    };
+    let snapshot = snapshot(daemon).await.map_err(interrupted)?;
+    let plan = compute(&snapshot, journal, resolution, options);
+    if let Some(lockout) = plan.lockout_to_confirm()
+        && !options.allow_lockout
+    {
+        return Err(ApplyError::Lockout(lockout.clone()));
+    }
+    if plan.is_empty() {
+        store.remove().map_err(ApplyError::Journal)?;
+        return Ok(Outcome::default());
+    }
+    let live: Vec<Rule> = snapshot.live.into_iter().map(|r| r.rule).collect();
+    let to = match resolution {
+        Resolution::FinishTarget => &journal.target,
+        Resolution::RestoreOld => &journal.old,
+    };
+    let result = helper.apply_rules(label, &live, to, options).await;
+    settle_journal(store, result, false)
+}
+
+/// Deletes the journal after the helper's answer when the change is done, or when nothing was
+/// written and `discard`; otherwise keeps it and says so.
+fn settle_journal(
+    store: &Store,
+    result: std::result::Result<Outcome, ApplyError>,
+    discard: bool,
+) -> std::result::Result<Outcome, ApplyError> {
+    match result {
+        Ok(outcome) => {
+            store.remove().map_err(ApplyError::Journal)?;
+            Ok(outcome)
+        }
+        Err(
+            error @ (ApplyError::Lockout(_)
+            | ApplyError::Daemon {
+                left: Left::Unchanged,
+                ..
+            }
+            | ApplyError::Rejected {
+                left: Left::Unchanged,
+                ..
+            }),
+        ) if discard => {
+            store.remove().map_err(ApplyError::Journal)?;
+            Err(error)
+        }
+        Err(ApplyError::Daemon { cause, prompts, .. }) => Err(ApplyError::Daemon {
+            cause,
+            left: Left::Interrupted,
+            prompts,
+        }),
+        Err(ApplyError::Rejected {
+            rule,
+            reason,
+            prompts,
+            ..
+        }) => Err(ApplyError::Rejected {
+            rule,
+            reason,
+            left: Left::Interrupted,
+            prompts,
+        }),
+        Err(other) => Err(other),
+    }
 }

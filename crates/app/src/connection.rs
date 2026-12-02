@@ -12,6 +12,8 @@
 #![allow(clippy::unnecessary_box_returns)]
 
 use core::pin::Pin;
+use std::collections::HashMap;
+use std::path::Path;
 use std::thread;
 
 use cxx_qt::{CxxQtType, Threading};
@@ -19,15 +21,17 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use futures_channel::mpsc::{UnboundedSender, unbounded};
+use usbguard_gui_core::activity::{Entry, Event};
 use usbguard_gui_core::connection::{Command, State, Update, run_from};
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::desktop::{describe_row, device_entries};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Request, Row, UsbIds, diff, rows};
 use usbguard_gui_core::keeper::{self, Keeper, LetIn, Notice};
+use usbguard_gui_core::ports::{self, Layout, Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
-use usbguard_gui_core::store::{File, State as Stored, state_path};
+use usbguard_gui_core::store::{File, State as Stored, ports_path, state_path};
 
-use crate::rules;
+use crate::{active, activity, rules};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -80,7 +84,11 @@ mod ffi {
         /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         /// `stateProblem` is empty, or `unreadable`, `newer` or `unwritable` when the state file
         /// cannot keep Paused (`stateProblemDetail` says why, `statePath` where); Paused is not
-        /// offered then (ADR 0009, ADR 0010).
+        /// offered then (ADR 0009, ADR 0010). `portMap` is the computer's USB ports with what is in
+        /// them, as JSON (`usbguard_gui_core::ports::Outline::to_json`), read again whenever the
+        /// devices change (ADR 0013) and when `refreshPorts` asks, with the user's corrections from
+        /// `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
+        /// `portLayouts` is the layouts as JSON `{active, names}` (`Layouts::to_json`).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -98,6 +106,9 @@ mod ffi {
         #[qproperty(QString, state_problem)]
         #[qproperty(QString, state_problem_detail)]
         #[qproperty(QString, state_path)]
+        #[qproperty(QString, port_map)]
+        #[qproperty(QString, ports_problem)]
+        #[qproperty(QString, port_layouts)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -222,6 +233,42 @@ mod ffi {
         #[qinvokable]
         fn retry(self: &DaemonConnection);
 
+        /// Reads the ports again, for a page that opens with no daemon event to go by.
+        #[qinvokable]
+        fn refresh_ports(self: Pin<&mut DaemonConnection>);
+
+        /// Names the port `id`; an empty name removes it.
+        #[qinvokable]
+        fn rename_port(self: Pin<&mut DaemonConnection>, id: &QString, name: &QString);
+
+        /// Puts the port `id` on a side (`left`, `right`, `back`, `front`), or "" for the firmware's.
+        #[qinvokable]
+        fn place_port(self: Pin<&mut DaemonConnection>, id: &QString, side: &QString);
+
+        #[qinvokable]
+        fn hide_port(self: Pin<&mut DaemonConnection>, id: &QString, hidden: bool);
+
+        /// Moves the port `id` `step` places along its side, negative towards the start.
+        #[qinvokable]
+        fn move_port(self: Pin<&mut DaemonConnection>, id: &QString, step: i32);
+
+        /// Back to what the firmware says for the port `id`, or for every port when `id` is empty.
+        #[qinvokable]
+        fn reset_ports(self: Pin<&mut DaemonConnection>, id: &QString);
+
+        /// Adds a layout named `name` and makes it active, a copy of the active one when `copy`.
+        #[qinvokable]
+        fn add_layout(self: Pin<&mut DaemonConnection>, name: &QString, copy: bool);
+
+        #[qinvokable]
+        fn rename_layout(self: Pin<&mut DaemonConnection>, index: i32, name: &QString);
+
+        #[qinvokable]
+        fn remove_layout(self: Pin<&mut DaemonConnection>, index: i32);
+
+        #[qinvokable]
+        fn switch_layout(self: Pin<&mut DaemonConnection>, index: i32);
+
         /// Move to a protection state: `protected`, `locked` or `paused`. `confirmed`: the user has seen
         /// the lock-out warning. `unattended`: nobody can answer a password prompt.
         #[qinvokable]
@@ -291,8 +338,16 @@ pub struct DaemonConnectionRust {
     state_problem: QString,
     state_problem_detail: QString,
     state_path: QString,
+    port_map: QString,
+    ports_problem: QString,
+    port_layouts: QString,
+    ports_file: File<Layouts>,
+    outline: Outline,
     rows: Vec<Row>,
     next_ticket: u64,
+    /// The device each device request in flight is about, as the list had it when the user asked:
+    /// the activity names it even when it has left the list by the time the request ends.
+    asked: HashMap<u64, Row>,
     /// The ticket of the lock-out check in flight, if one is.
     lock_check: Option<u64>,
     commands: Option<UnboundedSender<Command>>,
@@ -316,8 +371,14 @@ impl Default for DaemonConnectionRust {
             state_problem: QString::default(),
             state_problem_detail: QString::default(),
             state_path: QString::default(),
+            port_map: QString::from(Outline::default().to_json().as_str()),
+            ports_problem: QString::default(),
+            port_layouts: QString::from(Layouts::default().to_json().as_str()),
+            ports_file: File::open(ports_path()),
+            outline: Outline::default(),
             rows: Vec::new(),
             next_ticket: 0,
+            asked: HashMap::new(),
             lock_check: None,
             commands: None,
             keeper: None,
@@ -330,6 +391,16 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
+}
+
+/// The ports in `/sys` with `rows` in them and `layout`'s corrections; no ports when sysfs cannot
+/// be read.
+fn outline_of(rows: &[Row], layout: Option<&Layout>) -> Outline {
+    let map = ports::scan(Path::new("/sys")).unwrap_or_else(|error| {
+        log::warn!("cannot read the USB ports from /sys: {error}");
+        ports::Map::default()
+    });
+    Outline::new(&map, rows, layout)
 }
 
 fn text(value: &str) -> QVariant {
@@ -384,6 +455,106 @@ impl ffi::DaemonConnection {
 
     fn retry(&self) {
         self.send_command(Command::Retry);
+    }
+
+    fn refresh_ports(mut self: Pin<&mut Self>) {
+        let outline = outline_of(&self.rust().rows, self.rust().ports_file.value().current());
+        let json = QString::from(outline.to_json().as_str());
+        let layouts = QString::from(self.rust().ports_file.value().to_json().as_str());
+        self.as_mut().rust_mut().outline = outline;
+        self.as_mut().set_port_layouts(layouts);
+        self.as_mut().set_port_map(json);
+    }
+
+    /// Changes the corrections, saves them and draws the ports again.
+    fn correct_ports(mut self: Pin<&mut Self>, change: impl FnOnce(&mut Layouts, &Outline)) {
+        let outline = self.rust().outline.clone();
+        let saved = self
+            .as_mut()
+            .rust_mut()
+            .ports_file
+            .update(|layouts| change(layouts, &outline));
+        let problem = saved.err().map_or_else(String::new, |problem| {
+            log::warn!("port corrections not saved: {}", problem.detail());
+            problem.detail()
+        });
+        self.as_mut()
+            .set_ports_problem(QString::from(problem.as_str()));
+        self.refresh_ports();
+    }
+
+    fn rename_port(self: Pin<&mut Self>, id: &QString, name: &QString) {
+        let (id, name) = (PortId::from_string(id.to_string()), name.to_string());
+        self.correct_ports(|layouts, _| layouts.current_mut().correct(&id, |c| c.name = name));
+    }
+
+    fn place_port(self: Pin<&mut Self>, id: &QString, side: &QString) {
+        let (id, side) = (
+            PortId::from_string(id.to_string()),
+            Side::from_key(&side.to_string()),
+        );
+        // a port moved to another side starts at that side's end
+        self.correct_ports(|layouts, _| {
+            layouts.current_mut().correct(&id, |c| {
+                c.side = side;
+                c.order = None;
+            });
+        });
+    }
+
+    fn hide_port(self: Pin<&mut Self>, id: &QString, hidden: bool) {
+        let id = PortId::from_string(id.to_string());
+        self.correct_ports(|layouts, _| layouts.current_mut().correct(&id, |c| c.hidden = hidden));
+    }
+
+    fn move_port(self: Pin<&mut Self>, id: &QString, step: i32) {
+        let id = PortId::from_string(id.to_string());
+        self.correct_ports(|layouts, outline| {
+            layouts.move_along(outline, &id, step);
+        });
+    }
+
+    fn add_layout(self: Pin<&mut Self>, name: &QString, copy: bool) {
+        let name = name.to_string();
+        self.correct_ports(|layouts, _| {
+            layouts.add(&name, copy);
+        });
+    }
+
+    fn rename_layout(self: Pin<&mut Self>, index: i32, name: &QString) {
+        let name = name.to_string();
+        if let Ok(index) = usize::try_from(index) {
+            self.correct_ports(|layouts, _| {
+                layouts.rename(index, &name);
+            });
+        }
+    }
+
+    fn remove_layout(self: Pin<&mut Self>, index: i32) {
+        if let Ok(index) = usize::try_from(index) {
+            self.correct_ports(|layouts, _| {
+                layouts.remove(index);
+            });
+        }
+    }
+
+    fn switch_layout(self: Pin<&mut Self>, index: i32) {
+        if let Ok(index) = usize::try_from(index) {
+            self.correct_ports(|layouts, _| {
+                layouts.switch(index);
+            });
+        }
+    }
+
+    fn reset_ports(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        self.correct_ports(|layouts, _| {
+            if id.is_empty() {
+                layouts.reset_all();
+            } else {
+                layouts.reset(&PortId::from_string(id));
+            }
+        });
     }
 
     fn allow(self: Pin<&mut Self>, handle: i32) {
@@ -656,7 +827,19 @@ impl ffi::DaemonConnection {
             action,
             confirmed,
         };
+        if matches!(action, Action::AllowAlways { .. }) {
+            active::allow_always_started();
+        }
+        let row = self
+            .rust()
+            .rows
+            .iter()
+            .find(|row| row.handle.0 == handle)
+            .cloned();
         if self.send_command(Command::Act(request)) {
+            if let Some(row) = row {
+                self.as_mut().rust_mut().asked.insert(ticket, row);
+            }
             self.set_busy(true);
         }
     }
@@ -723,6 +906,22 @@ impl ffi::DaemonConnection {
         );
     }
 
+    /// Adds an entry for `row` to the recent activity (#27), with the port as the user named it.
+    fn note(&self, row: &Row, event: Event) {
+        let port = self
+            .rust()
+            .outline
+            .port_name(&row.port)
+            .unwrap_or_else(|| row.port.clone());
+        activity::record(Entry::of(row, &port, event, unix_now()));
+    }
+
+    /// A device was plugged in and the daemon decided it. Runs after the list and the ports have
+    /// been brought up to date, so the port has its name.
+    fn plugged(self: Pin<&mut Self>, row: &Row) {
+        self.note(row, Event::plugged(row.state));
+    }
+
     fn blocked(self: Pin<&mut Self>, handle: DeviceHandle, second_keyboard: bool) {
         log::info!("device {handle} was plugged in and blocked");
         self.device_blocked(i32::try_from(handle.0).unwrap_or(i32::MAX), second_keyboard);
@@ -765,11 +964,19 @@ impl ffi::DaemonConnection {
         let count = i32::try_from(self.rust().rows.len()).unwrap_or(i32::MAX);
         let menu = device_entries(&self.rust().rows);
         self.as_mut().set_device_menu(QString::from(menu.as_str()));
-        self.set_device_count(count);
+        self.as_mut().set_device_count(count);
+        // a device that came or went may be a hub or a dock, with ports of its own (ADR 0013)
+        self.refresh_ports();
     }
 
     fn finish(mut self: Pin<&mut Self>, request: &Request, outcome: &Outcome) {
         log::info!("device action {:?}: {}", request.action, outcome.key());
+        let asked = self.as_mut().rust_mut().asked.remove(&request.ticket);
+        if let Some(row) = asked
+            && let Some(event) = Event::for_outcome(request.action, outcome)
+        {
+            self.note(&row, event);
+        }
         self.as_mut().set_busy(false);
         let names = match outcome {
             Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
@@ -832,6 +1039,7 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                                 rows(devices, &ids)
                             } else {
                                 rules::cleared();
+                                active::listed(&Err(usbguard_gui_core::daemon::Error::NotRunning));
                                 Vec::new()
                             };
                             gui.queue(move |object| object.apply(&state, &new)).ok();
@@ -844,9 +1052,21 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                             let new = rows(&devices, &ids);
                             gui.queue(move |object| object.replace(&new)).ok();
                         }
-                        Update::Rules(result) => rules::listed(&result, &ids),
+                        Update::Rules(result) => {
+                            active::listed(&result);
+                            rules::listed(&result, &ids);
+                        }
                         Update::Removed { removal, outcome } => rules::removed(removal, outcome),
                         Update::Finished { request, outcome } => {
+                            if matches!(request.action, Action::AllowAlways { .. }) {
+                                // before the listing that follows the request
+                                active::allow_always_ended(!matches!(
+                                    outcome,
+                                    Outcome::Busy
+                                        | Outcome::Gone
+                                        | Outcome::NeedsConfirmation { .. }
+                                ));
+                            }
                             gui.queue(move |object| object.finish(&request, &outcome))
                                 .ok();
                         }
@@ -865,6 +1085,10 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                         }
                         // the keeper hears it above
                         Update::LetIn { .. } | Update::LetInBlocked(_) => {}
+                        Update::Plugged { device } => {
+                            let row = Row::new(&device, &ids);
+                            gui.queue(move |object| object.plugged(&row)).ok();
+                        }
                         Update::Blocked {
                             device,
                             second_keyboard,

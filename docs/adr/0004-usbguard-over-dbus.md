@@ -1,6 +1,6 @@
 # 0004: Talk to USBGuard over D-Bus only, writes through polkit
 
-Status: accepted, 2026-12-01; partly superseded by [ADR 0007](0007-protect-helper.md), which lets a change that only tightens protection happen without a prompt.
+Status: accepted, 2026-12-01; partly superseded by [ADR 0007](0007-protect-helper.md), which lets a change that only tightens protection happen without a prompt; amended by [ADR 0015](0015-apply-rules-with-one-prompt.md), which applies a whole rule change with one prompt through the helper.
 
 ## Context
 The GUI has to read devices, rules and parameters from `usbguard-daemon`, change them, and follow its events. The daemon offers two ways in: its IPC socket, used by the `usbguard` CLI, and `usbguard-dbus`, a bridge on the system bus that checks each call with polkit. The app must never run as root and never edit `/etc/usbguard/rules.conf` behind the daemon's back.

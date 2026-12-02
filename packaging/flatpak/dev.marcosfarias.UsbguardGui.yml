@@ -24,13 +24,12 @@ modules:
   - name: usbguard-gui
     buildsystem: simple
     build-options:
-      # why: cargo fetches the crates itself; fine for our own bundles, Flathub would need a generated cargo-sources.json
-      build-args:
-        - --share=network
       env:
+        # why: cargo-sources.json (scripts/package/cargo-sources.sh) lays the crates out as cargo/vendor and a cargo/config
+        # that points cargo at them, so the build needs no network
         CARGO_HOME: /run/build/usbguard-gui/cargo
     build-commands:
-      - APP_VERSION="$(cat input/version)" cargo build --release --locked -p usbguard-gui
+      - APP_VERSION="$(cat input/version)" cargo build --release --locked --offline -p usbguard-gui
       - install -Dm755 target/release/usbguard-gui /app/bin/usbguard-gui
       - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.desktop /app/share/applications/dev.marcosfarias.UsbguardGui.desktop
       - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.svg /app/share/icons/hicolor/scalable/apps/dev.marcosfarias.UsbguardGui.svg
@@ -43,6 +42,7 @@ modules:
           - target
           - build
           - dist
+      - cargo-sources.json
       - type: dir
         path: ../../build/flatpak-input
         dest: input

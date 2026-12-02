@@ -12,7 +12,7 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ApplicationWindow {
     id: root
 
-    // The page the drawer shows as current: "devices", "rules", "presets", "settings" or "about".
+    // The page the drawer shows as current: "devices", "rules", "presets", "ports", "settings" or "about".
     property string current: "devices"
 
     title: i18nc("@title:window", "USBGuard")
@@ -37,11 +37,11 @@ Kirigami.ApplicationWindow {
     property double clock: Date.now() / 1000
 
     // Seconds until Paused ends on its own, 0 when it is not running or has run out.
-    readonly property int pausedSeconds: connection.protection === "paused" && connection.pausedUntil > 0 ? Math.max(0, Math.ceil(connection.pausedUntil - root.clock)) : 0
+    readonly property int pausedSeconds: appConnection.protection === "paused" && appConnection.pausedUntil > 0 ? Math.max(0, Math.ceil(appConnection.pausedUntil - root.clock)) : 0
 
     // How long Paused has left, in words; empty unless it is Paused with a deadline. It changes once a minute.
     readonly property string pausedLeft: {
-        if (connection.protection !== "paused" || connection.pausedUntil <= 0) {
+        if (appConnection.protection !== "paused" || appConnection.pausedUntil <= 0) {
             return "";
         }
         if (root.pausedSeconds <= 0) {
@@ -80,11 +80,11 @@ Kirigami.ApplicationWindow {
     }
 
     function lockedText() {
-        return i18nc("@info the lines that follow are device names", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:") + "\n" + root.lockedNames;
+        return i18nc("@info %1 is a list of device names, one per line", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:\n%1", root.lockedNames);
     }
 
     function quitText() {
-        if (connection.protection === "paused") {
+        if (appConnection.protection === "paused") {
             return i18nc("@info", "Paused ends when you quit: devices that no rule matches are blocked again. You will get no notifications about blocked devices until you start the app again.");
         }
         return i18nc("@info", "USBGuard keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
@@ -98,9 +98,9 @@ Kirigami.ApplicationWindow {
     // Quit, after ending Paused first when it is on: the app is what ends it, and without the app
     // it lasts until the app is next started (ADR 0010).
     function quitNow() {
-        if (connection.protection === "paused") {
+        if (appConnection.protection === "paused") {
             root.quitAfterEnding = true;
-            connection.endPaused();
+            appConnection.endPaused();
         } else {
             root.quitting = true;
             Qt.quit();
@@ -111,16 +111,16 @@ Kirigami.ApplicationWindow {
     function deviceAction(handle, action) {
         root.show("devices", devicesPage);
         const page = pageStack.currentItem as DevicesPage;
-        const device = JSON.parse(connection.describe(handle));
+        const device = JSON.parse(appConnection.describe(handle));
         if (page === null || device.label === undefined) {
             root.raiseWindow();
             return;
         }
         page.begin(handle, device.label, device.port, device.scope);
         if (action === "allow") {
-            connection.allow(handle);
+            appConnection.allow(handle);
         } else if (action === "block") {
-            connection.block(handle, false);
+            appConnection.block(handle, false);
         } else {
             root.raiseWindow();
             if (action === "always") {
@@ -131,7 +131,7 @@ Kirigami.ApplicationWindow {
 
     onClosing: close => {
         // with a tray the app keeps running and notifying; Quit is in the tray menu
-        if (desktop.trayAvailable && !root.quitting) {
+        if (appDesktop.trayAvailable && !root.quitting) {
             close.accepted = false;
             root.hide();
         }
@@ -145,20 +145,20 @@ Kirigami.ApplicationWindow {
     // The first-run page the state calls for, or "" when the pages of the drawer apply. The pages of
     // the drawer only make sense while connected with a policy; the About page always does.
     readonly property string guide: {
-        switch (connection.state) {
+        switch (appConnection.state) {
         case "notInstalled":
         case "notRunning":
         case "incompatible":
         case "readsDenied":
-            return connection.state;
+            return appConnection.state;
         case "connected":
             if (!root.journalKnown) {
                 return "checking";
             }
-            if (setup.pending.length > 0 || root.journalError.length > 0) {
+            if (appSetup.pending.length > 0 || root.journalError.length > 0) {
                 return "interrupted";
             }
-            return connection.policyEmpty && !root.setupSkipped ? "generate" : "";
+            return appConnection.policyEmpty && !root.setupSkipped ? "generate" : "";
         default:
             return "";
         }
@@ -185,35 +185,37 @@ Kirigami.ApplicationWindow {
             "interrupted": interruptedPage,
             "generate": generatePage
         };
-        pageStack.push(root.current !== "about" && root.current !== "settings" && root.current !== "presets" && root.guide in pages ? pages[root.guide] : root.shown);
+        // an unfinished change shows over the presets too: applying one may have left it
+        const guided = root.guide in pages && (root.guide === "interrupted" || (root.current !== "about" && root.current !== "settings" && root.current !== "presets" && root.current !== "activity"));
+        pageStack.push(guided ? pages[root.guide] : root.shown);
     }
 
     onGuideChanged: root.place()
 
     DaemonConnection {
-        id: connection
+        id: appConnection
     }
 
     PolicySetup {
-        id: setup
+        id: appSetup
     }
 
     Connections {
-        target: connection
+        target: appConnection
 
         function onStateChanged() {
             root.journalKnown = false;
             root.journalError = "";
-            if (connection.state !== "connected") {
+            if (appConnection.state !== "connected") {
                 root.setupSkipped = false;
             } else {
-                setup.checkPending();
+                appSetup.checkPending();
             }
         }
     }
 
     Connections {
-        target: setup
+        target: appSetup
 
         function onPendingChecked(result, detail) {
             root.journalError = result === "journal" ? detail : "";
@@ -222,32 +224,84 @@ Kirigami.ApplicationWindow {
     }
 
     RulesModel {
-        id: rules
+        id: appRules
     }
 
     PresetLibrary {
         id: presetLibrary
+
+        onFinished: {
+            activePreset.reload();
+            appPresetRules.reload();
+        }
+    }
+
+    PresetRules {
+        id: appPresetRules
+
+        onEdited: (action, key, detail, names, position) => {
+            if (key === "") {
+                presetLibrary.reload();
+                activePreset.reload();
+            }
+        }
+    }
+
+    ActivePreset {
+        id: activePreset
+
+        onPresetsChanged: {
+            presetLibrary.reload();
+            appPresetRules.reload();
+        }
+        onApplyDone: (id, key, detail, names, unfinished) => {
+            if (unfinished) {
+                appSetup.checkPending();
+            }
+            // the daemon says nothing when its rules change
+            appRules.refresh();
+        }
+    }
+
+    // USBGuard says nothing when its rules change: they are listed on connecting, when the window gets
+    // focus and every few minutes while connected, to see whether the active preset still matches.
+    // Listing only reads, and stops while not connected.
+    Timer {
+        interval: 3 * 60 * 1000
+        repeat: true
+        running: appConnection.state === "connected"
+        onTriggered: appRules.refresh()
+    }
+
+    onActiveChanged: {
+        if (root.active && appConnection.state === "connected") {
+            appRules.refresh();
+        }
     }
 
     DesktopShell {
-        id: desktop
+        id: appDesktop
 
         onRaiseRequested: root.raiseWindow()
     }
 
+    ActivityLog {
+        id: appActivity
+    }
+
     AppSettings {
-        id: settings
+        id: appSettings
 
         onLockOnScreenLockChanged: root.screenChanged()
     }
 
     // Tells the connection whether the screen is locked and whether Locked follows it (#16).
     function screenChanged() {
-        connection.screen(desktop.screenLocked, settings.lockOnScreenLock);
+        appConnection.screen(appDesktop.screenLocked, appSettings.lockOnScreenLock);
     }
 
     Connections {
-        target: desktop
+        target: appDesktop
 
         function onScreenLockedChanged() {
             root.screenChanged();
@@ -257,9 +311,9 @@ Kirigami.ApplicationWindow {
     // Started with the session to sit in the tray, but no tray turned up: show the window after all.
     Timer {
         interval: 5000
-        running: desktop.autostarted && settings.startMinimized
+        running: appDesktop.autostarted && appSettings.startMinimized
         onTriggered: {
-            if (!desktop.trayAvailable) {
+            if (!appDesktop.trayAvailable) {
                 root.raiseWindow();
             }
         }
@@ -271,10 +325,10 @@ Kirigami.ApplicationWindow {
     Timer {
         interval: 1000
         repeat: true
-        running: connection.state === "connected" && (connection.pausedUntil > 0 || connection.blockLetInAt > 0 || connection.screenRetryAt > 0)
+        running: appConnection.state === "connected" && (appConnection.pausedUntil > 0 || appConnection.blockLetInAt > 0 || appConnection.screenRetryAt > 0)
         onTriggered: {
             root.clock = Date.now() / 1000;
-            connection.tick();
+            appConnection.tick();
         }
     }
 
@@ -283,29 +337,29 @@ Kirigami.ApplicationWindow {
 
         // the last chance for a Paused that is still on, as when the session ends
         function onAboutToQuit() {
-            connection.endPausedOnExit();
+            appConnection.endPausedOnExit();
         }
     }
 
     Tray {
-        connection: connection
-        desktop: desktop
+        connection: appConnection
+        desktop: appDesktop
         pausedLeft: root.pausedLeft
-        onPauseFor: minutes => connection.pause(minutes)
+        onPauseFor: minutes => appConnection.pause(minutes)
         onOpen: root.toggleWindow()
         onQuit: root.askQuit()
         onShowDevice: handle => root.deviceAction(handle, "")
     }
 
     Notifications {
-        connection: connection
-        desktop: desktop
+        connection: appConnection
+        desktop: appDesktop
         windowShown: root.visible
         onAct: (handle, action) => root.deviceAction(handle, action)
     }
 
     Connections {
-        target: connection
+        target: appConnection
 
         function onProtectFinished(wanted, result, detail, names) {
             if (root.quitAfterEnding && wanted === "protected") {
@@ -348,12 +402,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockedDialog
 
-        title: i18nc("@title:window", "Lock out the only keyboard or mouse?")
+        title: i18nc("@title:window", "Lock Out the Only Keyboard or Mouse?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: root.lockedText()
+        plainSubtitle: root.lockedText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -361,7 +415,7 @@ Kirigami.ApplicationWindow {
                 icon.name: "object-locked"
                 onTriggered: {
                     lockedDialog.close();
-                    connection.protect("locked", true, false);
+                    appConnection.protect("locked", true, false);
                 }
             }
         ]
@@ -388,7 +442,7 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: quitFailedDialog
 
-        title: i18nc("@title:window", "Paused could not be ended")
+        title: i18nc("@title:window", "Paused Could Not Be Ended")
         dialogType: KirigamiDialogs.PromptDialog.Warning
         subtitle: i18nc("@info %1 is the reason", "Paused could not be ended: %1. If you quit now, devices that no rule matches stay allowed until you start the app again, which then ends Paused.", root.quitFailure)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -417,7 +471,7 @@ Kirigami.ApplicationWindow {
                 icon.name: "security-low"
                 onTriggered: {
                     pauseDialog.close();
-                    connection.pause(five.checked ? 5 : hour.checked ? 60 : 15);
+                    appConnection.pause(five.checked ? 5 : hour.checked ? 60 : 15);
                 }
             }
         ]
@@ -456,12 +510,12 @@ Kirigami.ApplicationWindow {
 
         ConnectionBanner {
             Layout.fillWidth: true
-            connection: connection
+            connection: appConnection
         }
 
         ProtectionBanner {
             Layout.fillWidth: true
-            connection: connection
+            connection: appConnection
             pausedLeft: root.pausedLeft
         }
     }
@@ -503,41 +557,61 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
+                text: i18nc("@action:inmenu", "Ports")
+                icon.name: "network-wired"
+                checkable: true
+                checked: root.current === "ports"
+                onTriggered: {
+                    root.show("ports", portsPage);
+                    checked = Qt.binding(() => root.current === "ports");
+                }
+            },
+            Kirigami.Action {
+                text: i18nc("@action:inmenu", "Activity")
+                icon.name: "view-history"
+                checkable: true
+                checked: root.current === "activity"
+                onTriggered: {
+                    root.show("activity", activityPage);
+                    checked = Qt.binding(() => root.current === "activity");
+                }
+            },
+            Kirigami.Action {
                 separator: true
             },
             Kirigami.Action {
                 text: i18nc("@action:inmenu protection state", "Protected")
                 icon.name: "security-high"
                 checkable: true
-                checked: connection.protection === "protected"
-                enabled: connection.state === "connected"
+                checked: appConnection.protection === "protected"
+                enabled: appConnection.state === "connected"
                 onTriggered: {
-                    connection.protect("protected", false, false);
-                    checked = Qt.binding(() => connection.protection === "protected");
+                    appConnection.protect("protected", false, false);
+                    checked = Qt.binding(() => appConnection.protection === "protected");
                 }
             },
             Kirigami.Action {
                 text: i18nc("@action:inmenu protection state", "Locked")
                 icon.name: "object-locked"
                 checkable: true
-                checked: connection.protection === "locked"
-                enabled: connection.state === "connected"
+                checked: appConnection.protection === "locked"
+                enabled: appConnection.state === "connected"
                 onTriggered: {
-                    connection.protect("locked", false, false);
-                    checked = Qt.binding(() => connection.protection === "locked");
+                    appConnection.protect("locked", false, false);
+                    checked = Qt.binding(() => appConnection.protection === "locked");
                 }
             },
             Kirigami.Action {
                 text: i18nc("@action:inmenu protection state", "Paused…")
                 icon.name: "security-low"
                 checkable: true
-                checked: connection.protection === "paused"
+                checked: appConnection.protection === "paused"
                 // Paused ends on its own through the helper; without it, it is not offered (ADR 0007)
                 // and only while the state file can keep its deadline (ADR 0010)
-                enabled: connection.state === "connected" && connection.helper && connection.stateProblem.length === 0 && connection.protection !== "paused" && connection.protection !== "custom"
+                enabled: appConnection.state === "connected" && appConnection.helper && appConnection.stateProblem.length === 0 && appConnection.protection !== "paused" && appConnection.protection !== "custom"
                 onTriggered: {
                     pauseDialog.open();
-                    checked = Qt.binding(() => connection.protection === "paused");
+                    checked = Qt.binding(() => appConnection.protection === "paused");
                 }
             },
             Kirigami.Action {
@@ -546,6 +620,7 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: i18nc("@action:inmenu", "Settings")
                 icon.name: "settings-configure"
+                shortcut: StandardKey.Preferences
                 checkable: true
                 checked: root.current === "settings"
                 onTriggered: {
@@ -576,7 +651,31 @@ Kirigami.ApplicationWindow {
         id: devicesPage
 
         DevicesPage {
-            connection: connection
+            connection: appConnection
+        }
+    }
+
+    Component {
+        id: portsPage
+
+        PortsPage {
+            connection: appConnection
+            rules: appRules
+            active: activePreset
+            onDeviceAction: (handle, action) => root.deviceAction(handle, action)
+            onShowPresets: root.show("presets", presetsPage)
+            onPresetEdited: {
+                presetLibrary.reload();
+                activePreset.reload();
+            }
+        }
+    }
+
+    Component {
+        id: activityPage
+
+        ActivityPage {
+            log: appActivity
         }
     }
 
@@ -584,8 +683,8 @@ Kirigami.ApplicationWindow {
         id: rulesPage
 
         RulesPage {
-            connection: connection
-            rules: rules
+            connection: appConnection
+            rules: appRules
         }
     }
 
@@ -593,8 +692,10 @@ Kirigami.ApplicationWindow {
         id: presetsPage
 
         PresetsPage {
-            connection: connection
+            connection: appConnection
             library: presetLibrary
+            active: activePreset
+            presetRules: appPresetRules
         }
     }
 
@@ -602,8 +703,8 @@ Kirigami.ApplicationWindow {
         id: notInstalledPage
 
         NotInstalledPage {
-            connection: connection
-            setup: setup
+            connection: appConnection
+            setup: appSetup
         }
     }
 
@@ -611,8 +712,8 @@ Kirigami.ApplicationWindow {
         id: notRunningPage
 
         NotRunningPage {
-            connection: connection
-            setup: setup
+            connection: appConnection
+            setup: appSetup
         }
     }
 
@@ -620,8 +721,8 @@ Kirigami.ApplicationWindow {
         id: incompatiblePage
 
         IncompatiblePage {
-            connection: connection
-            setup: setup
+            connection: appConnection
+            setup: appSetup
         }
     }
 
@@ -629,8 +730,8 @@ Kirigami.ApplicationWindow {
         id: readsDeniedPage
 
         ReadsDeniedPage {
-            connection: connection
-            setup: setup
+            connection: appConnection
+            setup: appSetup
         }
     }
 
@@ -651,9 +752,10 @@ Kirigami.ApplicationWindow {
         id: interruptedPage
 
         InterruptedChangePage {
-            connection: connection
-            setup: setup
+            connection: appConnection
+            setup: appSetup
             unreadable: root.journalError
+            onChangeSettled: restored => activePreset.settled(!restored)
         }
     }
 
@@ -661,8 +763,8 @@ Kirigami.ApplicationWindow {
         id: generatePage
 
         GeneratePolicyPage {
-            connection: connection
-            setup: setup
+            connection: appConnection
+            setup: appSetup
             onSkipped: root.setupSkipped = true
         }
     }
@@ -671,8 +773,8 @@ Kirigami.ApplicationWindow {
         id: settingsPage
 
         SettingsPage {
-            settings: settings
-            connection: connection
+            settings: appSettings
+            connection: appConnection
         }
     }
 
@@ -707,7 +809,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         root.screenChanged();
         root.place();
-        if (!(desktop.autostarted && settings.startMinimized)) {
+        if (!(appDesktop.autostarted && appSettings.startMinimized)) {
             root.raiseWindow();
         }
     }

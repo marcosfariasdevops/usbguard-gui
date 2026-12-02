@@ -11,6 +11,9 @@ use super::*;
 use crate::daemon::{Call, DeviceTarget, Events, Failure as Fault, FakeDaemon, PluggedDevice};
 use crate::rule::{InterfaceType, parse_rule};
 
+/// No helper: one password prompt per write.
+const PER_WRITE: (Option<&crate::protect::HelperClient>, &str) = (None, "");
+
 /// A directory that goes away with the test.
 struct TempDir(PathBuf);
 
@@ -158,21 +161,26 @@ fn load_offers_choices_only_for_an_empty_policy() {
 fn a_review_counts_the_prompts_and_sees_a_lockout() {
     let w = world();
     let checked = [w.keyboard, w.camera];
-    let review = block_on(review(&w.fake, &ids(), 0, &checked)).unwrap();
+    let review = block_on(review(&w.fake, &ids(), 0, false, &checked)).unwrap();
     assert_eq!(review.rules.len(), 3);
     // three rules and three devices to allow now
     assert_eq!(review.prompts, 6);
+    let through_helper = block_on(super::review(&w.fake, &ids(), 0, true, &checked)).unwrap();
+    assert_eq!(
+        through_helper.prompts, 1,
+        "the helper writes it all behind one prompt"
+    );
     assert_eq!(review.lockout, None);
     assert_eq!(w.fake.save_count(), 0);
 
     // only the external mouse as input, and it is not checked
-    let none = block_on(super::review(&w.fake, &ids(), 0, &[w.camera])).unwrap();
+    let none = block_on(super::review(&w.fake, &ids(), 0, false, &[w.camera])).unwrap();
     let names = none.lockout.expect("no keyboard or mouse would work");
     assert!(names.contains(&"Built-in Keyboard".to_owned()));
     assert_eq!(w.fake.save_count(), 0);
 
     // a built-in keyboard the daemon never sees keeps the machine usable
-    let kept = block_on(super::review(&w.fake, &ids(), 1, &[w.camera])).unwrap();
+    let kept = block_on(super::review(&w.fake, &ids(), 1, false, &[w.camera])).unwrap();
     assert_eq!(kept.lockout, None);
 }
 
@@ -185,6 +193,7 @@ fn generating_writes_the_rules_over_the_daemon_and_allows_the_present_devices() 
         &dir.store(),
         &ids(),
         0,
+        PER_WRITE,
         &[w.keyboard, w.camera],
     ))
     .unwrap();
@@ -215,7 +224,14 @@ fn a_policy_that_has_rules_is_never_replaced() {
     let rules = vec![parse_rule("allow id 046d:c31c").unwrap()];
     let fake = FakeDaemon::new().with_rule_file(rules.clone());
     let dir = TempDir::new();
-    let result = block_on(generate(&fake, &dir.store(), &ids(), 0, &[DeviceHandle(1)]));
+    let result = block_on(generate(
+        &fake,
+        &dir.store(),
+        &ids(),
+        0,
+        PER_WRITE,
+        &[DeviceHandle(1)],
+    ));
     assert_eq!(result, Err(Failure::NotEmpty));
     assert_eq!(fake.rule_file(), rules);
     assert_eq!(fake.save_count(), 0);
@@ -225,7 +241,14 @@ fn a_policy_that_has_rules_is_never_replaced() {
 fn a_lockout_stops_the_change_before_any_write() {
     let w = world();
     let dir = TempDir::new();
-    let result = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.camera]));
+    let result = block_on(generate(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        0,
+        PER_WRITE,
+        &[w.camera],
+    ));
     let Err(Failure::Lockout(names)) = result else {
         panic!("expected a lock-out, got {result:?}");
     };
@@ -243,7 +266,7 @@ fn nothing_chosen_and_no_root_hub_writes_nothing() {
     let _ = fake.plug(PluggedDevice::new(1, 1, "Keyboard"));
     let dir = TempDir::new();
     assert_eq!(
-        block_on(generate(&fake, &dir.store(), &ids(), 0, &[])),
+        block_on(generate(&fake, &dir.store(), &ids(), 0, PER_WRITE, &[])),
         Err(Failure::NothingChosen)
     );
 }
@@ -253,14 +276,21 @@ fn a_refused_first_prompt_changes_nothing() {
     let w = world();
     let dir = TempDir::new();
     w.fake.fail_next(Call::AppendRule, Fault::PolkitDenied);
-    let result = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard]));
+    let result = block_on(generate(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        0,
+        PER_WRITE,
+        &[w.keyboard],
+    ));
     let failure = result.unwrap_err();
     assert_eq!(failure.key(), "denied");
     assert!(!failure.unfinished());
     assert_eq!(w.fake.rule_file().len(), 0);
     assert_eq!(dir.store().read(), Ok(None));
     assert_eq!(
-        block_on(interrupted(&w.fake, &dir.store(), &ids(), 0)),
+        block_on(interrupted(&w.fake, &dir.store(), &ids(), 0, false)),
         Ok(None)
     );
 }
@@ -283,13 +313,14 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &dir.store(),
         &ids(),
         0,
+        PER_WRITE,
         &[w.keyboard, w.camera],
     ))
     .unwrap_err();
     assert_eq!(failure.key(), "denied");
     assert!(failure.unfinished());
 
-    let left = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0))
+    let left = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0, false))
         .unwrap()
         .expect("a journal");
     assert_eq!((left.old, left.target), (0, 3));
@@ -307,6 +338,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &dir.store(),
         &ids(),
         0,
+        PER_WRITE,
         Resolution::RestoreOld,
         false,
     ));
@@ -318,6 +350,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &dir.store(),
         &ids(),
         0,
+        PER_WRITE,
         Resolution::FinishTarget,
         false,
     ))
@@ -325,7 +358,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
     assert_eq!(target_of(&w.fake, w.keyboard), DeviceTarget::Allow);
     assert_eq!(dir.store().read(), Ok(None));
     assert_eq!(
-        block_on(interrupted(&w.fake, &dir.store(), &ids(), 0)),
+        block_on(interrupted(&w.fake, &dir.store(), &ids(), 0, false)),
         Ok(None)
     );
 }
@@ -336,12 +369,20 @@ fn restoring_the_old_empty_policy_after_confirming_removes_the_rules() {
     let dir = TempDir::new();
     w.fake
         .fail_next(Call::ApplyDevicePolicy, Fault::PolkitDenied);
-    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard]));
+    let _ = block_on(generate(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        0,
+        PER_WRITE,
+        &[w.keyboard],
+    ));
     block_on(settle(
         &w.fake,
         &dir.store(),
         &ids(),
         0,
+        PER_WRITE,
         Resolution::RestoreOld,
         true,
     ))
@@ -356,10 +397,24 @@ fn a_journal_left_while_generating_stops_a_second_generate() {
     let dir = TempDir::new();
     w.fake
         .fail_next(Call::ApplyDevicePolicy, Fault::PolkitDenied);
-    let _ = block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard]));
+    let _ = block_on(generate(
+        &w.fake,
+        &dir.store(),
+        &ids(),
+        0,
+        PER_WRITE,
+        &[w.keyboard],
+    ));
     // the rules are live now, so the policy is no longer empty
     assert_eq!(
-        block_on(generate(&w.fake, &dir.store(), &ids(), 0, &[w.keyboard])),
+        block_on(generate(
+            &w.fake,
+            &dir.store(),
+            &ids(),
+            0,
+            PER_WRITE,
+            &[w.keyboard]
+        )),
         Err(Failure::NotEmpty)
     );
 }
@@ -370,7 +425,7 @@ fn a_malformed_journal_is_reported_with_its_file() {
     let dir = TempDir::new();
     std::fs::create_dir_all(&dir.0).unwrap();
     std::fs::write(dir.0.join(apply::FILE_NAME), "garbage").unwrap();
-    let failure = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0)).unwrap_err();
+    let failure = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0, false)).unwrap_err();
     assert_eq!(failure.key(), "journal");
     assert!(failure.detail().contains(apply::FILE_NAME));
 }

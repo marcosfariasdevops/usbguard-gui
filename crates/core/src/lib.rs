@@ -1,15 +1,19 @@
 //! The app's logic, with no Qt: everything here is tested with plain `cargo test`.
 
+pub mod active;
+pub mod activity;
 pub mod apply;
 pub mod connection;
 pub mod daemon;
 pub mod desktop;
 pub mod devices;
+pub mod editor;
 pub mod first_run;
 pub mod guard;
 pub mod inputs;
 pub mod keeper;
 pub mod policy;
+pub mod ports;
 pub mod presets;
 pub mod protect;
 pub mod protection;
