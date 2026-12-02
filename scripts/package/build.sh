@@ -15,6 +15,8 @@ if [ -f "$preinstalled" ]; then
   [ "$(cat "$preinstalled")" = "$build" ] || { echo "the image's build dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh) and bump its tag in ci.yml" >&2; exit 1; }
   format=preinstalled
 fi
+# why: $build is a list of packages, one argument each, so it is split on purpose
+# shellcheck disable=SC2086
 case $format in
   preinstalled) ;;
   deb) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $build >/dev/null ;;

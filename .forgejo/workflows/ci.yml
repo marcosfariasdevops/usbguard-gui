@@ -22,6 +22,10 @@ concurrency:
   group: ci-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title.from && '-body' || '' }}
   cancel-in-progress: true
 
+# why: the jobs read the repository and nothing else; a job that writes asks for it itself
+permissions:
+  contents: read
+
 jobs:
   check:
     # why: a retitle (WIP: removed) runs the gate, an edit of the body alone does not
@@ -33,7 +37,7 @@ jobs:
     container:
       # why: also the dev toolbox's image (scripts/dev/box); built on the runner's host by scripts/ci/image.sh. Bump the tag with
       # any change to .forgejo/ci.Containerfile (and the one in release.yml)
-      image: localhost/usbguard-gui-ci:7
+      image: localhost/usbguard-gui-ci:8
     env:
       # standard:begin rust-env
       # why: the runner's cache volume keeps the registry and the build between jobs; one target dir per repo
@@ -66,6 +70,12 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: gitleaks git --no-banner --redact --log-opts="origin/$BASE_REF..HEAD" .
+      # why: a push to dev or master scans the whole history, so a secret that reached it any other way is found too
+      - name: secrets (history)
+        if: ${{ github.event_name == 'push' }}
+        run: gitleaks git --no-banner --redact .
+      - name: lint
+        run: sh scripts/check/lint.sh
       - name: docs
         run: sh scripts/check/docs.sh
       # standard:end common-steps
@@ -99,7 +109,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci:7
+      image: localhost/usbguard-gui-ci:8
     env:
       CARGO_HOME: /ci-cache/cargo-home
     steps:

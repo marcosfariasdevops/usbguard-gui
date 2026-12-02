@@ -61,7 +61,9 @@ jobs:
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # why: nothing is pushed (the image is only loaded), so there is no artifact for a poisoned cache to reach; zizmor reads
+      # docker/build-push-action as a publisher
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
         with:
           path: ${{ runner.temp }}/ci-cache
           key: cargo-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
@@ -79,10 +81,20 @@ jobs:
           docker exec box chown -R 0:0 "$PWD"
       - name: commits
         if: ${{ github.event_name == 'pull_request' }}
-        run: docker exec -e BASE_REF='${{ github.base_ref }}' box sh -c 'sh scripts/check/commits.sh "origin/$BASE_REF..HEAD"'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: docker exec -e BASE_REF box sh -c 'sh scripts/check/commits.sh "origin/$BASE_REF..HEAD"'
       - name: secrets
         if: ${{ github.event_name == 'pull_request' }}
-        run: docker exec -e BASE_REF='${{ github.base_ref }}' box sh -c 'gitleaks git --no-banner --redact --log-opts="origin/$BASE_REF..HEAD" .'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: docker exec -e BASE_REF box sh -c 'gitleaks git --no-banner --redact --log-opts="origin/$BASE_REF..HEAD" .'
+      # why: a push to dev or master scans the whole history, as the Forgejo job does
+      - name: secrets (history)
+        if: ${{ github.event_name == 'push' }}
+        run: docker exec box gitleaks git --no-banner --redact .
+      - name: lint
+        run: docker exec box sh scripts/check/lint.sh
       - name: docs
         run: docker exec box sh scripts/check/docs.sh
       - name: rust
