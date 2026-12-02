@@ -30,7 +30,7 @@ const USER_ROLE: i32 = 0x0100;
 /// The role names the QML delegates read, in role order.
 const ROLES: [&str; 13] = [
     "handle", "label", "vendor", "product", "deviceId", "kind", "kindIcon", "port", "external",
-    "storage", "required", "chosen", "rule",
+    "storage", "always", "chosen", "rule",
 ];
 
 #[cxx_qt::bridge]
@@ -592,5 +592,36 @@ impl ffi::PolicySetup {
             &QString::from(detail.as_str()),
             &QString::from(names.as_str()),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `required property` names of the delegate in `GeneratePolicyPage.qml`.
+    fn delegate_requirements() -> Vec<&'static str> {
+        const PAGE: &str = include_str!("../qml/GeneratePolicyPage.qml");
+        let (_, delegate) = PAGE
+            .split_once("delegate:")
+            .expect("the page has a delegate");
+        delegate
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("required property "))
+            .filter_map(|rest| rest.split_whitespace().nth(1))
+            .collect()
+    }
+
+    #[test]
+    fn delegate_requires_only_roles_of_the_model() {
+        let required = delegate_requirements();
+        assert!(required.contains(&"always"), "the delegate was not found");
+        for name in required {
+            // `index` is the one required property a view supplies itself
+            assert!(
+                name == "index" || ROLES.contains(&name),
+                "the delegate requires {name}, which no role of PolicySetup names"
+            );
+        }
     }
 }
