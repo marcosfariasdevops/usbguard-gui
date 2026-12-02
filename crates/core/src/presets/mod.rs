@@ -771,7 +771,7 @@ fn file_text(name: &str, rules: &rule::Document) -> Result<String, String> {
     toml::to_string(&file).map_err(|e| e.to_string())
 }
 
-/// Whether `id` is one a name makes ([`slug`], with a number after it): ASCII lower-case letters,
+/// Whether `id` is one a name makes (`slug`, with a number after it): ASCII lower-case letters,
 /// digits and hyphens, so it names a file in the presets directory and nothing else.
 #[must_use]
 pub fn valid_id(id: &str) -> bool {
