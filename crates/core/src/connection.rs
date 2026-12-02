@@ -4,8 +4,11 @@
 //! thread drives, reporting each [`State`] it enters to a callback. It reacts to the bus, not to a
 //! timer: when `org.usbguard1` loses its owner the state is [`State::NotRunning`], and when the name
 //! returns it connects again and lists the devices again, because device ids change across daemon
-//! restarts. A call that hangs only delays the answer to that call; a newer trigger (the name
-//! changing, [`Command::Retry`]) drops the call and starts over.
+//! restarts. A call that hangs while connecting only delays that answer; a newer trigger (the name
+//! changing, [`Command::Retry`]) drops the call and starts over. A request in flight, usually one
+//! waiting at a password prompt, is dropped only by the name changing, which voids its handles: it
+//! is answered [`Error::NotRunning`]. [`Command::Retry`] waits for it instead: the session stays
+//! until the request ends, its real outcome is reported, and then the loop connects again.
 //!
 //! The one thing the bus does not announce is `usbguard-dbus` reaching the daemon behind it: for
 //! about a second after the bridge takes the name, every call answers [`Error::NotReady`]. So
@@ -173,7 +176,8 @@ pub enum Update {
 /// What the UI can ask of [`run`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Try again now, whatever the state.
+    /// Connect again and read everything again, whatever the state: now, or as soon as the
+    /// request in flight has ended.
     Retry,
     /// Do something to a device. Answered by one [`Update::Finished`], always.
     Act(Request),
@@ -517,10 +521,20 @@ async fn watch<C: Connector>(
 ) -> bool {
     let mut pending = Some(Trigger::Retry);
     let mut session: Option<Session<C::Daemon, C::Helper>> = None;
+    // a Retry that arrived during a request, kept for when the request ends
+    let mut retry_wanted = false;
     loop {
         let trigger = match pending.take() {
             Some(trigger) => trigger,
             None => match next(owner, commands, session.as_mut()).await {
+                // The daemon is there and the call cannot be taken back: dropping the session
+                // would call the request failed while its prompt is still open (#118).
+                Ok(Wake::Trigger(Trigger::Retry))
+                    if session.as_ref().is_some_and(|s| s.acting.is_some()) =>
+                {
+                    retry_wanted = true;
+                    continue;
+                }
                 Ok(Wake::Trigger(trigger)) => trigger,
                 Ok(Wake::Act(job)) => {
                     act(session.as_mut(), job, connector.other_inputs(), report);
@@ -537,16 +551,19 @@ async fn watch<C: Connector>(
                     continue;
                 }
                 Ok(Wake::Session(step)) => {
-                    if let Some(session) = session.as_mut()
-                        && advance(session, step, report) == Reach::Lost
-                    {
-                        pending = Some(Trigger::Lost);
+                    if let Some(session) = session.as_mut() {
+                        if advance(session, step, report) == Reach::Lost {
+                            pending = Some(Trigger::Lost);
+                        } else if retry_wanted && session.acting.is_none() {
+                            pending = Some(Trigger::Retry);
+                        }
                     }
                     continue;
                 }
                 Err(commands_ended) => return commands_ended,
             },
         };
+        retry_wanted = false;
         // the daemon's handles are void from here on, and so is a request in flight
         if let Some(acting) = session.take().and_then(|s| s.acting) {
             not_connected(report, acting.job);

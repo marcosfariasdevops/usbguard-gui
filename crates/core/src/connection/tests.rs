@@ -632,6 +632,81 @@ fn finished(updates: &[Update]) -> Vec<&'static str> {
         .collect()
 }
 
+// #118: Retry is also how the pages read everything again while connected
+mod retry_during_a_request {
+    use super::*;
+    use crate::daemon::{Call, DeviceTarget};
+
+    fn target(bus: &TestBus, device: DeviceHandle) -> DeviceTarget {
+        let query = crate::rule::Rule::new(crate::rule::Target::Match);
+        futures_executor::block_on(bus.fake.list_devices(&query))
+            .unwrap()
+            .into_iter()
+            .find(|d| d.handle == device)
+            .expect("connected")
+            .target
+    }
+
+    #[test]
+    fn retry_waits_for_the_request_and_reports_its_real_outcome_first() {
+        let bus = TestBus::new(true, true);
+        let device = keyboard(&bus);
+        let mut watch = Loop::new(&bus, None);
+        // the request waits at its password prompt
+        watch.bus.fake.hold_next(Call::ApplyDevicePolicy);
+        watch.allow(1, device);
+        watch.send(Command::Retry);
+        let waiting = watch.updates();
+        assert_eq!(finished(&waiting), [] as [&str; 0], "{waiting:?}");
+        assert_eq!(keys(&waiting), [] as [&str; 0], "the session stays");
+
+        // the user answers the prompt
+        watch.bus.fake.release();
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["done"]);
+        assert_eq!(keys(&updates), ["connecting", "connected"]);
+        let answered = updates
+            .iter()
+            .position(|u| matches!(u, Update::Finished { .. }));
+        let reconnecting = updates.iter().position(|u| matches!(u, Update::State(_)));
+        assert!(answered < reconnecting, "{updates:?}");
+        assert_eq!(target(&watch.bus, device), DeviceTarget::Allow);
+
+        // and the retry was used up: the next request just runs
+        watch.allow(2, device);
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["done"]);
+        assert_eq!(keys(&updates), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn retry_with_no_request_in_flight_connects_again_at_once() {
+        let bus = TestBus::new(true, true);
+        let mut watch = Loop::new(&bus, None);
+        watch.send(Command::Retry);
+        assert_eq!(keys(&watch.updates()), ["connecting", "connected"]);
+    }
+
+    #[test]
+    fn an_owner_change_during_a_request_still_answers_it_not_running() {
+        let bus = TestBus::new(true, true);
+        let device = keyboard(&bus);
+        let mut watch = Loop::new(&bus, None);
+        watch.bus.fake.hold_next(Call::ApplyDevicePolicy);
+        watch.allow(1, device);
+        watch.send(Command::Retry);
+        watch.updates();
+
+        // the handles are void now, whatever was waiting
+        watch.bus.stop();
+        let updates = watch.updates();
+        assert_eq!(finished(&updates), ["notRunning"]);
+        assert_eq!(keys(&updates), ["notRunning"]);
+        watch.bus.start();
+        assert_eq!(keys(&watch.updates()), ["connecting", "connected"]);
+    }
+}
+
 // #115: the daemon stops or restarts while usbguard-dbus keeps org.usbguard1
 mod behind_the_bridge {
     use super::*;
