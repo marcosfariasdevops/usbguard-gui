@@ -13,7 +13,7 @@
 //! [`APPLY_ACTION`] (`auth_admin`, with the change's name and counts as details), then writes as
 //! root.
 //!
-//! A caller polkit would never allow gets no answer about the daemon's state (ADR 0017): every
+//! A caller polkit would never allow gets no answer about the daemon's state (ADR 0019): every
 //! method asks polkit, without a prompt, before it reaches the daemon.
 //!
 //! [`protect`], [`block`] and [`apply_rules`] are the whole rule, over the [`Daemon`] and
@@ -168,7 +168,7 @@ pub trait Reach {
 
 /// Sets `change` for `sender` when polkit allows the caller and the value is protective, and
 /// returns the value the parameter had. polkit is asked first (it never prompts here), so a caller
-/// it refuses learns nothing about the daemon (ADR 0017).
+/// it refuses learns nothing about the daemon (ADR 0019).
 ///
 /// # Errors
 /// [`Error::NotAuthorized`] when polkit says no, whatever the value and the daemon's state;
@@ -216,7 +216,7 @@ pub async fn protect<R: Reach, A: Authority>(
 /// Blocks `device` for `sender`, for as long as it stays connected (no rule is written), when
 /// polkit allows the caller and [`blockable`] says the policy would not let it in. A device that is
 /// blocked already is left as it is. polkit is asked first (it never prompts here), so a caller it
-/// refuses learns nothing about the devices or the rules (ADR 0017).
+/// refuses learns nothing about the devices or the rules (ADR 0019).
 ///
 /// # Errors
 /// [`Error::NotAuthorized`] when polkit says no, whatever the device; [`Error::Refused`] for a
@@ -276,7 +276,7 @@ fn unchanged(cause: Error) -> ApplyError {
 }
 
 /// Refuses a `sender` polkit would never let apply a rule change, without a prompt and before the
-/// daemon is reached, so the answer says nothing about the daemon's state (ADR 0017).
+/// daemon is reached, so the answer says nothing about the daemon's state (ADR 0019).
 async fn could_apply<A: Authority>(
     authority: &A,
     sender: &str,

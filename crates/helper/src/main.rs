@@ -32,8 +32,10 @@ use zbus::{Connection, connection};
 const IDLE: Duration = Duration::from_secs(60);
 /// How often it looks at its calls while it holds the bus name.
 const LOOK: Duration = Duration::from_secs(5);
-/// How often it looks once it has released the name: long enough for a call the bus delivered
-/// before the release to start.
+/// How often it looks once it has released the name. This assumes that a call the bus delivered
+/// before the release reaches the top of its method, where it is counted, within this time: the
+/// reply to the release and the call are handled by different tasks, so nothing orders the two,
+/// and a call that took longer to start would be cut off by the exit.
 const SETTLE: Duration = Duration::from_secs(1);
 
 /// `usbguard-dbus` on the system bus, connected anew for each call.

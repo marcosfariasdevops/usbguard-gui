@@ -1,5 +1,5 @@
 //! The helper's side of a change applied in one prompt (ADR 0015): what it checks before polkit
-//! is asked, what it checks after, and the writes. It trusts nothing the caller computed: it is
+//! may prompt, what it checks after, and the writes. It trusts nothing the caller computed: it is
 //! given rule sets, reads the daemon itself and computes the plan with [`compute`].
 
 use super::{
@@ -39,7 +39,7 @@ impl Request {
     }
 }
 
-/// The checks the helper runs before it asks polkit, so a refused call costs no prompt; the plan
+/// The checks the helper runs before polkit may prompt, so a refused call costs no prompt; the plan
 /// when they pass. Reads only.
 ///
 /// # Errors

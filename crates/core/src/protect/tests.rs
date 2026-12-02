@@ -6,7 +6,7 @@ use zbus::connection;
 
 use super::*;
 use crate::daemon::FakeDaemon;
-use crate::daemon::{Call, Failure};
+use crate::daemon::{Call, Events, Failure, PolicyRule, Position, RuleId, RuleLine};
 use crate::rule::{Rule, Target};
 
 /// polkit as a test sets it: yes or no for everyone, and the senders it was asked about.
@@ -110,6 +110,78 @@ impl Reach for Watched {
 
     fn configured(&self) -> Configured {
         LOOSEST
+    }
+}
+
+/// A daemon that counts every call made to it, reads and writes.
+struct Counted(FakeDaemon, Arc<Mutex<usize>>);
+
+impl Counted {
+    fn new(daemon: FakeDaemon) -> Self {
+        Self(daemon, Arc::default())
+    }
+
+    fn calls(&self) -> usize {
+        *self.1.lock().unwrap()
+    }
+
+    fn count(&self) -> &FakeDaemon {
+        *self.1.lock().unwrap() += 1;
+        &self.0
+    }
+}
+
+impl Daemon for Counted {
+    fn list_devices(&self, query: &Rule) -> impl Future<Output = Result<Vec<Device>>> + Send {
+        self.count().list_devices(query)
+    }
+
+    fn apply_device_policy(
+        &self,
+        device: DeviceHandle,
+        target: DeviceTarget,
+        permanent: bool,
+    ) -> impl Future<Output = Result<Option<RuleId>>> + Send {
+        self.count().apply_device_policy(device, target, permanent)
+    }
+
+    fn list_rules(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<PolicyRule>>> + Send {
+        self.count().list_rules(label)
+    }
+
+    fn list_rule_lines(
+        &self,
+        label: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<RuleLine>>> + Send {
+        self.count().list_rule_lines(label)
+    }
+
+    fn append_rule(
+        &self,
+        rule: &Rule,
+        position: Position,
+        temporary: bool,
+    ) -> impl Future<Output = Result<RuleId>> + Send {
+        self.count().append_rule(rule, position, temporary)
+    }
+
+    fn remove_rule(&self, id: RuleId) -> impl Future<Output = Result<()>> + Send {
+        self.count().remove_rule(id)
+    }
+
+    fn get_parameter(&self, name: ParameterName) -> impl Future<Output = Result<Parameter>> + Send {
+        self.count().get_parameter(name)
+    }
+
+    fn set_parameter(&self, value: Parameter) -> impl Future<Output = Result<Parameter>> + Send {
+        self.count().set_parameter(value)
+    }
+
+    fn events(&self) -> impl Future<Output = Result<Events>> + Send {
+        self.count().events()
     }
 }
 
@@ -632,7 +704,7 @@ fn the_bus_names_the_rule_the_daemon_rejected_and_why() {
     );
 }
 
-/// The states a refused caller could tell apart before ADR 0017: Paused on or off, Locked, the
+/// The states a refused caller could tell apart before ADR 0019: Paused on or off, Locked, the
 /// daemon gone.
 fn daemons_in_every_state() -> Vec<FakeDaemon> {
     let paused = FakeDaemon::new();
@@ -696,6 +768,7 @@ fn a_caller_polkit_would_never_allow_learns_nothing_from_apply_rules() {
     let other = rules(&["allow id 2222:2222"]);
     let daemon = FakeDaemon::new().with_rule_file(live.clone());
     let reach = Watched::new(daemon.clone());
+    let counted = Counted::new(daemon.clone());
     let authority = FakeAuthority::refusing();
     let not_authorized = Err(ApplyError::Daemon {
         cause: Error::NotAuthorized,
@@ -720,7 +793,7 @@ fn a_caller_polkit_would_never_allow_learns_nothing_from_apply_rules() {
             ));
             assert_eq!(result, not_authorized);
             let on = block_on(apply_rules_on(
-                &daemon,
+                &counted,
                 &authority,
                 ":1.9",
                 interactive,
@@ -730,7 +803,8 @@ fn a_caller_polkit_would_never_allow_learns_nothing_from_apply_rules() {
             assert_eq!(on, not_authorized);
         }
     }
-    assert_eq!(reach.reached(), 0, "the daemon was not asked anything");
+    assert_eq!(reach.reached(), 0, "the daemon was not reached");
+    assert_eq!(counted.calls(), 0, "the daemon was not asked anything");
     assert!(authority.prompts.lock().unwrap().is_empty(), "no prompt");
     assert_eq!(daemon.rule_file(), live);
 }

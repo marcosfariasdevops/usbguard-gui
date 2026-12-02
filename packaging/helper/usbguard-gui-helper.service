@@ -12,6 +12,10 @@ Type=dbus
 BusName=dev.marcosfarias.UsbguardGui.Helper1
 # why: without STOPPING=1 a released name is a SIGTERM (systemd.service(5), Type=dbus), which would end a call half-way
 NotifyAccess=main
+# why: after STOPPING=1 the stop timeout runs, and a call caught at the release may be ApplyRules waiting at a password
+# prompt, which has no time limit; the helper exits by itself once its calls end. A stop from outside is still a SIGTERM,
+# which ends it at once
+TimeoutStopSec=infinity
 ExecStart=/usr/libexec/usbguard-gui-helper
 # why: it needs only the system bus; everything else is taken away
 CapabilityBoundingSet=
