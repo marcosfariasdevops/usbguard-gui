@@ -20,6 +20,7 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use futures_channel::mpsc::{UnboundedSender, unbounded};
+use usbguard_gui_core::activity::{Entry, Event};
 use usbguard_gui_core::connection::{Command, State, Update, run_from};
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::desktop::{describe_row, device_entries};
@@ -29,7 +30,7 @@ use usbguard_gui_core::ports::{self, Layout, Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::store::{File, State as Stored, ports_path, state_path};
 
-use crate::{active, rules};
+use crate::{active, activity, rules};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -891,6 +892,22 @@ impl ffi::DaemonConnection {
         );
     }
 
+    /// Adds an entry for `row` to the recent activity (#27), with the port as the user named it.
+    fn note(&self, row: &Row, event: Event) {
+        let port = self
+            .rust()
+            .outline
+            .port_name(&row.port)
+            .unwrap_or_else(|| row.port.clone());
+        activity::record(Entry::of(row, &port, event, unix_now()));
+    }
+
+    /// A device was plugged in and the daemon decided it. Runs after the list and the ports have
+    /// been brought up to date, so the port has its name.
+    fn plugged(self: Pin<&mut Self>, row: &Row) {
+        self.note(row, Event::plugged(row.state));
+    }
+
     fn blocked(self: Pin<&mut Self>, handle: DeviceHandle, second_keyboard: bool) {
         log::info!("device {handle} was plugged in and blocked");
         self.device_blocked(i32::try_from(handle.0).unwrap_or(i32::MAX), second_keyboard);
@@ -940,6 +957,15 @@ impl ffi::DaemonConnection {
 
     fn finish(mut self: Pin<&mut Self>, request: &Request, outcome: &Outcome) {
         log::info!("device action {:?}: {}", request.action, outcome.key());
+        if matches!(outcome, Outcome::Done | Outcome::Shadowed)
+            && let Some(row) = self
+                .rust()
+                .rows
+                .iter()
+                .find(|row| row.handle == request.device)
+        {
+            self.note(row, Event::done(request.action));
+        }
         self.as_mut().set_busy(false);
         let names = match outcome {
             Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
@@ -1048,6 +1074,10 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
                         }
                         // the keeper hears it above
                         Update::LetIn { .. } | Update::LetInBlocked(_) => {}
+                        Update::Plugged { device } => {
+                            let row = Row::new(&device, &ids);
+                            gui.queue(move |object| object.plugged(&row)).ok();
+                        }
                         Update::Blocked {
                             device,
                             second_keyboard,

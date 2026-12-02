@@ -79,10 +79,7 @@ fn names_and_ports_are_plain_text() {
 
 #[test]
 fn events_follow_what_was_decided_and_what_was_done() {
-    assert_eq!(
-        Event::plugged(DeviceTarget::Reject),
-        Event::PluggedRejected
-    );
+    assert_eq!(Event::plugged(DeviceTarget::Reject), Event::PluggedRejected);
     assert_eq!(Event::plugged(DeviceTarget::Allow), Event::PluggedAllowed);
     assert_eq!(
         Event::done(Action::AllowAlways { only_port: true }),
@@ -123,8 +120,8 @@ fn clear_empties_the_log_and_the_file() {
     let mut log = Log::open(Some(dir.file()));
     log.record(entry(1)).unwrap();
     log.clear().unwrap();
-    assert!(log.entries().is_empty());
-    assert!(Log::open(Some(dir.file())).entries().is_empty());
+    assert_eq!(log.entries(), []);
+    assert_eq!(Log::open(Some(dir.file())).entries(), []);
 }
 
 #[test]
@@ -151,10 +148,7 @@ fn an_unreadable_file_is_reported_and_left_untouched() {
     assert!(log.record(entry(1)).is_err());
     // this run still shows it
     assert_eq!(log.entries(), [entry(1)]);
-    assert_eq!(
-        fs::read_to_string(dir.file()).unwrap(),
-        "this is [not toml"
-    );
+    assert_eq!(fs::read_to_string(dir.file()).unwrap(), "this is [not toml");
 }
 
 #[test]

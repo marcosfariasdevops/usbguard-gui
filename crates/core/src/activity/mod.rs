@@ -1,7 +1,7 @@
 //! Recent activity (#27): what was plugged in while the app ran and what the user did about it,
 //! kept for one user in `activity.toml` in the state directory (ADR 0009).
 //!
-//! USBGuard has no history a user can read (its audit log needs root), so the app keeps its own:
+//! `USBGuard` has no history a user can read (its audit log needs root), so the app keeps its own:
 //! one [`Entry`] for each device the daemon decided as it was plugged in, and one for each Allow,
 //! Allow always and Block the user did in the app. The last [`LIMIT`] entries are kept.
 //!
@@ -38,11 +38,11 @@ pub fn activity_path() -> Option<PathBuf> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Event {
-    /// The device was plugged in and USBGuard allowed it.
+    /// The device was plugged in and `USBGuard` allowed it.
     PluggedAllowed,
-    /// The device was plugged in and USBGuard blocked it.
+    /// The device was plugged in and `USBGuard` blocked it.
     PluggedBlocked,
-    /// The device was plugged in and USBGuard rejected it.
+    /// The device was plugged in and `USBGuard` rejected it.
     PluggedRejected,
     /// The user chose Allow.
     Allow,
@@ -53,7 +53,7 @@ pub enum Event {
 }
 
 impl Event {
-    /// What USBGuard decided for a device that was plugged in.
+    /// What `USBGuard` decided for a device that was plugged in.
     #[must_use]
     pub const fn plugged(target: DeviceTarget) -> Self {
         match target {
