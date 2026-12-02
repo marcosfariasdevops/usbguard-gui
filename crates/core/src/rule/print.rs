@@ -36,8 +36,10 @@ fn write_multi<T>(
 ) -> fmt::Result {
     f.write_str(name)?;
     f.write_char(' ')?;
-    if multi.values.len() == 1 && multi.op == SetOp::Equals {
-        return value(f, 0, &multi.values[0]);
+    if let [only] = multi.values.as_slice()
+        && multi.op == SetOp::Equals
+    {
+        return value(f, 0, only);
     }
     if multi.op != SetOp::Equals {
         write!(f, "{} ", multi.op.keyword())?;

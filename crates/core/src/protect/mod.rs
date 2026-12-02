@@ -22,6 +22,9 @@
 //! [`Authority`] seams so the tests run it against the fake daemon; [`Service`] puts it on D-Bus;
 //! [`installed`], [`set`], [`block_device`] and [`HelperClient`] are the app's side.
 
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 mod config;
 mod idle;
 mod presets;

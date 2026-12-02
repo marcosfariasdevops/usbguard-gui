@@ -8,9 +8,6 @@
 //! [`allow_always_ended`], so its rule can go into a preset that is not modified. A review or an
 //! apply runs on a thread of its own with its own connection, as the first-run assistant's do.
 
-// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
-
 use core::pin::Pin;
 use std::sync::Mutex;
 use std::thread;

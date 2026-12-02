@@ -8,7 +8,10 @@
 //! page is open.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
+#![expect(
+    clippy::unnecessary_box_returns,
+    reason = "cxx-qt generates the boxed Rust struct of the QObject"
+)]
 
 use core::pin::Pin;
 use std::sync::mpsc::{Sender, channel};
@@ -163,7 +166,10 @@ impl Default for ActivityLogRust {
 
 impl ffi::ActivityLog {
     // why: a Qt invokable has to take self, and the writer thread answers with the empty log
-    #[allow(clippy::unused_self)]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self, and the writer thread answers with the empty log"
+    )]
     fn clear(&self) {
         send(Message::Clear);
     }

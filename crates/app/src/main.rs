@@ -1,3 +1,6 @@
+// why: the CXX-Qt bridges (`unsafe extern` blocks and the begin_*/end_* model calls) are unsafe by construction
+#![expect(unsafe_code, reason = "CXX-Qt bridges are unsafe by construction")]
+
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use cxx_qt_lib_extras::QApplication;
 use usbguard_gui_core::about;

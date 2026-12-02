@@ -1,8 +1,5 @@
 //! The app's identity for the About page, from `core`.
 
-// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![allow(clippy::unnecessary_box_returns)]
-
 use cxx_qt_lib::QString;
 use usbguard_gui_core::about;
 

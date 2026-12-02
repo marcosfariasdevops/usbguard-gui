@@ -1,6 +1,8 @@
 //! The first-run steps against a [`FakeDaemon`] that starts as `USBGuard` does on a fresh install: no
 //! rules, `ImplicitPolicyTarget=block`, so every connected device is blocked.
 
+#![expect(clippy::string_slice, reason = "the test strings are ASCII")]
+
 use std::future::{Future, ready};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

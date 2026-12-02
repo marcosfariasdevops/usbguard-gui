@@ -17,6 +17,9 @@
 //! The daemon knows nothing of presets: this module reads and writes files and never calls it,
 //! except [`from_connected`], which only lists devices.
 
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 mod edit;
 mod stored;
 #[cfg(test)]
