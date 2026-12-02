@@ -18,10 +18,15 @@
 //! except [`from_connected`], which only lists devices.
 
 mod edit;
+mod stored;
 #[cfg(test)]
 mod tests;
 mod transfer;
 
+pub use stored::{
+    Entry, MAX_PRESETS, PresetStore, STATE_DIRECTORY, Saving, StoreError, parse_rules, plan_rename,
+    plan_save, stored,
+};
 pub use transfer::{
     EXPORT_EXTENSION, ImportError, check_rule_count, check_text, export_file_name, parse_strict,
     read_text,
@@ -96,6 +101,17 @@ pub struct Preset {
 }
 
 impl Preset {
+    /// A preset from its rule text, read with the `# off: ` form of a disabled rule
+    /// ([`rule::Document::parse_marked`]): what the helper's `ReadPreset` answers.
+    #[must_use]
+    pub fn from_text(id: &str, name: &str, text: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            rules: rule::Document::parse_marked(text),
+        }
+    }
+
     /// The file's name without its extension; never changes.
     #[must_use]
     pub fn id(&self) -> &str {
@@ -304,18 +320,13 @@ impl Presets {
     /// which may keep its own name.
     #[must_use]
     pub fn name_problem(&self, name: &str, except: Option<&str>) -> Option<NameProblem> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Some(NameProblem::Empty);
-        }
-        if name.chars().count() > NAME_LIMIT || name.chars().any(char::is_control) {
-            return Some(NameProblem::Invalid);
-        }
-        let lower = name.to_lowercase();
-        self.items
-            .iter()
-            .any(|p| Some(p.id.as_str()) != except && p.name.to_lowercase() == lower)
-            .then_some(NameProblem::Taken)
+        name_problem_among(
+            name,
+            self.items
+                .iter()
+                .filter(|p| Some(p.id.as_str()) != except)
+                .map(|p| p.name.as_str()),
+        )
     }
 
     /// Makes a preset from the text of a rule file (empty: no rules) and returns its id.
@@ -407,41 +418,16 @@ impl Presets {
 
     /// An id no preset, no damaged file and no file on disk has.
     fn free_id(&self, name: &str) -> String {
-        let base = slug(name);
-        let taken = |id: &str| {
+        free_id_by(name, |id| {
             self.items.iter().any(|p| p.id == id)
                 || self.damaged.iter().any(|d| d.id == id)
                 || self.path_of(id).is_ok_and(|path| path.exists())
-        };
-        if !taken(&base) {
-            return base;
-        }
-        (2..=u32::MAX)
-            .map(|n| format!("{base}-{n}"))
-            .find(|id| !taken(id))
-            .unwrap_or(base)
+        })
     }
 
     fn write(&self, preset: &Preset) -> Result<(), Error> {
         let path = self.path_of(&preset.id)?;
-        let (enabled, disabled) = preset.rules.split_disabled();
-        let file = PresetFile {
-            version: if disabled.is_empty() {
-                VERSION_PLAIN
-            } else {
-                <PresetFile as store::Document>::VERSION
-            },
-            name: preset.name.clone(),
-            rules: enabled.to_string(),
-            disabled: disabled
-                .into_iter()
-                .map(|(line, rule)| DisabledRule {
-                    line,
-                    rule: rule.to_string(),
-                })
-                .collect(),
-        };
-        let text = toml::to_string(&file).map_err(|e| Error::Unwritable(e.to_string()))?;
+        let text = file_text(&preset.name, &preset.rules).map_err(Error::Unwritable)?;
         write_atomically(&path, &text)
             .map_err(|e| Error::Unwritable(format!("{}: {e}", path.display())))
     }
@@ -459,11 +445,85 @@ impl Presets {
     }
 }
 
+/// The text of a preset file named `name` that holds `rules`: version 1 without a disabled rule,
+/// 2 with one (ADR 0021).
+///
+/// # Errors
+/// The serializer's words, which a preset never causes.
+fn file_text(name: &str, rules: &rule::Document) -> Result<String, String> {
+    let (enabled, disabled) = rules.split_disabled();
+    let file = PresetFile {
+        version: if disabled.is_empty() {
+            VERSION_PLAIN
+        } else {
+            <PresetFile as store::Document>::VERSION
+        },
+        name: name.to_owned(),
+        rules: enabled.to_string(),
+        disabled: disabled
+            .into_iter()
+            .map(|(line, rule)| DisabledRule {
+                line,
+                rule: rule.to_string(),
+            })
+            .collect(),
+    };
+    toml::to_string(&file).map_err(|e| e.to_string())
+}
+
+/// Whether `id` is one a name makes ([`slug`], with a number after it): ASCII lower-case letters,
+/// digits and hyphens, so it names a file in the presets directory and nothing else.
+#[must_use]
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= ID_LIMIT + 11
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Why `name` cannot be given to a preset among presets named `taken`, if it cannot.
+fn name_problem_among<'a>(
+    name: &str,
+    mut taken: impl Iterator<Item = &'a str>,
+) -> Option<NameProblem> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Some(NameProblem::Empty);
+    }
+    if name.chars().count() > NAME_LIMIT || name.chars().any(char::is_control) {
+        return Some(NameProblem::Invalid);
+    }
+    let lower = name.to_lowercase();
+    taken
+        .any(|other| other.to_lowercase() == lower)
+        .then_some(NameProblem::Taken)
+}
+
+/// The first of `slug(name)`, `slug(name)-2`, `-3`.. that `taken` says is free.
+fn free_id_by(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let base = slug(name);
+    if !taken(&base) {
+        return base;
+    }
+    (2..=u32::MAX)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| !taken(id))
+        .unwrap_or(base)
+}
+
 /// Reads one preset file. A file over the shared cap ([`rule::SET_MAX_BYTES`], [`rule::SET_MAX_RULES`]), that is not a
 /// regular file or is not text is damaged, not dropped.
 fn load(path: &Path, id: &str) -> Result<Preset, Problem> {
     let text = read_text(path).map_err(|e| Problem::Unreadable(e.to_string()))?;
-    let file: PresetFile = store::parse(&text)?;
+    parse_file(&text, id)
+}
+
+/// Reads the text of a preset file, as [`load`] does once the file is read.
+fn parse_file(text: &str, id: &str) -> Result<Preset, Problem> {
+    check_text(text).map_err(|e| Problem::Unreadable(e.to_string()))?;
+    let file: PresetFile = store::parse(text)?;
     let name = file.name.trim();
     if name.is_empty() || name.chars().any(char::is_control) {
         return Err(Problem::Unreadable("the name is not usable".to_owned()));

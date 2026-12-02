@@ -8,6 +8,8 @@ publish.workspace = true
 futures-channel.workspace = true
 futures-executor.workspace = true
 futures-util.workspace = true
+# why: O_NOFOLLOW and ELOOP for the preset store the helper reads as root (ADR 0020); std has no name for them
+libc.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true

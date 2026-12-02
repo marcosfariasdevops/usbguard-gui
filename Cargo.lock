@@ -962,6 +962,7 @@ dependencies = [
  "futures-channel",
  "futures-executor",
  "futures-util",
+ "libc",
  "log",
  "serde",
  "serde_json",
