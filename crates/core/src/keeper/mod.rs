@@ -129,10 +129,34 @@ struct Screen {
     locked: bool,
     /// The setting "Locked while the screen is locked".
     enabled: bool,
-    /// A request for Locked (`true`) or back (`false`) is with the loop.
-    asking: Option<bool>,
+    switch: Switch,
     /// Devices plugged in and blocked while Locked by the screen lock.
     blocked: Vec<DeviceHandle>,
+}
+
+/// Where the switch for the screen lock is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Switch {
+    /// None is under way.
+    Idle,
+    /// A request for Locked (`true`) or back (`false`) is with the loop.
+    Asking(bool),
+    /// One failed or met another change, and is asked again once `retry_after` has passed.
+    Retry,
+    /// The request for Locked is done but the daemon's signal has not said Locked yet: the hold
+    /// is not judged until it does.
+    Confirming,
+}
+
+/// Where ending Paused is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// Nothing is asked.
+    Idle,
+    /// A request is with the loop. `wanted`: the user, or the app as it quits, asked for it.
+    Asking { wanted: bool },
+    /// The request the user asked for met another change: it is asked again.
+    Again,
 }
 
 /// Devices to block when the grace period is over.
@@ -154,8 +178,7 @@ pub struct Keeper {
     seen: bool,
     /// A Paused the user asked for and the loop has not answered: its ticket and length.
     chosen: Option<(u64, u64)>,
-    /// A request to end Paused is in flight.
-    ending: bool,
+    ending: End,
     /// The `late` of the request that last started to end Paused, for the notice that follows.
     ended_late: bool,
     /// Not before this second.
@@ -175,7 +198,7 @@ impl Keeper {
             reported: None,
             seen: false,
             chosen: None,
-            ending: false,
+            ending: End::Idle,
             ended_late: false,
             retry_after: 0,
             let_in: Vec::new(),
@@ -183,7 +206,7 @@ impl Keeper {
             screen: Screen {
                 locked: false,
                 enabled: false,
-                asking: None,
+                switch: Switch::Idle,
                 blocked: Vec::new(),
             },
         }
@@ -279,10 +302,10 @@ impl Keeper {
                 // handles and requests in flight are void once the daemon is out of reach
                 self.protection = None;
                 self.chosen = None;
-                self.ending = false;
+                self.ending = End::Idle;
                 self.let_in.clear();
                 self.pending = None;
-                self.screen.asking = None;
+                self.screen.switch = Switch::Idle;
                 Vec::new()
             }
             Update::Blocked { device, .. } if self.held_by_screen() => {
@@ -316,6 +339,13 @@ impl Keeper {
     pub fn tick(&mut self, now: u64) -> Vec<Notice> {
         self.block_due(now);
         self.check(now, false)
+    }
+
+    /// When a switch for the screen lock that failed or met another change is asked again, in
+    /// seconds since the epoch: the app's timer has to run until then, as [`Keeper::tick`] asks it.
+    #[must_use]
+    pub fn retry_at(&self) -> Option<u64> {
+        (self.screen.switch == Switch::Retry).then_some(self.retry_after)
     }
 
     /// When the devices Paused let in are blocked, if they are.
@@ -362,7 +392,13 @@ impl Keeper {
 
     /// Ends Paused now, without a prompt: the user chose to, or the app is quitting.
     pub fn end_now(&mut self, now: u64) {
-        if self.protection == Some(Protection::Paused) {
+        if self.protection != Some(Protection::Paused) {
+            return;
+        }
+        if let End::Asking { wanted } = &mut self.ending {
+            *wanted = true;
+        } else {
+            self.ending = End::Again;
             self.end(now, false);
         }
     }
@@ -373,6 +409,12 @@ impl Keeper {
         self.reported = Some(reported);
         let protection = Protection::of(values, reported.baseline);
         self.protection = Some(protection);
+        if protection != Protection::Paused && self.ending == End::Again {
+            self.ending = End::Idle;
+        }
+        if protection == Protection::Locked && self.screen.switch == Switch::Confirming {
+            self.screen.switch = Switch::Idle;
+        }
         let mut notices = Vec::new();
         if protection == Protection::Paused {
             // a new Paused lets the devices in again; the user chose it
@@ -407,15 +449,20 @@ impl Keeper {
             return self.screen_finished(request.ticket == LOCK_TICKET, outcome, now);
         }
         if request.ticket == TICKET {
-            self.ending = false;
+            let wanted = self.ending == End::Asking { wanted: true };
+            self.ending = End::Idle;
             return match outcome {
                 protection::Outcome::Done => Vec::new(),
                 protection::Outcome::Busy => {
                     // another change is running: try again soon, nobody needs to hear of it
                     self.retry_after = now + 2;
+                    if wanted {
+                        self.ending = End::Again;
+                    }
                     Vec::new()
                 }
                 other => {
+                    // the user is told; the deadline, if it comes, tries again
                     self.retry_after = now + RETRY_SECONDS;
                     vec![Notice::EndFailed(other.clone())]
                 }
@@ -436,7 +483,7 @@ impl Keeper {
 
     /// Whether the hold is the screen lock's, or one is being made.
     fn held_by_screen(&self) -> bool {
-        self.screen.asking == Some(true) || self.hold().is_some_and(|h| h.screen_lock)
+        self.screen.switch == Switch::Asking(true) || self.hold().is_some_and(|h| h.screen_lock)
     }
 
     fn screen_finished(
@@ -445,9 +492,14 @@ impl Keeper {
         outcome: &protection::Outcome,
         now: u64,
     ) -> Vec<Notice> {
-        self.screen.asking = None;
-        match outcome {
+        self.screen.switch = Switch::Idle;
+        let mut notices = match outcome {
             protection::Outcome::Done if locking => {
+                // the daemon's signal may come after the reply: until it says Locked, the hold
+                // would look like one the state has moved on from
+                if self.protection != Some(Protection::Locked) {
+                    self.screen.switch = Switch::Confirming;
+                }
                 let hold = hold_for(self.baseline(), None, true);
                 self.keep(Some(hold))
             }
@@ -460,26 +512,35 @@ impl Keeper {
             }
             protection::Outcome::Busy => {
                 self.retry_after = now + 2;
+                self.screen.switch = Switch::Retry;
                 Vec::new()
             }
             other => {
                 self.retry_after = now + RETRY_SECONDS;
+                self.screen.switch = Switch::Retry;
                 vec![Notice::ScreenFailed {
                     locking,
                     outcome: other.clone(),
                 }]
             }
-        }
+        };
+        // the screen may have changed while the request was with the loop
+        notices.extend(self.check(now, false));
+        notices
     }
 
     /// Asks for Locked as the screen locks, or back as it unlocks, when that is due. `true` while
     /// such a request is with the loop, so the hold is not judged meanwhile.
     fn screen_due(&mut self, protection: Protection, now: u64) -> bool {
-        if self.screen.asking.is_some() {
+        if matches!(self.screen.switch, Switch::Asking(_)) {
             return true;
         }
         if now < self.retry_after {
             return false;
+        }
+        if self.screen.switch == Switch::Retry {
+            // asked again below, or no longer wanted
+            self.screen.switch = Switch::Idle;
         }
         let held = self.hold().is_some_and(|h| h.screen_lock);
         let helper = self.reported.is_some_and(|r| r.helper);
@@ -514,7 +575,7 @@ impl Keeper {
         if lock {
             self.screen.blocked.clear();
         }
-        self.screen.asking = Some(lock);
+        self.screen.switch = Switch::Asking(lock);
         true
     }
 
@@ -523,7 +584,7 @@ impl Keeper {
         let Some(protection) = self.protection else {
             return Vec::new();
         };
-        if self.screen_due(protection, now) {
+        if self.screen_due(protection, now) || self.screen.switch == Switch::Confirming {
             return Vec::new();
         }
         if self.screen.locked && self.hold().is_some_and(|h| h.screen_lock) {
@@ -535,7 +596,14 @@ impl Keeper {
             && self.reported.is_some_and(|r| r.helper)
         {
             // Paused ends as the screen locks, whether Locked follows or not
-            if !self.ending && now >= self.retry_after {
+            if !self.asking_end() && now >= self.retry_after {
+                self.end(now, false);
+            }
+            return Vec::new();
+        }
+        if self.ending == End::Again && protection == Protection::Paused {
+            // ending it was asked for and met another change: ask again
+            if !self.asking_end() && now >= self.retry_after {
                 self.end(now, false);
             }
             return Vec::new();
@@ -543,7 +611,7 @@ impl Keeper {
         match due(protection, self.hold(), now, starting) {
             Due::Wait => Vec::new(),
             Due::EndPaused { late } => {
-                if !self.ending && now >= self.retry_after {
+                if !self.asking_end() && now >= self.retry_after {
                     self.end(now, late);
                 }
                 Vec::new()
@@ -565,8 +633,13 @@ impl Keeper {
         }
     }
 
+    /// Whether a request to end Paused is with the loop.
+    const fn asking_end(&self) -> bool {
+        matches!(self.ending, End::Asking { .. })
+    }
+
     fn end(&mut self, now: u64, late: bool) {
-        if self.ending {
+        if self.asking_end() {
             return;
         }
         let request = Request {
@@ -581,7 +654,9 @@ impl Keeper {
             .unbounded_send(Command::Protect(request))
             .is_ok()
         {
-            self.ending = true;
+            self.ending = End::Asking {
+                wanted: self.ending == End::Again,
+            };
             self.ended_late = late;
         } else {
             // the loop has ended; nothing is left to ask

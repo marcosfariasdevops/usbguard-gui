@@ -122,22 +122,59 @@ impl Rig {
         self.settle();
     }
 
-    /// `seconds` go by and the timer fires.
+    /// Whether the app's timer runs: as `Main.qml` says, while Paused or its grace period has a
+    /// deadline, or a switch for the screen lock is to be asked again.
+    fn ticking(&self) -> bool {
+        let keeper = self.keeper.borrow();
+        keeper.deadline().is_some() || keeper.block_at().is_some() || keeper.retry_at().is_some()
+    }
+
+    /// The timer fires, if it runs.
+    fn tick(&mut self) {
+        if self.ticking() {
+            let notices = self.keeper.borrow_mut().tick(self.clock.get());
+            self.notices.borrow_mut().extend(notices);
+            self.settle();
+        }
+    }
+
+    /// `seconds` go by, the timer firing once a second while it runs; none: it fires now.
     fn wait(&mut self, seconds: u64) {
-        self.clock.set(self.clock.get() + seconds);
-        let notices = self.keeper.borrow_mut().tick(self.clock.get());
-        self.notices.borrow_mut().extend(notices);
-        self.settle();
+        if seconds == 0 {
+            self.tick();
+        }
+        for _ in 0..seconds {
+            self.clock.set(self.clock.get() + 1);
+            self.tick();
+        }
     }
 
     /// The screen locks or unlocks, with the setting `enabled` or not.
     fn screen(&mut self, locked: bool, enabled: bool) {
+        self.screen_unsettled(locked, enabled);
+        self.settle();
+    }
+
+    /// As [`Rig::screen`], before the loop has done anything about it.
+    fn screen_unsettled(&mut self, locked: bool, enabled: bool) {
         let notices = self
             .keeper
             .borrow_mut()
             .screen(locked, enabled, self.clock.get());
         self.notices.borrow_mut().extend(notices);
-        self.settle();
+    }
+
+    /// Asks the loop to allow `device`, as a device action does: the loop is busy with it when the
+    /// next request comes, as while a password prompt waits.
+    fn occupy(&self, device: DeviceHandle) {
+        self.commands
+            .unbounded_send(Command::Act(crate::devices::Request {
+                ticket: 99,
+                device,
+                action: crate::devices::Action::Allow,
+                confirmed: false,
+            }))
+            .unwrap();
     }
 
     fn notices(&self) -> Vec<Notice> {
@@ -703,6 +740,140 @@ fn a_failed_switch_is_told_and_tried_again() {
     assert_eq!(rig.notices(), NONE);
     rig.wait(1);
     assert_eq!(rig.notices().len(), 1, "tried again");
+}
+
+#[test]
+fn a_lock_answered_busy_is_tried_again() {
+    let dir = Dir::new("screen-lock-busy");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.occupy(stick);
+    rig.screen(true, true);
+    assert_eq!(rig.values(), Values::DEFAULT, "busy: nothing changed yet");
+    assert_eq!(rig.keeper.borrow().retry_at(), Some(START + 2));
+    rig.wait(2);
+    assert_eq!(rig.values(), locked_values());
+    assert!(dir.stored().is_some_and(|h| h.screen_lock));
+    assert_eq!(rig.keeper.borrow().retry_at(), None);
+}
+
+#[test]
+fn an_unlock_answered_busy_is_tried_again() {
+    let dir = Dir::new("screen-unlock-busy");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.screen(true, true);
+    assert_eq!(rig.values(), locked_values());
+    rig.notices();
+    rig.occupy(stick);
+    rig.screen(false, true);
+    assert_eq!(rig.values(), locked_values(), "busy: nothing changed yet");
+    rig.wait(2);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert!(
+        rig.notices()
+            .iter()
+            .any(|n| matches!(n, Notice::Unlocked { .. }))
+    );
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn an_unlock_that_fails_is_told_and_tried_again() {
+    let dir = Dir::new("screen-unlock-fails");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.screen(true, true);
+    rig.notices();
+    rig.bus.fake.fail_next(
+        crate::daemon::Call::SetParameter,
+        crate::daemon::Failure::PolkitDenied,
+    );
+    rig.screen(false, true);
+    assert_eq!(rig.values(), locked_values());
+    assert!(
+        rig.notices()
+            .iter()
+            .any(|n| matches!(n, Notice::ScreenFailed { locking: false, .. }))
+    );
+    rig.wait(RETRY_SECONDS);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn an_unlock_while_the_lock_is_asked_goes_back_when_the_reply_comes_first() {
+    // the fake daemon answers before its signal arrives
+    let dir = Dir::new("screen-unlock-in-flight");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    rig.screen_unsettled(true, true);
+    rig.screen_unsettled(false, true);
+    rig.settle();
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn an_unlock_while_the_lock_is_asked_goes_back_when_the_signal_comes_first() {
+    let dir = Dir::new("screen-unlock-signal-first");
+    let (commands, mut receiver) = unbounded();
+    let mut keeper = Keeper::new(File::open(Some(dir.file())), commands);
+    let reported = |now| Update::Protection {
+        now,
+        baseline: Values::DEFAULT,
+        helper: true,
+    };
+    let mut asked = || {
+        std::iter::from_fn(|| receiver.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::Protect(request) => Some(request),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    keeper.hear(&reported(Values::DEFAULT), START);
+    keeper.screen(true, true, START);
+    let [lock] = asked().try_into().expect("Locked is asked for");
+    assert_eq!(lock.ticket, LOCK_TICKET);
+    keeper.screen(false, true, START);
+    keeper.hear(&reported(locked_values()), START);
+    keeper.hear(
+        &Update::Protected {
+            request: lock,
+            outcome: Outcome::Done,
+        },
+        START,
+    );
+    let [unlock] = asked().try_into().expect("back to Protected at once");
+    assert_eq!(unlock.ticket, UNLOCK_TICKET);
+    keeper.hear(&reported(Values::DEFAULT), START);
+    keeper.hear(
+        &Update::Protected {
+            request: unlock,
+            outcome: Outcome::Done,
+        },
+        START,
+    );
+    assert_eq!(keeper.hold(), None);
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn ending_by_hand_while_busy_is_tried_again() {
+    let dir = Dir::new("end-busy");
+    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.pause(60);
+    rig.occupy(stick);
+    let now = rig.clock.get();
+    rig.keeper.borrow_mut().end_now(now);
+    rig.settle();
+    assert_eq!(rig.values(), paused_values(), "busy: still Paused");
+    rig.wait(2);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(dir.stored(), None);
 }
 
 #[test]
