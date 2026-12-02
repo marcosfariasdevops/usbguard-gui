@@ -38,17 +38,17 @@ msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
 msgctxt "@info the user chose Allow for a device"
-msgid "Allow chosen"
+msgid "You chose Allow"
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
 msgctxt "@info the user chose Allow always for a device"
-msgid "Allow always chosen"
+msgid "You chose Allow always"
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
 msgctxt "@info the user chose Block for a device"
-msgid "Block chosen"
+msgid "You chose Block"
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
@@ -106,7 +106,7 @@ msgstr ""
 #: crates/app/qml/ActivityPage.qml
 msgctxt "@info"
 msgid ""
-"The devices plugged in while the app runs, and what is chosen for them, are "
+"The devices plugged in while the app runs, and what you choose for them, are "
 "listed here. The app records them with the window closed too, as long as it "
 "runs in the tray."
 msgstr ""
@@ -290,16 +290,16 @@ msgstr ""
 #: crates/app/qml/DevicesPage.qml
 msgctxt "@info %1 is a device name"
 msgid ""
-"Blocking “%1” leaves no keyboard or mouse that is known to keep working. It "
-"may then be impossible to allow anything again from this computer."
+"Blocking “%1” leaves no keyboard or mouse that is known to keep working. You "
+"may not be able to allow anything again from this computer."
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
 msgctxt "@info %1 is a device name"
 msgid ""
 "Blocking “%1” may leave no keyboard or mouse working, depending on "
-"conditions in the rules. It may then be impossible to allow anything again "
-"from this computer."
+"conditions in the rules. You may not be able to allow anything again from "
+"this computer."
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
@@ -354,12 +354,12 @@ msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@title:window"
-msgid "Block a keyboard or mouse?"
+msgid "Block a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
 msgctxt "@title:window"
-msgid "Block the only keyboard or mouse?"
+msgid "Block the Only Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
@@ -543,9 +543,8 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/app/qml/GeneratePolicyPage.qml
-#: crates/app/qml/InterruptedChangePage.qml
-msgid "The password is asked for once."
-msgid_plural "The password is asked for %1 times."
+msgid "You will be asked for your password once."
+msgid_plural "You will be asked for your password %1 times."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -631,8 +630,8 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/app/qml/GeneratePolicyPage.qml
-msgid "Writing them asks for the password once."
-msgid_plural "Writing them asks for the password %1 times."
+msgid "Writing them asks for your password once."
+msgid_plural "Writing them asks for your password %1 times."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -776,6 +775,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/app/qml/InterruptedChangePage.qml
+msgid "This asks for your password once."
+msgid_plural "This asks for your password %1 times."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/InterruptedChangePage.qml
 msgctxt "@info"
 msgid "No keyboard or mouse would work after the next restart."
 msgstr ""
@@ -842,15 +847,16 @@ msgstr ""
 #: crates/app/qml/Main.qml
 msgctxt "@info"
 msgid ""
-"Paused ends on quit: devices that no rule matches are blocked again. No "
-"notifications about blocked devices come until the app is started again."
+"Paused ends when you quit: devices that no rule matches are blocked again. "
+"You will get no notifications about blocked devices until you start the app "
+"again."
 msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@info"
 msgid ""
-"USBGuard keeps protecting this computer, but no notifications about blocked "
-"devices come until the app is started again."
+"USBGuard keeps protecting this computer, but you will get no notifications "
+"about blocked devices until you start the app again."
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -884,7 +890,7 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
-msgid "Lock out the only keyboard or mouse?"
+msgid "Lock Out the Only Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -904,14 +910,14 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
-msgid "Paused could not be ended"
+msgid "Paused Could Not Be Ended"
 msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@info %1 is the reason"
 msgid ""
-"Paused could not be ended: %1. Quitting now leaves devices that no rule "
-"matches allowed until the app is started again, which then ends Paused."
+"Paused could not be ended: %1. If you quit now, devices that no rule matches "
+"stay allowed until you start the app again, which then ends Paused."
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -929,7 +935,7 @@ msgctxt "@info"
 msgid ""
 "While Paused, a USB device that no rule matches is allowed when it is "
 "plugged in. Block rules still apply. Paused ends on its own, when the screen "
-"locks, and when the app quits."
+"locks, and when you quit the app."
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -1965,17 +1971,17 @@ msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@title:window"
-msgid "Delete the rule for a keyboard or mouse?"
+msgid "Delete the Rule for a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
 msgctxt "@title:window"
-msgid "Stop a keyboard or mouse?"
+msgid "Stop a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
 msgctxt "@title:window"
-msgid "Move the rule for a keyboard or mouse?"
+msgid "Move the Rule for a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
@@ -2065,7 +2071,7 @@ msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
 msgctxt "@title:window"
-msgid "Delete this rule?"
+msgid "Delete This Rule?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
@@ -2280,12 +2286,12 @@ msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
 msgctxt "@info:tooltip"
-msgid "Save or discard changes first"
+msgid "Save or discard your changes first"
 msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
 msgctxt "@title:window"
-msgid "Save rules that stop every keyboard and mouse?"
+msgid "Save Rules That Stop Every Keyboard and Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
@@ -2306,7 +2312,7 @@ msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
 msgctxt "@title:window"
-msgid "Discard changes?"
+msgid "Discard Your Changes?"
 msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
@@ -2412,8 +2418,8 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
-msgid "The password is asked for once."
-msgid_plural "The password is asked for %1 times, once for each change."
+msgid "This asks for your password once."
+msgid_plural "This asks for your password %1 times, once for each change."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2770,7 +2776,7 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@title:window"
-msgid "Delete this preset?"
+msgid "Delete This Preset?"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -2947,16 +2953,16 @@ msgstr ""
 msgctxt "@info %1 is a device name"
 msgid ""
 "Deleting the rule for “%1” leaves no keyboard or mouse that is known to keep "
-"working after it is plugged in again. It may then be impossible to allow "
-"anything again from this computer."
+"working after it is plugged in again. You may not be able to allow anything "
+"again from this computer."
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
 msgctxt "@info %1 is a device name"
 msgid ""
 "Deleting the rule for “%1” may leave no keyboard or mouse working after it "
-"is plugged in again, depending on conditions in the rules. It may then be "
-"impossible to allow anything again from this computer."
+"is plugged in again, depending on conditions in the rules. You may not be "
+"able to allow anything again from this computer."
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
@@ -2995,7 +3001,7 @@ msgstr ""
 
 #: crates/app/qml/RulesPage.qml
 msgctxt "@title:window"
-msgid "Delete the rule for the only keyboard or mouse?"
+msgid "Delete the Rule for Your Only Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
@@ -3015,7 +3021,7 @@ msgstr ""
 
 #: crates/app/qml/RulesPage.qml
 msgctxt "@info"
-msgid "A rule is added by Allow Always or Block on a device."
+msgid "A rule is added when you use Allow Always or Block on a device."
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
@@ -3108,8 +3114,9 @@ msgstr ""
 msgctxt "@info"
 msgid ""
 "Every USB device plugged in while the screen is locked is blocked, and "
-"Paused ends. On unlock, protection goes back to Protected and the devices "
-"blocked meanwhile are listed. A state you chose yourself is left as it is."
+"Paused ends. When you unlock, protection goes back to Protected and the "
+"devices blocked meanwhile are listed. A state you chose yourself is left as "
+"it is."
 msgstr ""
 
 #: crates/app/qml/SettingsPage.qml
