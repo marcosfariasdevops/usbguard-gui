@@ -4,7 +4,8 @@
 //! It follows the semantics of `USBGuard` 1.1.4 that surprise (see the [module](super) documentation),
 //! and a test can script it: [`FakeDaemon::plug`] and [`FakeDaemon::unplug`] move devices,
 //! [`FakeDaemon::fail_next`] makes a call fail with a polkit denial or a vanished daemon,
-//! [`FakeDaemon::stop`], [`FakeDaemon::start`] and [`FakeDaemon::restart`] play the daemon going away,
+//! [`FakeDaemon::stop`], [`FakeDaemon::start`] and [`FakeDaemon::restart`] play the daemon going away
+//! ([`FakeDaemon::set_bridge_connected`] and [`FakeDaemon::restart_behind_bridge`] under a bridge that stays),
 //! and a start hands out new device ids (the fake never reuses one, so a stale id is always caught;
 //! the real daemon may number again from 1).
 //!
@@ -16,6 +17,7 @@ use std::future::{Future, ready};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
+use futures_channel::oneshot;
 
 use super::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, InsertedDevicePolicy,
@@ -137,6 +139,11 @@ struct State {
     /// How many of the next calls answer [`Error::NotReady`], as the bridge does when it has just
     /// started.
     unready: usize,
+    /// The kind of call to hold back next, and the calls held back.
+    hold: Option<Call>,
+    held: Vec<oneshot::Sender<()>>,
+    /// The signals not sent yet, while a test holds them back.
+    unsent: Option<Vec<Event>>,
     /// Rules `appendRule` refuses, with the reason.
     rejected: Vec<(Rule, &'static str)>,
     subscribers: Vec<UnboundedSender<Event>>,
@@ -177,6 +184,9 @@ impl FakeDaemon {
                 failures: VecDeque::new(),
                 bridge_down: false,
                 unready: 0,
+                hold: None,
+                held: Vec::new(),
+                unsent: None,
                 rejected: Vec::new(),
                 subscribers: Vec::new(),
             })),
@@ -330,17 +340,59 @@ impl FakeDaemon {
             return;
         }
         state.running = true;
-        state.reload_rules();
-        let handles: Vec<DeviceHandle> = state.devices.iter().map(|d| d.handle).collect();
-        for (at, old) in handles.into_iter().enumerate() {
-            let new = state.new_device_handle();
-            debug_assert_ne!(old, new);
-            state.devices[at].handle = new;
-            state.devices[at].target = DeviceTarget::Block;
-            let target = state.insertion_target(&state.devices[at]).0;
-            state.devices[at].target = target;
-        }
+        state.boot();
         state.emit(&Event::DaemonStarted);
+    }
+
+    /// The daemon restarts under a `usbguard-dbus` that keeps running: as [`Self::restart`] for the
+    /// policy and the handles, and the two parameters are the configured ones again (`USBGuard`'s
+    /// defaults). `org.usbguard1` keeps its owner, so nobody is told. Use
+    /// [`Self::set_bridge_connected`] for the time the daemon is away.
+    pub fn restart_behind_bridge(&self) {
+        let mut state = self.lock();
+        state.inserted = InsertedDevicePolicy::ApplyPolicy;
+        state.implicit = DeviceTarget::Block;
+        state.boot();
+    }
+
+    /// Holds back the next call of kind `call`, as a write waits for its password prompt: it
+    /// answers once [`Self::release`] is called. For `applyDevicePolicy` and `setParameter`.
+    pub fn hold_next(&self, call: Call) {
+        self.lock().hold = Some(call);
+    }
+
+    /// Lets the calls [`Self::hold_next`] held back go on.
+    pub fn release(&self) {
+        for held in self.lock().held.drain(..) {
+            // the caller may have given up on the call
+            let _ = held.send(());
+        }
+    }
+
+    /// The wait of a call that is held back, when `call` is the one.
+    fn held(&self, call: Call) -> Option<oneshot::Receiver<()>> {
+        let mut state = self.lock();
+        if state.hold != Some(call) {
+            return None;
+        }
+        state.hold = None;
+        let (release, wait) = oneshot::channel();
+        state.held.push(release);
+        Some(wait)
+    }
+
+    /// Keeps the signals from now on to itself until [`Self::release_signals`], as a client that
+    /// has not read them yet sees it: the daemon has changed, the signal has not arrived.
+    pub fn hold_signals(&self) {
+        self.lock().unsent.get_or_insert_with(Vec::new);
+    }
+
+    /// Sends the signals [`Self::hold_signals`] kept, in order.
+    pub fn release_signals(&self) {
+        let mut state = self.lock();
+        for event in state.unsent.take().unwrap_or_default() {
+            state.emit(&event);
+        }
     }
 
     /// [`Self::stop`] then [`Self::start`].
@@ -387,7 +439,25 @@ impl State {
         handle
     }
 
+    /// What a start does: the policy from the rule file, new handles, the policy applied.
+    fn boot(&mut self) {
+        self.reload_rules();
+        let handles: Vec<DeviceHandle> = self.devices.iter().map(|d| d.handle).collect();
+        for (at, old) in handles.into_iter().enumerate() {
+            let new = self.new_device_handle();
+            debug_assert_ne!(old, new);
+            self.devices[at].handle = new;
+            self.devices[at].target = DeviceTarget::Block;
+            let target = self.insertion_target(&self.devices[at]).0;
+            self.devices[at].target = target;
+        }
+    }
+
     fn emit(&mut self, event: &Event) {
+        if let Some(unsent) = self.unsent.as_mut() {
+            unsent.push(event.clone());
+            return;
+        }
         self.subscribers
             .retain(|tx| tx.unbounded_send(event.clone()).is_ok());
     }
@@ -679,8 +749,12 @@ impl Daemon for FakeDaemon {
         target: DeviceTarget,
         permanent: bool,
     ) -> impl Future<Output = Result<Option<RuleId>>> + Send {
-        ready((|| {
-            let mut state = self.enter(Call::ApplyDevicePolicy)?;
+        let (this, held) = (self.clone(), self.held(Call::ApplyDevicePolicy));
+        async move {
+            if let Some(held) = held {
+                let _ = held.await;
+            }
+            let mut state = this.enter(Call::ApplyDevicePolicy)?;
             let Some(at) = state.position(device) else {
                 return refused("device id doesn't exist");
             };
@@ -695,7 +769,7 @@ impl Daemon for FakeDaemon {
                 rule.map_or(MatchedRule::None, MatchedRule::Rule),
             );
             Ok(rule)
-        })())
+        }
     }
 
     fn list_rules(
@@ -811,8 +885,12 @@ impl Daemon for FakeDaemon {
     }
 
     fn set_parameter(&self, value: Parameter) -> impl Future<Output = Result<Parameter>> + Send {
-        ready((|| {
-            let mut state = self.enter(Call::SetParameter)?;
+        let (this, held) = (self.clone(), self.held(Call::SetParameter));
+        async move {
+            if let Some(held) = held {
+                let _ = held.await;
+            }
+            let mut state = this.enter(Call::SetParameter)?;
             let previous = match value {
                 Parameter::InsertedDevicePolicy(p) => {
                     Parameter::InsertedDevicePolicy(std::mem::replace(&mut state.inserted, p))
@@ -827,7 +905,7 @@ impl Daemon for FakeDaemon {
                 new: value.value().to_owned(),
             });
             Ok(previous)
-        })())
+        }
     }
 
     fn events(&self) -> impl Future<Output = Result<Events>> + Send {

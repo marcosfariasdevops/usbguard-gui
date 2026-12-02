@@ -12,6 +12,12 @@
 //! connecting asks again by itself, after [`RETRY_FIRST`] and then twice as long each time, for
 //! [`RETRY_FOR`] in all, before it reports [`State::NotRunning`].
 //!
+//! Nor does it announce the daemon stopping or restarting under a bridge that keeps running. A
+//! listing or a request that ends with [`Error::NotReady`] while connected says so: the session is
+//! dropped as for a lost owner ([`State::NotRunning`], the baseline taken again) and the loop
+//! connects again the same way. The rule listings of [`Command::Refresh`] are what notices it when
+//! nothing else is asked.
+//!
 //! Once connected the loop keeps the daemon's handle in a session: it follows the daemon's device
 //! signals and reports the list again when it changes ([`Update::Devices`]), and runs the
 //! [`Command::Act`] requests of the UI through [`perform`], one at a time, reporting each
@@ -226,6 +232,9 @@ enum Trigger {
     Retry,
     Started,
     Stopped,
+    /// The bridge answered that it has no daemon behind it (#115): the daemon went away under it,
+    /// and the name did not change owner.
+    Lost,
 }
 
 /// What the one-at-a-time slot can hold.
@@ -242,6 +251,21 @@ enum Done {
     Remove(RemoveOutcome),
     Protect(protection::Outcome),
     BlockLetIn(Vec<(DeviceHandle, LetIn)>),
+}
+
+impl Done {
+    /// Whether the request ended on a bridge with no daemon behind it.
+    fn lost(&self) -> bool {
+        match self {
+            Self::Device(Outcome::Failed { error, .. })
+            | Self::Remove(RemoveOutcome::Failed(error))
+            | Self::Protect(protection::Outcome::Failed(error)) => *error == Error::NotReady,
+            Self::BlockLetIn(results) => results
+                .iter()
+                .any(|(_, result)| *result == LetIn::Failed(Error::NotReady)),
+            _ => false,
+        }
+    }
 }
 
 /// A running request.
@@ -507,8 +531,10 @@ async fn watch<C: Connector>(
                     continue;
                 }
                 Ok(Wake::Session(step)) => {
-                    if let Some(session) = session.as_mut() {
-                        advance(session, step, report);
+                    if let Some(session) = session.as_mut()
+                        && advance(session, step, report) == Reach::Lost
+                    {
+                        pending = Some(Trigger::Lost);
                     }
                     continue;
                 }
@@ -519,13 +545,18 @@ async fn watch<C: Connector>(
         if let Some(acting) = session.take().and_then(|s| s.acting) {
             not_connected(report, acting.job);
         }
-        // a new owner of org.usbguard1: the baseline is taken again from the values found then
-        if matches!(trigger, Trigger::Started | Trigger::Stopped) {
+        // a new owner of org.usbguard1, or a daemon that went away under it: the baseline is taken
+        // again from the values found then
+        if !matches!(trigger, Trigger::Retry) {
             *known.baseline = None;
         }
         match trigger {
             Trigger::Stopped => report(Update::State(State::NotRunning)),
-            Trigger::Started | Trigger::Retry => {
+            Trigger::Started | Trigger::Retry | Trigger::Lost => {
+                if matches!(trigger, Trigger::Lost) {
+                    // what the session showed is the old daemon's
+                    report(Update::State(State::NotRunning));
+                }
                 report(Update::State(State::Connecting));
                 let mut attempt = pin!(connect(connector));
                 loop {
@@ -605,11 +636,20 @@ fn act<D: Daemon + 'static, H: Tightener + 'static>(
     }
 }
 
+/// Whether the session still reaches the daemon.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Kept,
+    /// The bridge has no daemon behind it: the handles, the values and the signals since are the
+    /// old daemon's, and the session has to go.
+    Lost,
+}
+
 fn advance<D: Daemon + 'static, H: Tightener + 'static>(
     session: &mut Session<D, H>,
     step: Step,
     report: &mut impl FnMut(Update),
-) {
+) -> Reach {
     match step {
         Step::Event(event) => {
             let first = first_policy(&mut session.fresh, &event);
@@ -643,6 +683,7 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
             }
         }
         Step::Done(done) => {
+            let lost = done.lost();
             if let Some(acting) = session.acting.take() {
                 match (acting.job, done) {
                     (Job::Device(request), Done::Device(outcome)) => {
@@ -663,15 +704,22 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
                 // the request may have changed the policy, and the daemon does not say
                 session.list();
             }
+            if lost {
+                return Reach::Lost;
+            }
         }
         Step::Listed(rules) => {
             session.listing = None;
+            if rules == Err(Error::NotReady) {
+                return Reach::Lost;
+            }
             report(Update::Rules(rules));
             if std::mem::take(&mut session.relist) {
                 session.list();
             }
         }
     }
+    Reach::Kept
 }
 
 /// What the first policy the daemon applied to a freshly plugged-in device decided.
