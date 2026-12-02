@@ -386,27 +386,10 @@ impl Tracker {
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn moved(&mut self, old: &str, new: &str) -> Result<(), Problem> {
-        self.file.refresh();
-        let state = self.file.value();
-        let follows = |id: &Option<String>| id.as_deref() == Some(old);
-        let marked = state.unreviewed_presets.iter().any(|u| u == old);
-        if old == new
-            || !(follows(&state.active_preset) || follows(&state.applying_preset) || marked)
-        {
+        if old == new {
             return Ok(());
         }
-        self.file.update(|state| {
-            for id in [&mut state.active_preset, &mut state.applying_preset] {
-                if id.as_deref() == Some(old) {
-                    *id = Some(new.to_owned());
-                }
-            }
-            for id in &mut state.unreviewed_presets {
-                if id == old {
-                    new.clone_into(id);
-                }
-            }
-        })
+        self.file.update(|state| state.moved(old, new))
     }
 
     /// The diff from the live rules to `preset`, when they are known.

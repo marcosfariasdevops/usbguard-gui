@@ -166,6 +166,22 @@ impl State {
     pub fn drop_unreviewed(&mut self, id: &str) {
         self.unreviewed_presets.retain(|u| u != id);
     }
+
+    /// The preset `old` is now `new`, because Save gave a draft another id in the store (ADR
+    /// 0020): the active preset, the one an unfinished apply was moving to and the "not reviewed"
+    /// mark (#72) follow it.
+    pub fn moved(&mut self, old: &str, new: &str) {
+        for id in [&mut self.active_preset, &mut self.applying_preset] {
+            if id.as_deref() == Some(old) {
+                *id = Some(new.to_owned());
+            }
+        }
+        for id in &mut self.unreviewed_presets {
+            if id == old {
+                new.clone_into(id);
+            }
+        }
+    }
 }
 
 /// Why a file is not used.

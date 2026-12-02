@@ -22,9 +22,11 @@ use usbguard_gui_core::apply::{Outcome, Resolution, Store, Via};
 use usbguard_gui_core::connection::Connector;
 use usbguard_gui_core::daemon::{Error, RuleLine, SystemBus};
 use usbguard_gui_core::first_run;
-use usbguard_gui_core::presets::{Presets, presets_dir};
+use usbguard_gui_core::presets::{Preset, Presets};
 use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_core::store::{File, State, state_path};
+
+use crate::saved;
 
 static LINK: Mutex<Option<CxxQtThread<ffi::ActivePreset>>> = Mutex::new(None);
 
@@ -118,7 +120,8 @@ mod ffi {
         #[qproperty(QString, unreviewed)]
         type ActivePreset = super::ActivePresetRust;
 
-        /// A review ended: `key` is `ok`, `notFound`, `unparsed` (`detail`: how many lines),
+        /// A review ended: `key` is `ok`, `notFound`, `notSaved` (with the helper's store, a draft
+        /// never saved: only a saved preset is applied, ADR 0020), `unparsed` (`detail`: how many lines),
         /// `paused`, `denied`, `notRunning` or `error`.
         #[qsignal]
         fn review_done(self: Pin<&mut ActivePreset>, id: &QString, key: &QString, detail: &QString);
@@ -223,7 +226,7 @@ impl Default for ActivePresetRust {
             broad: QString::from("[]"),
             unreviewed: QString::default(),
             tracker,
-            presets: Presets::open(presets_dir()),
+            presets: saved::open(),
         }
     }
 }
@@ -254,6 +257,30 @@ fn spawn(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
             log::error!("cannot start the {name} thread: {error}");
             false
         }
+    }
+}
+
+/// The copy of the preset `id` that is reviewed and applied: with the helper's store the saved
+/// one, so a draft is never applied (ADR 0020); else the file. The key for the QML when there is
+/// none.
+fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, &'static str> {
+    if let Some(preset) = presets.saved_copy(id) {
+        return Ok(preset.clone());
+    }
+    Err(if presets.get(id).is_some() {
+        "notSaved"
+    } else {
+        "notFound"
+    })
+}
+
+/// How the helper is asked: a saved preset by its id, which it reads from its store itself, or
+/// rules it is sent.
+fn via(stored: bool, preset: &Preset) -> Via<'_> {
+    if stored {
+        Via::Preset(preset.id())
+    } else {
+        Via::Rules(preset.name())
     }
 }
 
@@ -309,7 +336,7 @@ impl ffi::ActivePreset {
     }
 
     fn reload(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        self.as_mut().rust_mut().presets = saved::open();
         self.checked();
     }
 
@@ -318,13 +345,16 @@ impl ffi::ActivePreset {
             return;
         }
         let id = id.to_string();
-        let Some(preset) = self.rust().presets.get(&id).cloned() else {
-            self.review_done(
-                &QString::from(id.as_str()),
-                &QString::from("notFound"),
-                &QString::default(),
-            );
-            return;
+        let preset = match applied_copy(&self.rust().presets, &id) {
+            Ok(preset) => preset,
+            Err(key) => {
+                self.review_done(
+                    &QString::from(id.as_str()),
+                    &QString::from(key),
+                    &QString::default(),
+                );
+                return;
+            }
         };
         self.as_mut().set_busy(true);
         let gui = self.qt_thread();
@@ -377,16 +407,20 @@ impl ffi::ActivePreset {
             return;
         }
         let id = id.to_string();
-        let Some(preset) = self.rust().presets.get(&id).cloned() else {
-            self.apply_done(
-                &QString::from(id.as_str()),
-                &QString::from("notFound"),
-                &QString::default(),
-                &QString::default(),
-                false,
-            );
-            return;
+        let preset = match applied_copy(&self.rust().presets, &id) {
+            Ok(preset) => preset,
+            Err(key) => {
+                self.apply_done(
+                    &QString::from(id.as_str()),
+                    &QString::from(key),
+                    &QString::default(),
+                    &QString::default(),
+                    false,
+                );
+                return;
+            }
         };
+        let stored = self.rust().presets.has_store();
         if let Err(problem) = self.as_mut().rust_mut().tracker.applying(&id) {
             log::warn!("the preset being applied is not noted: {}", problem.key());
         }
@@ -402,7 +436,7 @@ impl ffi::ActivePreset {
                     &daemon,
                     &store,
                     bus.other_inputs(),
-                    (helper.as_ref(), Via::Rules(preset.name())),
+                    (helper.as_ref(), via(stored, &preset)),
                     &preset,
                     confirmed,
                 )

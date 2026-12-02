@@ -14,6 +14,7 @@ mod logging;
 mod platform;
 mod presets;
 mod rules;
+mod saved;
 mod settings;
 mod setup;
 

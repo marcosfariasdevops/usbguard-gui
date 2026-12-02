@@ -26,9 +26,11 @@ use usbguard_gui_core::editor::{
 use usbguard_gui_core::first_run;
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::ports::templates::{self, Applied, Kind};
-use usbguard_gui_core::presets::{Preset, Presets, presets_dir};
+use usbguard_gui_core::presets::{Preset, Presets};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
+
+use crate::saved;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -286,7 +288,7 @@ impl Default for PresetRulesRust {
             text_problem_detail: QString::default(),
             text_problem_line: 0,
             text_problem_column: 0,
-            presets: Presets::open(presets_dir()),
+            presets: saved::open(),
             ids: UsbIds::shared(),
             rows: Vec::new(),
         }
@@ -410,7 +412,7 @@ impl ffi::PresetRules {
     }
 
     fn reload(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        self.as_mut().rust_mut().presets = saved::open();
         self.show();
     }
 
@@ -621,7 +623,7 @@ impl ffi::PresetRules {
         let around = around.unwrap_or_default();
         let templating = matches!(pending, Pending::PortTemplate { .. });
         // the file may have changed since the list was made: edit what is on disk
-        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        self.as_mut().rust_mut().presets = saved::open();
         let edit = match pending {
             Pending::Edit(edit) => edit,
             Pending::PortTemplate {
