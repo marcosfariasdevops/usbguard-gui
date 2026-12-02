@@ -489,6 +489,36 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "Name"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "Kind"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column how a device is connected"
+msgid "Connection"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "Port"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "USB ID"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:column"
+msgid "State"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
 msgctxt "@info"
 msgid "No USB devices are connected"
 msgstr ""
