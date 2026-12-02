@@ -71,6 +71,13 @@ impl UsbIds {
         Self { vendors }
     }
 
+    /// The names of [`load`](Self::load), read once per run of the program and shared.
+    #[must_use]
+    pub fn shared() -> &'static Self {
+        static IDS: std::sync::OnceLock<UsbIds> = std::sync::OnceLock::new();
+        IDS.get_or_init(Self::load)
+    }
+
     /// Reads the first of [`PATHS`] that exists, or is empty.
     #[must_use]
     pub fn load() -> Self {
