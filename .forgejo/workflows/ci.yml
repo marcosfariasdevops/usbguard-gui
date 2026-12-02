@@ -102,7 +102,7 @@ jobs:
       run: ${{ steps.changes.outputs.run }}
     env:
       CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/cargo
-      CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/target
+      JOB_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/target
       # why: the try job, a clean container, reads the package from the cache volume of this runner host (the distro images have no node
       # for upload-artifact), see ADR 0003. The -ci directory is this job's own, so it never races a release build's cargo, target or dist
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist/${{ github.run_id }}
@@ -136,6 +136,10 @@ jobs:
       - name: build
         if: ${{ steps.changes.outputs.run == 'true' }}
         run: |
+          # why: the runner's runner.envs sets CARGO_TARGET_DIR and wins over a job's env:, so the job's own dir is kept under another name
+          # and exported here (a shared /ci-cache/target would let this release-profile build race the check job of other runs)
+          export CARGO_TARGET_DIR="$JOB_TARGET_DIR"
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
           # why: other pull requests' runs hand over packages in sibling run directories; only directories older than two hours are
           # removed (leftovers of runs that never reached their try), never one a running pair may still need
           mkdir -p "$(dirname "$PACKAGE_DIR")"
