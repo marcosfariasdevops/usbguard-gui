@@ -11,7 +11,7 @@ use zbus::{Connection, Message, OwnedVariant, connection};
 use self::fake::{Desk, OWNER, STRANGER, State, within};
 use super::notify::{Signal, actions, escape, portal_payload};
 use super::owner::{Guarded, from_owner, guard};
-use super::screen::{native_rule, portal_locked};
+use super::screen::{native_rule, portal_state, session_handle};
 use super::tray::{ITEM_PATH, MENU_PATH, Tray};
 use super::*;
 use crate::daemon::call_on;
@@ -384,11 +384,111 @@ fn a_notification_button_is_mapped_back_to_its_key_until_it_closes() {
     );
 }
 
+fn monitor_state(locked: bool, session: u32) -> HashMap<String, zbus::Variant<'static>> {
+    HashMap::from([
+        ("screensaver-active".to_owned(), zbus::Variant::from(locked)),
+        ("session-state".to_owned(), zbus::Variant::from(session)),
+    ])
+}
+
 #[test]
 fn the_portal_monitor_says_when_the_screen_is_locked() {
     let locked = HashMap::from([("screensaver-active".to_owned(), zbus::Variant::from(true))]);
-    assert_eq!(portal_locked(&locked), Some(true));
-    assert_eq!(portal_locked(&HashMap::new()), None);
+    let state = portal_state(&locked);
+    assert_eq!((state.locked, state.query_end), (Some(true), false));
+    let state = portal_state(&HashMap::new());
+    assert_eq!((state.locked, state.query_end), (None, false));
+}
+
+#[test]
+fn the_portal_monitor_says_when_the_session_asks_to_end() {
+    // 1: running, 2: query end, 3: ending
+    let state = portal_state(&monitor_state(false, 2));
+    assert_eq!((state.locked, state.query_end), (Some(false), true));
+    assert!(!portal_state(&monitor_state(false, 1)).query_end);
+    assert!(!portal_state(&monitor_state(true, 3)).query_end);
+    assert_eq!(portal_state(&monitor_state(true, 3)).locked, Some(true));
+}
+
+#[test]
+fn the_monitors_session_is_named_after_the_connection() {
+    assert_eq!(
+        session_handle(":1.42", "token"),
+        "/org/freedesktop/portal/desktop/session/1_42/token"
+    );
+}
+
+#[test]
+fn a_session_that_asks_to_end_is_answered_once() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let mut locks = screen::portal_as(&conn, fake::APP).await.unwrap();
+        let token = desk.state().monitors[0].clone();
+        let mine = session_handle(fake::APP, &token);
+        let mine = zbus::ObjectPath::try_from(mine.as_str()).unwrap();
+        let other = session_handle(fake::APP, "another");
+        let other = zbus::ObjectPath::try_from(other.as_str()).unwrap();
+        let inhibit = "org.freedesktop.portal.Inhibit";
+        // another monitor's state, another process's word, then the monitor's own
+        let asked = monitor_state(true, 2);
+        desk.signal(
+            OWNER,
+            PORTAL_PATH,
+            inhibit,
+            "StateChanged",
+            &(&other, &asked),
+        )
+        .await;
+        desk.signal(
+            STRANGER,
+            PORTAL_PATH,
+            inhibit,
+            "StateChanged",
+            &(&mine, &asked),
+        )
+        .await;
+        let locked = monitor_state(true, 1);
+        desk.signal(
+            OWNER,
+            PORTAL_PATH,
+            inhibit,
+            "StateChanged",
+            &(&mine, &locked),
+        )
+        .await;
+        assert_eq!(within(locks.next()).await, Some(true));
+        desk.round_trip(&conn).await;
+        assert_eq!(desk.state().answered, [""; 0]);
+        let asked = monitor_state(false, 2);
+        desk.signal(
+            OWNER,
+            PORTAL_PATH,
+            inhibit,
+            "StateChanged",
+            &(&mine, &asked),
+        )
+        .await;
+        let ending = monitor_state(false, 3);
+        desk.signal(
+            OWNER,
+            PORTAL_PATH,
+            inhibit,
+            "StateChanged",
+            &(&mine, &ending),
+        )
+        .await;
+        // the lock state is told as before
+        assert_eq!(within(locks.next()).await, Some(false));
+        assert_eq!(within(locks.next()).await, Some(false));
+        within(async {
+            while desk.state().answered.is_empty() {
+                desk.round_trip(&conn).await;
+            }
+        })
+        .await;
+        desk.round_trip(&conn).await;
+        assert_eq!(desk.state().answered, [mine.as_str()]);
+    });
 }
 
 #[test]

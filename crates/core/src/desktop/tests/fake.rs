@@ -31,6 +31,10 @@ pub struct State {
     pub items: Vec<String>,
     /// The watcher's `IsStatusNotifierHostRegistered`; `None` for a watcher without the property.
     pub host: Option<bool>,
+    /// The `session_handle_token` of each `CreateMonitor`.
+    pub monitors: Vec<String>,
+    /// The session handle of each `QueryEndResponse`.
+    pub answered: Vec<String>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -97,6 +101,32 @@ impl ScreenSaver {
     }
 }
 
+struct Inhibit(Shared);
+
+// why: the interface macro reads each argument into an owned value
+#[allow(clippy::needless_pass_by_value)]
+#[interface(name = "org.freedesktop.portal.Inhibit")]
+impl Inhibit {
+    fn create_monitor(
+        &self,
+        window: &str,
+        options: std::collections::HashMap<String, zbus::OwnedVariant>,
+    ) -> fdo::Result<zbus::OwnedObjectPath> {
+        log::debug!("monitor asked for by window {window:?}");
+        let token = options
+            .get("session_handle_token")
+            .and_then(|token| String::try_from(token.clone()).ok())
+            .ok_or_else(|| fdo::Error::InvalidArgs("no session_handle_token".to_owned()))?;
+        lock(&self.0).monitors.push(token);
+        zbus::OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/request/1_7/r")
+            .map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+
+    fn query_end_response(&self, session_handle: zbus::OwnedObjectPath) {
+        lock(&self.0).answered.push(session_handle.to_string());
+    }
+}
+
 struct Watcher(Shared);
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
@@ -143,7 +173,11 @@ impl Desk {
                 "/org/freedesktop/ScreenSaver",
                 ScreenSaver(Arc::clone(&state)),
             )
-            .serve_at("/StatusNotifierWatcher", Watcher(Arc::clone(&state)));
+            .serve_at("/StatusNotifierWatcher", Watcher(Arc::clone(&state)))
+            .serve_at(
+                "/org/freedesktop/portal/desktop",
+                Inhibit(Arc::clone(&state)),
+            );
         let client = connection::Builder::unix_stream(client_end).p2p();
         let (conn, client) = futures_util::try_join!(server.build(), client.build()).unwrap();
         (Self { conn, state }, client)
@@ -164,6 +198,22 @@ impl Desk {
             .build(body)
             .unwrap();
         self.conn.send(&message).await.unwrap();
+    }
+
+    /// A call from the app to the fake and its answer: the fake reads it after everything the
+    /// app sent before.
+    pub async fn round_trip(&self, app: &Connection) {
+        let _: String = crate::daemon::call_on(
+            app,
+            BUS,
+            "/org/freedesktop/DBus",
+            BUS,
+            "GetNameOwner",
+            zbus::proxy::MethodFlags::empty(),
+            &(BUS,),
+        )
+        .await
+        .unwrap();
     }
 
     /// Tells the app that `name` went from the fake's owner to `new` (empty: to nobody).
