@@ -55,7 +55,7 @@ pub struct PluggedDevice {
     pub vendor: u16,
     pub product: u16,
     pub name: String,
-    /// Empty: the device has none, and rules do not mention it.
+    /// Empty: the device has none, and its device rule says `serial ""`.
     pub serial: String,
     pub hash: String,
     pub parent_hash: String,
@@ -624,7 +624,9 @@ impl State {
     }
 }
 
-/// A device rule: the attributes the daemon prints, in its order.
+/// A device rule: the attributes the daemon prints, in its order (`RulePrivate::toString`).
+/// `DevicePrivate::getDeviceRule` sets the serial, the name, the hash and the connect type whatever
+/// their value, and an attribute that is set is printed, so a device with no serial has `serial ""`.
 fn build_device_rule(
     device: &PluggedDevice,
     target: Target,
@@ -632,7 +634,7 @@ fn build_device_rule(
     with_parent_hash: bool,
 ) -> Rule {
     let mut rule = Rule::new(target);
-    let text = |s: &str| (!s.is_empty()).then(|| Multi::one(s.to_owned()));
+    let text = |s: &str| Multi::one(s.to_owned());
     let mut push = |attribute: Attribute| {
         rule.push_attribute(attribute)
             .expect("each attribute kind once");
@@ -641,39 +643,28 @@ fn build_device_rule(
         vendor: device.vendor,
         product: device.product,
     })));
-    if let Some(m) = text(&device.serial) {
-        push(Attribute::Serial(m));
+    push(Attribute::Serial(text(&device.serial)));
+    push(Attribute::Name(text(&device.name)));
+    push(Attribute::Hash(text(&device.hash)));
+    if with_parent_hash {
+        push(Attribute::ParentHash(text(&device.parent_hash)));
     }
-    if let Some(m) = text(&device.name) {
-        push(Attribute::Name(m));
-    }
-    push(Attribute::Hash(Multi::one(device.hash.clone())));
-    if with_parent_hash && let Some(m) = text(&device.parent_hash) {
-        push(Attribute::ParentHash(m));
-    }
-    if with_port && let Some(m) = text(&device.port) {
-        push(Attribute::ViaPort(m));
+    if with_port {
+        push(Attribute::ViaPort(text(&device.port)));
     }
     if let Some(m) = Multi::new(SetOp::Equals, device.interfaces.clone()) {
         push(Attribute::WithInterface(m));
     }
-    if let Some(m) = text(&device.connect_type) {
-        push(Attribute::WithConnectType(m));
-    }
+    push(Attribute::WithConnectType(text(&device.connect_type)));
     rule
 }
 
 /// `rule.appliesTo(device rule)`: every attribute the rule sets must hold for the device; one it
-/// leaves out matches anything. With `parent_insensitive` the parent hash and the port are not
+/// leaves out matches anything. A text the device does not have is the empty string, which
+/// `serial ""` matches. With `parent_insensitive` the parent hash and the port are not
 /// compared.
 fn applies(rule: &Rule, device: &PluggedDevice, parent_insensitive: bool) -> bool {
-    let one = |s: &String| {
-        if s.is_empty() {
-            Vec::new()
-        } else {
-            vec![s.clone()]
-        }
-    };
+    let one = |s: &String| [s.clone()];
     rule.attributes().iter().all(|attribute| match attribute {
         Attribute::Id(m) => set_applies(
             m,

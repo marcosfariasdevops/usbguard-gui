@@ -400,6 +400,70 @@ fn a_service_without_the_interfaces_is_incompatible() {
 
 // -- What only the fake promises --
 
+/// A root hub as `usbguard list-devices` 1.1.4 printed it on a machine (after the `4: `): the
+/// attribute order, a parent hash although no USB device is its parent, and a connect type that is
+/// printed empty.
+const REAL_ROOT_HUB: &str = "allow id 1d6b:0002 serial \"0000:02:00.0\" name \"xHCI Host Controller\" hash \"4+i1fOQzh6/CdbdfiwrmdTYf8TLnLkUDuN34mexLwrg=\" parent-hash \"tk91ejILTHC5XDTNeLGOAJfLza0VBAHXIC3JuPVFJxY=\" via-port \"usb1\" with-interface 09:00:00 with-connect-type \"\"";
+
+fn real_root_hub() -> PluggedDevice {
+    PluggedDevice {
+        vendor: 0x1d6b,
+        product: 0x0002,
+        name: "xHCI Host Controller".to_owned(),
+        serial: "0000:02:00.0".to_owned(),
+        hash: "4+i1fOQzh6/CdbdfiwrmdTYf8TLnLkUDuN34mexLwrg=".to_owned(),
+        parent_hash: "tk91ejILTHC5XDTNeLGOAJfLza0VBAHXIC3JuPVFJxY=".to_owned(),
+        port: "usb1".to_owned(),
+        interfaces: vec![InterfaceType::Protocol(9, 0, 0)],
+        connect_type: String::new(),
+    }
+}
+
+#[test]
+fn a_device_is_listed_as_usbguard_prints_it() {
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let hub = fake.plug(real_root_hub());
+        fake.apply_device_policy(hub, DeviceTarget::Allow, false)
+            .await
+            .unwrap();
+        let listed = fake.list_devices(&rule("match")).await.unwrap();
+        assert_eq!(listed[0].rule.to_string(), REAL_ROOT_HUB);
+        assert_eq!(listed[0].rule, rule(REAL_ROOT_HUB));
+    });
+}
+
+#[test]
+fn a_device_with_no_serial_and_no_name_is_listed_with_empty_ones() {
+    block_on(async {
+        // the machine above has no such device: `DevicePrivate::getDeviceRule` sets both whatever
+        // their value and `RulePrivate::toString` prints every attribute that is set
+        let fake = FakeDaemon::new();
+        let mut mouse = PluggedDevice::new(0x046d, 0xc077, "");
+        mouse.hash = "m".to_owned();
+        mouse.parent_hash = "p".to_owned();
+        mouse.port = "1-2".to_owned();
+        mouse.interfaces = vec![InterfaceType::Protocol(3, 1, 2)];
+        let _ = fake.plug(mouse);
+        let listed = fake.list_devices(&rule("match")).await.unwrap();
+        assert_eq!(
+            listed[0].rule.to_string(),
+            "block id 046d:c077 serial \"\" name \"\" hash \"m\" parent-hash \"p\" via-port \"1-2\" with-interface 03:01:02 with-connect-type \"hotplug\""
+        );
+        // a rule that asks for no serial finds it, one that asks for a serial does not
+        let found = |query: &'static str| {
+            let fake = fake.clone();
+            async move { fake.list_devices(&rule(query)).await.unwrap().len() }
+        };
+        assert_eq!(found("match serial \"\"").await, 1);
+        assert_eq!(found("match serial \"A1\"").await, 0);
+        assert_eq!(
+            found("match name \"\" with-connect-type \"hotplug\"").await,
+            1
+        );
+    });
+}
+
 #[test]
 fn appending_a_rule_does_not_reevaluate_connected_devices() {
     block_on(async {

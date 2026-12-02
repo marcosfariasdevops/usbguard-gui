@@ -1895,12 +1895,12 @@ msgid "every device"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@info the rule matches one device by its serial number or hash"
+msgctxt "@info the rule matches one device by its serial number"
 msgid "this device only"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@info the rule has no serial number or hash"
+msgctxt "@info the rule names a model and no serial number"
 msgid "any device of this model"
 msgstr ""
 
