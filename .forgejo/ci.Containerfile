@@ -22,6 +22,14 @@ RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gc
 # standard:end rust-kirigami
 # why: ki18n (headers, to link KLocalization) and gettext (xgettext, scripts/i18n/extract.sh) for the translatable strings, see ADR 0006
 RUN dnf install -y --setopt=install_weak_deps=False kf6-ki18n-devel gettext && dnf clean all
+# why: line coverage of crates/core (scripts/check/coverage.sh, see docs/testing.md). cargo-llvm-cov is not packaged: a release binary, checked
+# against its sha256; llvm gives it llvm-cov and llvm-profdata (LLVM_COV, LLVM_PROFDATA in the env point it at them). cargo-cyclonedx
+# (packaged) writes the SBOM of a release
+RUN dnf install -y --setopt=install_weak_deps=False llvm cargo-cyclonedx \
+ && curl -fsSL -o /tmp/llvm-cov.tar.gz https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
+ && echo '1e0ed5c64f11e9217f7b9d7c776b3125eab26f27d49313919c909881a2fc7cff  /tmp/llvm-cov.tar.gz' | sha256sum -c - \
+ && tar -xzf /tmp/llvm-cov.tar.gz -C /usr/local/bin cargo-llvm-cov && rm /tmp/llvm-cov.tar.gz && dnf clean all
+ENV LLVM_COV=/usr/bin/llvm-cov LLVM_PROFDATA=/usr/bin/llvm-profdata
 # why: cargo deny (deny.toml, a CI step) audits the crates for advisories, licences and sources
 RUN dnf install -y --setopt=install_weak_deps=False cargo-deny && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style

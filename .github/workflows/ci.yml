@@ -99,6 +99,8 @@ jobs:
         run: docker exec box sh scripts/check/docs.sh
       - name: rust
         run: docker exec box sh scripts/check/rust.sh
+      - name: coverage
+        run: docker exec box sh scripts/check/coverage.sh
       - name: packaging
         run: docker exec box sh scripts/check/packaging.sh
       - name: flatpak
