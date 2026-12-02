@@ -9,6 +9,9 @@
 //! and a start hands out new device ids (the fake never reuses one, so a stale id is always caught;
 //! the real daemon may number again from 1).
 //!
+//! A rule is kept as the daemon keeps it ([`Rule::as_listed`]): its attributes in the daemon's
+//! order and without its comment, whatever was appended or was in the rule file.
+//!
 //! Simplifications: rule conditions (`if`) are not evaluated, a rejected device stays listed with
 //! target `reject`, and a device's hash is whatever the test gives it.
 
@@ -487,7 +490,11 @@ impl State {
             .map(|rule| {
                 let id = RuleId(self.next_rule);
                 self.next_rule += 1;
-                PolicyRule { id, rule }
+                // as the daemon: it keeps a rule's parts, and lists them in its own order
+                PolicyRule {
+                    id,
+                    rule: rule.as_listed(),
+                }
             })
             .collect();
         self.foreign = self
@@ -842,7 +849,7 @@ impl Daemon for FakeDaemon {
                 at,
                 PolicyRule {
                     id,
-                    rule: rule.clone(),
+                    rule: rule.as_listed(),
                 },
             );
             if !temporary {

@@ -3,9 +3,11 @@
 //!
 //! # Equals
 //!
-//! The live policy equals a preset when the preset's rules, in order and in canonical form (the
-//! rule printer), are the rules `listRules` gives. Comments and blank lines in the preset do not
-//! count. A preset with a line the parser does not understand cannot be applied, and so never
+//! The live policy equals a preset when the preset's rules, in order, are the rules `listRules`
+//! gives, each compared as the daemon keeps it ([`Rule::key`]): the order a rule's attributes
+//! are written in does not count, since the daemon lists them in its own. Comments, a rule's
+//! trailing one included, and blank lines in the preset do not count either. The order of the
+//! rules and of the values in an attribute does. A preset with a line the parser does not understand cannot be applied, and so never
 //! equals the live policy.
 //!
 //! # The active preset
@@ -84,8 +86,16 @@ fn canonical(line: &RuleLine) -> String {
         .map_or_else(|_| line.text.clone(), ToString::to_string)
 }
 
-fn texts(rules: &[Rule]) -> Vec<String> {
-    rules.iter().map(ToString::to_string).collect()
+/// What a live rule is compared by: its [`Rule::key`], or its text as the daemon wrote it when
+/// the parser does not understand it.
+fn key_of(line: &RuleLine) -> String {
+    line.rule
+        .as_ref()
+        .map_or_else(|_| line.text.clone(), Rule::key)
+}
+
+fn keys<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Vec<String> {
+    rules.into_iter().map(Rule::key).collect()
 }
 
 /// Whether the live policy equals `preset` (see the module documentation).
@@ -93,11 +103,10 @@ fn texts(rules: &[Rule]) -> Vec<String> {
 pub fn equals(preset: &Preset, live: &[RuleLine]) -> bool {
     preset.unparsed_count() == 0
         && preset.rule_count() == live.len()
-        && preset.rules().zip(live).all(|(rule, line)| {
-            line.rule
-                .as_ref()
-                .is_ok_and(|l| l.to_string() == rule.to_string())
-        })
+        && preset
+            .rules()
+            .zip(live)
+            .all(|(rule, line)| line.rule.as_ref().is_ok_and(|l| l.same_as(rule)))
 }
 
 /// The rules of a preset that can be applied.
@@ -111,7 +120,8 @@ pub fn applicable(preset: &Preset) -> Result<Vec<Rule>, Failure> {
     }
 }
 
-/// What moving the live rules to a preset adds, removes and moves, as rules in canonical form.
+/// What moving the live rules to a preset adds, removes and moves, each rule as the daemon lists
+/// it ([`Rule::key`]): its attributes in the daemon's order, without its comment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Diff {
     /// In the preset and not live, in the preset's order.
@@ -129,7 +139,8 @@ impl Diff {
     }
 }
 
-/// The [`Diff`] from `live` to `to`. The k-th copy of a rule in one pairs with its k-th copy in the
+/// The [`Diff`] from `live` to `to`, both as what the rules are compared by ([`Rule::key`]), so a
+/// rule written in another attribute order or with a comment is not a difference. The k-th copy of a rule in one pairs with its k-th copy in the
 /// other; of the pairs, the longest run that keeps its order stays, and the rest moved.
 #[must_use]
 pub fn diff(live: &[String], to: &[String]) -> Diff {
@@ -189,7 +200,7 @@ fn longest_increasing(seq: &[usize]) -> Vec<bool> {
     kept
 }
 
-/// Whether `live` is `preset` with the change Allow always makes: one allow rule inserted, or the
+/// Whether `live` is `preset` (its rules' keys) with the change Allow always makes: one allow rule inserted, or the
 /// first rule (a block or reject rule) removed and an allow rule appended.
 fn allow_always_of(preset: &[String], live: &[RuleLine]) -> bool {
     let is_allow = |line: &RuleLine| {
@@ -197,7 +208,7 @@ fn allow_always_of(preset: &[String], live: &[RuleLine]) -> bool {
             .as_ref()
             .is_ok_and(|r| r.target() == Target::Allow)
     };
-    let live_texts: Vec<String> = live.iter().map(canonical).collect();
+    let live_texts: Vec<String> = live.iter().map(key_of).collect();
     if live.len() == preset.len() + 1 {
         let split = live_texts
             .iter()
@@ -303,9 +314,8 @@ impl Tracker {
     /// The diff from the live rules to `preset`, when they are known.
     #[must_use]
     pub fn diff(&self, preset: &Preset) -> Option<Diff> {
-        let live: Vec<String> = self.live.as_ref()?.iter().map(canonical).collect();
-        let to: Vec<String> = preset.rules().map(ToString::to_string).collect();
-        Some(diff(&live, &to))
+        let live: Vec<String> = self.live.as_ref()?.iter().map(key_of).collect();
+        Some(diff(&live, &keys(preset.rules())))
     }
 
     /// Whether to offer saving the live policy as a preset: there is no active preset, the live
@@ -465,7 +475,7 @@ impl Tracker {
             return Heard::Nothing;
         }
         self.absorb = Absorb::Off;
-        let before: Vec<String> = preset.rules().map(ToString::to_string).collect();
+        let before = keys(preset.rules());
         if preset.unparsed_count() > 0 || !allow_always_of(&before, live) {
             return Heard::Nothing;
         }
@@ -597,16 +607,12 @@ pub async fn review<D: Daemon>(
 ) -> Result<Review, Failure> {
     let target = applicable(preset)?;
     not_paused(daemon).await?;
-    let live: Vec<String> = daemon
-        .list_rules(None)
-        .await?
-        .iter()
-        .map(|r| r.rule.to_string())
-        .collect();
+    let live = daemon.list_rules(None).await?;
+    let live = keys(live.iter().map(|r| &r.rule));
     let devices = devices_of(daemon).await?;
     let plan = apply::plan(daemon, &target, options(other_inputs, false, helper)).await?;
     Ok(Review {
-        diff: diff(&live, &texts(&target)),
+        diff: diff(&live, &keys(&target)),
         prompts: plan.prompts(),
         lockout: plan
             .lockout_to_confirm()

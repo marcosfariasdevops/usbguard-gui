@@ -241,6 +241,41 @@ mod ordering {
         assert_eq!((remove, append), (Vec::new(), Vec::new()));
     }
 
+    // #129: the daemon lists a rule's attributes in its own order and without the comment
+    #[test]
+    fn a_rule_the_daemon_lists_in_its_own_order_without_its_comment_is_kept() {
+        let (remove, append) = steps_of(
+            &[
+                "block id 1111:1111",
+                "allow id 046d:* with-interface 03:*:*",
+            ],
+            &[
+                "block id 1111:1111 # first",
+                "allow with-interface 03:*:* id 046d:*  # mice",
+            ],
+        );
+        assert_eq!((remove, append), (Vec::new(), Vec::new()));
+        // the order of the rules still counts, and so does the order of the values
+        let (remove, append) = steps_of(
+            &[
+                "allow id 046d:* with-interface 03:*:*",
+                "block id 1111:1111",
+            ],
+            &[
+                "block id 1111:1111",
+                "allow with-interface 03:*:* id 046d:* # mice",
+            ],
+        );
+        assert_eq!(remove, [1]);
+        assert_eq!(append, ["allow with-interface 03:*:* id 046d:* # mice"]);
+        let (remove, append) = steps_of(
+            &["allow with-interface equals-ordered { 03:01:01 03:01:02 }"],
+            &["allow with-interface equals-ordered { 03:01:02 03:01:01 }"],
+        );
+        assert_eq!(remove, [1]);
+        assert_eq!(append.len(), 1);
+    }
+
     #[test]
     fn a_live_tail_that_starts_the_target_is_kept() {
         let (remove, append) = steps_of(
@@ -705,6 +740,38 @@ mod interruptions {
         );
         assert_eq!(dir.store().read(), Ok(None));
         only_old_or_target(&fake, &OLD);
+    }
+
+    // #129: the daemon lists the target's rules in its own attribute order, without comments
+    #[test]
+    fn a_leftover_whose_target_is_live_in_the_daemons_form_is_the_target() {
+        let dir = TempDir::new();
+        let journal = Journal {
+            old: rules(&["allow id dead:beef"]),
+            target: rules(&[
+                "allow id 046d:c31c # keyboard",
+                "allow name \"x\" id dead:beef",
+                "block id 0781:5567",
+            ]),
+        };
+        dir.store().write(&journal).expect("writes");
+        let live_is = |texts: &[&str]| {
+            let fake = FakeDaemon::new().with_rule_file(rules(texts));
+            block_on(pending(&fake, &dir.store()))
+                .expect("reads")
+                .expect("a journal")
+                .live
+        };
+        assert_eq!(
+            live_is(&[
+                "allow id 046d:c31c",
+                "allow id dead:beef name \"x\"",
+                "block id 0781:5567"
+            ]),
+            Live::Target
+        );
+        assert_eq!(live_is(&["allow id dead:beef # as it was"]), Live::Old);
+        assert_eq!(live_is(&["allow id 046d:c31c"]), Live::Mixed);
     }
 
     #[test]

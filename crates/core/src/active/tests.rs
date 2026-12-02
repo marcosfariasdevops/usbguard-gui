@@ -164,6 +164,101 @@ mod equality {
         assert!(!equals(preset, &lines(&["allow id 046D:C31C"])));
     }
 
+    // #129: the daemon lists a rule's attributes in its own order and without its comment
+    #[test]
+    fn a_rules_attribute_order_and_its_comment_do_not_count() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create("Mice", "allow with-interface 03:*:* id 046d:*  # mice\n")
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        assert!(equals(
+            preset,
+            &lines(&["allow id 046d:* with-interface 03:*:*"])
+        ));
+        assert!(
+            preset
+                .text()
+                .contains("allow with-interface 03:*:* id 046d:* # mice"),
+            "the preset keeps its text: {}",
+            preset.text()
+        );
+        // what the rule says still counts
+        assert!(!equals(
+            preset,
+            &lines(&["allow id 046d:* with-interface 03:01:*"])
+        ));
+        let id = presets
+            .create(
+                "Ordered",
+                "allow with-interface equals-ordered { 03:01:01 03:01:02 }\n",
+            )
+            .unwrap();
+        assert!(!equals(
+            presets.get(&id).unwrap(),
+            &lines(&["allow with-interface equals-ordered { 03:01:02 03:01:01 }"])
+        ));
+    }
+
+    #[test]
+    fn applying_a_preset_the_daemon_holds_in_its_own_form_writes_nothing() {
+        let fake = FakeDaemon::new().with_rule_file(rules(&[
+            "allow id 046d:* with-interface 03:*:*",
+            "block id 0781:5567",
+        ]));
+        let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create(
+                "Mice",
+                "# input\nallow with-interface 03:*:* id 046d:*  # mice\nblock id 0781:5567 # sticks\n",
+            )
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        let target = applicable(preset).unwrap();
+        let plan = block_on(apply::plan(&fake, &target, Options::default())).unwrap();
+        assert!(plan.is_empty(), "{plan:?}");
+        let review = block_on(review(&fake, preset, 0, false)).unwrap();
+        assert!(review.diff.is_empty(), "{:?}", review.diff);
+        assert_eq!(review.prompts, 0);
+        let saves = fake.save_count();
+        assert_eq!(apply_plain(&fake, &dir, preset), Ok(Outcome::default()));
+        assert_eq!(fake.save_count(), saves);
+    }
+
+    #[test]
+    fn a_preset_with_comments_and_its_own_attribute_order_is_active_after_apply() {
+        let fake = world();
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create(
+                "Mice",
+                "allow with-interface 03:*:* id 046d:*  # mice\nallow id 0781:5567 # stick\n",
+            )
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        let mut tracker = Tracker::new(dir.state());
+        let done = apply_plain(&fake, &dir, preset);
+        assert!(done.is_ok(), "{done:?}");
+        tracker.applied(&id, &done).unwrap();
+        assert_eq!(
+            live(&fake),
+            strings(&[
+                "allow id 046d:* with-interface 03:*:*",
+                "allow id 0781:5567"
+            ]),
+            "the daemon lists in its order, without comments"
+        );
+        tracker.listed(Some(live_lines(&fake)), &mut presets.clone());
+        assert_eq!(tracker.status(&presets), Status::Active);
+        assert!(tracker.diff(preset).unwrap().is_empty());
+        // and a second Apply has nothing to write
+        assert_eq!(apply_plain(&fake, &dir, preset), Ok(Outcome::default()));
+    }
+
     #[test]
     fn order_counts() {
         let dir = TempDir::new();

@@ -7,7 +7,7 @@ use super::{
     write_all,
 };
 use crate::daemon::{Daemon, DeviceTarget, Error};
-use crate::rule::{Rule, parse_set};
+use crate::rule::{Rule, parse_set, same_rules};
 
 /// A change as the helper is asked for it: the rules the caller saw live (and journaled), the
 /// rules it wants, and what it knows that the daemon does not.
@@ -54,12 +54,7 @@ pub async fn check<D: Daemon>(daemon: &D, request: &Request) -> Result<Plan, App
             "USB protection is paused: turn it back on before changing the rules".to_owned(),
         )));
     }
-    if !snapshot
-        .live
-        .iter()
-        .map(|r| &r.rule)
-        .eq(request.expected.iter())
-    {
+    if !same_rules(snapshot.live.iter().map(|r| &r.rule), &request.expected) {
         return Err(unchanged(changed_meanwhile()));
     }
     let journal = Journal {

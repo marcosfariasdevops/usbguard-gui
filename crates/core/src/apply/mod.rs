@@ -30,6 +30,10 @@
 //! start of the target, as after an interrupted change, is kept too: only the missing rules are
 //! appended.)
 //!
+//! Whether a live rule is one of the target's is asked the way the daemon keeps rules
+//! ([`Rule::same_as`]): it lists a rule's attributes in its own order and drops the comment, so a
+//! target rule written in another order or with a comment is the live rule it became, and is kept.
+//!
 //! # Interruptions
 //!
 //! A write that fails with [`NotAuthorized`](crate::daemon::Error::NotAuthorized) or
@@ -64,7 +68,7 @@ use crate::daemon::{
     Position, Result, readable,
 };
 use crate::guard::{self, Lockout, Subject, Verdict};
-use crate::rule::{Rule, Target};
+use crate::rule::{Rule, Target, same_rules};
 
 pub use checked::{Request, check, recheck, write};
 pub use journal::{FILE_NAME, Journal, Store};
@@ -282,9 +286,10 @@ impl std::error::Error for ApplyError {}
 /// How the live rules compare with a journal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Live {
-    /// Exactly the journal's old set.
+    /// The journal's old set, rule for rule ([`Rule::same_as`]).
     Old,
-    /// Exactly the journal's target.
+    /// The journal's target, rule for rule: the daemon lists a rule in its own attribute order and
+    /// without its comment, and that is still the target.
     Target,
     /// Neither.
     Mixed,
@@ -353,24 +358,26 @@ fn decision(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Option<D
 }
 
 /// The rules to remove and append to turn `live` into `to`, appends first (see the module
-/// documentation for why the order holds).
+/// documentation for why the order holds). A live rule is the one wanted when the daemon would
+/// keep both as the same rule ([`Rule::key`]): it lists a rule's attributes in its own order and
+/// without the comment, so a rule written another way is not written again.
 fn steps(live: &[PolicyRule], to: &[Rule]) -> (Vec<PolicyRule>, Vec<Rule>) {
-    let prefix = live
+    let live_keys: Vec<String> = live.iter().map(|l| l.rule.key()).collect();
+    let to_keys: Vec<String> = to.iter().map(Rule::key).collect();
+    let prefix = live_keys
         .iter()
-        .zip(to)
-        .take_while(|(l, t)| l.rule == **t)
+        .zip(&to_keys)
+        .take_while(|(l, t)| l == t)
         .count();
-    let (tail, wanted) = (&live[prefix..], &to[prefix..]);
+    let (tail, wanted) = (&live_keys[prefix..], &to_keys[prefix..]);
     let kept = (0..=tail.len().min(wanted.len()))
         .rev()
-        .find(|&j| {
-            tail[tail.len() - j..]
-                .iter()
-                .map(|l| &l.rule)
-                .eq(wanted[..j].iter())
-        })
+        .find(|&j| tail[tail.len() - j..] == wanted[..j])
         .unwrap_or(0);
-    (tail[..tail.len() - kept].to_vec(), wanted[kept..].to_vec())
+    (
+        live[prefix..live.len() - kept].to_vec(),
+        to[prefix + kept..].to_vec(),
+    )
 }
 
 fn compute(
@@ -503,7 +510,7 @@ pub async fn pending<D: Daemon>(
             left: Left::Interrupted,
             prompts: 0,
         })?;
-    let live_is = |set: &[Rule]| live.iter().map(|r| &r.rule).eq(set.iter());
+    let live_is = |set: &[Rule]| same_rules(live.iter().map(|r| &r.rule), set);
     let state = if live_is(&journal.old) {
         Live::Old
     } else if live_is(&journal.target) {

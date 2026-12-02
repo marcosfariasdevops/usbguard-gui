@@ -33,6 +33,16 @@
 //! Every line of upstream's own good rule set parses and prints to this form, and the form is a
 //! fixed point of print then parse.
 //!
+//! # Equal rules
+//!
+//! The daemon keeps a rule as its parts, not as its text: it lists the attributes in an order of
+//! its own (`RulePrivate::toString`: id, serial, name, hash, parent-hash, via-port, with-interface,
+//! if, with-connect-type, label) and keeps no comment. So `allow with-interface 03:*:* id 046d:* # mice`
+//! comes back from it as `allow id 046d:* with-interface 03:*:*`. `==` on a [`Rule`] compares what
+//! was written, attribute order and comment included; whether two rules are the same rule to the
+//! daemon is [`Rule::same_as`], which compares their [`Rule::key`]. The values of an attribute and
+//! their order always count (`equals-ordered` reads it), and so does the case of an id.
+//!
 //! # Device ids
 //!
 //! `USBGuard` keeps the vendor and the product of an id as the text the rule has and compares them
@@ -410,7 +420,34 @@ struct RawString {
     bytes: Vec<u8>,
 }
 
-/// One rule: a target, attributes in source order and an optional trailing comment.
+/// The order the daemon lists a rule's attributes in (`RulePrivate::toString`).
+const LISTED_ORDER: [AttributeKind; 10] = [
+    AttributeKind::Id,
+    AttributeKind::Serial,
+    AttributeKind::Name,
+    AttributeKind::Hash,
+    AttributeKind::ParentHash,
+    AttributeKind::ViaPort,
+    AttributeKind::WithInterface,
+    AttributeKind::If,
+    AttributeKind::WithConnectType,
+    AttributeKind::Label,
+];
+
+/// Whether two rule sets are the same to the daemon: the same rules ([`Rule::same_as`]) in the
+/// same order.
+#[must_use]
+pub fn same_rules<'a>(
+    left: impl IntoIterator<Item = &'a Rule>,
+    right: impl IntoIterator<Item = &'a Rule>,
+) -> bool {
+    left.into_iter()
+        .map(Rule::key)
+        .eq(right.into_iter().map(Rule::key))
+}
+
+/// One rule: a target, attributes in source order and an optional trailing comment. `==` compares
+/// it as written; [`Rule::same_as`] as the daemon keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     target: Target,
@@ -501,6 +538,33 @@ impl Rule {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// The rule as the daemon keeps and lists it: the attributes in its order and no comment
+    /// (see "Equal rules" in the module documentation). The values are untouched.
+    #[must_use]
+    pub fn as_listed(&self) -> Self {
+        let mut attributes = self.attributes.clone();
+        attributes.sort_by_key(|a| LISTED_ORDER.iter().position(|kind| *kind == a.kind()));
+        Self {
+            target: self.target,
+            attributes,
+            comment: None,
+            raw: self.raw.clone(),
+        }
+    }
+
+    /// What to compare rules by: the text of [`Self::as_listed`]. Two rules with the same key are
+    /// one rule to the daemon, whatever the order of their attributes and their comments.
+    #[must_use]
+    pub fn key(&self) -> String {
+        self.as_listed().to_string()
+    }
+
+    /// Whether the daemon would keep `other` as this very rule: the same [`Self::key`].
+    #[must_use]
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.key() == other.key()
     }
 
     /// The trailing comment, the text after the `#`.
