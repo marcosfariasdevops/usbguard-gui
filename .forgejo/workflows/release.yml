@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     container:
       # why: the CI job's image (keep the tag in step with ci.yml)
-      image: localhost/usbguard-gui-ci:8
+      image: localhost/usbguard-gui-ci:9
     env:
       CARGO_HOME: /ci-cache/cargo-home
       # why: a release does not share the pull requests' target dir, so it does not race a run that holds it. Under another name, as the
