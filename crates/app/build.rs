@@ -59,6 +59,8 @@ fn main() {
                     "qml/PresetTextPage.qml",
                     "qml/PortsPage.qml",
                     "qml/ActivityPage.qml",
+                    "qml/PlainMessage.qml",
+                    "qml/PlainPromptDialog.qml",
                 ]),
         )
         .file("src/active.rs")

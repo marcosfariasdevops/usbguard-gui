@@ -52,7 +52,7 @@ QtObject {
         case "locked":
             return i18nc("@info:tooltip", "Every device plugged in from now on is blocked. Devices already connected keep working.");
         case "paused":
-            return i18nc("@info:tooltip", "Devices no rule matches are allowed when plugged in. Block rules still apply.") + (tray.pausedLeft.length > 0 ? " " + tray.pausedLeft : "");
+            return tray.pausedLeft.length > 0 ? i18nc("@info:tooltip %1 is how long Paused has left", "Devices no rule matches are allowed when plugged in. Block rules still apply. %1", tray.pausedLeft) : i18nc("@info:tooltip", "Devices no rule matches are allowed when plugged in. Block rules still apply.");
         case "custom":
             return i18nc("@info:tooltip", "USBGuard runs with settings the app did not make. Open the window for details.");
         case "failed":

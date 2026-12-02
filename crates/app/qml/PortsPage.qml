@@ -134,6 +134,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: i18nc("@action:intoolbar", "Refresh")
             icon.name: "view-refresh"
+            shortcut: StandardKey.Refresh
             onTriggered: page.connection.refreshPorts()
         }
     ]
@@ -257,12 +258,12 @@ Kirigami.ScrollablePage {
     }
 
     function templateLockoutText() {
-        return i18nc("@info the lines that follow are device names", "With this template the preset leaves no keyboard or mouse that is known to keep working. These would stop working once it is applied:") + "\n" + page.lockoutNames;
+        return i18nc("@info %1 is a list of device names, one per line", "With this template the preset leaves no keyboard or mouse that is known to keep working. These would stop working once it is applied:\n%1", page.lockoutNames);
     }
 
     function showTemplateMessage(type, text) {
         templateMessage.type = type;
-        templateMessage.text = text;
+        templateMessage.plainText = text;
         templateMessage.visible = true;
     }
 
@@ -401,7 +402,9 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.largeSpacing
 
             Kirigami.Icon {
+                Accessible.ignored: true
                 source: page.statusIcon(row.port.status)
+                // why: an empty port is drawn faint; its state is also in the text next to the icon, so nothing hangs on the opacity
                 opacity: row.port.status === "empty" ? 0.4 : 1
                 Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                 Layout.preferredHeight: Kirigami.Units.iconSizes.medium
@@ -439,7 +442,7 @@ Kirigami.ScrollablePage {
                     }
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    opacity: 0.8
+                    color: Kirigami.Theme.disabledTextColor
                 }
             }
         }
@@ -457,14 +460,12 @@ Kirigami.ScrollablePage {
             Accessible.name: text
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: templateMessage
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
             actions: [
                 Kirigami.Action {
                     text: i18nc("@action:button", "Go to Presets")
@@ -507,7 +508,7 @@ Kirigami.ScrollablePage {
                 display: QQC2.AbstractButton.IconOnly
                 onClicked: page.askLayoutName("new")
                 QQC2.ToolTip.text: text
-                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.visible: hovered || visualFocus
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
@@ -576,7 +577,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     anchors.centerIn: parent
                     text: i18nc("@label the outline of the computer", "This computer")
-                    opacity: 0.7
+                    color: Kirigami.Theme.disabledTextColor
                 }
             }
 
@@ -629,7 +630,7 @@ Kirigami.ScrollablePage {
             visible: !page.treeShown && !page.outline.placed && page.outline.ports.length > 0
             wrapMode: Text.Wrap
             text: i18nc("@info", "The computer's firmware does not say where its ports are, so they are listed here.")
-            opacity: 0.8
+            color: Kirigami.Theme.disabledTextColor
         }
 
         Repeater {
@@ -666,7 +667,7 @@ Kirigami.ScrollablePage {
             visible: !page.treeShown && page.outline.hidden > 0
             wrapMode: Text.Wrap
             text: i18ncp("@info", "%1 port is hidden. Show as Tree to see it.", "%1 ports are hidden. Show as Tree to see them.", page.outline.hidden)
-            opacity: 0.8
+            color: Kirigami.Theme.disabledTextColor
         }
 
         // Every port, below its controller and its hub.
@@ -757,6 +758,14 @@ Kirigami.ScrollablePage {
 
                     text: i18nc("@option:check %1 is a device name, %2 the port it is in", "%1 (port %2)", page.nameOf(choice.label), choice.port)
                     checked: page.chosen !== null && page.chosen.viaPorts.indexOf(choice.port) >= 0
+                    // a device names itself, so its label is plain text
+                    contentItem: QQC2.Label {
+                        text: choice.text
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        verticalAlignment: Text.AlignVCenter
+                        leftPadding: choice.indicator.width + choice.spacing
+                    }
                     onCheckedChanged: devicesDialog.mark(choice.handle, choice.checked)
                     Component.onCompleted: devicesDialog.mark(choice.handle, choice.checked)
                 }
@@ -806,17 +815,17 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 visible: kindDialog.picked === kindDialog.kinds[0]
                 type: Kirigami.MessageType.Warning
-                text: i18nc("@info", "A stick that attacks the computer (BadUSB) shows up as a keyboard, so this lets it in through this port. Safer: Only Devices I List, with your own keyboard or mouse.")
+                text: i18nc("@info", "A device that attacks the computer (BadUSB) shows up as a keyboard, so this lets it in through this port. Safer: Only Devices I List, with your own keyboard or mouse.")
             }
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: templateLockoutDialog
 
-        title: i18nc("@title:window", "Block a keyboard or mouse?")
+        title: i18nc("@title:window", "Block a Keyboard or Mouse?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: page.templateLockoutText()
+        plainSubtitle: page.templateLockoutText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -868,6 +877,7 @@ Kirigami.ScrollablePage {
                 id: layoutNameField
 
                 Layout.fillWidth: true
+                Accessible.name: i18nc("@label:textbox", "Name")
                 maximumLength: 200
                 placeholderText: i18nc("@info:placeholder", "For example, Laptop + dock")
                 onAccepted: page.saveLayoutName()
@@ -915,6 +925,7 @@ Kirigami.ScrollablePage {
                     id: nameField
 
                     Kirigami.FormData.label: i18nc("@label:textbox", "Name:")
+                    Accessible.name: i18nc("@label:textbox", "Name")
                     placeholderText: i18nc("@info:placeholder", "For example, left USB-C")
                     maximumLength: 200
                     text: page.chosenName()
@@ -931,6 +942,7 @@ Kirigami.ScrollablePage {
                     readonly property var keys: ["", "left", "right", "back", "front"]
 
                     Kirigami.FormData.label: i18nc("@label:listbox", "Side:")
+                    Accessible.name: i18nc("@label:listbox", "Side")
                     model: [page.chosen !== null && page.chosen.firmwareSide.length > 0 ? i18nc("@item:inlistbox %1 is the side the firmware gives", "As the firmware says (%1)", page.sideLabel(page.chosen.firmwareSide)) : i18nc("@item:inlistbox", "As the firmware says (none)"), page.sideLabel("left"), page.sideLabel("right"), page.sideLabel("back"), page.sideLabel("front")]
                     currentIndex: page.chosen === null ? 0 : Math.max(0, sideBox.keys.indexOf(page.chosen.side))
                     onActivated: index => page.connection.placePort(page.chosenId, sideBox.keys[index])
@@ -962,7 +974,8 @@ Kirigami.ScrollablePage {
                     checked: page.chosen !== null && page.chosen.hidden
                     onToggled: page.connection.hidePort(page.chosenId, checked)
                     QQC2.ToolTip.text: i18nc("@info:tooltip", "For a port inside the computer, such as the webcam's. A hidden port stays in the tree.")
-                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.visible: hovered || visualFocus
+                    Accessible.description: QQC2.ToolTip.text
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
@@ -1054,7 +1067,7 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 visible: page.active.activeId.length > 0
                 wrapMode: Text.Wrap
-                opacity: 0.8
+                color: Kirigami.Theme.disabledTextColor
                 text: i18nc("@info %1 is a preset's name", "Written first in “%1”, so it decides before the preset's other rules. Nothing changes until the preset is applied.", page.active.activeName)
             }
 
@@ -1084,6 +1097,7 @@ Kirigami.ScrollablePage {
                     Accessible.name: i18nc("@info accessible name of a device: %1 name, %2 state", "%1, %2", page.nameOf(device.modelData.label), page.stateLabel(device.modelData.state))
 
                     Kirigami.Icon {
+                        Accessible.ignored: true
                         source: page.statusIcon(device.modelData.state)
                         Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                         Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
@@ -1103,7 +1117,7 @@ Kirigami.ScrollablePage {
 
                         QQC2.Label {
                             text: page.stateLabel(device.modelData.state)
-                            opacity: 0.8
+                            color: Kirigami.Theme.disabledTextColor
                         }
                     }
 
@@ -1154,7 +1168,7 @@ Kirigami.ScrollablePage {
                 visible: rulesForPort.shown === 0
                 wrapMode: Text.Wrap
                 text: i18nc("@info", "No rule names this port. Rules that match a device in any port still apply to it.")
-                opacity: 0.8
+                color: Kirigami.Theme.disabledTextColor
             }
 
             Repeater {

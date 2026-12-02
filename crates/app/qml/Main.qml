@@ -80,7 +80,7 @@ Kirigami.ApplicationWindow {
     }
 
     function lockedText() {
-        return i18nc("@info the lines that follow are device names", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:") + "\n" + root.lockedNames;
+        return i18nc("@info %1 is a list of device names, one per line", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:\n%1", root.lockedNames);
     }
 
     function quitText() {
@@ -402,12 +402,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockedDialog
 
-        title: i18nc("@title:window", "Lock out the only keyboard or mouse?")
+        title: i18nc("@title:window", "Lock Out the Only Keyboard or Mouse?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: root.lockedText()
+        plainSubtitle: root.lockedText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -442,7 +442,7 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: quitFailedDialog
 
-        title: i18nc("@title:window", "Paused could not be ended")
+        title: i18nc("@title:window", "Paused Could Not Be Ended")
         dialogType: KirigamiDialogs.PromptDialog.Warning
         subtitle: i18nc("@info %1 is the reason", "Paused could not be ended: %1. If you quit now, devices that no rule matches stay allowed until you start the app again, which then ends Paused.", root.quitFailure)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -620,6 +620,7 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: i18nc("@action:inmenu", "Settings")
                 icon.name: "settings-configure"
+                shortcut: StandardKey.Preferences
                 checkable: true
                 checked: root.current === "settings"
                 onTriggered: {

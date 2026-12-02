@@ -29,7 +29,7 @@ Kirigami.ScrollablePage {
 
     function show(type, text) {
         message.type = type;
-        message.text = text;
+        message.plainText = text;
         message.visible = true;
     }
 
@@ -105,23 +105,21 @@ Kirigami.ScrollablePage {
             Accessible.name: text
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: message
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockoutDialog
 
         title: page.restoring ? i18nc("@title:window", "Restore the Old Rules?") : i18nc("@title:window", "Finish the Change?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the next restart. These would stop working:\n%1", page.lockoutNames)
+        plainSubtitle: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the next restart. These would stop working:\n%1", page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -178,7 +176,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: i18np("Go back to the %1 rule USBGuard had before the change. ", "Go back to the %1 rules USBGuard had before the change. ", page.setup.pendingOld) + i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.restorePrompts)
+                    text: i18nc("@info %1 says how many rules come back, %2 how many password prompts it takes", "%1 %2", i18np("Go back to the %1 rule USBGuard had before the change.", "Go back to the %1 rules USBGuard had before the change.", page.setup.pendingOld), i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.restorePrompts))
                 }
 
                 QQC2.Label {
@@ -213,7 +211,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: i18np("Make the rules the %1 rule the change was going to write, and allow its devices. ", "Make the rules the %1 rules the change was going to write, and allow its devices. ", page.setup.pendingTarget) + i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.finishPrompts)
+                    text: i18nc("@info %1 says how many rules are written, %2 how many password prompts it takes", "%1 %2", i18np("Make the rules the %1 rule the change was going to write, and allow its devices.", "Make the rules the %1 rules the change was going to write, and allow its devices.", page.setup.pendingTarget), i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.finishPrompts))
                 }
 
                 QQC2.Label {

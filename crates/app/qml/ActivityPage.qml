@@ -113,9 +113,18 @@ Kirigami.ScrollablePage {
         model: page.entries
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
+        // one Tab stop for the whole list: the arrow keys move between the entries, which take no focus themselves
         activeFocusOnTab: true
         keyNavigationEnabled: true
         currentIndex: -1
+        highlightMoveDuration: 0
+        highlight: Rectangle {
+            visible: list.activeFocus
+            color: "transparent"
+            radius: Kirigami.Units.cornerRadius
+            border.color: Kirigami.Theme.focusColor
+            border.width: Kirigami.Units.smallSpacing / 2
+        }
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
@@ -126,7 +135,7 @@ Kirigami.ScrollablePage {
             explanation: i18nc("@info", "The devices plugged in while the app runs, and what you choose for them, are listed here. The app records them with the window closed too, as long as it runs in the tray.")
         }
 
-        delegate: Item {
+        delegate: QQC2.ItemDelegate {
             id: row
 
             required property var modelData
@@ -143,25 +152,21 @@ Kirigami.ScrollablePage {
             }
 
             width: ListView.view.width
-            implicitHeight: layout.implicitHeight + Kirigami.Units.largeSpacing
+            hoverEnabled: false
+            down: false
+            focusPolicy: Qt.NoFocus
 
-            // not interactive: nothing happens on a click, so it is no button; the list's arrow keys move between
-            // entries and a screen reader reads each one by its name
+            // not interactive: nothing happens on a click; the delegate takes no focus, the list does and draws
+            // the ring, and a screen reader reads each entry by its name
             Accessible.role: Accessible.ListItem
             Accessible.focusable: true
             Accessible.name: i18nc("@info accessible name of an activity entry: %1 device, %2 what happened, %3 port and time", "%1, %2, %3", name, outcome, details)
 
-            RowLayout {
-                id: layout
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: Kirigami.Units.largeSpacing
-                anchors.rightMargin: Kirigami.Units.largeSpacing
+            contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
+                    Accessible.ignored: true
                     source: page.eventIcon(row.modelData.event)
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
@@ -193,7 +198,7 @@ Kirigami.ScrollablePage {
                         text: row.details
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                                    }
+                    }
                 }
             }
         }
