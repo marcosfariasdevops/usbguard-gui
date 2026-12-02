@@ -987,6 +987,71 @@ mod allow_always {
         assert_eq!(tracker.status(&presets), Status::Active);
     }
 
+    const WRITTEN: &str = "# my desk\n\nblock hash \"abc\" id 9999:9999 # that stick\n# input\nallow with-interface 03:*:* id 046d:* # mice\nallow name \"Hub\" id 05e3:0610\n\n# the end\n";
+    const LISTED: [&str; 3] = [
+        "block id 9999:9999 hash \"abc\"",
+        "allow id 046d:* with-interface 03:*:*",
+        "allow id 05e3:0610 name \"Hub\"",
+    ];
+
+    /// The preset `WRITTEN`, active, with the daemon listing it.
+    fn written(dir: &TempDir) -> (Presets, String, Tracker) {
+        let mut presets = dir.presets();
+        let id = presets.create("Desk", WRITTEN).unwrap();
+        assert_eq!(presets.get(&id).unwrap().text(), WRITTEN);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&LISTED)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        (presets, id, tracker)
+    }
+
+    // #129: the preset keeps its comments, its blank lines and the way its rules are written
+    #[test]
+    fn only_the_added_rules_line_is_written_into_the_preset() {
+        for (at, expected) in [
+            (
+                0,
+                WRITTEN.replace("block hash", &format!("{ADDED}\nblock hash")),
+            ),
+            (
+                2,
+                WRITTEN.replace("allow name", &format!("{ADDED}\nallow name")),
+            ),
+            // after the last rule, before what closes the file
+            (3, WRITTEN.replace("0610\n", &format!("0610\n{ADDED}\n"))),
+        ] {
+            let dir = TempDir::new();
+            let (mut presets, id, mut tracker) = written(&dir);
+            let mut after = LISTED.to_vec();
+            after.insert(at, ADDED);
+            assert_eq!(
+                tracker.listed(Some(lines(&after)), &mut presets),
+                Heard::Absorbed
+            );
+            assert_eq!(dir.presets().get(&id).unwrap().text(), expected, "at {at}");
+            assert_eq!(tracker.status(&presets), Status::Active);
+        }
+    }
+
+    #[test]
+    fn a_replaced_block_rule_takes_only_its_own_line_with_it() {
+        let dir = TempDir::new();
+        let (mut presets, id, mut tracker) = written(&dir);
+        let after = [LISTED[1], LISTED[2], "allow id 9999:9999 hash \"abc\""];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Absorbed
+        );
+        assert_eq!(
+            dir.presets().get(&id).unwrap().text(),
+            "# my desk\n\n# input\nallow with-interface 03:*:* id 046d:* # mice\nallow name \"Hub\" id 05e3:0610\nallow id 9999:9999 hash \"abc\"\n\n# the end\n"
+        );
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
     #[test]
     fn a_modified_preset_takes_nothing() {
         let dir = TempDir::new();
