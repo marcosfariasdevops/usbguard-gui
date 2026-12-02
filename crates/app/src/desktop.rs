@@ -13,6 +13,8 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::desktop::{self, Desktop, Event, autostart, instance::Owner};
 
+use crate::platform;
+
 /// The session bus connection that owns the app id, from `main` to the object that serves on it.
 static INSTANCE: Mutex<Option<Owner>> = Mutex::new(None);
 
@@ -142,9 +144,7 @@ impl ffi::DesktopShell {
             Event::ScreenLocked(locked) => self.set_screen_locked(locked),
             Event::Raise(token) => {
                 if !token.is_empty() {
-                    // why: Qt's Wayland platform reads the token from the environment as the window asks to be
-                    // activated, on this (the GUI) thread; nothing else reads or writes this variable
-                    unsafe { std::env::set_var("XDG_ACTIVATION_TOKEN", token) };
+                    platform::set_activation_token(&token);
                 }
                 self.raise_requested();
             }
