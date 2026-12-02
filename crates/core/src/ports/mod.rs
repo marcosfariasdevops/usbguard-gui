@@ -37,10 +37,13 @@
 //! Device names that come out of a device are untrusted and are made safe to show with
 //! [`crate::devices::text::sanitize`].
 
+mod outline;
 mod scan;
 
 #[cfg(test)]
 mod fixture;
+#[cfg(test)]
+mod outline_tests;
 #[cfg(test)]
 mod tests;
 
@@ -48,6 +51,7 @@ use std::fmt;
 
 use crate::daemon::{Event, Presence};
 
+pub use outline::{Entry, Line, Outline, Plugged, Side, Status, along};
 pub use scan::scan;
 
 /// A physical socket's stable name, see the module's "The id".

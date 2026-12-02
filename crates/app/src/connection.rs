@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_box_returns)]
 
 use core::pin::Pin;
+use std::path::Path;
 use std::thread;
 
 use cxx_qt::{CxxQtType, Threading};
@@ -24,6 +25,7 @@ use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::desktop::{describe_row, device_entries};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Request, Row, UsbIds, diff, rows};
 use usbguard_gui_core::keeper::{self, Keeper, LetIn, Notice};
+use usbguard_gui_core::ports::{self, Outline};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::store::{File, State as Stored, state_path};
 
@@ -80,7 +82,9 @@ mod ffi {
         /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         /// `stateProblem` is empty, or `unreadable`, `newer` or `unwritable` when the state file
         /// cannot keep Paused (`stateProblemDetail` says why, `statePath` where); Paused is not
-        /// offered then (ADR 0009, ADR 0010).
+        /// offered then (ADR 0009, ADR 0010). `portMap` is the computer's USB ports with what is in
+        /// them, as JSON (`usbguard_gui_core::ports::Outline::to_json`), read again whenever the
+        /// devices change (ADR 0013) and when `refreshPorts` asks.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -98,6 +102,7 @@ mod ffi {
         #[qproperty(QString, state_problem)]
         #[qproperty(QString, state_problem_detail)]
         #[qproperty(QString, state_path)]
+        #[qproperty(QString, port_map)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -222,6 +227,10 @@ mod ffi {
         #[qinvokable]
         fn retry(self: &DaemonConnection);
 
+        /// Reads the ports again, for a page that opens with no daemon event to go by.
+        #[qinvokable]
+        fn refresh_ports(self: Pin<&mut DaemonConnection>);
+
         /// Move to a protection state: `protected`, `locked` or `paused`. `confirmed`: the user has seen
         /// the lock-out warning. `unattended`: nobody can answer a password prompt.
         #[qinvokable]
@@ -291,6 +300,7 @@ pub struct DaemonConnectionRust {
     state_problem: QString,
     state_problem_detail: QString,
     state_path: QString,
+    port_map: QString,
     rows: Vec<Row>,
     next_ticket: u64,
     /// The ticket of the lock-out check in flight, if one is.
@@ -316,6 +326,7 @@ impl Default for DaemonConnectionRust {
             state_problem: QString::default(),
             state_problem_detail: QString::default(),
             state_path: QString::default(),
+            port_map: QString::from(Outline::default().to_json().as_str()),
             rows: Vec::new(),
             next_ticket: 0,
             lock_check: None,
@@ -330,6 +341,15 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
+}
+
+/// The ports in `/sys` with `rows` in them, as the QML reads them; no ports when sysfs cannot be read.
+fn port_map(rows: &[Row]) -> QString {
+    let map = ports::scan(Path::new("/sys")).unwrap_or_else(|error| {
+        log::warn!("cannot read the USB ports from /sys: {error}");
+        ports::Map::default()
+    });
+    QString::from(Outline::new(&map, rows).to_json().as_str())
 }
 
 fn text(value: &str) -> QVariant {
@@ -384,6 +404,11 @@ impl ffi::DaemonConnection {
 
     fn retry(&self) {
         self.send_command(Command::Retry);
+    }
+
+    fn refresh_ports(mut self: Pin<&mut Self>) {
+        let map = port_map(&self.rust().rows);
+        self.as_mut().set_port_map(map);
     }
 
     fn allow(self: Pin<&mut Self>, handle: i32) {
@@ -768,7 +793,9 @@ impl ffi::DaemonConnection {
         let count = i32::try_from(self.rust().rows.len()).unwrap_or(i32::MAX);
         let menu = device_entries(&self.rust().rows);
         self.as_mut().set_device_menu(QString::from(menu.as_str()));
-        self.set_device_count(count);
+        self.as_mut().set_device_count(count);
+        // a device that came or went may be a hub or a dock, with ports of its own (ADR 0013)
+        self.refresh_ports();
     }
 
     fn finish(mut self: Pin<&mut Self>, request: &Request, outcome: &Outcome) {

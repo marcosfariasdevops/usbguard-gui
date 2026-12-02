@@ -12,7 +12,7 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ApplicationWindow {
     id: root
 
-    // The page the drawer shows as current: "devices", "rules", "presets", "settings" or "about".
+    // The page the drawer shows as current: "devices", "rules", "presets", "ports", "settings" or "about".
     property string current: "devices"
 
     title: i18nc("@title:window", "USBGuard")
@@ -553,6 +553,16 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
+                text: i18nc("@action:inmenu", "Ports")
+                icon.name: "network-wired"
+                checkable: true
+                checked: root.current === "ports"
+                onTriggered: {
+                    root.show("ports", portsPage);
+                    checked = Qt.binding(() => root.current === "ports");
+                }
+            },
+            Kirigami.Action {
                 separator: true
             },
             Kirigami.Action {
@@ -627,6 +637,16 @@ Kirigami.ApplicationWindow {
 
         DevicesPage {
             connection: appConnection
+        }
+    }
+
+    Component {
+        id: portsPage
+
+        PortsPage {
+            connection: appConnection
+            rules: appRules
+            onDeviceAction: (handle, action) => root.deviceAction(handle, action)
         }
     }
 
