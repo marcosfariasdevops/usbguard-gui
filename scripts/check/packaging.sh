@@ -3,6 +3,7 @@
 # service file are well formed. The package itself is built and tried by the package jobs of .forgejo/workflows/ci.yml.
 set -eu
 cd "$(dirname "$0")/../.."
+sh scripts/release/foreign-matrix.test.sh
 desktop-file-validate packaging/*.desktop
 xmllint --noout packaging/helper/*.policy packaging/helper/*.conf
 # why: the unit's ExecStart is installed with the package, so verify reads a copy that points at a file that exists here

@@ -14,12 +14,12 @@ on:
         required: true
         default: both
       distros:
-        description: 'Targets, comma-separated (fedora-45, debian-13, ubuntu-26.04, arch), or all; Fedora has no riscv64 image'
+        description: 'Targets, comma-separated (fedora-45, debian-13, ubuntu-26.04, arch), or all; Fedora has no riscv64 image. Run scripts/release/foreign-images.sh on the runner host first'
         required: false
         default: all
 
 env:
-  CI_COMMIT_TAG: ${{ inputs.tag }}
+  CI_COMMIT_TAG: ${{ github.event.inputs.tag }}
 
 jobs:
   # why: the tag must point at a commit on master (as in release.yml), and the matrix is chosen from the inputs by one script
@@ -52,15 +52,21 @@ jobs:
         id: plan
         # why: the inputs reach the shell through the environment, never spliced into the script
         env:
-          TAG: ${{ inputs.tag }}
-          ARCHES: ${{ inputs.arches }}
-          DISTROS: ${{ inputs.distros }}
+          TAG: ${{ github.event.inputs.tag }}
+          ARCHES: ${{ github.event.inputs.arches }}
+          DISTROS: ${{ github.event.inputs.distros }}
         run: |
+          # why: the tag is only resolved and checked here; the plan's scripts are the dispatched ref's, which know the foreign architectures
           sha=$(git rev-parse --verify -q "refs/tags/$TAG^{commit}") || { echo "no tag $TAG"; exit 1; }
           git merge-base --is-ancestor "$sha" origin/master || { echo "release tags must point at a commit on master"; exit 1; }
-          git checkout -q --detach "$sha"
           matrix=$(sh scripts/release/foreign-matrix.sh "$ARCHES" "$DISTROS")
           targets=$(sh scripts/release/foreign-matrix.sh --targets "$ARCHES" "$DISTROS")
+          # why: the jobs run the tag's own build.sh and try.sh, so a tag from before the foreign architectures were supported fails here, not after hours
+          old=$(mktemp)
+          git show "$sha:scripts/package/image.sh" > "$old" 2>/dev/null || { echo "$TAG has no scripts/package/image.sh: it cannot build for foreign architectures"; exit 1; }
+          for t in $targets; do
+            sh "$old" "${t%-*}" "${t##*-}" >/dev/null 2>&1 || { echo "$TAG cannot build $t (scripts/package/image.sh does not support it): release a newer tag"; exit 1; }
+          done
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
@@ -72,18 +78,23 @@ jobs:
       fail-fast: false
       # why: the runner host has ~11 GB of RAM and an emulated Rust/C++ build is heavy
       max-parallel: 2
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix).include }}
+      # why: the matrix comes from the plan job's output (job outputs and fromJSON in a matrix work in forgejo-runner v13, the version on the
+      # runner host; not exercised there yet). If a runner lacks it, list the seven pairs here statically and give each job an
+      # if: that checks its target-arch against needs.plan.outputs.targets
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: docker
     container:
+      # why: a local tag made by scripts/release/foreign-images.sh for the architecture (see that script); the runner ignores --platform
       image: ${{ matrix.image }}
-      options: --platform ${{ matrix.platform }}
     env:
       CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/cargo
       RUSTUP_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/rustup
       CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/target
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/dist
     steps:
+      # why: stops at once, not hours into an emulated build, if the container is not the architecture of this job
+      - name: arch
+        run: '[ "$(uname -m)" = "${{ matrix.arch }}" ] || { echo "container is $(uname -m), expected ${{ matrix.arch }}: run scripts/release/foreign-images.sh on the runner host"; exit 1; }'
       - name: tools
         run: |
           if command -v apt-get >/dev/null; then
@@ -118,15 +129,20 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 2
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix).include }}
+      # why: the matrix comes from the plan job's output (job outputs and fromJSON in a matrix work in forgejo-runner v13, the version on the
+      # runner host; not exercised there yet). If a runner lacks it, list the seven pairs here statically and give each job an
+      # if: that checks its target-arch against needs.plan.outputs.targets
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: docker
     container:
+      # why: a local tag made by scripts/release/foreign-images.sh for the architecture (see that script); the runner ignores --platform
       image: ${{ matrix.image }}
-      options: --platform ${{ matrix.platform }}
     env:
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/dist
     steps:
+      # why: stops at once, not hours into an emulated build, if the container is not the architecture of this job
+      - name: arch
+        run: '[ "$(uname -m)" = "${{ matrix.arch }}" ] || { echo "container is $(uname -m), expected ${{ matrix.arch }}: run scripts/release/foreign-images.sh on the runner host"; exit 1; }'
       - name: tools
         run: |
           if command -v apt-get >/dev/null; then
