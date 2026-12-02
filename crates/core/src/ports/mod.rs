@@ -40,6 +40,7 @@
 mod corrections;
 mod outline;
 mod scan;
+pub mod templates;
 
 #[cfg(test)]
 mod corrections_tests;
@@ -47,6 +48,8 @@ mod corrections_tests;
 mod fixture;
 #[cfg(test)]
 mod outline_tests;
+#[cfg(test)]
+mod templates_tests;
 #[cfg(test)]
 mod tests;
 
