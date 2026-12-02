@@ -399,6 +399,24 @@ mod happy_path {
         );
     }
 
+    // #127: the daemon compares the digits of an id as text, so the upper-case rule is another
+    // rule, one that fits no device
+    #[test]
+    fn a_live_rule_with_an_upper_case_id_is_replaced_by_its_lower_case_form() {
+        let fake = FakeDaemon::new().with_rule_file(rules(&["allow id 046D:C31C"]));
+        let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+        assert_eq!(states(&fake), [(0xc31c, BLOCK)], "the rule fits no device");
+        let target = rules(&[KEYBOARD]);
+        let plan = block_on(plan(&fake, &target, Options::default())).expect("plans");
+        assert_eq!(plan.append, target);
+        assert_eq!(plan.remove.len(), 1);
+        assert_eq!(plan.devices.len(), 1);
+        let dir = TempDir::new();
+        block_on(apply(&fake, &dir.store(), &target, Options::default())).expect("applies");
+        assert_eq!(live(&fake), target);
+        assert_eq!(states(&fake), [(0xc31c, ALLOW)]);
+    }
+
     #[test]
     fn a_device_whose_outcome_does_not_change_is_left_alone() {
         let fake = world();
@@ -953,9 +971,9 @@ mod one_prompt {
         assert!(matches!(large, Err(Error::Refused(_))), "{large:?}");
         let fine = Request::parse(&good, &["allow  id 046D:C31C"], Options::default());
         assert_eq!(
-            fine.map(|r| r.target),
-            Ok(rules(&["allow id 046d:c31c"])),
-            "the helper writes the rule as its own printer prints it"
+            fine.map(|r| r.target.iter().map(ToString::to_string).collect()),
+            Ok(vec!["allow id 046D:C31C".to_owned()]),
+            "the helper writes the rule as its own printer prints it, the id as written"
         );
     }
 

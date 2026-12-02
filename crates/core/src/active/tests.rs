@@ -153,6 +153,17 @@ mod equality {
         ));
     }
 
+    // #127: the daemon compares the digits of an id as text
+    #[test]
+    fn an_id_in_upper_case_is_another_rule() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets.create("Home", "allow id 046d:c31c\n").unwrap();
+        let preset = presets.get(&id).unwrap();
+        assert!(equals(preset, &lines(&["allow id 046d:c31c"])));
+        assert!(!equals(preset, &lines(&["allow id 046D:C31C"])));
+    }
+
     #[test]
     fn order_counts() {
         let dir = TempDir::new();

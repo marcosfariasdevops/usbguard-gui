@@ -23,6 +23,9 @@ pub enum Reach {
     AnyOfModel,
     /// Something else narrows it: a vendor alone, a name, an interface, a port.
     Narrowed,
+    /// Its ID has an upper-case digit, which no device's ID has: `USBGuard` compares IDs as text,
+    /// so the rule matches no device ([`crate::guard::id_fits_no_device`]).
+    NoDevice,
 }
 
 impl Reach {
@@ -35,6 +38,7 @@ impl Reach {
             Self::ThisUnit => "thisUnit",
             Self::AnyOfModel => "anyOfModel",
             Self::Narrowed => "narrowed",
+            Self::NoDevice => "noDevice",
         }
     }
 }
@@ -56,7 +60,8 @@ pub struct Row {
     pub vendor: String,
     /// The product's name from the USB ID database; empty when unknown.
     pub product: String,
-    /// `vvvv:pppp`, or `vvvv:*` for a vendor alone; empty when the rule has no ID.
+    /// `vvvv:pppp`, or `vvvv:*` for a vendor alone, as the rule writes it; empty when the rule has
+    /// no ID.
     pub device_id: String,
     pub reach: Reach,
     /// The ports the rule names (the kernel's names, such as `1-2`), separated by commas.
@@ -111,11 +116,11 @@ impl Row {
                 }
                 Attribute::Id(m) => match m.values().first() {
                     Some(DeviceId::Exact { vendor, product }) => {
-                        exact = Some((*vendor, *product));
-                        self.device_id = format!("{vendor:04x}:{product:04x}");
+                        exact = Some((vendor.value(), product.value()));
+                        self.device_id = format!("{vendor}:{product}");
                     }
                     Some(DeviceId::Vendor(vendor)) => {
-                        self.device_id = format!("{vendor:04x}:*");
+                        self.device_id = format!("{vendor}:*");
                         narrowed = true;
                     }
                     Some(DeviceId::Any) | None => {}
@@ -150,7 +155,9 @@ impl Row {
             self.vendor = known(ids.vendor(vendor));
             self.product = known(ids.product(vendor, product));
         }
-        self.reach = if named_a_unit {
+        self.reach = if crate::guard::id_fits_no_device(rule) {
+            Reach::NoDevice
+        } else if named_a_unit {
             Reach::ThisUnit
         } else if exact.is_some() {
             Reach::AnyOfModel

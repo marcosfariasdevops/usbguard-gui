@@ -29,7 +29,9 @@
 //!
 //! The first rule that applies decides, then the implicit target (the daemon's
 //! `RuleSet::getFirstMatchingRule`); see [`matching`] for the attribute and set-operator
-//! semantics. That rule is taken whatever its target: the daemon does not pass over a `match`
+//! semantics. A device id is compared as text, as the daemon does: a rule whose id has an
+//! upper-case digit (`allow id 046D:C31C`) fits no device ([`id_fits_no_device`]), since a
+//! device's id is in lower case. That rule is taken whatever its target: the daemon does not pass over a `match`
 //! or `device` rule to the next one. It cannot apply such a target
 //! (`DeviceManagerBase::sysfsApplyTarget` throws "Unknown rule target"), and a device whose
 //! insertion fails is rejected (`DeviceManagerBase::processDeviceInsertion`). So a `match` or
@@ -49,7 +51,7 @@ use crate::daemon::{Device, DeviceHandle, DeviceTarget};
 use crate::devices::Kind;
 use crate::rule::{InterfaceType, Rule, Target};
 
-pub use matching::{Subject, Verdict, applies};
+pub use matching::{Subject, Verdict, applies, id_fits_no_device};
 
 /// What rules do with a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

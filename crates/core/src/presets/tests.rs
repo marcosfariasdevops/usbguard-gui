@@ -110,7 +110,8 @@ fn rules_are_stored_in_canonical_form() {
         .unwrap();
     assert_eq!(
         dir.open().get(&id).unwrap().text(),
-        "allow id 1234:abcd name \"a\"\n"
+        "allow id 1234:ABCD name \"a\"\n",
+        "the id stays as written: lower-casing it would make another rule (#127)"
     );
 }
 

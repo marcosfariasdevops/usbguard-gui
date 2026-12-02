@@ -1932,6 +1932,13 @@ msgid "any device of this model"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt ""
+"@info the rule matches nothing: its ID has capital letters, and USBGuard "
+"only matches an ID written in lower case"
+msgid "no device (its ID is not in lower case)"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@info the rule matches devices by something other than a model"
 msgid "devices that match"
 msgstr ""

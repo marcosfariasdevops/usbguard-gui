@@ -220,6 +220,39 @@ fn attributes_follow_the_daemon() {
     assert!(stays("allow label \"x\""));
 }
 
+// The daemon compares the digits of an id as text, and a device's are in lower case (#127).
+#[test]
+fn an_id_with_an_upper_case_digit_fits_no_device() {
+    let kb = Subject::from_rule(&keyboard(1).rule);
+    assert_eq!(applies(&rule("allow id 046d:c31c"), &kb), Verdict::Yes);
+    assert_eq!(applies(&rule("allow id 046D:C31C"), &kb), Verdict::No);
+    assert_eq!(applies(&rule("allow id 046d:C31C"), &kb), Verdict::No);
+    assert_eq!(applies(&rule("allow id 046D:*"), &kb), Verdict::No);
+    assert_eq!(
+        fate_of(&keyboard(1), &["allow id 046D:C31C"], DeviceTarget::Block),
+        Fate::Lost
+    );
+    let dead = |text: &str| id_fits_no_device(&rule(text));
+    assert!(dead("allow id 046D:C31C"));
+    assert!(dead("allow id 046D:*"));
+    assert!(dead("allow id all-of { 046d:c31c 046D:C31C }"));
+    assert!(dead("allow id one-of { 046D:C31C 046D:C077 }"));
+    assert!(!dead("allow id one-of { 046D:C31C 046d:c31c }"));
+    assert!(!dead("block id none-of { 046D:C31C }"));
+    assert!(!dead("allow id 046d:c31c"));
+    assert!(!dead("allow id *:*"));
+    assert!(!dead("allow name \"ABC\""));
+    // one-of still fits through its lower-case value, none-of through the value it cannot fit
+    assert_eq!(
+        applies(&rule("allow id one-of { 046D:C31C 046d:c31c }"), &kb),
+        Verdict::Yes
+    );
+    assert_eq!(
+        applies(&rule("allow id none-of { 046D:C31C }"), &kb),
+        Verdict::Yes
+    );
+}
+
 #[test]
 fn interface_sets() {
     let composite = device(

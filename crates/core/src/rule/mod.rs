@@ -21,7 +21,8 @@
 //! - single spaces between tokens, no leading or trailing blanks;
 //! - attributes in source order, each at most once; a positional device id (`allow 1234:5678`)
 //!   is printed as `id 1234:5678` in the position it had;
-//! - hexadecimal digits in ids and interface types in lower case, `*` as a wildcard;
+//! - the hexadecimal digits of an id as they were written ([`IdPart`]; see "Device ids" below),
+//!   those of an interface type in lower case, `*` as a wildcard;
 //! - a value list with the default operator (`equals`) and one value prints as the bare value
 //!   (`name "a"`); otherwise as `[operator ]{ v1 v2 }`, with the default operator omitted;
 //! - strings are quoted, a quote and a backslash get a backslash and every byte outside
@@ -31,6 +32,16 @@
 //!
 //! Every line of upstream's own good rule set parses and prints to this form, and the form is a
 //! fixed point of print then parse.
+//!
+//! # Device ids
+//!
+//! `USBGuard` keeps the vendor and the product of an id as the text the rule has and compares them
+//! as text (`USBDeviceID::isSubsetOf`), and the kernel reports ids in lower case. So
+//! `allow id 046D:C31C` fits no device, and it is not the rule `allow id 046d:c31c`. The model
+//! does the same: an id is kept, compared and printed as written, never lower-cased, and
+//! [`DeviceId::is_lower_case`] tells the ids that can fit a device from those that cannot. An id
+//! made from numbers ([`IdPart::new`], [`DeviceId::exact`]), as every rule the app writes for a
+//! device is, is in lower case.
 //!
 //! # Differences from upstream
 //!
@@ -172,15 +183,101 @@ impl<T> Multi<T> {
     }
 }
 
-/// A USB device id, `vendor:product` in hexadecimal, with `*` as a wildcard.
+/// The vendor or the product of a device id: four hexadecimal digits, kept as the rule wrote
+/// them. Two parts are equal when their digits are the same characters, as in the daemon:
+/// `046D` is not `046d`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdPart([u8; 4]);
+
+impl IdPart {
+    /// The part for a number, in lower case: what the kernel reports and the daemon matches.
+    #[must_use]
+    pub fn new(value: u16) -> Self {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        Self([12, 8, 4, 0].map(|shift| DIGITS[usize::from((value >> shift) & 0xf)]))
+    }
+
+    /// The part as written; `None` unless `text` is exactly four hexadecimal digits.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits: [u8; 4] = text.as_bytes().try_into().ok()?;
+        digits
+            .iter()
+            .all(u8::is_ascii_hexdigit)
+            .then_some(Self(digits))
+    }
+
+    /// The digits as written.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        // why: the digits are ASCII, so this never falls back
+        std::str::from_utf8(&self.0).unwrap_or_default()
+    }
+
+    /// The number the digits stand for, whatever their case.
+    #[must_use]
+    pub fn value(self) -> u16 {
+        // why: four hexadecimal digits always fit
+        u16::from_str_radix(self.as_str(), 16).unwrap_or_default()
+    }
+
+    /// Whether no digit is an upper-case letter. Only such a part can equal a device's.
+    #[must_use]
+    pub fn is_lower_case(self) -> bool {
+        !self.0.iter().any(u8::is_ascii_uppercase)
+    }
+}
+
+impl From<u16> for IdPart {
+    fn from(value: u16) -> Self {
+        Self::new(value)
+    }
+}
+
+impl fmt::Debug for IdPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "IdPart({})", self.as_str())
+    }
+}
+
+impl fmt::Display for IdPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A USB device id, `vendor:product` in hexadecimal, with `*` as a wildcard. The digits are kept
+/// as written (see "Device ids" in the module documentation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceId {
     /// `*:*`
     Any,
     /// `vvvv:*`
-    Vendor(u16),
+    Vendor(IdPart),
     /// `vvvv:pppp`
-    Exact { vendor: u16, product: u16 },
+    Exact { vendor: IdPart, product: IdPart },
+}
+
+impl DeviceId {
+    /// The id of a device with these numbers, in lower case.
+    #[must_use]
+    pub fn exact(vendor: u16, product: u16) -> Self {
+        Self::Exact {
+            vendor: IdPart::new(vendor),
+            product: IdPart::new(product),
+        }
+    }
+
+    /// Whether the id has no upper-case digit. One that has fits no device: the daemon compares
+    /// the digits as text and a device's are in lower case.
+    #[must_use]
+    pub fn is_lower_case(self) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Vendor(vendor) => vendor.is_lower_case(),
+            Self::Exact { vendor, product } => vendor.is_lower_case() && product.is_lower_case(),
+        }
+    }
 }
 
 /// A USB interface type, `class:subclass:protocol` in hexadecimal, with `*` as a wildcard (a

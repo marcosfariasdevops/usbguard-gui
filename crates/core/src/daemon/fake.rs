@@ -641,10 +641,10 @@ fn build_device_rule(
         rule.push_attribute(attribute)
             .expect("each attribute kind once");
     };
-    push(Attribute::Id(Multi::one(DeviceId::Exact {
-        vendor: device.vendor,
-        product: device.product,
-    })));
+    push(Attribute::Id(Multi::one(DeviceId::exact(
+        device.vendor,
+        device.product,
+    ))));
     push(Attribute::Serial(text(&device.serial)));
     push(Attribute::Name(text(&device.name)));
     push(Attribute::Hash(text(&device.hash)));
@@ -670,10 +670,7 @@ fn applies(rule: &Rule, device: &PluggedDevice, parent_insensitive: bool) -> boo
     rule.attributes().iter().all(|attribute| match attribute {
         Attribute::Id(m) => set_applies(
             m,
-            &[DeviceId::Exact {
-                vendor: device.vendor,
-                product: device.product,
-            }],
+            &[DeviceId::exact(device.vendor, device.product)],
             |l, r| match (l, r) {
                 (DeviceId::Any, _) => true,
                 (DeviceId::Vendor(v), DeviceId::Exact { vendor, .. }) => v == vendor,

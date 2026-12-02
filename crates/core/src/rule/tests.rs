@@ -23,11 +23,50 @@ fn targets() {
 #[test]
 fn positional_id_becomes_an_id_attribute() {
     assert_eq!(
-        canonical("allow 17EF:6016 name \"x\""),
+        canonical("allow 17ef:6016 name \"x\""),
         "allow id 17ef:6016 name \"x\""
     );
     assert_eq!(canonical("allow *:*"), "allow id *:*");
     assert_eq!(canonical("allow 1234:*"), "allow id 1234:*");
+}
+
+// The daemon keeps an id as text and compares it as text (#127).
+#[test]
+fn an_id_is_kept_as_written_case_included() {
+    for text in [
+        "allow id 046D:C31C",
+        "allow id 046D:*",
+        "allow id 046d:C31c",
+        "allow id one-of { 046D:C31C 046d:c31c }",
+    ] {
+        assert_eq!(canonical(text), text);
+        assert_eq!(canonical(&canonical(text)), text, "a fixed point");
+    }
+    assert_eq!(canonical("allow 17EF:6016"), "allow id 17EF:6016");
+    assert_ne!(rule("allow id 046D:C31C"), rule("allow id 046d:c31c"));
+    assert_ne!(rule("allow id 046D:*"), rule("allow id 046d:*"));
+}
+
+#[test]
+fn an_id_from_numbers_is_in_lower_case() {
+    let id = DeviceId::exact(0x046D, 0xC31C);
+    assert_eq!(id.to_string(), "046d:c31c");
+    assert!(id.is_lower_case());
+    assert_eq!(IdPart::new(0x00AB).as_str(), "00ab");
+    let written = IdPart::parse("00AB").expect("four hexadecimal digits");
+    assert_eq!((written.as_str(), written.value()), ("00AB", 0x00ab));
+    assert!(!written.is_lower_case());
+    assert_ne!(written, IdPart::new(0x00ab));
+    assert_eq!(IdPart::parse("0ab"), None);
+    assert_eq!(IdPart::parse("00ag"), None);
+    assert!(DeviceId::Any.is_lower_case());
+    let Some(Attribute::Id(ids)) = rule("allow id 046d:C31C")
+        .attribute(AttributeKind::Id)
+        .cloned()
+    else {
+        panic!("the rule has an id");
+    };
+    assert!(!ids.values()[0].is_lower_case());
 }
 
 #[test]
