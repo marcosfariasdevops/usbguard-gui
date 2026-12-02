@@ -232,3 +232,47 @@ jobs:
           # why: the file list is one path per word and a few targets, split on purpose
           # shellcheck disable=SC2086
           sh scripts/release/github.sh "$CI_COMMIT_TAG" $files
+
+  # why: one SHA256SUMS over every file the release holds (packages, bundle, SBOMs), made after all uploads from the release itself, so the
+  # file the user checks is the file the user downloads; signed when RELEASE_SIGNING_KEY holds a minisign key (ADR 0003)
+  checksums:
+    needs: [plan, upload]
+    runs-on: docker
+    # why: attaches the sums to the release through the job token
+    permissions:
+      contents: write
+    container:
+      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
+    steps:
+      - name: tools
+        run: dnf install -y -q git curl jq minisign
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach "$SHA"
+      # why: the Forgejo is private; the GitHub mirror is where the sums are published (ADR 0023)
+      - name: sums
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          MINISIGN_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          api='${{ github.server_url }}/api/v1/repos/${{ github.repository }}'
+          dir=$(mktemp -d)
+          sh scripts/release/fetch.sh "$api" "$CI_COMMIT_TAG" "$dir"
+          files=$(sh scripts/release/checksums.sh "$dir")
+          # why: the file list is one path per word, SHA256SUMS and maybe its signature, split on purpose
+          # shellcheck disable=SC2086
+          sh scripts/release/upload.sh "$api" "$CI_COMMIT_TAG" $files
+          # shellcheck disable=SC2086
+          sh scripts/release/github.sh "$CI_COMMIT_TAG" $files
