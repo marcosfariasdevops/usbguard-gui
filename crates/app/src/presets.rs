@@ -1,7 +1,9 @@
 //! The presets as a `QAbstractListModel` for the Presets page, from `usbguard_gui_core::presets`
 //! (ADR 0012). The list holds the presets by name and then the files that are not used (damaged), so
 //! none is hidden. Each change is saved at once and answered by [`finished`](ffi::PresetLibrary)
-//! signal; this file only converts and forwards. Import and export take the file the page's file
+//! signal; this file only converts and forwards. With the helper's store (ADR 0020) the files are
+//! drafts: Save, a rename or a delete of a saved preset goes through the helper on a thread of its
+//! own, since it waits at a password prompt (`crate::saved`). Import and export take the file the page's file
 //! dialog chose (through the portal under Flatpak) and go to `presets::transfer`; an import only
 //! makes a preset, it never applies one. Generating from the connected devices reads the
 //! daemon on a thread of its own, the way the first-run assistant does, and never writes to it.
@@ -17,11 +19,12 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
+use usbguard_gui_core::daemon::Error as DaemonError;
 use usbguard_gui_core::daemon::{Device, SystemBus};
 use usbguard_gui_core::first_run::{self, Failure};
-use usbguard_gui_core::presets::{
-    self, Error, ImportError, Preset, Presets, export_file_name, presets_dir,
-};
+use usbguard_gui_core::presets::{self, Error, ImportError, Preset, Presets, export_file_name};
+
+use crate::saved;
 use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_core::store::{File, State, state_path};
 
@@ -29,7 +32,7 @@ use usbguard_gui_core::store::{File, State, state_path};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 9] = [
+const ROLES: [&str; 11] = [
     "presetId",
     "name",
     "ruleCount",
@@ -39,6 +42,8 @@ const ROLES: [&str; 9] = [
     "detail",
     "disabledCount",
     "broadCount",
+    "saved",
+    "unsaved",
 ];
 
 #[cxx_qt::bridge]
@@ -65,6 +70,14 @@ mod ffi {
         /// `count` is the number of presets that are used. `problem` is empty, or `unreadable` or
         /// `unwritable` when the directory as a whole is not usable (`problemDetail` says why).
         /// `path` is the directory. `busy` is true while the connected devices are read.
+        ///
+        /// `store`: the helper keeps the saved presets (ADR 0020), so a file here is a draft; each
+        /// row says whether the store has it (`saved`, for a damaged row: a file of the store) and
+        /// whether it has a draft (`unsaved`). `unsavedCount` counts the rows with a draft.
+        /// `waiting` is true while a change waits for the helper and its password prompt.
+        /// `storeProblem` is `loading` while the saved presets are read, `unreadable` when they
+        /// could not be (`storeDetail` says why), else empty; until it is empty nothing is saved or
+        /// applied.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -73,6 +86,11 @@ mod ffi {
         #[qproperty(QString, problem_detail)]
         #[qproperty(QString, path)]
         #[qproperty(bool, busy)]
+        #[qproperty(bool, store)]
+        #[qproperty(i32, unsaved_count)]
+        #[qproperty(bool, waiting)]
+        #[qproperty(QString, store_problem)]
+        #[qproperty(QString, store_detail)]
         type PresetLibrary = super::PresetLibraryRust;
 
         #[cxx_override]
@@ -91,9 +109,12 @@ mod ffi {
         unsafe fn end_reset_model(self: Pin<&mut PresetLibrary>);
 
         /// A change ended. `action` is `create`, `generate`, `rename`, `duplicate`, `remove`,
-        /// `import` or `export`; `key` is empty when it was made, else `emptyName`, `invalidName`,
+        /// `import`, `export`, `save`, `saveAll` (`detail`: how many were saved when it worked) or
+        /// `discard`; `key` is empty when it was made, else `emptyName`, `invalidName`,
         /// `nameTaken`, `notFound`, `unwritable`, `unparsed` (`detail`: how many lines), `denied`,
-        /// `notRunning` or `error` (`detail` has the system's words); for `import` also
+        /// `notRunning` or `error` (`detail` has the system's words); through the helper also
+        /// `noHelper`, `unsafeStore`, `damaged`, `nameDiffers`, `full`, `invalidRules` or
+        /// `changed` (the saved copy changed while the password prompt was open); for `import` also
         /// `unreadable`, `notRegular`, `tooLarge`, `tooManyRules`, `notUtf8`, `nul`, `invalidRule`
         /// (`detail`: the parser's words with the line, column and token) or `preset`. `id` is the
         /// preset it made or changed.
@@ -151,8 +172,41 @@ mod ffi {
         #[qinvokable]
         fn reload(self: Pin<&mut PresetLibrary>);
 
+        /// Deletes a preset: a draft here, a saved one through the helper (one password prompt).
         #[qinvokable]
         fn remove_preset(self: Pin<&mut PresetLibrary>, id: &QString);
+
+        /// The saved presets were read (again): the other views read the presets again.
+        #[qsignal]
+        fn saved_read(self: Pin<&mut PresetLibrary>);
+
+        /// Reads the saved presets again, after they could not be read.
+        #[qinvokable]
+        fn retry(self: Pin<&mut PresetLibrary>);
+
+        /// What Save of `id` changes in its saved copy, as JSON: `{added, removed, moved}`, each
+        /// the rules one per line, `{addedCount, removedCount, movedCount}`, and `saved` (false for
+        /// a preset never saved, whose rules are all added); `{}` when it has no draft.
+        #[qinvokable]
+        fn save_review(self: &PresetLibrary, id: &QString) -> QString;
+
+        /// What Save All changes, as JSON: `[{name, saved, added, removed, moved}]`, the counts of
+        /// each preset with a draft.
+        #[qinvokable]
+        fn save_all_review(self: &PresetLibrary) -> QString;
+
+        /// Save: the draft `id` goes into the store through the helper (one password prompt) and
+        /// the draft is removed; `finished` gives the id the store gave it.
+        #[qinvokable]
+        fn save(self: Pin<&mut PresetLibrary>, id: &QString);
+
+        /// Save All: every draft in turn, one prompt each, until one is refused or dismissed.
+        #[qinvokable]
+        fn save_all(self: Pin<&mut PresetLibrary>);
+
+        /// Drops the unsaved changes of a saved preset, or a draft never saved.
+        #[qinvokable]
+        fn discard(self: Pin<&mut PresetLibrary>, id: &QString);
 
         /// Why a name cannot be used, as `emptyName`, `invalidName` or `nameTaken`, or empty when it
         /// can. `except` is the preset being renamed, which may keep its own name.
@@ -175,6 +229,8 @@ struct Row {
     damaged: bool,
     problem: &'static str,
     detail: String,
+    saved: bool,
+    unsaved: bool,
 }
 
 pub struct PresetLibraryRust {
@@ -183,6 +239,11 @@ pub struct PresetLibraryRust {
     problem_detail: QString,
     path: QString,
     busy: bool,
+    store: bool,
+    unsaved_count: i32,
+    waiting: bool,
+    store_problem: QString,
+    store_detail: QString,
     presets: Presets,
     /// The state file, where an import marks its preset "not reviewed" and a delete drops it.
     state: File<State>,
@@ -191,11 +252,16 @@ pub struct PresetLibraryRust {
 
 impl Default for PresetLibraryRust {
     fn default() -> Self {
-        let presets = Presets::open(presets_dir());
+        let presets = saved::open();
         Self {
             count: 0,
             problem: QString::default(),
             problem_detail: QString::default(),
+            store: false,
+            unsaved_count: 0,
+            waiting: false,
+            store_problem: QString::default(),
+            store_detail: QString::default(),
             path: QString::from(
                 presets
                     .dir()
@@ -235,6 +301,8 @@ fn rows(presets: &Presets) -> Vec<Row> {
         damaged: false,
         problem: "",
         detail: String::new(),
+        saved: presets.is_saved(p.id()),
+        unsaved: presets.unsaved(p.id()),
     });
     let damaged = presets.damaged().iter().map(|d| Row {
         id: d.id.clone(),
@@ -246,6 +314,8 @@ fn rows(presets: &Presets) -> Vec<Row> {
         damaged: true,
         problem: d.problem.key(),
         detail: d.problem.detail(),
+        saved: d.saved,
+        unsaved: false,
     });
     used.chain(damaged).collect()
 }
@@ -268,6 +338,8 @@ impl ffi::PresetLibrary {
             6 => text(&row.detail),
             7 => QVariant::from(&row.disabled_count),
             8 => QVariant::from(&row.broad_count),
+            9 => QVariant::from(&row.saved),
+            10 => QVariant::from(&row.unsaved),
             _ => QVariant::default(),
         }
     }
@@ -298,9 +370,219 @@ impl ffi::PresetLibrary {
             || (QString::default(), QString::default()),
             |p| (QString::from(p.key()), QString::from(p.detail().as_str())),
         );
+        let store = self.rust().presets.has_store();
+        let unsaved = self.rust().rows.iter().filter(|r| r.unsaved).count();
+        let (store_key, store_why) = saved::problem();
+        self.as_mut().set_store_problem(QString::from(store_key));
+        self.as_mut()
+            .set_store_detail(QString::from(store_why.as_str()));
         self.as_mut().set_count(count);
         self.as_mut().set_problem(key);
+        self.as_mut().set_store(store);
+        self.as_mut().set_unsaved_count(index_of(unsaved));
         self.set_problem_detail(detail);
+    }
+
+    /// Tells the page how a change through the helper ended, after reading the presets again.
+    fn helper_done(
+        mut self: Pin<&mut Self>,
+        action: &str,
+        id: &str,
+        result: Result<String, DaemonError>,
+    ) {
+        self.as_mut().set_waiting(false);
+        self.as_mut().rust_mut().presets = saved::open();
+        let (id, key, detail) = match result {
+            Ok(detail) => (id.to_owned(), "", detail),
+            Err(error) => {
+                let (key, detail) = saved::failure(&error);
+                log::warn!("presets: {action}: {key}");
+                (String::new(), key, detail)
+            }
+        };
+        self.as_mut().show();
+        self.finished(
+            &QString::from(action),
+            &QString::from(id.as_str()),
+            &QString::from(key),
+            &QString::from(detail.as_str()),
+        );
+    }
+
+    /// Runs `job` (a change through the helper, which may wait at a password prompt) on a thread
+    /// of its own, reads the saved presets again there, and hands what it returned to `then` on
+    /// the GUI thread.
+    fn through_helper<T: Send + 'static>(
+        mut self: Pin<&mut Self>,
+        job: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce(Pin<&mut Self>, T) + Send + 'static,
+    ) {
+        if *self.waiting() {
+            return;
+        }
+        self.as_mut().set_waiting(true);
+        let gui = self.qt_thread();
+        let started = thread::Builder::new()
+            .name("usbguard-presets-helper".to_owned())
+            .spawn(move || {
+                let answer = job();
+                saved::refresh();
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                gui.queue(move |object| then(object, answer)).ok();
+            });
+        if let Err(error) = started {
+            log::error!("cannot start the presets thread: {error}");
+            self.set_waiting(false);
+        }
+    }
+
+    /// Reads the saved presets on a thread of its own, then shows them and tells the other views.
+    fn read_store(self: Pin<&mut Self>) {
+        let gui = self.qt_thread();
+        let started = thread::Builder::new()
+            .name("usbguard-presets-read".to_owned())
+            .spawn(move || {
+                saved::refresh();
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                gui.queue(|mut object| {
+                    object.as_mut().rust_mut().presets = saved::open();
+                    object.as_mut().show();
+                    object.saved_read();
+                })
+                .ok();
+            });
+        if let Err(error) = started {
+            log::error!("cannot start the presets thread: {error}");
+        }
+    }
+
+    fn retry(self: Pin<&mut Self>) {
+        self.read_store();
+    }
+
+    fn save_review(&self, id: &QString) -> QString {
+        let review = self.rust().presets.save_diff(&id.to_string());
+        let json = review.map_or_else(
+            || serde_json::json!({}),
+            |d| {
+                serde_json::json!({
+                    "saved": self.rust().presets.is_saved(&id.to_string()),
+                    "added": d.added.join("\n"),
+                    "removed": d.removed.join("\n"),
+                    "moved": d.moved.join("\n"),
+                    "addedCount": d.added.len(),
+                    "removedCount": d.removed.len(),
+                    "movedCount": d.moved.len(),
+                })
+            },
+        );
+        QString::from(json.to_string().as_str())
+    }
+
+    fn save_all_review(&self) -> QString {
+        let presets = &self.rust().presets;
+        let all: Vec<serde_json::Value> = presets
+            .presets()
+            .iter()
+            .filter_map(|p| {
+                let d = presets.save_diff(p.id())?;
+                Some(serde_json::json!({
+                    "name": p.name(),
+                    "saved": presets.is_saved(p.id()),
+                    "added": d.added.len(),
+                    "removed": d.removed.len(),
+                    "moved": d.moved.len(),
+                }))
+            })
+            .collect();
+        QString::from(serde_json::Value::from(all).to_string().as_str())
+    }
+
+    /// The draft `old` is in the store as `new`: the draft goes unless it was edited while the
+    /// prompt was open (then it stays, as changes to `new`), and the active preset and the "not
+    /// reviewed" mark follow a changed id.
+    fn took_in(mut self: Pin<&mut Self>, old: &str, new: &str, sent: &str) {
+        let rust = self.as_mut().rust_mut();
+        let rust = rust.get_mut();
+        match rust.presets.discard_if(old, new, sent) {
+            Ok(true) => {}
+            Ok(false) => log::info!("presets: edited while saving; the newer edits stay a draft"),
+            Err(error) => log::warn!("presets: the saved draft stays: {}", error.key()),
+        }
+        if old != new
+            && let Err(problem) = rust.state.update(|state| state.moved(old, new))
+        {
+            log::warn!(
+                "state file: the preset's new id is not noted: {}",
+                problem.key()
+            );
+        }
+    }
+
+    fn save(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        if !saved::problem().0.is_empty() {
+            return;
+        }
+        let Some((sent, name, text)) = self.rust().presets.save_request(&id) else {
+            self.done("save", Err(Error::NotFound));
+            return;
+        };
+        self.through_helper(
+            move || {
+                let result = saved::save(&sent, &name, &text);
+                (id, text, result)
+            },
+            |mut object, (old, text, result)| {
+                if let Ok(new) = &result {
+                    object.as_mut().took_in(&old, new, &text);
+                }
+                let new = result.as_ref().map_or_else(|_| String::new(), Clone::clone);
+                object.helper_done("save", &new, result.map(|_| String::new()));
+            },
+        );
+    }
+
+    fn save_all(self: Pin<&mut Self>) {
+        if !saved::problem().0.is_empty() {
+            return;
+        }
+        let requests: Vec<(String, (String, String, String))> = self
+            .rust()
+            .presets
+            .presets()
+            .iter()
+            .filter_map(|p| Some((p.id().to_owned(), self.rust().presets.save_request(p.id())?)))
+            .collect();
+        if requests.is_empty() {
+            self.done("saveAll", Err(Error::NotFound));
+            return;
+        }
+        self.through_helper(
+            move || {
+                let mut taken = Vec::new();
+                for (old, (sent, name, text)) in requests {
+                    match saved::save(&sent, &name, &text) {
+                        Ok(new) => taken.push((old, new, text)),
+                        Err(error) => return (taken, Err(error)),
+                    }
+                }
+                (taken, Ok(()))
+            },
+            |mut object, (taken, result)| {
+                for (old, new, text) in &taken {
+                    object.as_mut().took_in(old, new, text);
+                }
+                let result = result.map(|()| taken.len().to_string());
+                object.helper_done("saveAll", "", result);
+            },
+        );
+    }
+
+    fn discard(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let result = self.as_mut().rust_mut().presets.discard(&id).map(|()| id);
+        self.done("discard", result);
     }
 
     /// Tells the page how an action ended and shows the list again.
@@ -332,6 +614,20 @@ impl ffi::PresetLibrary {
 
     fn rename(mut self: Pin<&mut Self>, id: &QString, name: &QString) {
         let id = id.to_string();
+        if self.rust().presets.is_saved(&id) {
+            let name = name.to_string().trim().to_owned();
+            if let Some(problem) = self.rust().presets.name_problem(&name, Some(&id)) {
+                self.done("rename", Err(Error::Name(problem)));
+                return;
+            }
+            self.through_helper(
+                move || (id.clone(), saved::rename(&id, &name)),
+                |object, (id, result)| {
+                    object.helper_done("rename", &id, result.map(|()| String::new()));
+                },
+            );
+            return;
+        }
         let result = self
             .as_mut()
             .rust_mut()
@@ -352,6 +648,29 @@ impl ffi::PresetLibrary {
 
     fn remove_preset(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
+        let presets = &self.rust().presets;
+        if presets.is_saved(&id) || presets.damaged().iter().any(|d| d.saved && d.id == id) {
+            self.through_helper(
+                move || (id.clone(), saved::delete(&id)),
+                |mut object, (id, result)| {
+                    if result.is_ok() {
+                        let rust = object.as_mut().rust_mut();
+                        let rust = rust.get_mut();
+                        // its draft, if it has one, goes with it
+                        if let Err(error) = rust.presets.discard(&id)
+                            && error != Error::NotFound
+                        {
+                            log::warn!("presets: the draft stays: {}", error.key());
+                        }
+                        if let Err(problem) = rust.state.update(|s| s.drop_unreviewed(&id)) {
+                            log::warn!("state file: the mark is not dropped: {}", problem.key());
+                        }
+                    }
+                    object.helper_done("remove", &id, result.map(|()| String::new()));
+                },
+            );
+            return;
+        }
         let rust = self.as_mut().rust_mut();
         let rust = rust.get_mut();
         let result = rust
@@ -368,7 +687,7 @@ impl ffi::PresetLibrary {
 
     fn import_file(mut self: Pin<&mut Self>, file: &QUrl) {
         // the file may have been made by another copy of the app meanwhile: import into what is on disk
-        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
+        self.as_mut().rust_mut().presets = saved::open();
         let result = match local(file) {
             Some(path) => {
                 let rust = self.as_mut().rust_mut();
@@ -441,8 +760,11 @@ impl ffi::PresetLibrary {
     }
 
     fn reload(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().presets = Presets::open(presets_dir());
-        self.show();
+        self.as_mut().rust_mut().presets = saved::open();
+        self.as_mut().show();
+        if saved::needs_read() {
+            self.read_store();
+        }
     }
 
     fn name_problem(&self, name: &QString, except: &QString) -> QString {
@@ -513,7 +835,10 @@ impl ffi::PresetLibrary {
 }
 
 impl cxx_qt::Initialize for ffi::PresetLibrary {
-    fn initialize(self: Pin<&mut Self>) {
-        self.show();
+    fn initialize(mut self: Pin<&mut Self>) {
+        self.as_mut().show();
+        if saved::needs_read() {
+            self.read_store();
+        }
     }
 }

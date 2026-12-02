@@ -126,7 +126,7 @@ fn apply_plain(fake: &FakeDaemon, dir: &TempDir, preset: &Preset) -> Result<Outc
         fake,
         &dir.journal(),
         0,
-        (None::<&NoHelper>, "New"),
+        (None::<&NoHelper>, Via::Rules("New")),
         preset,
         false,
     ))
@@ -468,7 +468,7 @@ mod protection_states {
                 &fake,
                 &dir.journal(),
                 0,
-                (Some(&helper), "New"),
+                (Some(&helper), Via::Rules("New")),
                 preset,
                 false
             )),
@@ -508,7 +508,7 @@ mod protection_states {
             &fake,
             &dir.journal(),
             0,
-            (Some(&helper), "New"),
+            (Some(&helper), Via::Rules("New")),
             presets.get(&id).unwrap(),
             false,
         ));
@@ -539,7 +539,7 @@ mod applying {
             &fake,
             &dir.journal(),
             0,
-            (Some(&helper), "New"),
+            (Some(&helper), Via::Rules("New")),
             presets.get(&id).unwrap(),
             false,
         ))
@@ -601,7 +601,11 @@ impl Authority for Polkit {
         std::future::ready(Ok(false))
     }
 
-    fn may_apply(&self, _sender: &str) -> impl Future<Output = DaemonResult<bool>> + Send {
+    fn may(
+        &self,
+        _sender: &str,
+        _action: &'static str,
+    ) -> impl Future<Output = DaemonResult<bool>> + Send {
         std::future::ready(Ok(true))
     }
 
@@ -645,6 +649,16 @@ impl<D: Daemon + Sync> Helper for InProcess<'_, D> {
             options,
         };
         async move { apply_rules_on(self.daemon, &self.polkit, ":1.5", true, label, &request).await }
+    }
+
+    fn apply_preset(
+        &self,
+        id: &str,
+        expected: &[Rule],
+        target: &[Rule],
+        options: Options,
+    ) -> impl Future<Output = std::result::Result<Outcome, ApplyError>> {
+        self.apply_rules(id, expected, target, options)
     }
 }
 
@@ -775,7 +789,7 @@ mod interruptions {
             &flaky,
             &dir.journal(),
             0,
-            (through_helper.then_some(&helper), "New"),
+            (through_helper.then_some(&helper), Via::Rules("New")),
             preset,
             false,
         ));
@@ -857,7 +871,7 @@ mod interruptions {
             &flaky,
             &dir.journal(),
             0,
-            (None::<&NoHelper>, "New"),
+            (None::<&NoHelper>, Via::Rules("New")),
             presets.get(&new).unwrap(),
             false,
         ));
@@ -1328,5 +1342,214 @@ mod allow_always {
             tracker.listed(Some(lines(&cli)), &mut presets),
             Heard::Nothing
         );
+    }
+}
+
+/// The active preset over the helper's store (ADR 0020).
+mod with_store {
+    use super::*;
+    use crate::presets::Saved;
+
+    const ADDED: &str = "allow id 1111:2222";
+
+    fn stored(dir: &TempDir, rules: &[&str]) -> Presets {
+        let saved = Saved {
+            presets: vec![Preset::from_text(
+                "home",
+                "Home",
+                &format!("{}\n", rules.join("\n")),
+            )],
+            damaged: Vec::new(),
+        };
+        Presets::open_with(
+            Some(dir.0.join("presets")),
+            Some(saved),
+            Some(dir.0.join("state.toml")),
+        )
+    }
+
+    #[test]
+    fn the_active_preset_is_compared_with_its_saved_copy_not_its_draft() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+        presets.set_rules("home", "allow id 1111:2222\n").unwrap();
+        assert!(presets.unsaved("home"));
+        assert_eq!(
+            tracker.status(&presets),
+            Status::Active,
+            "the draft is not applied"
+        );
+        tracker.listed(Some(lines(&["allow id 1111:2222"])), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Modified);
+    }
+
+    #[test]
+    fn save_into_preset_writes_the_draft_only() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&["allow id 1111:2222"])), &mut presets);
+        tracker.save_into(&mut presets).unwrap();
+        assert!(presets.unsaved("home"));
+        assert_eq!(presets.saved_copy("home").unwrap().rule_count(), NEW.len());
+        assert_eq!(
+            tracker.status(&presets),
+            Status::Modified,
+            "until it is saved"
+        );
+    }
+
+    #[test]
+    fn a_draft_never_saved_stays_active_and_follows_the_id_the_store_gave_it() {
+        let dir = TempDir::new();
+        let id = dir
+            .presets()
+            .create("Home", &format!("{}\n", NEW.join("\n")))
+            .unwrap();
+        let mut presets = Presets::open_with(
+            Some(dir.0.join("presets")),
+            Some(Saved::default()),
+            Some(dir.0.join("state.toml")),
+        );
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        assert_eq!(
+            tracker.check(&presets),
+            Ok(false),
+            "a draft is still a preset"
+        );
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+        tracker.moved(&id, "home-2").unwrap();
+        assert_eq!(tracker.active(), Some("home-2"));
+        assert_eq!(dir.state().value().active_preset.as_deref(), Some("home-2"));
+        tracker.moved("other", "home-3").unwrap();
+        assert_eq!(
+            tracker.active(),
+            Some("home-2"),
+            "only the preset that moved"
+        );
+    }
+
+    #[test]
+    fn an_unfinished_apply_follows_a_moved_preset_too() {
+        let dir = TempDir::new();
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applying("home").unwrap();
+        tracker.moved("home", "home-2").unwrap();
+        assert_eq!(
+            dir.state().value().applying_preset.as_deref(),
+            Some("home-2")
+        );
+    }
+
+    #[test]
+    fn allow_always_leaves_a_draft_that_differs_from_the_saved_copy_alone() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        // the draft has another order: a place found in the saved copy would be wrong in it
+        let mut reordered = NEW.to_vec();
+        reordered.reverse();
+        presets
+            .set_rules("home", &format!("{}\n", reordered.join("\n")))
+            .unwrap();
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let after = [KEYBOARD, ADDED, "allow id 046d:c077", "allow id 0781:5567"];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Nothing
+        );
+        assert_eq!(presets.get("home").unwrap().rule_count(), NEW.len());
+        assert_eq!(
+            tracker.status(&presets),
+            Status::Modified,
+            "until it is saved"
+        );
+    }
+
+    #[test]
+    fn allow_always_goes_into_a_draft_with_the_saved_rules_and_shows_modified_until_save() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let after = [KEYBOARD, ADDED, "allow id 046d:c077", "allow id 0781:5567"];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Absorbed
+        );
+        assert!(presets.unsaved("home"));
+        assert_eq!(tracker.status(&presets), Status::Modified);
+    }
+
+    #[test]
+    fn a_moved_active_preset_whose_rules_differ_from_the_live_ones_is_modified() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("draft", &Ok::<(), Failure>(())).unwrap();
+        tracker.moved("draft", "home").unwrap();
+        tracker.listed(Some(lines(&["allow id 1111:2222"])), &mut presets);
+        assert_eq!(tracker.active(), Some("home"));
+        assert_eq!(tracker.status(&presets), Status::Modified);
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
+    #[test]
+    fn the_save_review_compares_the_draft_with_the_saved_copy() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        assert_eq!(presets.save_diff("home"), None, "no draft");
+        presets
+            .set_rules("home", &format!("{}\n{ADDED}\n", NEW[1..].join("\n")))
+            .unwrap();
+        let review = presets.save_diff("home").unwrap();
+        assert_eq!(review.added, strings(&[ADDED]));
+        assert_eq!(review.removed, strings(&[NEW[0]]));
+        let id = presets.create("Office", &format!("{ADDED}\n")).unwrap();
+        let review = presets.save_diff(&id).unwrap();
+        assert_eq!(
+            review.added,
+            strings(&[ADDED]),
+            "a new preset adds every rule"
+        );
+        assert_eq!(review.removed.len(), 0);
+    }
+
+    #[test]
+    fn an_active_saved_preset_and_its_mark_survive_while_the_store_is_not_known() {
+        let dir = TempDir::new();
+        let presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        dir.state().update(|s| s.mark_unreviewed("home")).unwrap();
+        assert_eq!(tracker.check(&presets), Ok(false));
+        let unknown =
+            Presets::open_unknown(Some(dir.0.join("presets")), Some(dir.0.join("state.toml")));
+        assert!(!unknown.store_known());
+        assert_eq!(tracker.check(&unknown), Ok(false));
+        assert_eq!(tracker.active(), Some("home"));
+        assert_eq!(tracker.unreviewed(), ["home"]);
+        // once known and gone, it goes
+        let gone = Presets::open_with(
+            Some(dir.0.join("presets")),
+            Some(Saved::default()),
+            Some(dir.0.join("state.toml")),
+        );
+        assert_eq!(tracker.check(&gone), Ok(true));
+        assert_eq!(tracker.unreviewed().len(), 0);
     }
 }

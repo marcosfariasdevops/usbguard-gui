@@ -54,6 +54,16 @@ impl apply::Helper for NoHelper {
     ) -> impl std::future::Future<Output = Result<Outcome, ApplyError>> {
         std::future::ready(Err(ApplyError::Pending))
     }
+
+    fn apply_preset(
+        &self,
+        _id: &str,
+        _expected: &[Rule],
+        _target: &[Rule],
+        _options: apply::Options,
+    ) -> impl std::future::Future<Output = Result<Outcome, ApplyError>> {
+        std::future::ready(Err(ApplyError::Pending))
+    }
 }
 
 fn rule(text: &str) -> Rule {
@@ -291,7 +301,7 @@ mod applied {
                 &fake,
                 &store,
                 0,
-                (None::<&NoHelper>, "Home"),
+                (None::<&NoHelper>, apply::Via::Rules("Home")),
                 presets.get(&id).unwrap(),
                 false,
             ))
@@ -984,7 +994,7 @@ mod text {
                 &fake,
                 &store,
                 0,
-                (None::<&NoHelper>, "Home"),
+                (None::<&NoHelper>, apply::Via::Rules("Home")),
                 presets.get(&id).unwrap(),
                 false,
             ))

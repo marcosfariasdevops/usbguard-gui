@@ -9,6 +9,9 @@ use crate::daemon::FakeDaemon;
 use crate::daemon::{Call, Events, Failure, PolicyRule, Position, RuleId, RuleLine};
 use crate::rule::{Rule, Target};
 
+/// Something done while a password prompt is open.
+type Meddle = Arc<Mutex<Option<Box<dyn FnMut() + Send>>>>;
+
 /// polkit as a test sets it: yes or no for everyone, and the senders it was asked about.
 #[derive(Clone)]
 struct FakeAuthority {
@@ -16,8 +19,10 @@ struct FakeAuthority {
     /// Whether the caller is one polkit would never allow: no prompt is offered either.
     never: bool,
     asked: Arc<Mutex<Vec<String>>>,
-    /// What each rule change asked with, and whether it could prompt.
+    /// What each check with details asked with, and whether it could prompt.
     prompts: Arc<Mutex<Vec<(Details, bool)>>>,
+    /// Runs once, at the first prompt, before it is answered.
+    meddle: Meddle,
 }
 
 impl FakeAuthority {
@@ -27,7 +32,19 @@ impl FakeAuthority {
             never: false,
             asked: Arc::default(),
             prompts: Arc::default(),
+            meddle: Arc::default(),
         }
+    }
+
+    /// polkit that says yes, after `meddle` ran while the first prompt was open.
+    fn meddling(meddle: impl FnMut() + Send + 'static) -> Self {
+        let authority = Self::new(true);
+        *authority.meddle.lock().unwrap() = Some(Box::new(meddle));
+        authority
+    }
+
+    fn prompts(&self) -> Vec<(Details, bool)> {
+        self.prompts.lock().unwrap().clone()
     }
 
     /// polkit for an inactive or remote session, or a system user: no to both actions, no prompt.
@@ -49,7 +66,7 @@ impl Authority for FakeAuthority {
         std::future::ready(Ok(self.allow))
     }
 
-    fn may_apply(&self, sender: &str) -> impl Future<Output = Result<bool>> {
+    fn may(&self, sender: &str, _action: &'static str) -> impl Future<Output = Result<bool>> {
         self.asked.lock().unwrap().push(sender.to_owned());
         std::future::ready(Ok(!self.never))
     }
@@ -65,7 +82,10 @@ impl Authority for FakeAuthority {
             .lock()
             .unwrap()
             .push((details.clone(), interactive));
-        std::future::ready(Ok(self.allow))
+        if interactive && let Some(mut meddle) = self.meddle.lock().unwrap().take() {
+            meddle();
+        }
+        std::future::ready(Ok(self.allow && !self.never))
     }
 }
 
@@ -568,12 +588,15 @@ fn the_app_applies_a_rule_change_through_the_bus_with_one_interactive_prompt() {
     );
     assert_eq!(daemon.rule_file(), target);
     let details = Details {
-        label: "Office".to_owned(),
-        added: 2,
-        removed: 1,
-        devices: 0,
+        action: APPLY_ACTION,
+        pairs: vec![
+            ("added", "2".to_owned()),
+            ("allowing", "1".to_owned()),
+            ("removed", "1".to_owned()),
+            ("devices", "0".to_owned()),
+        ],
     };
-    assert_eq!(*authority.prompts.lock().unwrap(), vec![(details, true)]);
+    assert_eq!(authority.prompts(), vec![(details, true)]);
     assert_eq!(*activity.lock().unwrap(), vec![true, false]);
 }
 
@@ -646,17 +669,33 @@ fn the_bus_says_whether_a_failed_rule_change_wrote_anything() {
 }
 
 #[test]
-fn a_label_is_cleaned_and_cut_before_polkit_shows_it() {
+fn the_caller_s_label_is_never_shown_and_a_name_is_cleaned_and_cut() {
     let plan = block_on(crate::apply::plan(
         &FakeDaemon::new(),
-        &rules(&["allow"]),
+        &rules(&["allow", "block id 1111:1111"]),
         Options::default(),
     ))
     .unwrap();
-    let details = Details::of(&format!("a\nb{}", "x".repeat(500)), &plan);
-    assert!(!details.label.contains('\n'));
-    assert!(details.label.chars().count() <= LABEL_LIMIT);
-    assert_eq!((details.added, details.removed, details.devices), (1, 0, 0));
+    let rules_only = Details::of_change(APPLY_ACTION, None, &plan);
+    assert_eq!(rules_only.get("label"), None);
+    assert_eq!(rules_only.get("name"), None);
+    assert_eq!(
+        (
+            rules_only.get("added"),
+            rules_only.get("allowing"),
+            rules_only.get("removed"),
+            rules_only.get("devices")
+        ),
+        (Some("2"), Some("1"), Some("0"), Some("0"))
+    );
+    let named = Details::of_change(
+        APPLY_PRESET_ACTION,
+        Some(&format!("a\nb{}", "x".repeat(500))),
+        &plan,
+    );
+    let name = named.get("name").unwrap();
+    assert!(!name.contains('\n'));
+    assert!(name.chars().count() <= LABEL_LIMIT);
 }
 
 #[test]
@@ -912,3 +951,55 @@ fn a_device_is_blockable_only_when_the_rules_are_certain_not_to_let_it_in() {
     // Paused: nothing is blockable.
     assert!(!blockable(&keyboard, &[], DeviceTarget::Allow));
 }
+
+/// The polkit file the packages install has each action the helper asks about, with the defaults
+/// ADR 0007, 0015 and 0020 give them, and messages that name only what the helper passes.
+#[test]
+fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
+    let policy = include_str!("../../../../packaging/helper/dev.marcosfarias.UsbguardGui.policy");
+    let action = |id: &str| {
+        let start = policy
+            .find(&format!("<action id=\"{id}\">"))
+            .unwrap_or_else(|| panic!("{id} is missing"));
+        let end = start + policy[start..].find("</action>").unwrap();
+        &policy[start..end]
+    };
+    for (id, active) in [
+        (ACTION, "yes"),
+        (READ_PRESETS_ACTION, "yes"),
+        (APPLY_ACTION, "auth_admin"),
+        (SAVE_PRESET_ACTION, "auth_admin"),
+        (SAVE_NEW_PRESET_ACTION, "auth_admin"),
+        (RENAME_PRESET_ACTION, "auth_admin"),
+        (DELETE_PRESET_ACTION, "auth_admin"),
+        (APPLY_PRESET_ACTION, "auth_admin"),
+    ] {
+        let text = action(id);
+        assert!(
+            text.contains(&format!("<allow_active>{active}</allow_active>")),
+            "{id}"
+        );
+        assert!(text.contains("<allow_inactive>no</allow_inactive>"), "{id}");
+        assert!(text.contains("<allow_any>no</allow_any>"), "{id}");
+    }
+    assert!(!policy.contains(">auth_admin_keep<"));
+    assert!(
+        !policy.contains("$(label)"),
+        "the caller's label is never shown"
+    );
+    assert!(action(APPLY_ACTION).contains("not a saved preset"));
+    assert!(action(SAVE_NEW_PRESET_ACTION).contains("the new USB preset “$(name)”"));
+    assert!(action(SAVE_PRESET_ACTION).contains("$(removed) removed; $(moved) moved)"));
+    for id in [
+        SAVE_PRESET_ACTION,
+        SAVE_NEW_PRESET_ACTION,
+        DELETE_PRESET_ACTION,
+        APPLY_PRESET_ACTION,
+    ] {
+        assert!(action(id).contains("“$(name)”"), "{id}");
+    }
+    assert!(action(RENAME_PRESET_ACTION).contains("“$(was)” to “$(name)”"));
+}
+
+#[path = "presets_tests.rs"]
+mod presets;

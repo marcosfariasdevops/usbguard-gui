@@ -9,7 +9,8 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
-use super::{Error, NAME_LIMIT, Presets};
+use super::{Error, MAX_PRESETS, NAME_LIMIT, Presets, QUOTING};
+use crate::devices::text::sanitize;
 use crate::rule::{Document, Line, ParseError, SET_MAX_BYTES, SET_MAX_RULES};
 use crate::store::{File, Problem, State, write_atomically};
 
@@ -181,18 +182,18 @@ fn canonical(document: &Document) -> String {
     document.to_string()
 }
 
-/// A preset name from a file name: its stem, trimmed, cut to [`NAME_LIMIT`] characters, control
-/// characters made blanks; `Imported` when nothing is left.
+/// A preset name from a file name: its stem cleaned as a prompt shows it (no control or invisible
+/// characters, no quotes or parentheses, blanks folded) and cut to [`NAME_LIMIT`] characters;
+/// `Imported` when nothing is left.
 fn name_from(path: &Path) -> String {
     let stem = path
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let cleaned: String = stem
+    let unquoted: String = stem
         .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| if QUOTING.contains(&c) { ' ' } else { c })
         .collect();
-    let name: String = cleaned.trim().chars().take(NAME_LIMIT).collect();
-    let name = name.trim().to_owned();
+    let name = sanitize(&unquoted, NAME_LIMIT);
     if name.is_empty() {
         "Imported".to_owned()
     } else {
@@ -253,14 +254,16 @@ impl Presets {
         Ok((id, marked))
     }
 
-    /// A name no preset has: `base`, else `base (2)`, `base (3)`.. kept within [`NAME_LIMIT`].
+    /// A name no preset has: `base`, else `base 2`, `base 3`.. kept within [`NAME_LIMIT`] (no
+    /// parentheses: a name may not have them, ADR 0022). After the presets there can be, `base`,
+    /// which the save then refuses.
     fn free_name(&self, base: &str) -> String {
         if self.name_problem(base, None).is_none() {
             return base.to_owned();
         }
-        (2..=u32::MAX)
+        (2..=MAX_PRESETS + 2)
             .map(|n| {
-                let suffix = format!(" ({n})");
+                let suffix = format!(" {n}");
                 let room = NAME_LIMIT - suffix.chars().count();
                 let head: String = base.chars().take(room).collect();
                 format!("{}{suffix}", head.trim_end())

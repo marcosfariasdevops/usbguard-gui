@@ -703,6 +703,27 @@ pub trait Helper {
         target: &[Rule],
         options: Options,
     ) -> impl std::future::Future<Output = std::result::Result<Outcome, ApplyError>>;
+
+    /// As [`Helper::apply_rules`], to the saved preset `id` (ADR 0020): `target` is its enabled
+    /// rules as the store holds them, and the prompt names it.
+    ///
+    /// # Errors
+    /// As [`Helper::apply_rules`].
+    fn apply_preset(
+        &self,
+        id: &str,
+        expected: &[Rule],
+        target: &[Rule],
+        options: Options,
+    ) -> impl std::future::Future<Output = std::result::Result<Outcome, ApplyError>>;
+}
+
+/// What a change through the helper is: rules under the caller's label (`ApplyRules`), or a saved
+/// preset (`ApplyPreset`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Via<'a> {
+    Rules(&'a str),
+    Preset(&'a str),
 }
 
 /// [`apply`] through the helper: the same checks and journal, then one call and one prompt. A
@@ -716,6 +737,22 @@ pub async fn apply_through<D: Daemon, H: Helper>(
     helper: &H,
     store: &Store,
     label: &str,
+    target: &[Rule],
+    options: Options,
+) -> std::result::Result<Outcome, ApplyError> {
+    apply_via(daemon, helper, store, Via::Rules(label), target, options).await
+}
+
+/// [`apply_through`] as `via` says: under a label, or to a saved preset whose enabled rules are
+/// `target`.
+///
+/// # Errors
+/// As [`apply`].
+pub async fn apply_via<D: Daemon, H: Helper>(
+    daemon: &D,
+    helper: &H,
+    store: &Store,
+    via: Via<'_>,
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
@@ -734,9 +771,18 @@ pub async fn apply_through<D: Daemon, H: Helper>(
         return Ok(Outcome::default());
     }
     store.write(&journal).map_err(ApplyError::Journal)?;
-    let result = helper
-        .apply_rules(label, &journal.old, &journal.target, options)
-        .await;
+    let result = match via {
+        Via::Rules(label) => {
+            helper
+                .apply_rules(label, &journal.old, &journal.target, options)
+                .await
+        }
+        Via::Preset(id) => {
+            helper
+                .apply_preset(id, &journal.old, &journal.target, options)
+                .await
+        }
+    };
     settle_journal(store, result, true)
 }
 

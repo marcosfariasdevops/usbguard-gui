@@ -1,6 +1,8 @@
 //! `usbguard-gui-helper`: sets `USBGuard`'s two parameters to protective values, and blocks a
 //! connected device the policy would not let in, for the active session without a password prompt
-//! (ADR 0007, ADR 0011); and applies a whole rule change behind one password prompt (ADR 0015).
+//! (ADR 0007, ADR 0011); applies a whole rule change behind one password prompt (ADR 0015); and
+//! keeps the machine's saved presets in `/var/lib/usbguard-gui/presets`, making that directory
+//! itself when systemd's `StateDirectory` did not (ADR 0020).
 //! The rules and the D-Bus interface are in `usbguard_gui_core::protect`; this file only puts them
 //! on the system bus.
 //!
@@ -23,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use usbguard_gui_core::daemon::{DBusDaemon, Result};
+use usbguard_gui_core::presets::PresetStore;
 use usbguard_gui_core::protect::{
     BUS_NAME, CONFIG_PATH, Calls, Configured, Idle, OBJECT_PATH, Polkit, Reach, Service, Step,
 };
@@ -58,7 +61,10 @@ fn serve(activity: impl Fn(bool) + Send + Sync + 'static) -> zbus::Result<Connec
         let polkit = Polkit::new(Connection::system().await?);
         connection::Builder::system()
             .name(BUS_NAME)
-            .serve_at(OBJECT_PATH, Service::new(SystemDaemon, polkit, activity))
+            .serve_at(
+                OBJECT_PATH,
+                Service::new(SystemDaemon, polkit, activity).with_store(PresetStore::system()),
+            )
             .build()
             .await
     })

@@ -239,6 +239,10 @@ Kirigami.ApplicationWindow {
             activePreset.reload();
             appPresetRules.reload();
         }
+        onSavedRead: {
+            activePreset.reload();
+            appPresetRules.reload();
+        }
     }
 
     PresetRules {

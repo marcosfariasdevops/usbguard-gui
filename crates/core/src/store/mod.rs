@@ -136,6 +136,9 @@ pub struct State {
     /// The ids of the presets imported (#72) and not applied since: shown as "not reviewed". Kept
     /// here, not in the preset file, and dropped with the preset.
     pub unreviewed_presets: Vec<String>,
+    /// The ids of the drafts made from a saved preset's copy (ADR 0022): only those are that
+    /// preset's unsaved changes; any other file with a saved preset's id is a preset never saved.
+    pub saved_drafts: Vec<String>,
 }
 
 impl Default for State {
@@ -146,6 +149,7 @@ impl Default for State {
             active_preset: None,
             applying_preset: None,
             unreviewed_presets: Vec::new(),
+            saved_drafts: Vec::new(),
         }
     }
 }
@@ -165,6 +169,22 @@ impl State {
     /// Drops the "not reviewed" mark of `id`: it was applied or deleted.
     pub fn drop_unreviewed(&mut self, id: &str) {
         self.unreviewed_presets.retain(|u| u != id);
+    }
+
+    /// The preset `old` is now `new`, because Save gave a draft another id in the store (ADR
+    /// 0020): the active preset, the one an unfinished apply was moving to and the "not reviewed"
+    /// mark (#72) follow it.
+    pub fn moved(&mut self, old: &str, new: &str) {
+        for id in [&mut self.active_preset, &mut self.applying_preset] {
+            if id.as_deref() == Some(old) {
+                *id = Some(new.to_owned());
+            }
+        }
+        for id in &mut self.unreviewed_presets {
+            if id == old {
+                new.clone_into(id);
+            }
+        }
     }
 }
 

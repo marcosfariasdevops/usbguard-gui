@@ -2,7 +2,7 @@
 # Before it exits it sends STOPPING=1 and releases its bus name, then answers the calls already on their way; a call
 # made meanwhile is a start job that waits for the exit.
 [Unit]
-Description=USBGuard GUI helper: turns USB protection back on, applies rule changes in one prompt
+Description=USBGuard GUI helper: turns USB protection back on, applies rule changes in one prompt, keeps the saved presets
 Documentation=https://github.com/USBGuard/usbguard
 Requires=dbus.service
 After=dbus.service
@@ -17,7 +17,11 @@ NotifyAccess=main
 # which ends it at once
 TimeoutStopSec=infinity
 ExecStart=/usr/libexec/usbguard-gui-helper
-# why: it needs only the system bus; everything else is taken away
+# why: the saved presets (ADR 0020) live in /var/lib/usbguard-gui, root's alone; systemd makes it and opens it to the
+# helper under ProtectSystem=strict. Root owns it, so writing there needs no capability
+StateDirectory=usbguard-gui
+StateDirectoryMode=0700
+# why: it needs only the system bus and its state directory; everything else is taken away
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

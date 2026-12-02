@@ -48,7 +48,7 @@ mod tests;
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::apply::{self, Helper, Resolution, Store};
+use crate::apply::{self, Helper, Resolution, Store, Via};
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleLine};
 use crate::devices::{UsbIds, device_names, lockout_names};
 use crate::first_run;
@@ -286,6 +286,12 @@ impl Allowed {
     }
 }
 
+/// The copy of the preset `id` the live policy is compared with: the one applying writes, or the
+/// draft of a preset never saved.
+fn compared<'a>(presets: &'a Presets, id: &str) -> Option<&'a Preset> {
+    presets.saved_copy(id).or_else(|| presets.get(id))
+}
+
 /// What [`Tracker::listed`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -357,6 +363,9 @@ impl Tracker {
         })
     }
 
+    /// How the live policy stands against the active preset: against the copy that applying it
+    /// writes ([`Presets::saved_copy`]), so unsaved changes in a draft do not count (the list shows
+    /// them as unsaved changes); a preset never saved (a draft, ADR 0020) is compared as it is.
     #[must_use]
     pub fn status(&self, presets: &Presets) -> Status {
         let Some(id) = self.active() else {
@@ -365,10 +374,22 @@ impl Tracker {
         let Some(live) = &self.live else {
             return Status::Unknown;
         };
-        match presets.get(id) {
+        match compared(presets, id) {
             Some(preset) if equals(preset, live) => Status::Active,
             _ => Status::Modified,
         }
+    }
+
+    /// The preset `old` was saved into the store as `new` (ADR 0020): the active preset, one an
+    /// unfinished apply was moving to, and its "not reviewed" mark (#72) follow it.
+    ///
+    /// # Errors
+    /// The state file's problem when the change cannot be written.
+    pub fn moved(&mut self, old: &str, new: &str) -> Result<(), Problem> {
+        if old == new {
+            return Ok(());
+        }
+        self.file.update(|state| state.moved(old, new))
     }
 
     /// The diff from the live rules to `preset`, when they are known.
@@ -395,38 +416,22 @@ impl Tracker {
         &self.file.value().unreviewed_presets
     }
 
-    /// The preset `from` is now called `to` (its id changed): its mark goes with it. Nothing
-    /// calls this yet: the presets in a root-owned store (#30), where Save can return a new id,
-    /// will.
-    ///
-    /// # Errors
-    /// The state file's problem when the change cannot be written.
-    pub fn moved(&mut self, from: &str, to: &str) -> Result<(), Problem> {
-        if !self.unreviewed().iter().any(|u| u == from) {
-            return Ok(());
-        }
-        let (from, to) = (from.to_owned(), to.to_owned());
-        self.file.update(|state| {
-            for id in &mut state.unreviewed_presets {
-                if *id == from {
-                    id.clone_from(&to);
-                }
-            }
-        })
-    }
-
     fn set(&mut self, id: Option<String>) -> Result<(), Problem> {
         self.file.update(|state| state.active_preset = id)
     }
 
     /// Clears an active preset that was deleted or became damaged; `true` when it did. A presets
-    /// directory that cannot be listed says nothing about the preset, so it stays.
+    /// directory that cannot be listed, or saved presets not known yet, say nothing about the
+    /// preset, so it and the "not reviewed" marks stay.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn check(&mut self, presets: &Presets) -> Result<bool, Problem> {
         // an import or a delete marks or drops in another holder of the file
         self.file.refresh();
+        if !presets.store_known() {
+            return Ok(false);
+        }
         // a damaged file keeps its id and may be repaired, so its mark stays
         let gone = |id: &String| {
             presets.get(id).is_none() && !presets.damaged().iter().any(|d| d.id == *id)
@@ -500,7 +505,7 @@ impl Tracker {
     /// The state file's problem when the change cannot be written.
     pub fn adopt(&mut self, presets: &Presets, id: &str) -> Result<bool, Problem> {
         let equal =
-            matches!((presets.get(id), &self.live), (Some(p), Some(live)) if equals(p, live));
+            matches!((compared(presets, id), &self.live), (Some(p), Some(live)) if equals(p, live));
         if equal {
             self.set(Some(id.to_owned()))?;
         }
@@ -558,11 +563,11 @@ impl Tracker {
             self.absorb = Absorb::Off;
             return Heard::Nothing;
         };
-        let Some(preset) = presets.get(&id) else {
+        let Some(preset) = compared(presets, &id).cloned() else {
             self.absorb = Absorb::Off;
             return Heard::Nothing;
         };
-        if equals(preset, live) {
+        if equals(&preset, live) {
             // a listing made before the rule was written may still come; after two, give up
             self.absorb = if listings >= 1 {
                 Absorb::Off
@@ -581,7 +586,18 @@ impl Tracker {
         let Some(allowed) = allow_always_of(&keys(preset.rules()), live) else {
             return Heard::Nothing;
         };
-        let document = allowed.made_in(preset.document());
+        // with a store the rule goes into the draft, which Save then takes in (ADR 0020); its place
+        // was found in the saved copy, so only a draft with the same rules takes it (ADR 0022)
+        let base = match presets.get(&id) {
+            Some(draft) if presets.unsaved(&id) => {
+                if keys(draft.rules()) != keys(preset.rules()) {
+                    return Heard::Nothing;
+                }
+                draft.document()
+            }
+            _ => preset.document(),
+        };
+        let document = allowed.made_in(base);
         match presets.set_document(&id, document) {
             Ok(()) => Heard::Absorbed,
             Err(error) => Heard::NotAbsorbed(error),
@@ -764,8 +780,9 @@ pub async fn review<D: Daemon>(
     })
 }
 
-/// Moves the live policy to `preset` with [`crate::apply`]: through the `helper` in one prompt that
-/// names `label`, or without it one prompt per write; `confirmed`: the user saw the lock-out. The
+/// Moves the live policy to `preset` with [`crate::apply`]: through the `helper` in one prompt
+/// (`via` a saved preset, whose name the prompt shows, or rules that are not one), or without it
+/// one prompt per write; `confirmed`: the user saw the lock-out. The
 /// caller then hands the result to [`Tracker::applied`].
 ///
 /// # Errors
@@ -775,7 +792,7 @@ pub async fn apply<D: Daemon, H: Helper>(
     daemon: &D,
     store: &Store,
     other_inputs: usize,
-    (helper, label): (Option<&H>, &str),
+    (helper, via): (Option<&H>, Via<'_>),
     preset: &Preset,
     confirmed: bool,
 ) -> Result<apply::Outcome, Failure> {
@@ -784,7 +801,7 @@ pub async fn apply<D: Daemon, H: Helper>(
     let devices = devices_of(daemon).await?;
     let options = options(other_inputs, confirmed, helper.is_some());
     match helper {
-        Some(helper) => apply::apply_through(daemon, helper, store, label, &target, options).await,
+        Some(helper) => apply::apply_via(daemon, helper, store, via, &target, options).await,
         None => apply::apply(daemon, store, &target, options).await,
     }
     .map_err(|e| {
@@ -794,4 +811,18 @@ pub async fn apply<D: Daemon, H: Helper>(
             &UsbIds::default(),
         ))
     })
+}
+
+impl Presets {
+    /// What Save would change in the saved preset `id` (ADR 0020): its draft's enabled rules
+    /// against the saved copy's, as the apply review compares the live rules with a preset; for a
+    /// preset never saved every rule is added. `None` when it has no draft.
+    #[must_use]
+    pub fn save_diff(&self, id: &str) -> Option<Diff> {
+        let draft = self.get(id).filter(|_| self.unsaved(id))?;
+        let before = self
+            .saved_copy(id)
+            .map_or_else(Vec::new, |saved| keys(saved.rules()));
+        Some(diff(&before, &keys(draft.rules())))
+    }
 }

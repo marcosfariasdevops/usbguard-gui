@@ -25,3 +25,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0019](0019-authorize-before-reading-the-daemon.md) | The helper asks polkit before it reads the daemon | Accepted |
 | [0020](0020-presets-in-a-root-owned-store.md) | Presets in a root-owned store, written and applied through the helper | Accepted |
 | [0021](0021-disabled-rules-in-presets.md) | Disabled rules in presets, preset file version 2 | Accepted |
+| [0022](0022-preset-names-and-draft-provenance.md) | Preset names as the prompt shows them, where a draft comes from, a new preset's prompt | Accepted |

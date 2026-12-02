@@ -1079,7 +1079,11 @@ mod one_prompt {
             std::future::ready(Ok(false))
         }
 
-        fn may_apply(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
+        fn may(
+            &self,
+            _sender: &str,
+            _action: &'static str,
+        ) -> impl Future<Output = Result<bool>> + Send {
             std::future::ready(Ok(true))
         }
 
@@ -1126,6 +1130,16 @@ mod one_prompt {
                 options,
             };
             async move { apply_rules_on(self.daemon, &self.polkit, ":1.5", true, label, &request).await }
+        }
+
+        fn apply_preset(
+            &self,
+            id: &str,
+            expected: &[Rule],
+            target: &[Rule],
+            options: Options,
+        ) -> impl Future<Output = std::result::Result<Outcome, ApplyError>> {
+            self.apply_rules(id, expected, target, options)
         }
     }
 
@@ -1179,10 +1193,13 @@ mod one_prompt {
             [(0xc31c, ALLOW), (0xc077, ALLOW), (0x5567, ALLOW)]
         );
         let details = Details {
-            label: "Office".to_owned(),
-            added: 2,
-            removed: 2,
-            devices: 2,
+            action: crate::protect::APPLY_ACTION,
+            pairs: vec![
+                ("added", "2".to_owned()),
+                ("allowing", "2".to_owned()),
+                ("removed", "2".to_owned()),
+                ("devices", "2".to_owned()),
+            ],
         };
         assert_eq!(helper.polkit.asked(), [(details, true)]);
         assert_eq!(dir.store().read(), Ok(None));
@@ -1314,7 +1331,11 @@ mod one_prompt {
             std::future::ready(Ok(false))
         }
 
-        fn may_apply(&self, _sender: &str) -> impl Future<Output = Result<bool>> + Send {
+        fn may(
+            &self,
+            _sender: &str,
+            _action: &'static str,
+        ) -> impl Future<Output = Result<bool>> + Send {
             std::future::ready(Ok(true))
         }
 
