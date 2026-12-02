@@ -21,7 +21,8 @@
 //! - single spaces between tokens, no leading or trailing blanks;
 //! - attributes in source order, each at most once; a positional device id (`allow 1234:5678`)
 //!   is printed as `id 1234:5678` in the position it had;
-//! - hexadecimal digits in ids and interface types in lower case, `*` as a wildcard;
+//! - the hexadecimal digits of an id as they were written ([`IdPart`]; see "Device ids" below),
+//!   those of an interface type in lower case, `*` as a wildcard;
 //! - a value list with the default operator (`equals`) and one value prints as the bare value
 //!   (`name "a"`); otherwise as `[operator ]{ v1 v2 }`, with the default operator omitted;
 //! - strings are quoted, a quote and a backslash get a backslash and every byte outside
@@ -31,6 +32,27 @@
 //!
 //! Every line of upstream's own good rule set parses and prints to this form, and the form is a
 //! fixed point of print then parse.
+//!
+//! # Equal rules
+//!
+//! The daemon keeps a rule as its parts, not as its text: it lists the attributes in an order of
+//! its own (`RulePrivate::toString`: id, serial, name, hash, parent-hash, via-port, with-interface,
+//! if, with-connect-type, label) and keeps no comment. So
+//! `allow with-interface 03:*:* id 046d:* # mice` comes back from it as
+//! `allow id 046d:* with-interface 03:*:*`. `==` on a [`Rule`] compares what was written,
+//! attribute order and comment included; whether two rules are the same rule to the
+//! daemon is [`Rule::same_as`], which compares their [`Rule::key`]. The values of an attribute and
+//! their order always count (`equals-ordered` reads it), and so does the case of an id.
+//!
+//! # Device ids
+//!
+//! `USBGuard` keeps the vendor and the product of an id as the text the rule has and compares them
+//! as text (`USBDeviceID::isSubsetOf`), and the kernel reports ids in lower case. So
+//! `allow id 046D:C31C` fits no device, and it is not the rule `allow id 046d:c31c`. The model
+//! does the same: an id is kept, compared and printed as written, never lower-cased, and
+//! [`DeviceId::is_lower_case`] tells the ids that can fit a device from those that cannot. An id
+//! made from numbers ([`IdPart::new`], [`DeviceId::exact`]), as every rule the app writes for a
+//! device is, is in lower case.
 //!
 //! # Differences from upstream
 //!
@@ -172,15 +194,101 @@ impl<T> Multi<T> {
     }
 }
 
-/// A USB device id, `vendor:product` in hexadecimal, with `*` as a wildcard.
+/// The vendor or the product of a device id: four hexadecimal digits, kept as the rule wrote
+/// them. Two parts are equal when their digits are the same characters, as in the daemon:
+/// `046D` is not `046d`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdPart([u8; 4]);
+
+impl IdPart {
+    /// The part for a number, in lower case: what the kernel reports and the daemon matches.
+    #[must_use]
+    pub fn new(value: u16) -> Self {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        Self([12, 8, 4, 0].map(|shift| DIGITS[usize::from((value >> shift) & 0xf)]))
+    }
+
+    /// The part as written; `None` unless `text` is exactly four hexadecimal digits.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits: [u8; 4] = text.as_bytes().try_into().ok()?;
+        digits
+            .iter()
+            .all(u8::is_ascii_hexdigit)
+            .then_some(Self(digits))
+    }
+
+    /// The digits as written.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        // why: the digits are ASCII, so this never falls back
+        std::str::from_utf8(&self.0).unwrap_or_default()
+    }
+
+    /// The number the digits stand for, whatever their case.
+    #[must_use]
+    pub fn value(self) -> u16 {
+        // why: four hexadecimal digits always fit
+        u16::from_str_radix(self.as_str(), 16).unwrap_or_default()
+    }
+
+    /// Whether no digit is an upper-case letter. Only such a part can equal a device's.
+    #[must_use]
+    pub fn is_lower_case(self) -> bool {
+        !self.0.iter().any(u8::is_ascii_uppercase)
+    }
+}
+
+impl From<u16> for IdPart {
+    fn from(value: u16) -> Self {
+        Self::new(value)
+    }
+}
+
+impl fmt::Debug for IdPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "IdPart({})", self.as_str())
+    }
+}
+
+impl fmt::Display for IdPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A USB device id, `vendor:product` in hexadecimal, with `*` as a wildcard. The digits are kept
+/// as written (see "Device ids" in the module documentation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceId {
     /// `*:*`
     Any,
     /// `vvvv:*`
-    Vendor(u16),
+    Vendor(IdPart),
     /// `vvvv:pppp`
-    Exact { vendor: u16, product: u16 },
+    Exact { vendor: IdPart, product: IdPart },
+}
+
+impl DeviceId {
+    /// The id of a device with these numbers, in lower case.
+    #[must_use]
+    pub fn exact(vendor: u16, product: u16) -> Self {
+        Self::Exact {
+            vendor: IdPart::new(vendor),
+            product: IdPart::new(product),
+        }
+    }
+
+    /// Whether the id has no upper-case digit. One that has fits no device: the daemon compares
+    /// the digits as text and a device's are in lower case.
+    #[must_use]
+    pub fn is_lower_case(self) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Vendor(vendor) => vendor.is_lower_case(),
+            Self::Exact { vendor, product } => vendor.is_lower_case() && product.is_lower_case(),
+        }
+    }
 }
 
 /// A USB interface type, `class:subclass:protocol` in hexadecimal, with `*` as a wildcard (a
@@ -313,7 +421,34 @@ struct RawString {
     bytes: Vec<u8>,
 }
 
-/// One rule: a target, attributes in source order and an optional trailing comment.
+/// The order the daemon lists a rule's attributes in (`RulePrivate::toString`).
+const LISTED_ORDER: [AttributeKind; 10] = [
+    AttributeKind::Id,
+    AttributeKind::Serial,
+    AttributeKind::Name,
+    AttributeKind::Hash,
+    AttributeKind::ParentHash,
+    AttributeKind::ViaPort,
+    AttributeKind::WithInterface,
+    AttributeKind::If,
+    AttributeKind::WithConnectType,
+    AttributeKind::Label,
+];
+
+/// Whether two rule sets are the same to the daemon: the same rules ([`Rule::same_as`]) in the
+/// same order.
+#[must_use]
+pub fn same_rules<'a>(
+    left: impl IntoIterator<Item = &'a Rule>,
+    right: impl IntoIterator<Item = &'a Rule>,
+) -> bool {
+    left.into_iter()
+        .map(Rule::key)
+        .eq(right.into_iter().map(Rule::key))
+}
+
+/// One rule: a target, attributes in source order and an optional trailing comment. `==` compares
+/// it as written; [`Rule::same_as`] as the daemon keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     target: Target,
@@ -404,6 +539,33 @@ impl Rule {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// The rule as the daemon keeps and lists it: the attributes in its order and no comment
+    /// (see "Equal rules" in the module documentation). The values are untouched.
+    #[must_use]
+    pub fn as_listed(&self) -> Self {
+        let mut attributes = self.attributes.clone();
+        attributes.sort_by_key(|a| LISTED_ORDER.iter().position(|kind| *kind == a.kind()));
+        Self {
+            target: self.target,
+            attributes,
+            comment: None,
+            raw: self.raw.clone(),
+        }
+    }
+
+    /// What to compare rules by: the text of [`Self::as_listed`]. Two rules with the same key are
+    /// one rule to the daemon, whatever the order of their attributes and their comments.
+    #[must_use]
+    pub fn key(&self) -> String {
+        self.as_listed().to_string()
+    }
+
+    /// Whether the daemon would keep `other` as this very rule: the same [`Self::key`].
+    #[must_use]
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.key() == other.key()
     }
 
     /// The trailing comment, the text after the `#`.

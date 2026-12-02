@@ -6,6 +6,23 @@ fn values(inserted: InsertedDevicePolicy, implicit: DeviceTarget) -> Values {
     Values { inserted, implicit }
 }
 
+/// Protected is the baseline: where the baseline allows unknown devices, no request reaches it.
+#[test]
+fn protected_is_reachable_only_from_a_guarded_baseline() {
+    use DeviceTarget::Allow;
+    use InsertedDevicePolicy::Keep;
+    // Custom from a drifted guarded baseline: Protected is the way back
+    let drifted = values(Keep, Allow);
+    assert_eq!(Protection::of(drifted, BASE), Protection::Custom);
+    assert!(Protection::baseline_guarded(BASE));
+    assert_eq!(steps(drifted, BASE, Wanted::Protected).len(), 2);
+    // Custom from a baseline that allows unknown devices: Protected changes nothing
+    let open = values(InsertedDevicePolicy::ApplyPolicy, Allow);
+    assert_eq!(Protection::of(open, open), Protection::Custom);
+    assert!(!Protection::baseline_guarded(open));
+    assert_eq!(steps(open, open, Wanted::Protected).len(), 0);
+}
+
 #[test]
 fn every_state_is_derived_from_the_two_parameters() {
     use DeviceTarget::{Allow, Block, Reject};

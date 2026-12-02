@@ -9,7 +9,11 @@
 //!   daemon evaluates a device that appears. The daemon does not re-evaluate devices that are
 //!   already connected when rules change, so this is what happens at the next re-plug, KVM switch,
 //!   resume that re-enumerates the device, or boot ([`When::Reenumeration`]). The same goes for
-//!   Locked, which affects devices as they appear, not those connected now.
+//!   Locked, which affects devices as they appear, not those connected now. A device behind a
+//!   hub, dock or dongle the rules do not allow is lost with it ([`fates`]): the kernel never
+//!   enumerates what is behind a hub that is not authorized. A root hub is not such a hub
+//!   ([`is_root_hub`]): the daemon keeps the controllers that are there when it starts as they
+//!   are (`PresentControllerPolicy`, `keep` by default) instead of asking the rules.
 //! - [`after_blocking`]: devices authorized as blocked right now ([`When::Now`]), together with
 //!   everything behind them: blocking a hub, dock or dongle takes down the devices whose
 //!   `parent-hash` chain leads to it.
@@ -25,7 +29,14 @@
 //!
 //! The first rule that applies decides, then the implicit target (the daemon's
 //! `RuleSet::getFirstMatchingRule`); see [`matching`] for the attribute and set-operator
-//! semantics. Rules whose target is `match` or `device` never decide a device and are skipped.
+//! semantics. A device id is compared as text, as the daemon does: a rule whose id has an
+//! upper-case digit (`allow id 046D:C31C`) fits no device ([`id_fits_no_device`]), since a
+//! device's id is in lower case. That rule is taken whatever its target: the daemon does not
+//! pass over a `match` or `device` rule to the next one. It cannot apply such a target
+//! (`DeviceManagerBase::sysfsApplyTarget` throws "Unknown rule target"), and a device whose
+//! insertion fails is rejected (`DeviceManagerBase::processDeviceInsertion`). So a `match` or
+//! `device` rule that applies counts as [`Fate::Lost`]: with
+//! `match id 046d:*` before `allow id 046d:c31c`, that keyboard is lost.
 //! A condition in `if` that cannot be known offline (everything but `true` and `false`) makes
 //! the rule "maybe": a device that such a rule may decide ends as [`Fate::Unsure`] when the
 //! outcomes differ. The guard is conservative: a device is only counted as remaining when it is
@@ -37,18 +48,20 @@ mod matching;
 mod tests;
 
 use crate::daemon::{Device, DeviceHandle, DeviceTarget};
+use crate::devices::Kind;
 use crate::rule::{InterfaceType, Rule, Target};
 
-pub use matching::{Subject, Verdict, applies};
+pub use matching::{Subject, Verdict, applies, id_fits_no_device};
 
 /// What rules do with a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fate {
     /// Every outcome is allow.
     Stays,
-    /// Every outcome is block or reject.
+    /// Every outcome leaves the device not authorized: block, reject, or a `match` or `device`
+    /// rule, which the daemon cannot apply and rejects the device over.
     Lost,
-    /// A condition that cannot be evaluated offline decides between allow and block or reject.
+    /// A condition that cannot be evaluated offline decides between allow and not authorized.
     Unsure,
 }
 
@@ -120,9 +133,6 @@ pub fn fate(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Fate {
     };
     let mut decided = false;
     for rule in rules {
-        if matches!(rule.target(), Target::Match | Target::Device) {
-            continue;
-        }
         match applies(rule, &subject) {
             Verdict::No => {}
             Verdict::Yes => {
@@ -143,14 +153,90 @@ pub fn fate(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> Fate {
     }
 }
 
+/// A root hub: a hub whose parent is not a USB device. The daemon gives such a device the hash of
+/// its controller's sysfs path as `parent-hash` (`DeviceBase.cpp`), so its parent hash is the hash of
+/// no listed device (`hashes`, from [`hashes_of`]); a device rule without one counts too.
+#[must_use]
+pub fn is_root_hub(device: &Device, hashes: &[Vec<u8>]) -> bool {
+    let subject = Subject::from_rule(&device.rule);
+    if Kind::of_interfaces(subject.interfaces()) != [Kind::Hub] {
+        return false;
+    }
+    let parent = subject.parent_hash();
+    parent.is_empty() || !hashes.iter().any(|hash| hash == parent)
+}
+
+/// The hash of each device, in their order, for [`is_root_hub`].
+#[must_use]
+pub fn hashes_of(devices: &[Device]) -> Vec<Vec<u8>> {
+    devices
+        .iter()
+        .map(|device| Subject::from_rule(&device.rule).hash().to_vec())
+        .collect()
+}
+
+impl Fate {
+    /// The worse of two: [`Self::Lost`], then [`Self::Unsure`], then [`Self::Stays`].
+    const fn worse(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Lost, _) | (_, Self::Lost) => Self::Lost,
+            (Self::Unsure, _) | (_, Self::Unsure) => Self::Unsure,
+            (Self::Stays, Self::Stays) => Self::Stays,
+        }
+    }
+}
+
+/// What `rules` then `implicit` do with each of `devices`, in their order, counting what is in
+/// the way: a device is reached only through the hubs its `parent-hash` chain leads to, so it
+/// gets the worst [`fate`] of itself and of them. A hub the rules block makes everything behind
+/// it [`Fate::Lost`], one that a condition decides makes it [`Fate::Unsure`] at best.
+///
+/// A parent that is not in `devices` (the controller a root hub hangs from) is ignored, and so
+/// is a root hub ([`is_root_hub`]): the daemon keeps a controller that is there when it starts
+/// as it is (`PresentControllerPolicy`, `keep` by default), so a root hub the rules do not
+/// allow still works after a boot and takes nothing with it. Where
+/// several devices have the parent's hash (the daemon's hash does not cover the port, so two
+/// hubs of the same model can share it), the worst of them counts.
+#[must_use]
+pub fn fates(devices: &[Device], rules: &[Rule], implicit: DeviceTarget) -> Vec<Fate> {
+    let subjects: Vec<Subject> = devices
+        .iter()
+        .map(|d| Subject::from_rule(&d.rule))
+        .collect();
+    let hashes = hashes_of(devices);
+    let in_the_way: Vec<bool> = devices.iter().map(|d| !is_root_hub(d, &hashes)).collect();
+    let mut fates: Vec<Fate> = devices.iter().map(|d| fate(d, rules, implicit)).collect();
+    // A fate only gets worse, so this ends, whatever the chains look like.
+    loop {
+        let mut changed = false;
+        for child in 0..devices.len() {
+            let parent = subjects[child].parent_hash();
+            if parent.is_empty() {
+                continue;
+            }
+            let reached = (0..devices.len())
+                .filter(|&p| in_the_way[p] && hashes[p] == parent)
+                .fold(fates[child], |fate, p| fate.worse(fates[p]));
+            if reached != fates[child] {
+                fates[child] = reached;
+                changed = true;
+            }
+        }
+        if !changed {
+            return fates;
+        }
+    }
+}
+
 /// The input devices that would stop working once `rules` and `implicit` are in force, if that
 /// leaves no input device.
 ///
 /// `devices` are the connected devices (`Daemon::list_devices` with a `match` query),
 /// `rules` the whole rule set in evaluation order and `other_inputs` the number of input
-/// devices that are not USB. A device that is blocked now and stays blocked does not stop
-/// working, so it is not listed; one that is blocked now and would be allowed counts as
-/// remaining, since it works from the next enumeration.
+/// devices that are not USB. Each device counts with what is in its way ([`fates`]). A device
+/// that is blocked now and stays blocked does not stop working, so it is not listed; one that is
+/// blocked now and would be allowed counts as remaining, since it works from the next
+/// enumeration.
 #[must_use]
 pub fn after_rules(
     devices: &[Device],
@@ -160,8 +246,8 @@ pub fn after_rules(
 ) -> Option<Lockout> {
     let entries = devices
         .iter()
-        .filter(|d| is_input(d))
-        .map(|d| (d, fate(d, rules, implicit)));
+        .zip(fates(devices, rules, implicit))
+        .filter(|(d, _)| is_input(d));
     decide(entries, other_inputs, When::Reenumeration)
 }
 

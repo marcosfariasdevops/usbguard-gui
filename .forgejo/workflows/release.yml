@@ -16,12 +16,17 @@ jobs:
     timeout-minutes: 30
     container:
       # why: the CI job's image (keep the tag in step with ci.yml)
-      image: localhost/usbguard-gui-ci:5
+      image: localhost/usbguard-gui-ci:6
     env:
       CARGO_HOME: /ci-cache/cargo-home
       # why: a release does not share the pull requests' target dir, so it does not race a run that holds it
       CARGO_TARGET_DIR: /ci-cache/target/usbguard-gui-release
     steps:
+      # why: the first step, before anything runs: the tag name goes into package files (one is sourced as shell), and a git tag name
+      # may hold $(...), quotes or ;. Only 1.2.3, 1.2.3-alpha.1 and 1.2.3-beta.1 release (scripts/release/version.sh checks it again)
+      - name: tag
+        run: |
+          printf '%s\n' "$CI_COMMIT_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$' || { echo "not a release tag: $CI_COMMIT_TAG" >&2; exit 1; }
       - name: checkout
         # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
         env:
@@ -51,12 +56,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # why: a job container is the target distro itself; keep these images in step with scripts/package/image.sh
+        # why: a job container is the target distro itself; keep these images in step with scripts/package/image.sh (scripts/check/scripts.sh compares the x86_64 ones)
         include:
-          - { target: fedora-45, arch: x86_64, image: 'registry.fedoraproject.org/fedora:45' }
-          - { target: debian-13, arch: x86_64, image: 'docker.io/library/debian:trixie' }
-          - { target: ubuntu-26.04, arch: x86_64, image: 'docker.io/library/ubuntu:26.04' }
-          - { target: arch, arch: x86_64, image: 'docker.io/library/archlinux:latest' }
+          - { target: fedora-45, arch: x86_64, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: debian-13, arch: x86_64, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: ubuntu-26.04, arch: x86_64, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: arch, arch: x86_64, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
     runs-on: docker
     container:
       image: ${{ matrix.image }}
@@ -104,10 +109,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: fedora-45, arch: x86_64, image: 'registry.fedoraproject.org/fedora:45' }
-          - { target: debian-13, arch: x86_64, image: 'docker.io/library/debian:trixie' }
-          - { target: ubuntu-26.04, arch: x86_64, image: 'docker.io/library/ubuntu:26.04' }
-          - { target: arch, arch: x86_64, image: 'docker.io/library/archlinux:latest' }
+          - { target: fedora-45, arch: x86_64, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: debian-13, arch: x86_64, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: ubuntu-26.04, arch: x86_64, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: arch, arch: x86_64, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
     runs-on: docker
     container:
       image: ${{ matrix.image }}
@@ -146,7 +151,7 @@ jobs:
     needs: try
     runs-on: docker
     container:
-      image: registry.fedoraproject.org/fedora:45
+      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
     steps:
       - name: tools
         run: dnf install -y -q git curl jq
@@ -179,7 +184,7 @@ jobs:
     needs: check
     runs-on: docker
     container:
-      image: registry.fedoraproject.org/fedora:45
+      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
       options: --privileged
     env:
       FLATPAK_USER_DIR: /ci-cache/flatpak

@@ -27,8 +27,13 @@ Kirigami.InlineMessage {
             return i18nc("@info", "Not connected: the USBGuard D-Bus service is not installed.");
         case "incompatible":
             return i18nc("@info %1 is what is missing, in English", "Not connected: this version of USBGuard is not supported (%1).", connection.detail);
+        case "readsDenied":
+            return i18nc("@info", "The system does not let you see USBGuard's devices and rules. An administrator has to allow reading them.");
         default:
-            return i18nc("@info %1 is the system's error message", "Not connected: %1", connection.detail);
+            if (connection.detail.length > 0) {
+                return i18nc("@info %1 is the system's error message", "Not connected: %1", connection.detail);
+            }
+            return i18nc("@info", "Not connected: USBGuard did not answer.");
         }
     }
 

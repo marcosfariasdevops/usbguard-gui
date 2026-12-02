@@ -153,6 +153,112 @@ mod equality {
         ));
     }
 
+    // #127: the daemon compares the digits of an id as text
+    #[test]
+    fn an_id_in_upper_case_is_another_rule() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets.create("Home", "allow id 046d:c31c\n").unwrap();
+        let preset = presets.get(&id).unwrap();
+        assert!(equals(preset, &lines(&["allow id 046d:c31c"])));
+        assert!(!equals(preset, &lines(&["allow id 046D:C31C"])));
+    }
+
+    // #129: the daemon lists a rule's attributes in its own order and without its comment
+    #[test]
+    fn a_rules_attribute_order_and_its_comment_do_not_count() {
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create("Mice", "allow with-interface 03:*:* id 046d:*  # mice\n")
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        assert!(equals(
+            preset,
+            &lines(&["allow id 046d:* with-interface 03:*:*"])
+        ));
+        assert!(
+            preset
+                .text()
+                .contains("allow with-interface 03:*:* id 046d:* # mice"),
+            "the preset keeps its text: {}",
+            preset.text()
+        );
+        // what the rule says still counts
+        assert!(!equals(
+            preset,
+            &lines(&["allow id 046d:* with-interface 03:01:*"])
+        ));
+        let id = presets
+            .create(
+                "Ordered",
+                "allow with-interface equals-ordered { 03:01:01 03:01:02 }\n",
+            )
+            .unwrap();
+        assert!(!equals(
+            presets.get(&id).unwrap(),
+            &lines(&["allow with-interface equals-ordered { 03:01:02 03:01:01 }"])
+        ));
+    }
+
+    #[test]
+    fn applying_a_preset_the_daemon_holds_in_its_own_form_writes_nothing() {
+        let fake = FakeDaemon::new().with_rule_file(rules(&[
+            "allow id 046d:* with-interface 03:*:*",
+            "block id 0781:5567",
+        ]));
+        let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create(
+                "Mice",
+                "# input\nallow with-interface 03:*:* id 046d:*  # mice\nblock id 0781:5567 # sticks\n",
+            )
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        let target = applicable(preset).unwrap();
+        let plan = block_on(apply::plan(&fake, &target, Options::default())).unwrap();
+        assert!(plan.is_empty(), "{plan:?}");
+        let review = block_on(review(&fake, preset, 0, false)).unwrap();
+        assert!(review.diff.is_empty(), "{:?}", review.diff);
+        assert_eq!(review.prompts, 0);
+        let saves = fake.save_count();
+        assert_eq!(apply_plain(&fake, &dir, preset), Ok(Outcome::default()));
+        assert_eq!(fake.save_count(), saves);
+    }
+
+    #[test]
+    fn a_preset_with_comments_and_its_own_attribute_order_is_active_after_apply() {
+        let fake = world();
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets
+            .create(
+                "Mice",
+                "allow with-interface 03:*:* id 046d:*  # mice\nallow id 0781:5567 # stick\n",
+            )
+            .unwrap();
+        let preset = presets.get(&id).unwrap();
+        let mut tracker = Tracker::new(dir.state());
+        let done = apply_plain(&fake, &dir, preset);
+        assert!(done.is_ok(), "{done:?}");
+        tracker.applied(&id, &done).unwrap();
+        assert_eq!(
+            live(&fake),
+            strings(&[
+                "allow id 046d:* with-interface 03:*:*",
+                "allow id 0781:5567"
+            ]),
+            "the daemon lists in its order, without comments"
+        );
+        tracker.listed(Some(live_lines(&fake)), &mut presets.clone());
+        assert_eq!(tracker.status(&presets), Status::Active);
+        assert!(tracker.diff(preset).unwrap().is_empty());
+        // and a second Apply has nothing to write
+        assert_eq!(apply_plain(&fake, &dir, preset), Ok(Outcome::default()));
+    }
+
     #[test]
     fn order_counts() {
         let dir = TempDir::new();
@@ -877,6 +983,71 @@ mod allow_always {
         assert_eq!(
             tracker.listed(Some(lines(&after)), &mut presets),
             Heard::Absorbed
+        );
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
+    const WRITTEN: &str = "# my desk\n\nblock hash \"abc\" id 9999:9999 # that stick\n# input\nallow with-interface 03:*:* id 046d:* # mice\nallow name \"Hub\" id 05e3:0610\n\n# the end\n";
+    const LISTED: [&str; 3] = [
+        "block id 9999:9999 hash \"abc\"",
+        "allow id 046d:* with-interface 03:*:*",
+        "allow id 05e3:0610 name \"Hub\"",
+    ];
+
+    /// The preset `WRITTEN`, active, with the daemon listing it.
+    fn written(dir: &TempDir) -> (Presets, String, Tracker) {
+        let mut presets = dir.presets();
+        let id = presets.create("Desk", WRITTEN).unwrap();
+        assert_eq!(presets.get(&id).unwrap().text(), WRITTEN);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&LISTED)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        (presets, id, tracker)
+    }
+
+    // #129: the preset keeps its comments, its blank lines and the way its rules are written
+    #[test]
+    fn only_the_added_rules_line_is_written_into_the_preset() {
+        for (at, expected) in [
+            (
+                0,
+                WRITTEN.replace("block hash", &format!("{ADDED}\nblock hash")),
+            ),
+            (
+                2,
+                WRITTEN.replace("allow name", &format!("{ADDED}\nallow name")),
+            ),
+            // after the last rule, before what closes the file
+            (3, WRITTEN.replace("0610\n", &format!("0610\n{ADDED}\n"))),
+        ] {
+            let dir = TempDir::new();
+            let (mut presets, id, mut tracker) = written(&dir);
+            let mut after = LISTED.to_vec();
+            after.insert(at, ADDED);
+            assert_eq!(
+                tracker.listed(Some(lines(&after)), &mut presets),
+                Heard::Absorbed
+            );
+            assert_eq!(dir.presets().get(&id).unwrap().text(), expected, "at {at}");
+            assert_eq!(tracker.status(&presets), Status::Active);
+        }
+    }
+
+    #[test]
+    fn a_replaced_block_rule_takes_only_its_own_line_with_it() {
+        let dir = TempDir::new();
+        let (mut presets, id, mut tracker) = written(&dir);
+        let after = [LISTED[1], LISTED[2], "allow id 9999:9999 hash \"abc\""];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Absorbed
+        );
+        assert_eq!(
+            dir.presets().get(&id).unwrap().text(),
+            "# my desk\n\n# input\nallow with-interface 03:*:* id 046d:* # mice\nallow name \"Hub\" id 05e3:0610\nallow id 9999:9999 hash \"abc\"\n\n# the end\n"
         );
         assert_eq!(tracker.status(&presets), Status::Active);
     }

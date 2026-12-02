@@ -15,7 +15,7 @@ Kirigami.ApplicationWindow {
     // The page the drawer shows as current: "devices", "rules", "presets", "ports", "settings" or "about".
     property string current: "devices"
 
-    title: i18nc("@title:window", "USBGuard")
+    title: i18nc("@title:window", "USBGuard GUI")
     // shown in Component.onCompleted, unless the session started the app to sit in the tray
     visible: false
     width: Kirigami.Units.gridUnit * 50
@@ -87,7 +87,7 @@ Kirigami.ApplicationWindow {
         if (appConnection.protection === "paused") {
             return i18nc("@info", "Paused ends when you quit: devices that no rule matches are blocked again. You will get no notifications about blocked devices until you start the app again.");
         }
-        return i18nc("@info", "USBGuard keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
+        return i18nc("@info", "The USBGuard service keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
     }
 
     function askQuit() {
@@ -347,6 +347,8 @@ Kirigami.ApplicationWindow {
     }
 
     Tray {
+        id: appTray
+
         connection: appConnection
         desktop: appDesktop
         pausedLeft: root.pausedLeft
@@ -385,7 +387,7 @@ Kirigami.ApplicationWindow {
                     root.quitting = true;
                     Qt.quit();
                 } else {
-                    root.quitFailure = result === "noHelper" ? i18nc("@info", "the USBGuard GUI helper that turns protection back on without a password is missing or not allowed") : detail;
+                    root.quitFailure = result === "noHelper" ? appTray.helperMissing() : detail;
                     root.raiseWindow();
                     quitFailedDialog.open();
                 }
@@ -402,6 +404,12 @@ Kirigami.ApplicationWindow {
                 break;
             case "notRunning":
                 root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard service is not running."));
+                break;
+            case "busy":
+                root.showPassiveNotification(i18nc("@info", "Not changed: another change is still running."));
+                break;
+            case "noHelper":
+                root.showPassiveNotification(i18nc("@info %1 is why, in words", "Not changed: %1.", appTray.helperMissing()));
                 break;
             case "noState":
                 root.showPassiveNotification(i18nc("@info", "Not paused: the app cannot keep a record of when Paused ends. Settings says why."));
@@ -437,7 +445,7 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: quitDialog
 
-        title: i18nc("@title:window", "Quit USBGuard?")
+        title: i18nc("@title:window", "Quit USBGuard GUI?")
         subtitle: root.quitText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
@@ -534,7 +542,7 @@ Kirigami.ApplicationWindow {
     }
 
     globalDrawer: Kirigami.GlobalDrawer {
-        title: i18nc("@title", "USBGuard")
+        title: i18nc("@title", "USBGuard GUI")
         titleIcon: identity.appId
         isMenu: false
 
@@ -597,7 +605,9 @@ Kirigami.ApplicationWindow {
                 icon.name: "security-high"
                 checkable: true
                 checked: appConnection.protection === "protected"
-                enabled: appConnection.state === "connected"
+                // Protected means the baseline: in Custom, with a baseline that allows unknown devices, it changes nothing
+                enabled: appConnection.state === "connected" && appConnection.baselineGuarded
+                tooltip: appConnection.baselineGuarded ? "" : i18nc("@info:tooltip", "USBGuard is set up to allow unknown devices, so there is no Protected state to turn back to")
                 onTriggered: {
                     appConnection.protect("protected", false, false);
                     checked = Qt.binding(() => appConnection.protection === "protected");
@@ -642,7 +652,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "About USBGuard")
+                text: i18nc("@action:inmenu", "About USBGuard GUI")
                 icon.name: "help-about"
                 checkable: true
                 checked: root.current === "about"
@@ -752,7 +762,7 @@ Kirigami.ApplicationWindow {
         id: checkingPage
 
         Kirigami.Page {
-            title: i18nc("@title", "USBGuard")
+            title: i18nc("@title", "USBGuard GUI")
 
             Kirigami.LoadingPlaceholder {
                 anchors.centerIn: parent
@@ -801,7 +811,7 @@ Kirigami.ApplicationWindow {
                     desktopFileName: identity.appId,
                     version: identity.version,
                     shortDescription: i18nc("@info", "Review, allow and block USB devices"),
-                    copyrightStatement: "",
+                    copyrightStatement: identity.copyright,
                     homepage: "",
                     bugAddress: "",
                     productName: "",
@@ -812,7 +822,13 @@ Kirigami.ApplicationWindow {
                             spdx: "GPL-3.0-or-later"
                         }
                     ],
-                    authors: [],
+                    authors: [
+                        {
+                            name: identity.author,
+                            emailAddress: identity.authorEmail,
+                            task: i18nc("@info:credit", "Author")
+                        }
+                    ],
                     credits: [],
                     translators: []
                 })

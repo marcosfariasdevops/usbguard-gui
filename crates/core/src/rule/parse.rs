@@ -3,8 +3,8 @@
 use std::fmt;
 
 use super::{
-    Attribute, AttributeKind, Condition, ConditionName, DeviceId, InterfaceType, Multi, RawString,
-    Rule, SetOp, Target,
+    Attribute, AttributeKind, Condition, ConditionName, DeviceId, IdPart, InterfaceType, Multi,
+    RawString, Rule, SetOp, Target,
 };
 
 /// Why a rule was rejected, and where.
@@ -241,6 +241,7 @@ impl<'a> Parser<'a> {
         (start, &rest[..len])
     }
 
+    /// A device id, its digits kept as written: the daemon compares them as text.
     fn device_id(&mut self) -> Res<DeviceId> {
         let (start, token) = self.bare_token();
         let invalid = || {
@@ -254,7 +255,7 @@ impl<'a> Parser<'a> {
         };
         let field = |s: &str| match s {
             "*" => Some(None),
-            _ => hex::<u16>(s, 4).map(Some),
+            _ => IdPart::parse(s).map(Some),
         };
         match (field(vendor), field(product)) {
             (Some(None), Some(None)) => Ok(DeviceId::Any),

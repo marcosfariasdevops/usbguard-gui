@@ -9,6 +9,9 @@
 //! and a start hands out new device ids (the fake never reuses one, so a stale id is always caught;
 //! the real daemon may number again from 1).
 //!
+//! A rule is kept as the daemon keeps it ([`Rule::as_listed`]): its attributes in the daemon's
+//! order and without its comment, whatever was appended or was in the rule file.
+//!
 //! Simplifications: rule conditions (`if`) are not evaluated, a rejected device stays listed with
 //! target `reject`, and a device's hash is whatever the test gives it.
 
@@ -487,7 +490,11 @@ impl State {
             .map(|rule| {
                 let id = RuleId(self.next_rule);
                 self.next_rule += 1;
-                PolicyRule { id, rule }
+                // as the daemon: it keeps a rule's parts, and lists them in its own order
+                PolicyRule {
+                    id,
+                    rule: rule.as_listed(),
+                }
             })
             .collect();
         self.foreign = self
@@ -542,12 +549,14 @@ impl State {
             InsertedDevicePolicy::ApplyPolicy => self
                 .rules
                 .iter()
-                .find_map(|r| {
-                    DeviceTarget::from_target(r.rule.target())
-                        .filter(|_| applies(&r.rule, &device.spec, false))
-                        .map(|t| (t, MatchedRule::Rule(r.id)))
-                })
-                .unwrap_or((self.implicit, MatchedRule::Implicit)),
+                .find(|r| applies(&r.rule, &device.spec, false))
+                .map_or((self.implicit, MatchedRule::Implicit), |r| {
+                    // The daemon cannot apply `match` or `device` ("Unknown rule target"), and
+                    // `processDeviceInsertion` rejects a device whose insertion throws.
+                    let target =
+                        DeviceTarget::from_target(r.rule.target()).unwrap_or(DeviceTarget::Reject);
+                    (target, MatchedRule::Rule(r.id))
+                }),
         }
     }
 
@@ -639,10 +648,10 @@ fn build_device_rule(
         rule.push_attribute(attribute)
             .expect("each attribute kind once");
     };
-    push(Attribute::Id(Multi::one(DeviceId::Exact {
-        vendor: device.vendor,
-        product: device.product,
-    })));
+    push(Attribute::Id(Multi::one(DeviceId::exact(
+        device.vendor,
+        device.product,
+    ))));
     push(Attribute::Serial(text(&device.serial)));
     push(Attribute::Name(text(&device.name)));
     push(Attribute::Hash(text(&device.hash)));
@@ -668,10 +677,7 @@ fn applies(rule: &Rule, device: &PluggedDevice, parent_insensitive: bool) -> boo
     rule.attributes().iter().all(|attribute| match attribute {
         Attribute::Id(m) => set_applies(
             m,
-            &[DeviceId::Exact {
-                vendor: device.vendor,
-                product: device.product,
-            }],
+            &[DeviceId::exact(device.vendor, device.product)],
             |l, r| match (l, r) {
                 (DeviceId::Any, _) => true,
                 (DeviceId::Vendor(v), DeviceId::Exact { vendor, .. }) => v == vendor,
@@ -843,7 +849,7 @@ impl Daemon for FakeDaemon {
                 at,
                 PolicyRule {
                     id,
-                    rule: rule.clone(),
+                    rule: rule.as_listed(),
                 },
             );
             if !temporary {

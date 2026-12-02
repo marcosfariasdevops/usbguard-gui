@@ -392,6 +392,50 @@ fn allow_always_goes_before_a_later_block_rule_and_after_the_rules_before_it() {
     );
 }
 
+// The daemon takes the first rule that applies, whatever its target, and rejects a device it
+// finds a `match` rule for: the allow rule has to come before it, as before a block rule.
+#[test]
+fn allow_always_goes_before_a_match_rule_that_applies() {
+    let daemon = FakeDaemon::new().with_rule_file(vec![
+        "allow id 1111:2222".parse().unwrap(),
+        "match with-interface 08:*:*".parse().unwrap(),
+    ]);
+    let handle = daemon.plug(stick("mine"));
+    assert_eq!(target_of(&daemon, handle), DeviceTarget::Reject);
+    assert_eq!(
+        act(
+            &daemon,
+            handle,
+            Action::AllowAlways { only_port: false },
+            false
+        ),
+        Outcome::Done
+    );
+    let file = daemon.rule_file();
+    assert_eq!(file.len(), 3);
+    assert_eq!(file[1].target(), Target::Allow);
+    assert_eq!(file[2].target(), Target::Match);
+    daemon.restart();
+    assert_eq!(listed(&daemon)[0].target, DeviceTarget::Allow);
+}
+
+#[test]
+fn allow_always_says_when_a_broader_match_rule_is_first_and_still_wins() {
+    let daemon =
+        FakeDaemon::new().with_rule_file(vec!["match with-interface 08:*:*".parse().unwrap()]);
+    let handle = daemon.plug(stick("mine"));
+    assert_eq!(
+        act(
+            &daemon,
+            handle,
+            Action::AllowAlways { only_port: false },
+            false
+        ),
+        Outcome::Shadowed
+    );
+    assert_eq!(target_of(&daemon, handle), DeviceTarget::Allow);
+}
+
 #[test]
 fn allow_always_says_when_a_broader_block_rule_still_wins() {
     let daemon =

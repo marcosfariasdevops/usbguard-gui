@@ -90,9 +90,10 @@ pub const fn permitted(change: Parameter, implicit: DeviceTarget, configured: Co
 
 /// Whether blocking `device` only brings it in line with the policy: Paused is not on
 /// (`implicit` is not `allow`) and the rules, evaluated as the daemon would for a device plugged in
-/// now, are certain to block or reject it. A device a rule allows, or may allow under a condition
-/// that cannot be evaluated here, is not blockable, so the helper cannot take away a keyboard the
-/// policy lets in.
+/// now, are certain to block or reject it. That includes a device whose first applying rule is a
+/// `match` or `device` rule: the daemon takes that rule, cannot apply it and rejects the device
+/// (see [`crate::guard`]). A device a rule allows, or may allow under a condition that cannot be
+/// evaluated here, is not blockable, so the helper cannot take away a keyboard the policy lets in.
 #[must_use]
 pub fn blockable(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> bool {
     implicit != DeviceTarget::Allow && fate(device, rules, implicit) == Fate::Lost

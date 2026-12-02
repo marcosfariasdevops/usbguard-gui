@@ -45,7 +45,7 @@ impl Row {
                 Attribute::ViaPort(m) => port = m.values().first().cloned().unwrap_or_default(),
                 Attribute::Id(m) => {
                     if let Some(DeviceId::Exact { vendor, product }) = m.values().first() {
-                        id = Some((*vendor, *product));
+                        id = Some((vendor.value(), product.value()));
                     }
                 }
                 Attribute::WithInterface(m) => interfaces = m.values(),
