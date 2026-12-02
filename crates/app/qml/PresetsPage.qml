@@ -249,7 +249,6 @@ Kirigami.ScrollablePage {
         switch (key) {
         case "":
             if (action === "import") {
-                page.active.markUnreviewed(id);
                 page.importedBroad = page.library.broadRules(id);
                 list.currentIndex = page.library.rowOf(id);
                 list.positionViewAtIndex(list.currentIndex, ListView.Contain);
@@ -602,7 +601,7 @@ Kirigami.ScrollablePage {
             BroadRules {
                 Layout.fillWidth: true
                 rules: page.active.broad
-                intro: i18nc("@info", "Check these rules before you apply: each can let in more than the one device you have in mind.")
+                intro: i18nc("@info", "Check these rules before you apply, those the policy has already included: each can let in more than the one device you have in mind.")
             }
 
             Repeater {
@@ -782,7 +781,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: row.damaged || row.notReviewed ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
+                    source: row.damaged || (row.notReviewed && row.broadCount > 0) ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop
@@ -806,6 +805,14 @@ Kirigami.ScrollablePage {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: Kirigami.Theme.disabledTextColor
+
+                        HoverHandler {
+                            id: summaryHover
+                        }
+
+                        QQC2.ToolTip.visible: summaryHover.hovered && row.notReviewed
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "This preset was imported and has not been applied yet. Applying it shows its rules first.")
                     }
                 }
 

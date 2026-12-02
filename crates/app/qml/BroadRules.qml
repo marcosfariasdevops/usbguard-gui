@@ -99,6 +99,13 @@ ColumnLayout {
 
             QQC2.Label {
                 Layout.fillWidth: true
+                visible: entry.modelData.live === true
+                wrapMode: Text.Wrap
+                text: i18nc("@info a broad rule the policy has already", "Already in the policy.")
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
                 text: root.reasons(entry.modelData.kinds)
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap

@@ -16,8 +16,8 @@
 //! - [`Broad::Bare`]: no attribute but a `label` or an `if`, so it allows every device.
 //! - [`Broad::InterfaceOnly`]: a `with-interface` is the only attribute that selects (besides a
 //!   `label` or an `if`), so it allows every device with that kind of interface, from any maker.
-//! - [`Broad::NoId`]: neither of the above, and no `id` that names a vendor and no `hash`, so the
-//!   rule does not name the device (for example one by name or port only). A name is text a device
+//! - [`Broad::NoId`]: neither of the above, and no `id` that names a vendor and no `hash` (a
+//!   `none-of` list names what is left out, so it does not count), so the rule does not name the device (for example one by name or port only). A name is text a device
 //!   supplies itself, and a port is a place, not a device.
 //! - [`Broad::Condition`]: an `if` clause, so whether it allows depends on something the preset
 //!   does not show (the time, a rule that matched, chance).
@@ -27,7 +27,7 @@
 //! (target `match` or `device`, which the daemon takes only to list devices) is
 //! [`Broad::Unappliable`] alone.
 
-use super::{Attribute, AttributeKind, DeviceId, Rule, Target};
+use super::{Attribute, AttributeKind, DeviceId, Rule, SetOp, Target};
 
 /// One reason a rule is broad; see the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,16 +72,22 @@ pub fn broad_kinds(rule: &Rule) -> Vec<Broad> {
         .iter()
         .filter(|a| !matches!(a.kind(), AttributeKind::Label | AttributeKind::If))
         .count();
+    // a `none-of` list names what is left out, not the device
     let names_vendor = matches!(
         rule.attribute(AttributeKind::Id),
-        Some(Attribute::Id(ids)) if ids.values().iter().all(|id| *id != DeviceId::Any)
+        Some(Attribute::Id(ids)) if ids.op() != SetOp::NoneOf
+            && ids.values().iter().all(|id| *id != DeviceId::Any)
+    );
+    let names_hash = matches!(
+        rule.attribute(AttributeKind::Hash),
+        Some(Attribute::Hash(hashes)) if hashes.op() != SetOp::NoneOf
     );
     let mut kinds = Vec::new();
     if selecting == 0 {
         kinds.push(Broad::Bare);
     } else if selecting == 1 && has(AttributeKind::WithInterface) {
         kinds.push(Broad::InterfaceOnly);
-    } else if !names_vendor && !has(AttributeKind::Hash) {
+    } else if !names_vendor && !names_hash {
         kinds.push(Broad::NoId);
     }
     if has(AttributeKind::If) {
@@ -96,6 +102,9 @@ pub struct BroadRule {
     /// The rule as the daemon lists it ([`Rule::key`]).
     pub rule: String,
     pub kinds: Vec<Broad>,
+    /// Set by the apply review ([`crate::active::review`]): the rule is in the live policy
+    /// already, so applying does not add it. `false` everywhere else.
+    pub live: bool,
 }
 
 /// The broad ones among `rules`, in their order.
@@ -107,12 +116,13 @@ pub fn broad_rules<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Vec<BroadRu
             (!kinds.is_empty()).then(|| BroadRule {
                 rule: rule.key(),
                 kinds,
+                live: false,
             })
         })
         .collect()
 }
 
-/// `rules` as a JSON array of `{"rule": text, "kinds": [key..]}` ([`Broad::key`]), for the QML.
+/// `rules` as a JSON array of `{"rule": text, "kinds": [key..], "live": bool}` ([`Broad::key`]), for the QML.
 #[must_use]
 pub fn broad_json(rules: &[BroadRule]) -> String {
     serde_json::Value::Array(
@@ -122,6 +132,7 @@ pub fn broad_json(rules: &[BroadRule]) -> String {
                 serde_json::json!({
                     "rule": b.rule,
                     "kinds": b.kinds.iter().map(|k| k.key()).collect::<Vec<_>>(),
+                    "live": b.live,
                 })
             })
             .collect(),
@@ -177,6 +188,13 @@ mod tests {
     }
 
     #[test]
+    fn a_none_of_id_or_hash_does_not_name_the_device() {
+        assert_eq!(kinds("allow id none-of { 046d:c31c }"), [Broad::NoId]);
+        assert_eq!(kinds("allow hash none-of { \"abc\" }"), [Broad::NoId]);
+        assert_eq!(kinds("allow hash one-of { \"abc\" \"def\" }"), NONE);
+    }
+
+    #[test]
     fn a_condition_comes_with_any_other_kind() {
         assert_eq!(
             kinds("allow id 046d:c31c if localtime(08:00-17:00)"),
@@ -213,7 +231,7 @@ mod tests {
         let rule = parse_rule("allow if true").expect("a rule");
         assert_eq!(
             broad_json(&broad_rules([&rule])),
-            r#"[{"kinds":["bare","condition"],"rule":"allow if true"}]"#
+            r#"[{"kinds":["bare","condition"],"live":false,"rule":"allow if true"}]"#
         );
         assert_eq!(broad_json(&[]), "[]");
     }
@@ -233,6 +251,7 @@ mod tests {
             [BroadRule {
                 rule: "allow with-interface 03:*:*".to_owned(),
                 kinds: vec![Broad::InterfaceOnly],
+                live: false,
             }]
         );
     }

@@ -162,6 +162,11 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/app/qml/BroadRules.qml
+msgctxt "@info a broad rule the policy has already"
+msgid "Already in the policy."
+msgstr ""
+
+#: crates/app/qml/BroadRules.qml
 msgctxt "@info %1 is a number of rules not listed"
 msgid "and %1 more broad rule"
 msgid_plural "and %1 more broad rules"
@@ -2865,8 +2870,8 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid ""
-"Check these rules before you apply: each can let in more than the one device "
-"you have in mind."
+"Check these rules before you apply, those the policy has already included: "
+"each can let in more than the one device you have in mind."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -2998,6 +3003,13 @@ msgstr ""
 msgctxt ""
 "@info accessible name of a preset file that cannot be used: %1 its path"
 msgid "Unusable preset file %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:tooltip"
+msgid ""
+"This preset was imported and has not been applied yet. Applying it shows its "
+"rules first."
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml

@@ -11,7 +11,7 @@ use std::path::Path;
 
 use super::{Error, NAME_LIMIT, Presets};
 use crate::rule::{Document, Line, ParseError, SET_MAX_BYTES, SET_MAX_RULES};
-use crate::store::write_atomically;
+use crate::store::{File, Problem, State, write_atomically};
 
 /// The shared cap ([`SET_MAX_BYTES`], [`SET_MAX_RULES`]) as bytes.
 const MAX_BYTES: u64 = SET_MAX_BYTES as u64;
@@ -235,6 +235,22 @@ impl Presets {
         let name = self.free_name(&base);
         self.create(&name, &canonical(&document))
             .map_err(ImportError::Preset)
+    }
+
+    /// [`Presets::import`], and the preset is marked "not reviewed" in `state` (#72) until its
+    /// first apply. The import stands when the mark cannot be written; the problem is returned
+    /// with the id.
+    ///
+    /// # Errors
+    /// As [`Presets::import`].
+    pub fn import_marked(
+        &mut self,
+        path: &Path,
+        state: &mut File<State>,
+    ) -> Result<(String, Option<Problem>), ImportError> {
+        let id = self.import(path)?;
+        let marked = state.update(|s| s.mark_unreviewed(&id)).err();
+        Ok((id, marked))
     }
 
     /// A name no preset has: `base`, else `base (2)`, `base (3)`.. kept within [`NAME_LIMIT`].

@@ -155,10 +155,6 @@ mod ffi {
         #[qinvokable]
         fn review(self: Pin<&mut ActivePreset>, id: &QString);
 
-        /// The preset `id` was just imported: it is "not reviewed" until its first apply.
-        #[qinvokable]
-        fn mark_unreviewed(self: Pin<&mut ActivePreset>, id: &QString);
-
         /// Moves the live policy to the preset; `confirmed`: the user saw the lock-out. Answered by
         /// `applyDone`.
         #[qinvokable]
@@ -278,18 +274,6 @@ impl ffi::ActivePreset {
         self.as_mut().set_status(QString::from(status.key()));
         self.as_mut().set_offer_save(offer);
         self.set_unreviewed(unreviewed);
-    }
-
-    fn mark_unreviewed(mut self: Pin<&mut Self>, id: &QString) {
-        if let Err(problem) = self
-            .as_mut()
-            .rust_mut()
-            .tracker
-            .mark_unreviewed(&id.to_string())
-        {
-            log::warn!("the preset is not marked not reviewed: {}", problem.key());
-        }
-        self.show();
     }
 
     /// Clears an active preset that is gone, then shows.

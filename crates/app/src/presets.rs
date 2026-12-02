@@ -23,6 +23,7 @@ use usbguard_gui_core::presets::{
     self, Error, ImportError, Preset, Presets, export_file_name, presets_dir,
 };
 use usbguard_gui_core::rule::broad_json;
+use usbguard_gui_core::store::{File, State, state_path};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -183,6 +184,8 @@ pub struct PresetLibraryRust {
     path: QString,
     busy: bool,
     presets: Presets,
+    /// The state file, where an import marks its preset "not reviewed" and a delete drops it.
+    state: File<State>,
     rows: Vec<Row>,
 }
 
@@ -201,6 +204,7 @@ impl Default for PresetLibraryRust {
             ),
             busy: false,
             presets,
+            state: File::open(state_path()),
             rows: Vec::new(),
         }
     }
@@ -348,7 +352,17 @@ impl ffi::PresetLibrary {
 
     fn remove_preset(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let result = self.as_mut().rust_mut().presets.delete(&id).map(|()| id);
+        let rust = self.as_mut().rust_mut();
+        let rust = rust.get_mut();
+        let result = rust
+            .presets
+            .delete_unmarking(&id, &mut rust.state)
+            .map(|dropped| {
+                if let Some(problem) = dropped {
+                    log::warn!("state file: the mark is not dropped: {}", problem.key());
+                }
+                id
+            });
         self.done("remove", result);
     }
 
@@ -356,7 +370,18 @@ impl ffi::PresetLibrary {
         // the file may have been made by another copy of the app meanwhile: import into what is on disk
         self.as_mut().rust_mut().presets = Presets::open(presets_dir());
         let result = match local(file) {
-            Some(path) => self.as_mut().rust_mut().presets.import(&path),
+            Some(path) => {
+                let rust = self.as_mut().rust_mut();
+                let rust = rust.get_mut();
+                rust.presets
+                    .import_marked(&path, &mut rust.state)
+                    .map(|(id, marked)| {
+                        if let Some(problem) = marked {
+                            log::warn!("state file: not marked not reviewed: {}", problem.key());
+                        }
+                        id
+                    })
+            }
             None => Err(ImportError::Unreadable(file.to_string())),
         };
         let (id, key, detail) = match result {

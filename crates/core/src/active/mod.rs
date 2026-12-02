@@ -395,23 +395,9 @@ impl Tracker {
         &self.file.value().unreviewed_presets
     }
 
-    /// Marks the preset `id` "not reviewed": it was just imported.
-    ///
-    /// # Errors
-    /// The state file's problem when the change cannot be written.
-    pub fn mark_unreviewed(&mut self, id: &str) -> Result<(), Problem> {
-        if self.unreviewed().iter().any(|u| u == id) {
-            return Ok(());
-        }
-        let id = id.to_owned();
-        self.file.update(|state| {
-            if !state.unreviewed_presets.contains(&id) {
-                state.unreviewed_presets.push(id);
-            }
-        })
-    }
-
-    /// The preset `from` is now called `to` (its id changed): its mark goes with it.
+    /// The preset `from` is now called `to` (its id changed): its mark goes with it. Nothing
+    /// calls this yet: the presets in a root-owned store (#30), where Save can return a new id,
+    /// will.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
@@ -429,10 +415,6 @@ impl Tracker {
         })
     }
 
-    fn reviewed(state: &mut State, id: &str) {
-        state.unreviewed_presets.retain(|u| u != id);
-    }
-
     fn set(&mut self, id: Option<String>) -> Result<(), Problem> {
         self.file.update(|state| state.active_preset = id)
     }
@@ -443,6 +425,8 @@ impl Tracker {
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn check(&mut self, presets: &Presets) -> Result<bool, Problem> {
+        // an import or a delete marks or drops in another holder of the file
+        self.file.refresh();
         // a damaged file keeps its id and may be repaired, so its mark stays
         let gone = |id: &String| {
             presets.get(id).is_none() && !presets.damaged().iter().any(|d| d.id == *id)
@@ -480,7 +464,7 @@ impl Tracker {
         let id = id.to_owned();
         match result {
             Ok(_) => self.file.update(|state| {
-                Self::reviewed(state, &id);
+                state.drop_unreviewed(&id);
                 state.active_preset = Some(id);
                 state.applying_preset = None;
             }),
@@ -502,7 +486,7 @@ impl Tracker {
             let target = state.applying_preset.take();
             if resolution == Resolution::FinishTarget && target.is_some() {
                 if let Some(id) = &target {
-                    Self::reviewed(state, id);
+                    state.drop_unreviewed(id);
                 }
                 state.active_preset = target;
             }
@@ -711,8 +695,9 @@ pub struct Review {
     /// The input devices that would stop working, when that leaves none: applying then needs the
     /// user's confirmation.
     pub lockout: Option<Vec<String>>,
-    /// The broad rules among those the apply adds or moves ([`broad_rules`]), in the preset's
-    /// order, to be shown apart in the review.
+    /// Every broad rule of the preset ([`broad_rules`]), in its order, to be shown apart in the
+    /// review; `live` marks those the live policy has already. The apply is the review that
+    /// clears "not reviewed", so it lists them all, not only what changes.
     pub broad: Vec<BroadRule>,
 }
 
@@ -735,7 +720,10 @@ pub async fn review<D: Daemon>(
     let diff = diff(&live, &keys(&target));
     let broad = broad_rules(&target)
         .into_iter()
-        .filter(|b| diff.added.contains(&b.rule) || diff.moved.contains(&b.rule))
+        .map(|b| BroadRule {
+            live: !diff.added.contains(&b.rule),
+            ..b
+        })
         .collect();
     Ok(Review {
         diff,

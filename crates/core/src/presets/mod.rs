@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use crate::daemon::{Daemon, Device, DeviceTarget, Result as DaemonResult};
 use crate::policy::{Options, generate_from};
 use crate::rule::{self, Rule, Target};
-use crate::store::{self, Problem, app_dir, write_atomically};
+use crate::store::{self, File, Problem, State, app_dir, write_atomically};
 
 /// The directory of the presets inside the app's data directory.
 pub const DIR: &str = "presets";
@@ -395,6 +395,20 @@ impl Presets {
         }
         self.remove_entry(id);
         Ok(())
+    }
+
+    /// [`Presets::delete`], and the preset's "not reviewed" mark in `state` goes with it. The
+    /// deletion stands when the mark cannot be dropped; the problem is returned.
+    ///
+    /// # Errors
+    /// As [`Presets::delete`].
+    pub fn delete_unmarking(
+        &mut self,
+        id: &str,
+        state: &mut File<State>,
+    ) -> Result<Option<Problem>, Error> {
+        self.delete(id)?;
+        Ok(state.update(|s| s.drop_unreviewed(id)).err())
     }
 
     fn checked_name(&self, name: &str, except: Option<&str>) -> Result<String, Error> {
