@@ -11,18 +11,17 @@ use std::sync::Mutex;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use usbguard_gui_core::desktop::{self, Desktop, Event, autostart};
-use zbus::Connection;
+use usbguard_gui_core::desktop::{self, Desktop, Event, autostart, instance::Owner};
 
 /// The session bus connection that owns the app id, from `main` to the object that serves on it.
-static INSTANCE: Mutex<Option<Connection>> = Mutex::new(None);
+static INSTANCE: Mutex<Option<Owner>> = Mutex::new(None);
 
 /// Keeps the connection that owns the app id (see `desktop::instance::claim`) for the desktop thread.
-pub fn keep(conn: Connection) {
+pub fn keep(owner: Owner) {
     // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
     *INSTANCE
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(conn);
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(owner);
 }
 
 #[cxx_qt::bridge]

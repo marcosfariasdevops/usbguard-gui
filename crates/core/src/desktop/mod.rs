@@ -124,15 +124,18 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    /// Starts the thread: connects to the session bus (or uses `conn`, the one that owns the app
+    /// Starts the thread: connects to the session bus (or uses the `owner`, the connection that owns the app
     /// id, see [`instance::claim`]), puts up the tray item, follows the notifications and the screen
     /// lock. `events` is called from that thread and from `zbus`'s.
     #[must_use]
-    pub fn start(conn: Option<Connection>, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+    pub fn start(
+        owner: Option<instance::Owner>,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
         let (requests, receiver) = unbounded();
         let spawned = thread::Builder::new()
             .name("usbguard-desktop".to_owned())
-            .spawn(move || futures_executor::block_on(run(conn, receiver, events)));
+            .spawn(move || futures_executor::block_on(run(owner, receiver, events)));
         if let Err(error) = spawned {
             log::error!("cannot start the desktop thread: {error}");
         }
@@ -168,14 +171,14 @@ enum Wake {
 }
 
 async fn run(
-    owner: Option<Connection>,
+    owner: Option<instance::Owner>,
     mut requests: futures_channel::mpsc::UnboundedReceiver<Request>,
     events: impl Fn(Event) + Send + Sync + 'static,
 ) {
-    let conn = match owner {
-        Some(conn) => conn,
+    let (conn, gate) = match owner {
+        Some(owner) => (owner.conn, Some(owner.gate)),
         None => match Connection::session().await {
-            Ok(conn) => conn,
+            Ok(conn) => (conn, None),
             Err(error) => {
                 log::warn!("no session bus, so no tray or notifications: {error}");
                 // keep taking requests so senders never fail, and do nothing with them
@@ -186,15 +189,9 @@ async fn run(
     };
     let sandboxed = sandboxed();
     let events: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(events);
-    let application = instance::Application {
-        report: std::sync::Arc::clone(&events),
-    };
-    if let Err(error) = conn
-        .object_server()
-        .at(instance::OBJECT_PATH, application)
-        .await
-    {
-        log::warn!("a second launch cannot reach this one: {error}");
+    if let Some(gate) = gate {
+        // the interface is already served; what a second launch asked for so far is reported now
+        gate.open(&events);
     }
     let tray_events = std::sync::Arc::clone(&events);
     let tray = match tray::Tray::serve(&conn, move |event| tray_events(event)).await {
