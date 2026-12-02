@@ -10,6 +10,7 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use super::{Error, NAME_LIMIT, Presets};
+use crate::devices::text::sanitize;
 use crate::rule::{Document, Line, ParseError, SET_MAX_BYTES, SET_MAX_RULES};
 use crate::store::{File, Problem, State, write_atomically};
 
@@ -181,18 +182,13 @@ fn canonical(document: &Document) -> String {
     document.to_string()
 }
 
-/// A preset name from a file name: its stem, trimmed, cut to [`NAME_LIMIT`] characters, control
-/// characters made blanks; `Imported` when nothing is left.
+/// A preset name from a file name: its stem cleaned as a prompt shows it (no control or invisible
+/// characters, blanks folded) and cut to [`NAME_LIMIT`] characters; `Imported` when nothing is left.
 fn name_from(path: &Path) -> String {
     let stem = path
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let cleaned: String = stem
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let name: String = cleaned.trim().chars().take(NAME_LIMIT).collect();
-    let name = name.trim().to_owned();
+    let name = sanitize(&stem, NAME_LIMIT);
     if name.is_empty() {
         "Imported".to_owned()
     } else {

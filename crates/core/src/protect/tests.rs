@@ -969,6 +969,7 @@ fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
         (READ_PRESETS_ACTION, "yes"),
         (APPLY_ACTION, "auth_admin"),
         (SAVE_PRESET_ACTION, "auth_admin"),
+        (SAVE_NEW_PRESET_ACTION, "auth_admin"),
         (RENAME_PRESET_ACTION, "auth_admin"),
         (DELETE_PRESET_ACTION, "auth_admin"),
         (APPLY_PRESET_ACTION, "auth_admin"),
@@ -987,8 +988,10 @@ fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
         "the caller's label is never shown"
     );
     assert!(action(APPLY_ACTION).contains("not a saved preset"));
+    assert!(action(SAVE_NEW_PRESET_ACTION).contains("the new USB preset “$(name)”"));
     for id in [
         SAVE_PRESET_ACTION,
+        SAVE_NEW_PRESET_ACTION,
         DELETE_PRESET_ACTION,
         APPLY_PRESET_ACTION,
     ] {

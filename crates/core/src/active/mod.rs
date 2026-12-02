@@ -582,8 +582,17 @@ impl Tracker {
         let Some(allowed) = allow_always_of(&keys(preset.rules()), live) else {
             return Heard::Nothing;
         };
-        // with a store the rule goes into the draft, which Save then takes in (ADR 0020)
-        let base = presets.get(&id).map_or(preset.document(), Preset::document);
+        // with a store the rule goes into the draft, which Save then takes in (ADR 0020); its place
+        // was found in the saved copy, so only a draft with the same rules takes it (ADR 0022)
+        let base = match presets.get(&id) {
+            Some(draft) if presets.unsaved(&id) => {
+                if keys(draft.rules()) != keys(preset.rules()) {
+                    return Heard::Nothing;
+                }
+                draft.document()
+            }
+            _ => preset.document(),
+        };
         let document = allowed.made_in(base);
         match presets.set_document(&id, document) {
             Ok(()) => Heard::Absorbed,
@@ -798,4 +807,18 @@ pub async fn apply<D: Daemon, H: Helper>(
             &UsbIds::default(),
         ))
     })
+}
+
+impl Presets {
+    /// What Save would change in the saved preset `id` (ADR 0020): its draft's enabled rules
+    /// against the saved copy's, as the apply review compares the live rules with a preset; for a
+    /// preset never saved every rule is added. `None` when it has no draft.
+    #[must_use]
+    pub fn save_diff(&self, id: &str) -> Option<Diff> {
+        let draft = self.get(id).filter(|_| self.unsaved(id))?;
+        let before = self
+            .saved_copy(id)
+            .map_or_else(Vec::new, |saved| keys(saved.rules()));
+        Some(diff(&before, &keys(draft.rules())))
+    }
 }

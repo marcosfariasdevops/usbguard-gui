@@ -136,6 +136,9 @@ pub struct State {
     /// The ids of the presets imported (#72) and not applied since: shown as "not reviewed". Kept
     /// here, not in the preset file, and dropped with the preset.
     pub unreviewed_presets: Vec<String>,
+    /// The ids of the drafts made from a saved preset's copy (ADR 0022): only those are that
+    /// preset's unsaved changes; any other file with a saved preset's id is a preset never saved.
+    pub saved_drafts: Vec<String>,
 }
 
 impl Default for State {
@@ -146,6 +149,7 @@ impl Default for State {
             active_preset: None,
             applying_preset: None,
             unreviewed_presets: Vec::new(),
+            saved_drafts: Vec::new(),
         }
     }
 }

@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::daemon::{Daemon, Device, DeviceTarget, Result as DaemonResult};
+use crate::devices::text::sanitize;
 use crate::policy::{Options, generate_from};
 use crate::rule::{self, Rule, Target};
 use crate::store::{self, File, Problem, State, app_dir, write_atomically};
@@ -197,7 +198,9 @@ pub struct Saved {
 pub enum NameProblem {
     /// Nothing but blanks.
     Empty,
-    /// A control character, or more than [`NAME_LIMIT`] characters.
+    /// More than [`NAME_LIMIT`] characters, or one that a prompt would not show as it is: a control
+    /// or invisible character (a zero-width space, a direction mark), whitespace other than single
+    /// spaces between words (ADR 0022).
     Invalid,
     /// Another preset has it (compared without regard to case).
     Taken,
@@ -258,6 +261,8 @@ pub struct Presets {
     saved: Option<Vec<Preset>>,
     /// The ids that have a file in the data directory.
     drafts: Vec<String>,
+    /// The state file, which notes the drafts made from a saved copy (ADR 0022).
+    state: Option<PathBuf>,
 }
 
 impl Presets {
@@ -272,6 +277,7 @@ impl Presets {
             problem: None,
             saved: None,
             drafts: Vec::new(),
+            state: None,
         };
         let Some(dir) = this.dir.clone() else {
             this.problem = Some(Problem::Unwritable("no home directory".to_owned()));
@@ -302,13 +308,39 @@ impl Presets {
     /// Reads the drafts in `dir` over the store's presets `saved` (ADR 0020); `None` is no
     /// store, as [`Presets::open`]. A draft of a saved preset keeps the stored name: a rename goes
     /// through the store.
+    ///
+    /// A file is the draft of the saved preset of its id only when `state` notes that it was made
+    /// from that saved copy (ADR 0022). Any other file with a saved preset's id (one left from before
+    /// the store, one another program put there) is a preset never saved: it is moved to an id of
+    /// its own, so Save makes it a new preset and never passes it off as changes to another.
     #[must_use]
-    pub fn open_with(dir: Option<PathBuf>, saved: Option<Saved>) -> Self {
+    pub fn open_with(dir: Option<PathBuf>, saved: Option<Saved>, state: Option<PathBuf>) -> Self {
         let mut this = Self::open(dir);
+        this.state = state;
         let Some(saved) = saved else {
             return this;
         };
-        let drafts = std::mem::take(&mut this.items);
+        let noted = File::<State>::open(this.state.clone())
+            .value()
+            .saved_drafts
+            .clone();
+        let mut drafts = std::mem::take(&mut this.items);
+        this.saved = Some(saved.presets.clone());
+        for draft in &mut drafts {
+            if this.is_saved(&draft.id) && !noted.contains(&draft.id) {
+                this.set_apart(draft);
+            }
+        }
+        drafts.retain(|d| !d.id.is_empty());
+        this.drafts = drafts.iter().map(|d| d.id.clone()).collect();
+        // a note whose draft is gone would bless a file that appears there later
+        if noted.iter().any(|id| !this.drafts.contains(id)) {
+            let kept: Vec<String> = noted
+                .into_iter()
+                .filter(|id| this.drafts.contains(id))
+                .collect();
+            this.update_state(|s| s.saved_drafts = kept);
+        }
         for preset in &saved.presets {
             let shown = drafts.iter().find(|d| d.id == preset.id).map_or_else(
                 || preset.clone(),
@@ -325,16 +357,53 @@ impl Presets {
                 .filter(|d| !saved.presets.iter().any(|p| p.id == d.id)),
         );
         this.damaged.extend(saved.damaged);
-        this.saved = Some(saved.presets);
         this.sort();
         this
+    }
+
+    /// Moves a file that has a saved preset's id but was not made from it to an id no preset, file
+    /// or saved preset has. A file that cannot be moved is listed with the damaged files, never
+    /// shown as the saved preset's draft.
+    fn set_apart(&mut self, draft: &mut Preset) {
+        let new = self.free_id(&draft.name);
+        let moved = self
+            .path_of(&draft.id)
+            .and_then(|from| Ok((from, self.path_of(&new)?)))
+            .and_then(|(from, to)| {
+                fs::rename(&from, &to)
+                    .map_err(|e| Error::Unwritable(format!("{}: {e}", from.display())))
+            });
+        match moved {
+            Ok(()) => draft.id = new,
+            Err(error) => {
+                self.damaged.push(Damaged {
+                    id: draft.id.clone(),
+                    path: self.path_of(&draft.id).unwrap_or_default(),
+                    problem: Problem::Unreadable(format!(
+                        "it has the id of a saved preset and cannot be moved: {}",
+                        error.detail()
+                    )),
+                    saved: false,
+                });
+                // why: an empty id matches nothing; the caller drops it, so it is only in the damaged list
+                draft.id = String::new();
+            }
+        }
+    }
+
+    /// Changes the state file; a change that cannot be written is left out.
+    fn update_state(&self, change: impl FnOnce(&mut State)) {
+        if self.state.is_some() {
+            // why: a draft that is not noted is only taken for a preset never saved, the safe side
+            let _ = File::<State>::open(self.state.clone()).update(change);
+        }
     }
 
     /// As [`Presets::open_with`] with a store whose presets cannot be read now: none is saved,
     /// none can be applied, and `problem` says why.
     #[must_use]
-    pub fn open_unreadable(dir: Option<PathBuf>, problem: Problem) -> Self {
-        let mut this = Self::open_with(dir, Some(Saved::default()));
+    pub fn open_unreadable(dir: Option<PathBuf>, problem: Problem, state: Option<PathBuf>) -> Self {
+        let mut this = Self::open_with(dir, Some(Saved::default()), state);
         this.problem = Some(problem);
         this
     }
@@ -402,11 +471,55 @@ impl Presets {
         }
         self.remove_file(id)?;
         self.drafts.retain(|d| d != id);
+        self.update_state(|s| s.saved_drafts.retain(|d| d != id));
         self.remove_entry(id);
         if let Some(copy) = self.saved_copy(id).cloned() {
             self.insert(copy);
         }
         Ok(())
+    }
+
+    /// After Save took `sent` (the text [`Presets::save_request`] gave) into the store as `new`:
+    /// the draft `old` goes when it is still that text. When it was edited while the password
+    /// prompt was open it stays, as unsaved changes to the saved preset `new` (moved to that id
+    /// if the store gave another). Returns whether the draft went.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] when there is no draft `old`, [`Error::Unwritable`].
+    pub fn discard_if(&mut self, old: &str, new: &str, sent: &str) -> Result<bool, Error> {
+        let draft = self
+            .get(old)
+            .filter(|_| self.drafts.iter().any(|d| d == old))
+            .cloned()
+            .ok_or(Error::NotFound)?;
+        if draft.text() == sent {
+            self.discard(old)?;
+            return Ok(true);
+        }
+        if old != new {
+            let from = self.path_of(old)?;
+            let to = self.path_of(new)?;
+            if to.exists() {
+                return Err(Error::Unwritable(format!("{} exists", to.display())));
+            }
+            fs::rename(&from, &to)
+                .map_err(|e| Error::Unwritable(format!("{}: {e}", from.display())))?;
+            self.drafts.retain(|d| d != old);
+            self.drafts.push(new.to_owned());
+            self.remove_entry(old);
+            self.insert(Preset {
+                id: new.to_owned(),
+                ..draft
+            });
+        }
+        let (old, new) = (old.to_owned(), new.to_owned());
+        self.update_state(|s| {
+            s.saved_drafts.retain(|d| *d != old);
+            if !s.saved_drafts.contains(&new) {
+                s.saved_drafts.push(new);
+            }
+        });
+        Ok(false)
     }
 
     fn read(&mut self, path: &Path) {
@@ -533,6 +646,7 @@ impl Presets {
         self.get(id).ok_or(Error::NotFound)?;
         self.remove_file(id)?;
         self.drafts.retain(|d| d != id);
+        self.update_state(|s| s.saved_drafts.retain(|d| d != id));
         self.remove_entry(id);
         if let Some(saved) = &mut self.saved {
             saved.retain(|p| p.id != id);
@@ -581,6 +695,7 @@ impl Presets {
     fn free_id(&self, name: &str) -> String {
         free_id_by(name, |id| {
             self.items.iter().any(|p| p.id == id)
+                || self.saved.iter().flatten().any(|p| p.id == id)
                 || self.damaged.iter().any(|d| d.id == id)
                 || self.path_of(id).is_ok_and(|path| path.exists())
         })
@@ -589,6 +704,16 @@ impl Presets {
     fn write(&mut self, preset: &Preset) -> Result<(), Error> {
         let path = self.path_of(&preset.id)?;
         let text = file_text(&preset.name, &preset.rules).map_err(Error::Unwritable)?;
+        // the first edit of a saved preset makes its draft: noted before the file is there, so a
+        // file is never a saved preset's draft without the note
+        if self.is_saved(&preset.id) && !self.drafts.contains(&preset.id) {
+            let id = preset.id.clone();
+            self.update_state(|s| {
+                if !s.saved_drafts.contains(&id) {
+                    s.saved_drafts.push(id);
+                }
+            });
+        }
         write_atomically(&path, &text)
             .map_err(|e| Error::Unwritable(format!("{}: {e}", path.display())))?;
         if !self.drafts.contains(&preset.id) {
@@ -657,12 +782,13 @@ pub(crate) fn name_problem_among<'a>(
     if name.is_empty() {
         return Some(NameProblem::Empty);
     }
-    if name.chars().count() > NAME_LIMIT || name.chars().any(char::is_control) {
+    // the prompt shows a name cleaned (ADR 0022): one that cleaning changes could read as another
+    if name.chars().count() > NAME_LIMIT || sanitize(name, NAME_LIMIT) != name {
         return Some(NameProblem::Invalid);
     }
     let lower = name.to_lowercase();
     taken
-        .any(|other| other.to_lowercase() == lower)
+        .any(|other| sanitize(other, NAME_LIMIT).to_lowercase() == lower)
         .then_some(NameProblem::Taken)
 }
 

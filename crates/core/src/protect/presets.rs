@@ -13,8 +13,8 @@ use std::collections::HashMap;
 
 use super::{
     APPLY_PRESET_ACTION, Ask, Authority, DELETE_PRESET_ACTION, Details, READ_PRESETS_ACTION,
-    RENAME_PRESET_ACTION, Reach, SAVE_PRESET_ACTION, apply_for_allowed, could_apply, shown,
-    unchanged,
+    RENAME_PRESET_ACTION, Reach, SAVE_NEW_PRESET_ACTION, SAVE_PRESET_ACTION, apply_for_allowed,
+    could_apply, shown, unchanged,
 };
 use zbus::Connection;
 use zbus::proxy::MethodFlags;
@@ -172,13 +172,26 @@ fn counted<'a>(
     (added, allowing, left.values().sum())
 }
 
+/// The action of a save: a preset the store does not hold has its own prompt (ADR 0022).
+const fn save_action(id: &str) -> &'static str {
+    if id.is_empty() {
+        SAVE_NEW_PRESET_ACTION
+    } else {
+        SAVE_PRESET_ACTION
+    }
+}
+
 /// The prompt of a save: the name as it will be stored, and the counts against the stored copy
-/// (every rule added for a new preset).
+/// (every rule added for a new preset, which has its own action).
 fn save_details(name: &str, before: Option<&Preset>, after: &Document) -> Details {
     let (added, allowing, removed) =
         counted(before.into_iter().flat_map(Preset::rules), after.rules());
     Details {
-        action: SAVE_PRESET_ACTION,
+        action: if before.is_some() {
+            SAVE_PRESET_ACTION
+        } else {
+            SAVE_NEW_PRESET_ACTION
+        },
         pairs: vec![
             ("name", shown(name)),
             ("added", added.to_string()),
@@ -207,7 +220,7 @@ pub async fn save_preset<A: Authority>(
     checked_id(id, true)?;
     checked_name(name)?;
     let document = parse_rules(rules).map_err(Error::from)?;
-    may(authority, caller.0, SAVE_PRESET_ACTION).await?;
+    may(authority, caller.0, save_action(id)).await?;
     let saving = plan_save(&store.list().map_err(Error::from)?, id, name).map_err(Error::from)?;
     let details = save_details(&saving.name, saving.before.as_ref(), &document);
     authorized(authority, caller, &details).await?;

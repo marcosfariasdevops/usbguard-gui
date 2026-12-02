@@ -70,6 +70,8 @@ pub const READ_PRESETS_ACTION: &str = "dev.marcosfarias.UsbguardGui.read-presets
 /// The polkit actions for changing the saved presets and applying one: `auth_admin` for the
 /// active session, no otherwise (ADR 0020).
 pub const SAVE_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.save-preset";
+/// Saving a preset the store does not hold yet: a prompt of its own wording (ADR 0022).
+pub const SAVE_NEW_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.save-new-preset";
 pub const RENAME_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.rename-preset";
 pub const DELETE_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.delete-preset";
 pub const APPLY_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.apply-preset";

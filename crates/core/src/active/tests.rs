@@ -1350,6 +1350,8 @@ mod with_store {
     use super::*;
     use crate::presets::Saved;
 
+    const ADDED: &str = "allow id 1111:2222";
+
     fn stored(dir: &TempDir, rules: &[&str]) -> Presets {
         let saved = Saved {
             presets: vec![Preset::from_text(
@@ -1359,7 +1361,11 @@ mod with_store {
             )],
             damaged: Vec::new(),
         };
-        Presets::open_with(Some(dir.0.join("presets")), Some(saved))
+        Presets::open_with(
+            Some(dir.0.join("presets")),
+            Some(saved),
+            Some(dir.0.join("state.toml")),
+        )
     }
 
     #[test]
@@ -1405,7 +1411,11 @@ mod with_store {
             .presets()
             .create("Home", &format!("{}\n", NEW.join("\n")))
             .unwrap();
-        let mut presets = Presets::open_with(Some(dir.0.join("presets")), Some(Saved::default()));
+        let mut presets = Presets::open_with(
+            Some(dir.0.join("presets")),
+            Some(Saved::default()),
+            Some(dir.0.join("state.toml")),
+        );
         let mut tracker = Tracker::new(dir.state());
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
         assert_eq!(
@@ -1436,5 +1446,86 @@ mod with_store {
             dir.state().value().applying_preset.as_deref(),
             Some("home-2")
         );
+    }
+
+    #[test]
+    fn allow_always_leaves_a_draft_that_differs_from_the_saved_copy_alone() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        // the draft has another order: a place found in the saved copy would be wrong in it
+        let mut reordered = NEW.to_vec();
+        reordered.reverse();
+        presets
+            .set_rules("home", &format!("{}\n", reordered.join("\n")))
+            .unwrap();
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let after = [KEYBOARD, ADDED, "allow id 046d:c077", "allow id 0781:5567"];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Nothing
+        );
+        assert_eq!(presets.get("home").unwrap().rule_count(), NEW.len());
+        assert_eq!(
+            tracker.status(&presets),
+            Status::Modified,
+            "until it is saved"
+        );
+    }
+
+    #[test]
+    fn allow_always_goes_into_a_draft_with_the_saved_rules_and_shows_modified_until_save() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let after = [KEYBOARD, ADDED, "allow id 046d:c077", "allow id 0781:5567"];
+        assert_eq!(
+            tracker.listed(Some(lines(&after)), &mut presets),
+            Heard::Absorbed
+        );
+        assert!(presets.unsaved("home"));
+        assert_eq!(tracker.status(&presets), Status::Modified);
+    }
+
+    #[test]
+    fn a_moved_active_preset_whose_rules_differ_from_the_live_ones_is_modified() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.applied("draft", &Ok::<(), Failure>(())).unwrap();
+        tracker.moved("draft", "home").unwrap();
+        tracker.listed(Some(lines(&["allow id 1111:2222"])), &mut presets);
+        assert_eq!(tracker.active(), Some("home"));
+        assert_eq!(tracker.status(&presets), Status::Modified);
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
+    }
+
+    #[test]
+    fn the_save_review_compares_the_draft_with_the_saved_copy() {
+        let dir = TempDir::new();
+        let mut presets = stored(&dir, &NEW);
+        assert_eq!(presets.save_diff("home"), None, "no draft");
+        presets
+            .set_rules("home", &format!("{}\n{ADDED}\n", NEW[1..].join("\n")))
+            .unwrap();
+        let review = presets.save_diff("home").unwrap();
+        assert_eq!(review.added, strings(&[ADDED]));
+        assert_eq!(review.removed, strings(&[NEW[0]]));
+        let id = presets.create("Office", &format!("{ADDED}\n")).unwrap();
+        let review = presets.save_diff(&id).unwrap();
+        assert_eq!(
+            review.added,
+            strings(&[ADDED]),
+            "a new preset adds every rule"
+        );
+        assert_eq!(review.removed.len(), 0);
     }
 }

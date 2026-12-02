@@ -239,7 +239,7 @@ fn a_new_preset_is_saved_behind_one_prompt_with_the_helper_s_own_counts() {
     assert_eq!(id, "home-dock");
     let prompts = authority.prompts();
     assert_eq!(prompts.len(), 1);
-    assert_eq!(prompts[0].0.action, SAVE_PRESET_ACTION);
+    assert_eq!(prompts[0].0.action, SAVE_NEW_PRESET_ACTION);
     assert!(prompts[0].1, "the prompt may show");
     assert_eq!(
         pairs(&prompts[0].0),
@@ -651,4 +651,56 @@ fn a_helper_without_a_store_refuses_the_store_s_methods() {
     let (conn, _) = serve(&daemon, FakeAuthority::new(true));
     let saved = block_on(save_preset_through(&conn, "", "Home", STICK));
     assert!(matches!(saved, Err(Error::Refused(_))), "{saved:?}");
+}
+
+/// The prompt shows a name cleaned; a name cleaning would change is refused, and stored names are
+/// compared cleaned, so no two presets read alike in a prompt (ADR 0022).
+#[test]
+fn a_name_that_would_read_as_another_in_the_prompt_is_refused() {
+    let dir = Store::new("lookalike");
+    let store = dir.store();
+    dir.put("home-dock", "Home dock", KEYBOARD);
+    let authority = FakeAuthority::new(true);
+    for name in [
+        "Home\u{a0}dock",
+        "Home \u{200b}dock",
+        "Home  dock",
+        "\u{202e}Home dock",
+        "Home\u{2060}dock",
+    ] {
+        let saved = block_on(save_preset(&store, &authority, SENDER, "", name, STICK));
+        assert_eq!(key(&saved), "invalidName", "{name:?}");
+        let renamed = block_on(rename_preset(&store, &authority, SENDER, "home-dock", name));
+        assert_eq!(key(&renamed), "invalidName", "{name:?}");
+    }
+    let taken = block_on(save_preset(
+        &store,
+        &authority,
+        SENDER,
+        "",
+        "HOME DOCK",
+        STICK,
+    ));
+    assert_eq!(key(&taken), "nameTaken");
+    assert!(authority.prompts().is_empty(), "nothing was asked");
+}
+
+#[test]
+fn a_saved_preset_and_a_new_one_have_their_own_prompts() {
+    let dir = Store::new("new-or-not");
+    let store = dir.store();
+    dir.put("home", "Home", KEYBOARD);
+    let authority = FakeAuthority::new(true);
+    block_on(save_preset(
+        &store,
+        &authority,
+        SENDER,
+        "home",
+        "Home",
+        &format!("{KEYBOARD}\n{STICK}\n"),
+    ))
+    .unwrap();
+    block_on(save_preset(&store, &authority, SENDER, "", "Work", STICK)).unwrap();
+    let actions: Vec<&str> = authority.prompts().iter().map(|(d, _)| d.action).collect();
+    assert_eq!(actions, [SAVE_PRESET_ACTION, SAVE_NEW_PRESET_ACTION]);
 }
