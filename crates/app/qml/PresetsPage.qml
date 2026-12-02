@@ -244,7 +244,6 @@ Kirigami.ScrollablePage {
 
             Kirigami.FormLayout {
                 Layout.fillWidth: true
-                visible: page.namesTheTarget
 
                 QQC2.TextField {
                     id: nameField
