@@ -8,15 +8,17 @@ on:
   push:
     branches: [dev, master]
 
-# why: the repository's runs share one CARGO_TARGET_DIR, so they queue one at a time; a newer push or edit waits for the older run
-# (Forgejo's concurrency is per workflow: a group cannot both cancel a stale run and queue behind another pull request's). The group
-# names no pull request number, so a push to dev queues in the same line
+# why: a newer push or retitle makes the running job's result stale, so it cancels the older run of the same pull request (or, for a
+# push, of the same branch: dev, master). Pull requests run side by side; the rust step holds a lock on the shared target dir. A body
+# edit starts a run whose jobs are all skipped (see the jobs' if): it takes its own group, so it never cancels a real run
 concurrency:
-  group: ci
-  cancel-in-progress: false
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title.from && '-body' || '' }}
+  cancel-in-progress: true
 
 jobs:
   check:
+    # why: a retitle (WIP: removed) runs the gate, an edit of the body alone does not
+    if: ${{ github.event.action != 'edited' || github.event.changes.title.from }}
     # why: the light runner takes two jobs at once (3 GB each); the heavy Gradle jobs keep the one-job docker runner
     runs-on: light
     # why: a run takes a few minutes; a hung test (#76) would otherwise hold the runner until someone notices
@@ -63,7 +65,9 @@ jobs:
       # standard:begin rust-steps
       - name: rust
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: sh scripts/check/rust.sh
+        # why: runs of different pull requests share one CARGO_TARGET_DIR on the runner's cache volume and may overlap; the lock keeps two
+        # rust.sh from running each other's test binaries or reading each other's target/cxxqt QML module
+        run: flock "$CARGO_TARGET_DIR.lock" sh scripts/check/rust.sh
       # standard:end rust-steps
       # why: the packaging files that need no build: the desktop file, the helper's unit, polkit policy and D-Bus configuration
       - name: packaging
@@ -79,7 +83,7 @@ jobs:
   # why: the packaging path (build.sh, stage.sh, native.sh, the helper's files) otherwise runs first on release day. One target, the
   # box's own distro, with the release's scripts; a pull request runs it when it touches what the package is made of, a push always
   package-build:
-    if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
+    if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
     runs-on: docker
     timeout-minutes: 30
     container:
