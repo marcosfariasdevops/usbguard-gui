@@ -952,5 +952,50 @@ fn a_device_is_blockable_only_when_the_rules_are_certain_not_to_let_it_in() {
     assert!(!blockable(&keyboard, &[], DeviceTarget::Allow));
 }
 
+/// The polkit file the packages install has each action the helper asks about, with the defaults
+/// ADR 0007, 0015 and 0020 give them, and messages that name only what the helper passes.
+#[test]
+fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
+    let policy = include_str!("../../../../packaging/helper/dev.marcosfarias.UsbguardGui.policy");
+    let action = |id: &str| {
+        let start = policy
+            .find(&format!("<action id=\"{id}\">"))
+            .unwrap_or_else(|| panic!("{id} is missing"));
+        let end = start + policy[start..].find("</action>").unwrap();
+        &policy[start..end]
+    };
+    for (id, active) in [
+        (ACTION, "yes"),
+        (READ_PRESETS_ACTION, "yes"),
+        (APPLY_ACTION, "auth_admin"),
+        (SAVE_PRESET_ACTION, "auth_admin"),
+        (RENAME_PRESET_ACTION, "auth_admin"),
+        (DELETE_PRESET_ACTION, "auth_admin"),
+        (APPLY_PRESET_ACTION, "auth_admin"),
+    ] {
+        let text = action(id);
+        assert!(
+            text.contains(&format!("<allow_active>{active}</allow_active>")),
+            "{id}"
+        );
+        assert!(text.contains("<allow_inactive>no</allow_inactive>"), "{id}");
+        assert!(text.contains("<allow_any>no</allow_any>"), "{id}");
+    }
+    assert!(!policy.contains(">auth_admin_keep<"));
+    assert!(
+        !policy.contains("$(label)"),
+        "the caller's label is never shown"
+    );
+    assert!(action(APPLY_ACTION).contains("not a saved preset"));
+    for id in [
+        SAVE_PRESET_ACTION,
+        DELETE_PRESET_ACTION,
+        APPLY_PRESET_ACTION,
+    ] {
+        assert!(action(id).contains("“$(name)”"), "{id}");
+    }
+    assert!(action(RENAME_PRESET_ACTION).contains("“$(was)” to “$(name)”"));
+}
+
 #[path = "presets_tests.rs"]
 mod presets;
