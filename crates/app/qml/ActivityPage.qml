@@ -29,11 +29,11 @@ Kirigami.ScrollablePage {
         case "pluggedRejected":
             return i18nc("@info a device was plugged in and USBGuard rejected it", "Plugged in and rejected");
         case "allow":
-            return i18nc("@info the user chose Allow for a device", "You chose Allow");
+            return i18nc("@info the user chose Allow for a device", "Allow chosen");
         case "allowAlways":
-            return i18nc("@info the user chose Allow always for a device", "You chose Allow always");
+            return i18nc("@info the user chose Allow always for a device", "Allow always chosen");
         default:
-            return i18nc("@info the user chose Block for a device", "You chose Block");
+            return i18nc("@info the user chose Block for a device", "Block chosen");
         }
     }
 
@@ -113,7 +113,6 @@ Kirigami.ScrollablePage {
         model: page.entries
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
-        activeFocusOnTab: true
         keyNavigationEnabled: true
         currentIndex: -1
 
@@ -123,10 +122,10 @@ Kirigami.ScrollablePage {
             visible: list.count === 0
             icon.name: "view-history"
             text: i18nc("@info", "Nothing yet")
-            explanation: i18nc("@info", "The devices plugged in while the app runs, and what you choose for them, are listed here. The app records them with the window closed too, as long as it runs in the tray.")
+            explanation: i18nc("@info", "The devices plugged in while the app runs, and what is chosen for them, are listed here. The app records them with the window closed too, as long as it runs in the tray.")
         }
 
-        delegate: Item {
+        delegate: QQC2.ItemDelegate {
             id: row
 
             required property var modelData
@@ -143,25 +142,19 @@ Kirigami.ScrollablePage {
             }
 
             width: ListView.view.width
-            implicitHeight: layout.implicitHeight + Kirigami.Units.largeSpacing
+            hoverEnabled: false
+            down: false
 
-            // not interactive: nothing happens on a click, so it is no button; the list's arrow keys move between
-            // entries and a screen reader reads each one by its name
+            // not interactive: nothing happens on a click; an item delegate is used for its focus ring, so the list's
+            // arrow keys and Tab show where they are, and a screen reader reads each entry by its name
             Accessible.role: Accessible.ListItem
-            Accessible.focusable: true
             Accessible.name: i18nc("@info accessible name of an activity entry: %1 device, %2 what happened, %3 port and time", "%1, %2, %3", name, outcome, details)
 
-            RowLayout {
-                id: layout
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: Kirigami.Units.largeSpacing
-                anchors.rightMargin: Kirigami.Units.largeSpacing
+            contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
+                    Accessible.ignored: true
                     source: page.eventIcon(row.modelData.event)
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
@@ -193,7 +186,7 @@ Kirigami.ScrollablePage {
                         text: row.details
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                                    }
+                    }
                 }
             }
         }
