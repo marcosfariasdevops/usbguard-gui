@@ -126,7 +126,7 @@ fn apply_plain(fake: &FakeDaemon, dir: &TempDir, preset: &Preset) -> Result<Outc
         fake,
         &dir.journal(),
         0,
-        (None::<&NoHelper>, "New"),
+        (None::<&NoHelper>, Via::Rules("New")),
         preset,
         false,
     ))
@@ -391,7 +391,7 @@ mod protection_states {
                 &fake,
                 &dir.journal(),
                 0,
-                (Some(&helper), "New"),
+                (Some(&helper), Via::Rules("New")),
                 preset,
                 false
             )),
@@ -431,7 +431,7 @@ mod protection_states {
             &fake,
             &dir.journal(),
             0,
-            (Some(&helper), "New"),
+            (Some(&helper), Via::Rules("New")),
             presets.get(&id).unwrap(),
             false,
         ));
@@ -462,7 +462,7 @@ mod applying {
             &fake,
             &dir.journal(),
             0,
-            (Some(&helper), "New"),
+            (Some(&helper), Via::Rules("New")),
             presets.get(&id).unwrap(),
             false,
         ))
@@ -524,7 +524,11 @@ impl Authority for Polkit {
         std::future::ready(Ok(false))
     }
 
-    fn may_apply(&self, _sender: &str) -> impl Future<Output = DaemonResult<bool>> + Send {
+    fn may(
+        &self,
+        _sender: &str,
+        _action: &'static str,
+    ) -> impl Future<Output = DaemonResult<bool>> + Send {
         std::future::ready(Ok(true))
     }
 
@@ -568,6 +572,16 @@ impl<D: Daemon + Sync> Helper for InProcess<'_, D> {
             options,
         };
         async move { apply_rules_on(self.daemon, &self.polkit, ":1.5", true, label, &request).await }
+    }
+
+    fn apply_preset(
+        &self,
+        id: &str,
+        expected: &[Rule],
+        target: &[Rule],
+        options: Options,
+    ) -> impl Future<Output = std::result::Result<Outcome, ApplyError>> {
+        self.apply_rules(id, expected, target, options)
     }
 }
 
@@ -698,7 +712,7 @@ mod interruptions {
             &flaky,
             &dir.journal(),
             0,
-            (through_helper.then_some(&helper), "New"),
+            (through_helper.then_some(&helper), Via::Rules("New")),
             preset,
             false,
         ));
@@ -780,7 +794,7 @@ mod interruptions {
             &flaky,
             &dir.journal(),
             0,
-            (None::<&NoHelper>, "New"),
+            (None::<&NoHelper>, Via::Rules("New")),
             presets.get(&new).unwrap(),
             false,
         ));

@@ -18,7 +18,7 @@ use std::thread;
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::active::{self, Failure, Heard, Review, Tracker};
-use usbguard_gui_core::apply::{Outcome, Resolution, Store};
+use usbguard_gui_core::apply::{Outcome, Resolution, Store, Via};
 use usbguard_gui_core::connection::Connector;
 use usbguard_gui_core::daemon::{Error, RuleLine, SystemBus};
 use usbguard_gui_core::first_run;
@@ -387,7 +387,7 @@ impl ffi::ActivePreset {
                     &daemon,
                     &store,
                     bus.other_inputs(),
-                    (helper.as_ref(), preset.name()),
+                    (helper.as_ref(), Via::Rules(preset.name())),
                     &preset,
                     confirmed,
                 )

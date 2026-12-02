@@ -10,8 +10,10 @@
 //!
 //! It also applies a whole rule change behind one password prompt (ADR 0015): [`apply_rules`]
 //! runs the checks of [`crate::apply::check`] before it lets polkit prompt about
-//! [`APPLY_ACTION`] (`auth_admin`, with the change's name and counts as details), then writes as
-//! root.
+//! [`APPLY_ACTION`] (`auth_admin`, with the change's counts as details), then writes as root.
+//! And it keeps the machine's saved presets (ADR 0020, the module `presets` here): it lists and
+//! reads them for the active session, and saves, renames, deletes and applies one behind a
+//! password prompt that names the preset as the store holds it.
 //!
 //! A caller polkit would never allow gets no answer about the daemon's state (ADR 0019): every
 //! method asks polkit, without a prompt, before it reaches the daemon.
@@ -22,11 +24,16 @@
 
 mod config;
 mod idle;
+mod presets;
 #[cfg(test)]
 mod tests;
 
 pub use config::{Configured, PATH as CONFIG_PATH};
 pub use idle::{Calls, Idle, Step};
+pub use presets::{
+    Listed, apply_preset, delete_preset, delete_preset_through, list_presets, read_preset,
+    rename_preset, rename_preset_through, save_preset, save_preset_through, saved_presets,
+};
 
 use idle::Busy;
 
@@ -43,6 +50,7 @@ use crate::daemon::{
 };
 use crate::devices::text::sanitize;
 use crate::guard::{Fate, fate};
+use crate::presets::PresetStore;
 use crate::rule::{Rule, Target};
 
 /// The helper's well-known name on the system bus, activatable.
@@ -56,7 +64,16 @@ pub const ACTION: &str = "dev.marcosfarias.UsbguardGui.protect";
 /// The polkit action for applying a rule change: `auth_admin` for the active session, no
 /// otherwise (ADR 0015).
 pub const APPLY_ACTION: &str = "dev.marcosfarias.UsbguardGui.apply";
-/// The longest label a prompt shows, in characters.
+/// The polkit action for reading the saved presets: yes for the active session, no otherwise (ADR
+/// 0020).
+pub const READ_PRESETS_ACTION: &str = "dev.marcosfarias.UsbguardGui.read-presets";
+/// The polkit actions for changing the saved presets and applying one: `auth_admin` for the
+/// active session, no otherwise (ADR 0020).
+pub const SAVE_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.save-preset";
+pub const RENAME_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.rename-preset";
+pub const DELETE_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.delete-preset";
+pub const APPLY_PRESET_ACTION: &str = "dev.marcosfarias.UsbguardGui.apply-preset";
+/// The longest name a prompt shows, in characters.
 pub const LABEL_LIMIT: usize = crate::presets::NAME_LIMIT;
 
 /// Whether setting `change` only makes protection stricter, while the daemon's
@@ -99,55 +116,76 @@ pub fn blockable(device: &Device, rules: &[Rule], implicit: DeviceTarget) -> boo
     implicit != DeviceTarget::Allow && fate(device, rules, implicit) == Fate::Lost
 }
 
-/// What the prompt for a rule change names, as polkit's details (`$(label)`, `$(added)`,
-/// `$(removed)`, `$(devices)` in the action's message). The counts are the helper's own.
+/// What a prompt is about: the polkit action, and the details its message names (`$(name)`,
+/// `$(added)` and so on). Every value is the helper's own: a name as the store holds it, counts it
+/// computed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Details {
-    pub label: String,
-    pub added: usize,
-    pub removed: usize,
-    pub devices: usize,
+    pub action: &'static str,
+    pub pairs: Vec<(&'static str, String)>,
 }
 
 impl Details {
-    /// The details of applying `plan`, under the caller's `label` cleaned and cut to
-    /// [`LABEL_LIMIT`].
+    /// No details: a check that only asks whether the caller may.
     #[must_use]
-    pub fn of(label: &str, plan: &Plan) -> Self {
+    pub const fn none(action: &'static str) -> Self {
         Self {
-            label: sanitize(label, LABEL_LIMIT),
-            added: plan.append.len(),
-            removed: plan.remove.len(),
-            devices: plan.devices.len(),
+            action,
+            pairs: Vec::new(),
         }
     }
 
-    /// As polkit takes them.
+    /// The details of applying `plan`: `added`, `allowing` (how many of the added rules allow),
+    /// `removed` and `devices`, after the preset's `name` when there is one. `ApplyRules` has
+    /// none: the caller's label is never shown (ADR 0020).
     #[must_use]
-    pub fn pairs(&self) -> [(&'static str, String); 4] {
-        [
-            ("label", self.label.clone()),
-            ("added", self.added.to_string()),
-            ("removed", self.removed.to_string()),
-            ("devices", self.devices.to_string()),
-        ]
+    pub fn of_change(action: &'static str, name: Option<&str>, plan: &Plan) -> Self {
+        let allowing = plan
+            .append
+            .iter()
+            .filter(|rule| rule.target() == Target::Allow)
+            .count();
+        let mut pairs = Vec::new();
+        if let Some(name) = name {
+            pairs.push(("name", shown(name)));
+        }
+        pairs.extend([
+            ("added", plan.append.len().to_string()),
+            ("allowing", allowing.to_string()),
+            ("removed", plan.remove.len().to_string()),
+            ("devices", plan.devices.len().to_string()),
+        ]);
+        Self { action, pairs }
+    }
+
+    /// The value of `key`, if the details have one.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.as_str())
     }
 }
 
-/// Who may ask the helper: polkit, asked about [`ACTION`] or [`APPLY_ACTION`] for the caller's bus
+/// A name as a prompt shows it: cleaned and cut to [`LABEL_LIMIT`].
+fn shown(name: &str) -> String {
+    sanitize(name, LABEL_LIMIT)
+}
+
+/// Who may ask the helper: polkit, asked about one of the helper's actions for the caller's bus
 /// name.
 pub trait Authority {
-    /// Whether `sender` (a unique bus name, empty when the bus gave none) may use the helper.
-    /// Never prompts: an action that needs a password is a no here.
+    /// Whether `sender` (a unique bus name, empty when the bus gave none) may turn protection back
+    /// on ([`ACTION`]). Never prompts: an action that needs a password is a no here.
     fn allows(&self, sender: &str) -> impl Future<Output = Result<bool>> + Send;
 
-    /// Whether `sender` could apply a rule change at all ([`APPLY_ACTION`]): allowed already, or
-    /// after a password prompt. Never prompts. A no is a caller polkit would never allow.
-    fn may_apply(&self, sender: &str) -> impl Future<Output = Result<bool>> + Send;
+    /// Whether `sender` could be allowed `action` at all: allowed already, or after a password
+    /// prompt. Never prompts. A no is a caller polkit would never allow.
+    fn may(&self, sender: &str, action: &'static str) -> impl Future<Output = Result<bool>> + Send;
 
-    /// Whether `sender` may apply the rule change `details` describes ([`APPLY_ACTION`]). Prompts
-    /// only when `interactive` (the call allowed interactive authorization); a dismissed prompt is
-    /// a no.
+    /// Whether `sender` may do what `details` describes. Prompts only when `interactive` (the call
+    /// allowed interactive authorization); a dismissed prompt is a no.
     fn authorizes(
         &self,
         sender: &str,
@@ -276,13 +314,14 @@ fn unchanged(cause: Error) -> ApplyError {
     }
 }
 
-/// Refuses a `sender` polkit would never let apply a rule change, without a prompt and before the
-/// daemon is reached, so the answer says nothing about the daemon's state (ADR 0019).
+/// Refuses a `sender` polkit would never allow `action`, without a prompt and before the daemon
+/// or the store is reached, so the answer says nothing about their state (ADR 0019).
 async fn could_apply<A: Authority>(
     authority: &A,
     sender: &str,
+    action: &'static str,
 ) -> std::result::Result<(), ApplyError> {
-    if authority.may_apply(sender).await.map_err(unchanged)? {
+    if authority.may(sender, action).await.map_err(unchanged)? {
         Ok(())
     } else {
         Err(unchanged(Error::NotAuthorized))
@@ -290,11 +329,11 @@ async fn could_apply<A: Authority>(
 }
 
 /// Applies `request` for `sender` on `daemon`: polkit first, without a prompt, about whether the
-/// caller could apply a change at all ([`Authority::may_apply`]); then [`apply::check`], so a
-/// refused change costs no prompt; then polkit about [`APPLY_ACTION`] with the [`Details`],
-/// prompting only when `interactive`; then [`apply::recheck`], since the rules, Paused or the
-/// devices may have changed while the prompt was open; then [`apply::write`]. A change with nothing
-/// to write prompts nobody.
+/// caller could apply a change at all ([`Authority::may`]); then [`apply::check`], so a refused
+/// change costs no prompt; then polkit about [`APPLY_ACTION`] with the [`Details`] (the counts,
+/// never `label`: ADR 0020), prompting only when `interactive`; then [`apply::recheck`], since the
+/// rules, Paused or the devices may have changed while the prompt was open; then [`apply::write`].
+/// A change with nothing to write prompts nobody. `label` is the caller's word and shown nowhere.
 ///
 /// # Errors
 /// [`ApplyError::Lockout`]; [`ApplyError::Daemon`] with [`Left::Unchanged`] for a refusal or when
@@ -305,34 +344,51 @@ pub async fn apply_rules_on<D: Daemon, A: Authority>(
     authority: &A,
     sender: &str,
     interactive: bool,
-    label: &str,
+    _label: &str,
     request: &apply::Request,
 ) -> std::result::Result<Outcome, ApplyError> {
-    could_apply(authority, sender).await?;
-    apply_for_allowed(daemon, authority, sender, interactive, label, request).await
+    could_apply(authority, sender, APPLY_ACTION).await?;
+    let ask = Ask {
+        action: APPLY_ACTION,
+        name: None,
+        sender,
+        interactive,
+    };
+    apply_for_allowed(daemon, authority, &ask, request, || Ok(())).await
 }
 
-/// [`apply_rules_on`] from its checks on, for a caller [`could_apply`] let through.
+/// Who asks for a rule change and what its prompt names: the action, and the preset's stored name
+/// for `ApplyPreset`.
+struct Ask<'a> {
+    action: &'static str,
+    name: Option<&'a str>,
+    sender: &'a str,
+    interactive: bool,
+}
+
+/// [`apply_rules_on`] from its checks on, for a caller [`could_apply`] let through. `after_prompt`
+/// runs once the prompt is answered yes, before the second look at the daemon: `ApplyPreset` reads
+/// the store again there.
 async fn apply_for_allowed<D: Daemon, A: Authority>(
     daemon: &D,
     authority: &A,
-    sender: &str,
-    interactive: bool,
-    label: &str,
+    ask: &Ask<'_>,
     request: &apply::Request,
+    after_prompt: impl FnOnce() -> Result<()>,
 ) -> std::result::Result<Outcome, ApplyError> {
     let plan = apply::check(daemon, request).await?;
     if plan.is_empty() {
         return Ok(Outcome::default());
     }
-    let details = Details::of(label, &plan);
+    let details = Details::of_change(ask.action, ask.name, &plan);
     if !authority
-        .authorizes(sender, &details, interactive)
+        .authorizes(ask.sender, &details, ask.interactive)
         .await
         .map_err(unchanged)?
     {
         return Err(unchanged(Error::NotAuthorized));
     }
+    after_prompt().map_err(unchanged)?;
     let plan = apply::recheck(daemon, request, &plan).await?;
     apply::write(daemon, &plan).await
 }
@@ -346,21 +402,30 @@ pub async fn apply_rules<R: Reach, A: Authority>(
     authority: &A,
     sender: &str,
     interactive: bool,
-    label: &str,
+    _label: &str,
     request: &apply::Request,
 ) -> std::result::Result<Outcome, ApplyError> {
-    could_apply(authority, sender).await?;
+    could_apply(authority, sender, APPLY_ACTION).await?;
     let daemon = reach.daemon().await.map_err(unchanged)?;
-    apply_for_allowed(&daemon, authority, sender, interactive, label, request).await
+    let ask = Ask {
+        action: APPLY_ACTION,
+        name: None,
+        sender,
+        interactive,
+    };
+    apply_for_allowed(&daemon, authority, &ask, request, || Ok(())).await
 }
 
 /// The helper's interface on the bus: `SetParameter(name, value) -> previous`, with the daemon's
 /// own names and values, `BlockDevice(id)`, with the daemon's device id, and
 /// `ApplyRules(label, expected, target, other_inputs, allow_lockout) -> (appended, removed,
-/// devices_updated, devices_gone)`, with rule sets one rule per string.
+/// devices_updated, devices_gone)`, with rule sets one rule per string; and the preset store's
+/// `ListPresets`, `ReadPreset`, `SavePreset`, `RenamePreset`, `DeletePreset` and `ApplyPreset`
+/// (ADR 0020), once [`Service::with_store`] gave it one.
 pub struct Service<R, A> {
     reach: R,
     authority: A,
+    store: Option<PresetStore>,
     /// Called as each call starts and ends, also one that is dropped or panics, so the helper
     /// knows when it is idle ([`Calls::note`]).
     activity: Box<dyn Fn(bool) + Send + Sync>,
@@ -371,9 +436,36 @@ impl<R, A> Service<R, A> {
         Self {
             reach,
             authority,
+            store: None,
             activity: Box::new(activity),
         }
     }
+
+    /// The service with the preset store `store`.
+    #[must_use]
+    pub fn with_store(self, store: PresetStore) -> Self {
+        Self {
+            store: Some(store),
+            ..self
+        }
+    }
+
+    fn store(&self) -> Result<&PresetStore> {
+        self.store
+            .as_ref()
+            .ok_or_else(|| Error::Refused("this helper keeps no presets".to_owned()))
+    }
+}
+
+fn sender_of(header: &Header<'_>) -> String {
+    header.sender().map_or_default(ToString::to_string)
+}
+
+fn interactive_of(header: &Header<'_>) -> bool {
+    header
+        .primary()
+        .flags()
+        .contains(Flags::ALLOW_INTERACTIVE_AUTH)
 }
 
 fn to_fdo(error: Error) -> fdo::Error {
@@ -484,11 +576,7 @@ where
         allow_lockout: bool,
     ) -> fdo::Result<(u32, u32, u32, Vec<u32>)> {
         let _busy = Busy::new(&*self.activity);
-        let sender = header.sender().map_or_default(ToString::to_string);
-        let interactive = header
-            .primary()
-            .flags()
-            .contains(Flags::ALLOW_INTERACTIVE_AUTH);
+        let (sender, interactive) = (sender_of(&header), interactive_of(&header));
         let options = Options {
             other_inputs: usize::try_from(other_inputs).unwrap_or(usize::MAX),
             allow_lockout,
@@ -508,15 +596,150 @@ where
                 .await
             }
         };
-        result.map_err(apply_to_fdo).map(|o| {
-            (
-                wire_count(o.appended),
-                wire_count(o.removed),
-                wire_count(o.devices_updated),
-                o.devices_gone.iter().map(|d| d.0).collect(),
-            )
+        result.map_err(apply_to_fdo).map(|o| outcome_on_wire(&o))
+    }
+
+    /// The saved presets: `(id, name, rules, problem)`, `rules` the number of enabled rules and
+    /// `problem` empty or why the file is damaged.
+    async fn list_presets(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<Vec<(String, String, u32, String)>> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match self.store() {
+            Ok(store) => list_presets(store, &self.authority, &sender).await,
+            Err(error) => Err(error),
+        };
+        result.map_err(to_fdo).map(|listed| {
+            listed
+                .into_iter()
+                .map(|l| (l.id, l.name, wire_count(l.rules), l.problem))
+                .collect()
         })
     }
+
+    /// One saved preset: its name and its rule text, a disabled rule as a `# off: ` comment.
+    async fn read_preset(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        id: String,
+    ) -> fdo::Result<(String, String)> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match self.store() {
+            Ok(store) => read_preset(store, &self.authority, &sender, &id).await,
+            Err(error) => Err(error),
+        };
+        result.map_err(to_fdo)
+    }
+
+    /// Saves a preset behind a password prompt and returns its id; an empty `id` makes a new one.
+    async fn save_preset(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        id: String,
+        name: String,
+        rules: String,
+    ) -> fdo::Result<String> {
+        let _busy = Busy::new(&*self.activity);
+        let (sender, interactive) = (sender_of(&header), interactive_of(&header));
+        let result = match self.store() {
+            Ok(store) => {
+                save_preset(
+                    store,
+                    &self.authority,
+                    (&sender, interactive),
+                    &id,
+                    &name,
+                    &rules,
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        result.map_err(to_fdo)
+    }
+
+    /// Renames a saved preset behind a password prompt.
+    async fn rename_preset(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        id: String,
+        name: String,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let (sender, interactive) = (sender_of(&header), interactive_of(&header));
+        let result = match self.store() {
+            Ok(store) => {
+                rename_preset(store, &self.authority, (&sender, interactive), &id, &name).await
+            }
+            Err(error) => Err(error),
+        };
+        result.map_err(to_fdo)
+    }
+
+    /// Deletes a saved preset, damaged or not, behind a password prompt.
+    async fn delete_preset(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        id: String,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let (sender, interactive) = (sender_of(&header), interactive_of(&header));
+        let result = match self.store() {
+            Ok(store) => delete_preset(store, &self.authority, (&sender, interactive), &id).await,
+            Err(error) => Err(error),
+        };
+        result.map_err(to_fdo)
+    }
+
+    /// Moves the rules from `expected` to the saved preset `id` behind one password prompt that
+    /// names it; `target` must be what the store holds.
+    async fn apply_preset(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        id: String,
+        expected: Vec<String>,
+        target: Vec<String>,
+        other_inputs: u32,
+        allow_lockout: bool,
+    ) -> fdo::Result<(u32, u32, u32, Vec<u32>)> {
+        let _busy = Busy::new(&*self.activity);
+        let (sender, interactive) = (sender_of(&header), interactive_of(&header));
+        let options = Options {
+            other_inputs: usize::try_from(other_inputs).unwrap_or(usize::MAX),
+            allow_lockout,
+            through_helper: true,
+        };
+        let result = match (
+            self.store(),
+            apply::Request::parse(&expected, &target, options),
+        ) {
+            (Err(refused), _) | (_, Err(refused)) => Err(unchanged(refused)),
+            (Ok(store), Ok(request)) => {
+                apply_preset(
+                    &self.reach,
+                    store,
+                    &self.authority,
+                    (&sender, interactive),
+                    &id,
+                    &request,
+                )
+                .await
+            }
+        };
+        result.map_err(apply_to_fdo).map(|o| outcome_on_wire(&o))
+    }
+}
+
+fn outcome_on_wire(o: &Outcome) -> (u32, u32, u32, Vec<u32>) {
+    (
+        wire_count(o.appended),
+        wire_count(o.removed),
+        wire_count(o.devices_updated),
+        o.devices_gone.iter().map(|d| d.0).collect(),
+    )
 }
 
 /// polkit on the system bus, asked without letting it prompt.
@@ -577,22 +800,17 @@ impl Authority for Polkit {
         Ok(allowed)
     }
 
-    async fn may_apply(&self, sender: &str) -> Result<bool> {
+    async fn may(&self, sender: &str, action: &'static str) -> Result<bool> {
         let (allowed, challenge) = self
-            .check(
-                sender,
-                APPLY_ACTION,
-                std::collections::HashMap::new(),
-                false,
-            )
+            .check(sender, action, std::collections::HashMap::new(), false)
             .await?;
         Ok(allowed || challenge)
     }
 
     async fn authorizes(&self, sender: &str, details: &Details, interactive: bool) -> Result<bool> {
-        let details = details.pairs().into_iter().collect();
+        let pairs = details.pairs.iter().cloned().collect();
         let (allowed, _) = self
-            .check(sender, APPLY_ACTION, details, interactive)
+            .check(sender, details.action, pairs, interactive)
             .await?;
         Ok(allowed)
     }
@@ -639,6 +857,24 @@ impl apply::Helper for HelperClient {
         options: Options,
     ) -> impl Future<Output = std::result::Result<Outcome, ApplyError>> {
         apply_rules_through(&self.conn, label, expected, target, options)
+    }
+
+    fn apply_preset(
+        &self,
+        id: &str,
+        expected: &[Rule],
+        target: &[Rule],
+        options: Options,
+    ) -> impl Future<Output = std::result::Result<Outcome, ApplyError>> {
+        apply_preset_through(&self.conn, id, expected, target, options)
+    }
+}
+
+impl HelperClient {
+    /// The connection to the system bus the helper is reached on.
+    #[must_use]
+    pub const fn connection(&self) -> &Connection {
+        &self.conn
     }
 }
 
@@ -731,16 +967,42 @@ pub async fn apply_rules_through(
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
+    apply_through_helper(conn, ("ApplyRules", label), expected, target, options).await
+}
+
+/// Asks the helper on `conn` to move the rules from `expected` to the saved preset `id`, whose
+/// enabled rules are `target` (ADR 0020), as [`apply_rules_through`] does.
+///
+/// # Errors
+/// As [`apply_rules_through`].
+pub async fn apply_preset_through(
+    conn: &Connection,
+    id: &str,
+    expected: &[Rule],
+    target: &[Rule],
+    options: Options,
+) -> std::result::Result<Outcome, ApplyError> {
+    apply_through_helper(conn, ("ApplyPreset", id), expected, target, options).await
+}
+
+/// `ApplyRules` or `ApplyPreset`, which take the same arguments after the method's own first one.
+async fn apply_through_helper(
+    conn: &Connection,
+    (method, first): (&str, &str),
+    expected: &[Rule],
+    target: &[Rule],
+    options: Options,
+) -> std::result::Result<Outcome, ApplyError> {
     let lines = |rules: &[Rule]| rules.iter().map(ToString::to_string).collect::<Vec<_>>();
     let answer: Result<(u32, u32, u32, Vec<u32>)> = call_on(
         conn,
         BUS_NAME,
         OBJECT_PATH,
         INTERFACE,
-        "ApplyRules",
+        method,
         MethodFlags::ALLOW_INTERACTIVE_AUTH,
         &(
-            label,
+            first,
             lines(expected),
             lines(target),
             u32::try_from(options.other_inputs).unwrap_or(u32::MAX),

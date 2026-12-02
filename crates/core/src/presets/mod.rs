@@ -173,6 +173,17 @@ pub struct Damaged {
     pub id: String,
     pub path: PathBuf,
     pub problem: Problem,
+    /// A file of the helper's store (ADR 0020), which only the helper deletes; else a file of
+    /// this user's.
+    pub saved: bool,
+}
+
+/// The presets the helper's store holds, as the app read them through the helper (ADR 0020).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saved {
+    /// Sorted by name.
+    pub presets: Vec<Preset>,
+    pub damaged: Vec<Damaged>,
 }
 
 /// Why a name is not accepted.
@@ -284,6 +295,7 @@ impl Presets {
                 id,
                 path: path.to_owned(),
                 problem,
+                saved: false,
             }),
         }
     }
@@ -484,7 +496,7 @@ pub fn valid_id(id: &str) -> bool {
 }
 
 /// Why `name` cannot be given to a preset among presets named `taken`, if it cannot.
-fn name_problem_among<'a>(
+pub(crate) fn name_problem_among<'a>(
     name: &str,
     mut taken: impl Iterator<Item = &'a str>,
 ) -> Option<NameProblem> {

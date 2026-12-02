@@ -48,7 +48,7 @@ mod tests;
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::apply::{self, Helper, Resolution, Store};
+use crate::apply::{self, Helper, Resolution, Store, Via};
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleLine};
 use crate::devices::{UsbIds, lockout_names};
 use crate::first_run;
@@ -682,8 +682,9 @@ pub async fn review<D: Daemon>(
     })
 }
 
-/// Moves the live policy to `preset` with [`crate::apply`]: through the `helper` in one prompt that
-/// names `label`, or without it one prompt per write; `confirmed`: the user saw the lock-out. The
+/// Moves the live policy to `preset` with [`crate::apply`]: through the `helper` in one prompt
+/// (`via` a saved preset, whose name the prompt shows, or rules that are not one), or without it
+/// one prompt per write; `confirmed`: the user saw the lock-out. The
 /// caller then hands the result to [`Tracker::applied`].
 ///
 /// # Errors
@@ -693,7 +694,7 @@ pub async fn apply<D: Daemon, H: Helper>(
     daemon: &D,
     store: &Store,
     other_inputs: usize,
-    (helper, label): (Option<&H>, &str),
+    (helper, via): (Option<&H>, Via<'_>),
     preset: &Preset,
     confirmed: bool,
 ) -> Result<apply::Outcome, Failure> {
@@ -702,7 +703,7 @@ pub async fn apply<D: Daemon, H: Helper>(
     let devices = devices_of(daemon).await?;
     let options = options(other_inputs, confirmed, helper.is_some());
     match helper {
-        Some(helper) => apply::apply_through(daemon, helper, store, label, &target, options).await,
+        Some(helper) => apply::apply_via(daemon, helper, store, via, &target, options).await,
         None => apply::apply(daemon, store, &target, options).await,
     }
     .map_err(|e| {
