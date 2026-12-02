@@ -357,8 +357,36 @@ fn apply_to_fdo(error: ApplyError) -> fdo::Error {
             left: Left::Interrupted,
             ..
         } => fdo::Error::IOError(format!("{cause}; the change was left unfinished")),
+        ApplyError::Rejected {
+            rule,
+            reason,
+            left: Left::Unchanged,
+            ..
+        } => fdo::Error::Failed(format!("{reason}{REJECTED_RULE}{rule}")),
+        ApplyError::Rejected {
+            rule,
+            reason,
+            left: Left::Interrupted,
+            ..
+        } => fdo::Error::IOError(format!("{reason}{UNFINISHED}{REJECTED_RULE}{rule}")),
         other => fdo::Error::Failed(other.to_string()),
     }
+}
+
+/// Ends the message of a rule the daemon rejected, before the rule itself: a rule in canonical
+/// form has no line break, so the last one starts it.
+const REJECTED_RULE: &str = "\nrejected rule: ";
+const UNFINISHED: &str = "; the change was left unfinished";
+
+/// The reason and the rule of a rule the daemon rejected, from the helper's error message.
+fn rejected_on_wire(message: &str) -> Option<(String, Rule)> {
+    let (reason, rule) = message.rsplit_once(REJECTED_RULE)?;
+    let rule = rule.parse().ok()?;
+    let reason = reason
+        .strip_prefix("org.freedesktop.DBus.Error.IOError: ")
+        .unwrap_or(reason);
+    let reason = reason.strip_suffix(UNFINISHED).unwrap_or(reason);
+    Some((reason.to_owned(), rule))
 }
 
 fn wire_count(n: usize) -> u32 {
@@ -677,10 +705,23 @@ pub async fn apply_rules_through(
             };
             // why: only a refusal from polkit, or a failure after it, means the user was asked
             let prompts = usize::from(!matches!(cause, Error::Refused(_) | Error::Incompatible(_)));
-            Err(ApplyError::Daemon {
-                cause,
-                left,
-                prompts,
+            let rejected = match &cause {
+                Error::Refused(message) | Error::Other(message) => rejected_on_wire(message),
+                _ => None,
+            };
+            Err(match rejected {
+                Some((reason, rule)) => ApplyError::Rejected {
+                    rule,
+                    reason,
+                    left,
+                    // why: the daemon is reached only after polkit said yes
+                    prompts: 1,
+                },
+                None => ApplyError::Daemon {
+                    cause,
+                    left,
+                    prompts,
+                },
             })
         }
     }

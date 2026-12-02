@@ -548,3 +548,48 @@ fn a_label_is_cleaned_and_cut_before_polkit_shows_it() {
     assert!(details.label.chars().count() <= LABEL_LIMIT);
     assert_eq!((details.added, details.removed, details.devices), (1, 0, 0));
 }
+
+#[test]
+fn the_bus_names_the_rule_the_daemon_rejected_and_why() {
+    let expected = rules(&["allow id 1111:1111"]);
+    let daemon = FakeDaemon::new().with_rule_file(expected.clone());
+    daemon.reject(rules(&["block id 3333:3333"])[0].clone(), "Invalid rule");
+    let (conn, _) = serve(&daemon, FakeAuthority::new(true));
+    // refused first: nothing was written
+    let target = rules(&["block id 3333:3333", "allow id 2222:2222"]);
+    let first = block_on(apply_rules_through(
+        &conn,
+        "Office",
+        &expected,
+        &target,
+        Options::default(),
+    ));
+    assert_eq!(
+        first,
+        Err(ApplyError::Rejected {
+            rule: target[0].clone(),
+            reason: "Invalid rule".to_owned(),
+            left: Left::Unchanged,
+            prompts: 1,
+        })
+    );
+    assert_eq!(daemon.rule_file(), expected);
+    // refused after another rule went in: the change is unfinished
+    let target = rules(&["allow id 2222:2222", "block id 3333:3333"]);
+    let half = block_on(apply_rules_through(
+        &conn,
+        "Office",
+        &expected,
+        &target,
+        Options::default(),
+    ));
+    assert_eq!(
+        half,
+        Err(ApplyError::Rejected {
+            rule: target[1].clone(),
+            reason: "Invalid rule".to_owned(),
+            left: Left::Interrupted,
+            prompts: 1,
+        })
+    );
+}

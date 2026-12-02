@@ -147,6 +147,12 @@ pub enum Failure {
     /// A call failed. `unfinished`: some writes went through and the journal is kept, so the next
     /// start offers to restore or finish.
     Daemon { error: Error, unfinished: bool },
+    /// The daemon refused to take `rule` (canonical form), for `reason`. `unfinished` as above.
+    Rejected {
+        rule: String,
+        reason: String,
+        unfinished: bool,
+    },
 }
 
 impl Failure {
@@ -168,6 +174,7 @@ impl Failure {
                 ..
             } => "notRunning",
             Self::Daemon { .. } => "error",
+            Self::Rejected { .. } => "rejected",
         }
     }
 
@@ -177,6 +184,7 @@ impl Failure {
         match self {
             Self::Journal(why) => why.clone(),
             Self::Daemon { error, .. } => error.to_string(),
+            Self::Rejected { reason, .. } => reason.clone(),
             _ => String::new(),
         }
     }
@@ -188,8 +196,20 @@ impl Failure {
             Self::Daemon {
                 unfinished: true,
                 ..
+            } | Self::Rejected {
+                unfinished: true,
+                ..
             }
         )
+    }
+
+    /// The rule the daemon refused, for [`Failure::Rejected`]; else empty.
+    #[must_use]
+    pub fn rejected_rule(&self) -> &str {
+        match self {
+            Self::Rejected { rule, .. } => rule,
+            _ => "",
+        }
     }
 
     pub(crate) fn from_apply(error: ApplyError, devices: &[Device], ids: &UsbIds) -> Self {
@@ -199,6 +219,13 @@ impl Failure {
             ApplyError::Journal(why) => Self::Journal(why),
             ApplyError::Daemon { cause, left, .. } => Self::Daemon {
                 error: cause,
+                unfinished: left == Left::Interrupted,
+            },
+            ApplyError::Rejected {
+                rule, reason, left, ..
+            } => Self::Rejected {
+                rule: rule.to_string(),
+                reason,
                 unfinished: left == Left::Interrupted,
             },
         }
