@@ -117,7 +117,7 @@ Kirigami.ScrollablePage {
 
     function show(type, text) {
         message.type = type;
-        message.text = text;
+        message.plainText = text;
         message.visible = true;
     }
 
@@ -214,11 +214,11 @@ Kirigami.ScrollablePage {
     function lockoutTitle() {
         switch (page.pendingAction) {
         case "delete":
-            return i18nc("@title:window", "Delete the rule for a keyboard or mouse?");
+            return i18nc("@title:window", "Delete the Rule for a Keyboard or Mouse?");
         case "target":
-            return i18nc("@title:window", "Stop a keyboard or mouse?");
+            return i18nc("@title:window", "Stop a Keyboard or Mouse?");
         default:
-            return i18nc("@title:window", "Move the rule for a keyboard or mouse?");
+            return i18nc("@title:window", "Move the Rule for a Keyboard or Mouse?");
         }
     }
 
@@ -327,14 +327,12 @@ Kirigami.ScrollablePage {
             ]
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: message
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
 
         QQC2.Label {
@@ -342,16 +340,16 @@ Kirigami.ScrollablePage {
             Layout.margins: Kirigami.Units.largeSpacing
             visible: page.rules.found
             wrapMode: Text.Wrap
-            opacity: 0.8
+            color: Kirigami.Theme.disabledTextColor
             text: i18nc("@info", "USBGuard checks these rules from the top: the first rule that matches a device decides it, and a device no rule matches gets the default for unknown devices. Changes are saved in the preset; USBGuard's rules change only when the preset is applied.")
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockoutDialog
 
         title: page.lockoutTitle()
-        subtitle: i18nc("@info %1 is a device name, %2 a list of device names, one per line", "After this change to the rule for “%1”, no keyboard or mouse would keep working once this preset is applied and they are plugged in again. You may not be able to allow anything again from this computer.\n\nThese would stop working:\n%2", page.pendingLabel, page.lockoutNames)
+        plainSubtitle: i18nc("@info %1 is a device name, %2 a list of device names, one per line", "After this change to the rule for “%1”, no keyboard or mouse would keep working once this preset is applied and they are plugged in again. You may not be able to allow anything again from this computer.\n\nThese would stop working:\n%2", page.pendingLabel, page.lockoutNames)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
@@ -366,11 +364,11 @@ Kirigami.ScrollablePage {
         ]
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: deleteDialog
 
-        title: i18nc("@title:window", "Delete this rule?")
-        subtitle: i18nc("@info %1 is a device name", "The rule for “%1” is removed from the preset. The rules USBGuard has now do not change until the preset is applied.", page.pendingLabel)
+        title: i18nc("@title:window", "Delete This Rule?")
+        plainSubtitle: i18nc("@info %1 is a device name", "The rule for “%1” is removed from the preset. The rules USBGuard has now do not change until the preset is applied.", page.pendingLabel)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
@@ -559,7 +557,7 @@ Kirigami.ScrollablePage {
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 1.5
                     horizontalAlignment: Text.AlignRight
                     text: i18nc("@info the place of a rule in the order, %1 a number", "%1.", row.index + 1)
-                    opacity: 0.8
+                    color: Kirigami.Theme.disabledTextColor
                     Accessible.ignored: true
                 }
 
@@ -597,7 +595,7 @@ Kirigami.ScrollablePage {
                         text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     QQC2.Label {
@@ -606,7 +604,7 @@ Kirigami.ScrollablePage {
                         text: row.details
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     QQC2.TextArea {

@@ -51,7 +51,7 @@ Kirigami.Page {
 
     function show(type, text) {
         message.type = type;
-        message.text = text;
+        message.plainText = text;
         message.visible = true;
     }
 
@@ -160,16 +160,16 @@ Kirigami.Page {
             icon.name: "dialog-ok-apply"
             visible: page.isActive && page.active.status === "modified"
             enabled: !page.changed && page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
-            tooltip: page.changed ? i18nc("@info:tooltip", "Save or discard changes first") : i18nc("@info:tooltip", "Make the rules USBGuard has this preset's")
+            tooltip: page.changed ? i18nc("@info:tooltip", "Save or discard your changes first") : i18nc("@info:tooltip", "Make the rules USBGuard has this preset's")
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
     ]
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockoutDialog
 
-        title: i18nc("@title:window", "Save rules that stop every keyboard and mouse?")
-        subtitle: i18nc("@info %1 is a list of device names, one per line", "With these rules no keyboard or mouse would keep working once this preset is applied and they are plugged in again. You may not be able to allow anything again from this computer.\n\nThese would stop working:\n%1", page.lockoutNames)
+        title: i18nc("@title:window", "Save Rules That Stop Every Keyboard and Mouse?")
+        plainSubtitle: i18nc("@info %1 is a list of device names, one per line", "With these rules no keyboard or mouse would keep working once this preset is applied and they are plugged in again. You may not be able to allow anything again from this computer.\n\nThese would stop working:\n%1", page.lockoutNames)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
@@ -187,7 +187,7 @@ Kirigami.Page {
     KirigamiDialogs.PromptDialog {
         id: discardDialog
 
-        title: i18nc("@title:window", "Discard changes?")
+        title: i18nc("@title:window", "Discard Your Changes?")
         subtitle: i18nc("@info", "The rule text was changed and not saved. Going back discards the changes.")
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -230,7 +230,7 @@ Kirigami.Page {
             Layout.fillWidth: true
             visible: page.rules.found
             wrapMode: Text.Wrap
-            opacity: 0.8
+            color: Kirigami.Theme.disabledTextColor
             text: i18nc("@info", "One rule per line in USBGuard's rule language; lines starting with # are comments. USBGuard checks the rules from the top and the first that matches a device decides it. Saving keeps the text in the preset; USBGuard's rules change only when the preset is applied.")
         }
 
@@ -251,14 +251,12 @@ Kirigami.Page {
             ]
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: message
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
 
         QQC2.ScrollView {

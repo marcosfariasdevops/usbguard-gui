@@ -85,9 +85,9 @@ Kirigami.ApplicationWindow {
 
     function quitText() {
         if (appConnection.protection === "paused") {
-            return i18nc("@info", "Paused ends on quit: devices that no rule matches are blocked again. No notifications about blocked devices come until the app is started again.");
+            return i18nc("@info", "Paused ends when you quit: devices that no rule matches are blocked again. You will get no notifications about blocked devices until you start the app again.");
         }
-        return i18nc("@info", "USBGuard keeps protecting this computer, but no notifications about blocked devices come until the app is started again.");
+        return i18nc("@info", "USBGuard keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
     }
 
     function askQuit() {
@@ -402,12 +402,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockedDialog
 
-        title: i18nc("@title:window", "Lock out the only keyboard or mouse?")
+        title: i18nc("@title:window", "Lock Out the Only Keyboard or Mouse?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: root.lockedText()
+        plainSubtitle: root.lockedText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -442,9 +442,9 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: quitFailedDialog
 
-        title: i18nc("@title:window", "Paused could not be ended")
+        title: i18nc("@title:window", "Paused Could Not Be Ended")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: i18nc("@info %1 is the reason", "Paused could not be ended: %1. Quitting now leaves devices that no rule matches allowed until the app is started again, which then ends Paused.", root.quitFailure)
+        subtitle: i18nc("@info %1 is the reason", "Paused could not be ended: %1. If you quit now, devices that no rule matches stay allowed until you start the app again, which then ends Paused.", root.quitFailure)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -463,7 +463,7 @@ Kirigami.ApplicationWindow {
         id: pauseDialog
 
         title: i18nc("@title:window", "Pause USBGuard")
-        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, when the screen locks, and when the app quits.")
+        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, when the screen locks, and when you quit the app.")
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {

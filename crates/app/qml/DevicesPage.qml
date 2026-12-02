@@ -87,7 +87,7 @@ Kirigami.ScrollablePage {
     }
 
     function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. It may then be impossible to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. It may then be impossible to allow anything again from this computer.", page.actingLabel);
+        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. You may not be able to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. You may not be able to allow anything again from this computer.", page.actingLabel);
         return i18nc("@info %1 is why blocking is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
     }
 
@@ -106,7 +106,7 @@ Kirigami.ScrollablePage {
 
     function show(type, text) {
         message.type = type;
-        message.text = text;
+        message.plainText = text;
         message.visible = true;
     }
 
@@ -161,23 +161,21 @@ Kirigami.ScrollablePage {
             Accessible.name: text
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: message
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.lockoutCertain ? i18nc("@title:window", "Block the only keyboard or mouse?") : i18nc("@title:window", "Block a keyboard or mouse?")
+        title: page.lockoutCertain ? i18nc("@title:window", "Block the Only Keyboard or Mouse?") : i18nc("@title:window", "Block a Keyboard or Mouse?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: page.lockoutText()
+        plainSubtitle: page.lockoutText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -314,7 +312,7 @@ Kirigami.ScrollablePage {
                         text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     QQC2.Label {
@@ -322,7 +320,7 @@ Kirigami.ScrollablePage {
                         text: i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindText, row.port)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     RowLayout {
@@ -343,7 +341,7 @@ Kirigami.ScrollablePage {
                         QQC2.Label {
                             visible: row.scope === "anyOfModel"
                             text: i18nc("@info next to the Allow Always button", "Allow Always: any device of this model")
-                            opacity: 0.8
+                            color: Kirigami.Theme.disabledTextColor
                         }
                     }
                 }

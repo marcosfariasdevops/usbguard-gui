@@ -145,7 +145,7 @@ Kirigami.ScrollablePage {
         if (page.active.prompts === 0) {
             return i18nc("@info", "The rules USBGuard has are already these. Nothing is written.");
         }
-        return i18ncp("@info", "The password is asked for once.", "The password is asked for %1 times, once for each change.", page.active.prompts);
+        return i18ncp("@info", "This asks for your password once.", "This asks for your password %1 times, once for each change.", page.active.prompts);
     }
 
     function dialogTitle() {
@@ -205,7 +205,7 @@ Kirigami.ScrollablePage {
 
     function show(type, text) {
         message.type = type;
-        message.text = text;
+        message.plainText = text;
         message.visible = true;
     }
 
@@ -285,6 +285,8 @@ Kirigami.ScrollablePage {
             text: i18nc("@action:button", "New Preset…")
             icon.name: "list-add"
             shortcut: StandardKey.New
+            // why: the editors are pushed beside this page and keep it alive, so the shortcut only counts on the page in front
+            enabled: page.isCurrentPage
             onTriggered: page.openDialog("new", "", "")
         },
         Kirigami.Action {
@@ -433,14 +435,12 @@ Kirigami.ScrollablePage {
             Accessible.name: text
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: message
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
     }
 
@@ -581,6 +581,7 @@ Kirigami.ScrollablePage {
                 visible: applyDialog.lockedOut
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.negativeTextColor
+                textFormat: Text.PlainText
                 text: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the change. These would stop working:\n%1", page.active.lockout)
             }
 
@@ -634,7 +635,7 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 visible: page.active.removedCount > 0
                 wrapMode: Text.Wrap
-                opacity: 0.8
+                color: Kirigami.Theme.disabledTextColor
                 text: i18nc("@info", "Every rule USBGuard has that the preset lacks is removed, including rules an administrator put in /etc/usbguard/rules.d, and the preset's rules are all written to USBGuard's last rule file.")
             }
         }
@@ -667,7 +668,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: deleteDialog
 
-        title: i18nc("@title:window", "Delete this preset?")
+        title: i18nc("@title:window", "Delete This Preset?")
         subtitle: i18nc("@info %1 is the name of a preset", "“%1” is removed from this computer. The rules USBGuard has now do not change.", page.targetName)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -772,7 +773,7 @@ Kirigami.ScrollablePage {
                         text: row.summary
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
                 }
 

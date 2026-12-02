@@ -29,11 +29,11 @@ Kirigami.ScrollablePage {
         case "pluggedRejected":
             return i18nc("@info a device was plugged in and USBGuard rejected it", "Plugged in and rejected");
         case "allow":
-            return i18nc("@info the user chose Allow for a device", "Allow chosen");
+            return i18nc("@info the user chose Allow for a device", "You chose Allow");
         case "allowAlways":
-            return i18nc("@info the user chose Allow always for a device", "Allow always chosen");
+            return i18nc("@info the user chose Allow always for a device", "You chose Allow always");
         default:
-            return i18nc("@info the user chose Block for a device", "Block chosen");
+            return i18nc("@info the user chose Block for a device", "You chose Block");
         }
     }
 
@@ -113,8 +113,18 @@ Kirigami.ScrollablePage {
         model: page.entries
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
+        // one Tab stop for the whole list: the arrow keys move between the entries, which take no focus themselves
+        activeFocusOnTab: true
         keyNavigationEnabled: true
         currentIndex: -1
+        highlightMoveDuration: 0
+        highlight: Rectangle {
+            visible: list.activeFocus
+            color: "transparent"
+            radius: Kirigami.Units.cornerRadius
+            border.color: Kirigami.Theme.focusColor
+            border.width: Kirigami.Units.smallSpacing / 2
+        }
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
@@ -122,7 +132,7 @@ Kirigami.ScrollablePage {
             visible: list.count === 0
             icon.name: "view-history"
             text: i18nc("@info", "Nothing yet")
-            explanation: i18nc("@info", "The devices plugged in while the app runs, and what is chosen for them, are listed here. The app records them with the window closed too, as long as it runs in the tray.")
+            explanation: i18nc("@info", "The devices plugged in while the app runs, and what you choose for them, are listed here. The app records them with the window closed too, as long as it runs in the tray.")
         }
 
         delegate: QQC2.ItemDelegate {
@@ -144,10 +154,12 @@ Kirigami.ScrollablePage {
             width: ListView.view.width
             hoverEnabled: false
             down: false
+            focusPolicy: Qt.NoFocus
 
-            // not interactive: nothing happens on a click; an item delegate is used for its focus ring, so the list's
-            // arrow keys and Tab show where they are, and a screen reader reads each entry by its name
+            // not interactive: nothing happens on a click; the delegate takes no focus, the list does and draws
+            // the ring, and a screen reader reads each entry by its name
             Accessible.role: Accessible.ListItem
+            Accessible.focusable: true
             Accessible.name: i18nc("@info accessible name of an activity entry: %1 device, %2 what happened, %3 port and time", "%1, %2, %3", name, outcome, details)
 
             contentItem: RowLayout {

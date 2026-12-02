@@ -76,7 +76,7 @@ Kirigami.ScrollablePage {
 
     function show(type, text) {
         message.type = type;
-        message.text = text;
+        message.plainText = text;
         message.visible = true;
     }
 
@@ -173,23 +173,19 @@ Kirigami.ScrollablePage {
             Accessible.name: text
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: message
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             Layout.fillWidth: true
             visible: page.setup.lockout.length > 0 && !page.applying
             type: Kirigami.MessageType.Warning
-            text: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the next restart. Tick your keyboard or mouse, or you could not use this computer. These would stop working:\n%1", page.setup.lockout)
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
+            plainText: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the next restart. Tick your keyboard or mouse, or you could not use this computer. These would stop working:\n%1", page.setup.lockout)
         }
     }
 
@@ -197,7 +193,7 @@ Kirigami.ScrollablePage {
         id: confirm
 
         title: i18nc("@title:window", "Write These Rules?")
-        subtitle: i18nc("@info %1 says how many rules are written, %2 how many password prompts follow", "%1 %2 The devices that are ticked are allowed now. The others get no rule and stay blocked.", i18np("%1 rule will be written.", "%1 rules will be written.", page.setup.ruleCount), i18np("The password is asked for once.", "The password is asked for %1 times.", page.setup.prompts))
+        subtitle: i18nc("@info %1 says how many rules are written, %2 how many password prompts follow", "%1 %2 The devices that are ticked are allowed now. The others get no rule and stay blocked.", i18np("%1 rule will be written.", "%1 rules will be written.", page.setup.ruleCount), i18np("You will be asked for your password once.", "You will be asked for your password %1 times.", page.setup.prompts))
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -321,7 +317,7 @@ Kirigami.ScrollablePage {
                         text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     QQC2.Label {
@@ -329,7 +325,7 @@ Kirigami.ScrollablePage {
                         text: i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", page.kindLabel(row.kind), row.port)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     RowLayout {
@@ -379,7 +375,7 @@ Kirigami.ScrollablePage {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18nc("@info %1 says how many rules there are, %2 how many password prompts writing them takes", "%1 %2", i18np("%1 rule.", "%1 rules.", page.setup.ruleCount), i18np("Writing them asks for the password once.", "Writing them asks for the password %1 times.", page.setup.prompts))
+                text: i18nc("@info %1 says how many rules there are, %2 how many password prompts writing them takes", "%1 %2", i18np("%1 rule.", "%1 rules.", page.setup.ruleCount), i18np("Writing them asks for your password once.", "Writing them asks for your password %1 times.", page.setup.prompts))
             }
         }
     }

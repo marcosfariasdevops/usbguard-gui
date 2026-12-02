@@ -129,12 +129,12 @@ Kirigami.ScrollablePage {
 
     function show(type, text) {
         message.type = type;
-        message.text = text;
+        message.plainText = text;
         message.visible = true;
     }
 
     function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Deleting the rule for “%1” leaves no keyboard or mouse that is known to keep working after it is plugged in again. It may then be impossible to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Deleting the rule for “%1” may leave no keyboard or mouse working after it is plugged in again, depending on conditions in the rules. It may then be impossible to allow anything again from this computer.", page.actingLabel);
+        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Deleting the rule for “%1” leaves no keyboard or mouse that is known to keep working after it is plugged in again. You may not be able to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Deleting the rule for “%1” may leave no keyboard or mouse working after it is plugged in again, depending on conditions in the rules. You may not be able to allow anything again from this computer.", page.actingLabel);
         return i18nc("@info %1 is why deleting is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
     }
 
@@ -223,23 +223,21 @@ Kirigami.ScrollablePage {
             ]
         }
 
-        Kirigami.InlineMessage {
+        PlainMessage {
             id: message
 
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
     }
 
-    KirigamiDialogs.PromptDialog {
+    PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.lockoutCertain ? i18nc("@title:window", "Delete the rule for the only keyboard or mouse?") : i18nc("@title:window", "Delete the rule for a keyboard or mouse?")
+        title: page.lockoutCertain ? i18nc("@title:window", "Delete the Rule for Your Only Keyboard or Mouse?") : i18nc("@title:window", "Delete the Rule for a Keyboard or Mouse?")
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        subtitle: page.lockoutText()
+        plainSubtitle: page.lockoutText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -282,7 +280,7 @@ Kirigami.ScrollablePage {
             visible: page.connection.state === "connected" && page.rules.loaded && list.count === 0
             icon.name: "view-list-details"
             text: i18nc("@info", "There are no rules")
-            explanation: i18nc("@info", "A rule is added by Allow Always or Block on a device.")
+            explanation: i18nc("@info", "A rule is added when you use Allow Always or Block on a device.")
         }
 
         delegate: QQC2.ItemDelegate {
@@ -380,7 +378,7 @@ Kirigami.ScrollablePage {
                         text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     QQC2.Label {
@@ -389,7 +387,7 @@ Kirigami.ScrollablePage {
                         text: row.details
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        opacity: 0.8
+                        color: Kirigami.Theme.disabledTextColor
                     }
 
                     QQC2.TextArea {
