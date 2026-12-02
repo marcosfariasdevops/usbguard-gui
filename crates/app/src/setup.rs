@@ -11,7 +11,9 @@
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
 #![allow(clippy::unnecessary_box_returns)]
 
+use core::future::Future;
 use core::pin::Pin;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::thread;
 
 use cxx_qt::{CxxQtType, Threading};
@@ -20,7 +22,7 @@ use cxx_qt_lib::{
 };
 use usbguard_gui_core::apply::{Resolution, Store};
 use usbguard_gui_core::connection::Connector;
-use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
+use usbguard_gui_core::daemon::{DeviceHandle, Error, SystemBus};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::first_run::{self, Candidate, Failure, Interrupted, Review, commands};
 
@@ -175,6 +177,16 @@ struct Entry {
     checked: bool,
 }
 
+/// Reviews run one at a time, so ticking fast cannot start many.
+#[derive(Default, PartialEq, Eq)]
+enum ReviewState {
+    #[default]
+    Idle,
+    Running,
+    /// The choice changed while one ran: another follows, for the latest choice.
+    Again,
+}
+
 #[derive(Default)]
 pub struct PolicySetupRust {
     busy: bool,
@@ -190,8 +202,7 @@ pub struct PolicySetupRust {
     restore_lockout: QString,
     finish_lockout: QString,
     entries: Vec<Entry>,
-    /// The newest review asked for: an older answer that arrives later is dropped.
-    review_seq: u64,
+    review: ReviewState,
     /// A look for a journal was asked for while a job ran.
     check_wanted: bool,
 }
@@ -217,6 +228,18 @@ fn spawn(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
             false
         }
     }
+}
+
+/// Runs a job's future to its end. A panic in it becomes a failure, so the answer is still queued and
+/// `busy` is cleared.
+fn run<R>(job: impl Future<Output = Result<R, Failure>>) -> Result<R, Failure> {
+    catch_unwind(AssertUnwindSafe(|| futures_executor::block_on(job))).unwrap_or_else(|_| {
+        log::error!("a first-run job panicked");
+        Err(Failure::Daemon {
+            error: Error::Other("the job stopped unexpectedly".to_owned()),
+            unfinished: false,
+        })
+    })
 }
 
 fn store() -> Result<Store, Failure> {
@@ -279,11 +302,11 @@ impl ffi::PolicySetup {
         self.as_mut().set_busy(true);
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-load", move || {
-            let ids = UsbIds::load();
-            let result = futures_executor::block_on(async {
+            let ids = UsbIds::shared();
+            let result = run(async {
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
-                first_run::load(&daemon, &ids).await
+                first_run::load(&daemon, ids).await
             });
             gui.queue(move |object| object.got_candidates(result)).ok();
         });
@@ -360,24 +383,34 @@ impl ffi::PolicySetup {
 
     /// Reads what the choice now would write; a newer ask makes an older answer void.
     fn review(mut self: Pin<&mut Self>) {
-        let seq = self.rust().review_seq + 1;
-        self.as_mut().rust_mut().review_seq = seq;
+        if self.rust().review != ReviewState::Idle {
+            self.as_mut().rust_mut().review = ReviewState::Again;
+            return;
+        }
+        self.as_mut().rust_mut().review = ReviewState::Running;
         let checked = self.checked_handles();
         let gui = self.qt_thread();
-        spawn("usbguard-setup-review", move || {
-            let ids = UsbIds::load();
-            let result = futures_executor::block_on(async {
+        let started = spawn("usbguard-setup-review", move || {
+            let ids = UsbIds::shared();
+            let result = run(async {
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
                 let helper = bus.helper().await.is_some();
-                first_run::review(&daemon, &ids, bus.other_inputs(), helper, &checked).await
+                first_run::review(&daemon, ids, bus.other_inputs(), helper, &checked).await
             });
-            gui.queue(move |object| object.got_review(seq, result)).ok();
+            gui.queue(move |object| object.got_review(result)).ok();
         });
+        if !started {
+            self.as_mut().rust_mut().review = ReviewState::Idle;
+        }
     }
 
-    fn got_review(mut self: Pin<&mut Self>, seq: u64, result: Result<Review, Failure>) {
-        if seq != self.rust().review_seq {
+    fn got_review(mut self: Pin<&mut Self>, result: Result<Review, Failure>) {
+        let again = self.rust().review == ReviewState::Again;
+        self.as_mut().rust_mut().review = ReviewState::Idle;
+        if again {
+            // the choice moved on while this ran: only the review of the latest one is shown
+            self.review();
             return;
         }
         let (key, detail) = match result {
@@ -411,8 +444,8 @@ impl ffi::PolicySetup {
         let label = label.to_string();
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-generate", move || {
-            let ids = UsbIds::load();
-            let result = futures_executor::block_on(async {
+            let ids = UsbIds::shared();
+            let result = run(async {
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
@@ -420,7 +453,7 @@ impl ffi::PolicySetup {
                 first_run::generate(
                     &daemon,
                     &store,
-                    &ids,
+                    ids,
                     bus.other_inputs(),
                     (helper.as_ref(), &label),
                     &checked,
@@ -481,13 +514,13 @@ impl ffi::PolicySetup {
         self.as_mut().set_busy(true);
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-pending", move || {
-            let ids = UsbIds::load();
-            let result = futures_executor::block_on(async {
+            let ids = UsbIds::shared();
+            let result = run(async {
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
                 let helper = bus.helper().await.is_some();
-                first_run::interrupted(&daemon, &store, &ids, bus.other_inputs(), helper).await
+                first_run::interrupted(&daemon, &store, ids, bus.other_inputs(), helper).await
             });
             gui.queue(move |object| object.got_pending(result)).ok();
         });
@@ -544,8 +577,8 @@ impl ffi::PolicySetup {
         };
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-settle", move || {
-            let ids = UsbIds::load();
-            let result = futures_executor::block_on(async {
+            let ids = UsbIds::shared();
+            let result = run(async {
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
@@ -553,7 +586,7 @@ impl ffi::PolicySetup {
                 first_run::settle(
                     &daemon,
                     &store,
-                    &ids,
+                    ids,
                     bus.other_inputs(),
                     (helper.as_ref(), &label),
                     resolution,
@@ -623,5 +656,13 @@ mod tests {
                 "the delegate requires {name}, which no role of PolicySetup names"
             );
         }
+    }
+
+    #[test]
+    fn a_panicking_job_becomes_a_failure() {
+        let result: Result<(), Failure> = run(async { panic!("injected") });
+        let failure = result.expect_err("the panic is an error");
+        assert_eq!(failure.key(), "error");
+        assert_eq!(failure.detail(), "the job stopped unexpectedly");
     }
 }
