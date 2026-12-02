@@ -1,6 +1,7 @@
 #!/bin/sh
-# Takes the screenshots of the metainfo (packaging/screenshots/) from the app in the dev box: builds it, runs it on a
-# virtual X display against scripts/package/fake-usbguard.py on a private bus, and grabs the devices and rules pages.
+# Takes the screenshots of the metainfo and the README (packaging/screenshots/) from the app in the dev box: builds it,
+# runs it in Breeze Dark on a virtual X display against scripts/package/fake-usbguard.py on a private bus, and grabs the
+# devices, rules and settings pages.
 #   sh scripts/dev/box sh scripts/package/screenshots.sh
 set -eu
 cd "$(dirname "$0")/../.."
@@ -14,6 +15,9 @@ case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/release/usbguard-gui ;; 
 shots=$PWD/packaging/screenshots
 mkdir -p "$shots" "$work/state" "$work/run" && chmod 700 "$work/run"
 export HOME=$work XDG_STATE_HOME=$work/state XDG_RUNTIME_DIR=$work/run
+# why: the screenshots show Breeze Dark; the KDE platform theme reads the scheme's colours from kdeglobals
+mkdir -p "$work/.config" && cp /usr/share/color-schemes/BreezeDark.colors "$work/.config/kdeglobals"
+export QT_QPA_PLATFORMTHEME=kde
 # why: a session-type bus on a socket of its own stands in for the system bus, so no real device shows up
 dbus-daemon --config-file=/usr/share/dbus-1/session.conf --address="unix:path=$work/system" --nofork &
 while [ ! -S "$work/system" ]; do sleep 0.1; done
@@ -29,7 +33,9 @@ xdotool search --sync --onlyvisible --class usbguard >/dev/null
 # so each grab waits a moment
 shot() { sleep 3; import -window root -crop 900x612+0+0 +repage "$shots/$1.png"; }
 shot devices
-# why: the window is 900x612 at the display's corner and nothing decorates it, so the menu button and the Rules entry
+# why: the window is 900x612 at the display's corner and nothing decorates it, so the menu button and the Rules and Settings entries
 # of the drawer sit at fixed coordinates; they move when the layout does
 xdotool mousemove 20 22 click 1; sleep 2; xdotool mousemove 60 89 click 1
 shot rules
+xdotool mousemove 20 22 click 1; sleep 2; xdotool mousemove 60 371 click 1
+shot settings

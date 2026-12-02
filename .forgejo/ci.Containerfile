@@ -15,6 +15,8 @@ RUN dnf install -y --setopt=install_weak_deps=False kf6-ki18n-devel gettext && d
 RUN dnf install -y --setopt=install_weak_deps=False cargo-deny && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
+# why: Breeze Dark (/usr/share/color-schemes/BreezeDark.colors), the colour scheme scripts/package/screenshots.sh takes them in
+RUN dnf install -y --setopt=install_weak_deps=False plasma-breeze-common && dnf clean all
 # why: the Flathub build, see ADR 0003. flatpak-builder runs the manifest, appstream and desktop-file-utils validate the
 # metainfo and desktop file, and flatpak-builder-lint is Flathub's own linter (a pinned commit, newer than v3.0.0, which
 # does not work with appstream 1.1; its dependencies come from dnf and pip, with a hash on the pip one). The cargo
