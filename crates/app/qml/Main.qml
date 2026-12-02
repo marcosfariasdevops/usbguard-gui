@@ -12,7 +12,7 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ApplicationWindow {
     id: root
 
-    // The page the drawer shows as current: "devices", "rules", "settings" or "about".
+    // The page the drawer shows as current: "devices", "rules", "presets", "settings" or "about".
     property string current: "devices"
 
     title: i18nc("@title:window", "USBGuard")
@@ -185,7 +185,7 @@ Kirigami.ApplicationWindow {
             "interrupted": interruptedPage,
             "generate": generatePage
         };
-        pageStack.push(root.current !== "about" && root.current !== "settings" && root.guide in pages ? pages[root.guide] : root.shown);
+        pageStack.push(root.current !== "about" && root.current !== "settings" && root.current !== "presets" && root.guide in pages ? pages[root.guide] : root.shown);
     }
 
     onGuideChanged: root.place()
@@ -223,6 +223,10 @@ Kirigami.ApplicationWindow {
 
     RulesModel {
         id: rules
+    }
+
+    PresetLibrary {
+        id: presetLibrary
     }
 
     DesktopShell {
@@ -489,6 +493,16 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
+                text: i18nc("@action:inmenu", "Presets")
+                icon.name: "document-multiple"
+                checkable: true
+                checked: root.current === "presets"
+                onTriggered: {
+                    root.show("presets", presetsPage);
+                    checked = Qt.binding(() => root.current === "presets");
+                }
+            },
+            Kirigami.Action {
                 separator: true
             },
             Kirigami.Action {
@@ -572,6 +586,15 @@ Kirigami.ApplicationWindow {
         RulesPage {
             connection: connection
             rules: rules
+        }
+    }
+
+    Component {
+        id: presetsPage
+
+        PresetsPage {
+            connection: connection
+            library: presetLibrary
         }
     }
 

@@ -811,6 +811,11 @@ msgctxt "@action:inmenu"
 msgid "Rules"
 msgstr ""
 
+#: crates/app/qml/Main.qml
+msgctxt "@action:inmenu"
+msgid "Presets"
+msgstr ""
+
 #: crates/app/qml/Main.qml crates/app/qml/Tray.qml
 msgctxt "@action:inmenu protection state"
 msgid "Protected"
@@ -1050,6 +1055,251 @@ msgstr[1] ""
 #: crates/app/qml/Notifications.qml
 msgctxt "@title notification"
 msgid "Device not changed"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title"
+msgid "Presets"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@item default name of a preset made from the connected devices"
+msgid "Connected devices"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@item %1 is the name of a preset"
+msgid "%1 copy"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
+msgid "Preset From Connected Devices"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
+msgid "Rename Preset"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
+msgid "Duplicate Preset"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
+msgid "New Preset"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Generate"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Rename"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Duplicate"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Create"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Another preset already has this name."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "A name has at most 100 characters and no line breaks."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Presets cannot be saved: %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is a folder path, %2 the system's error message"
+msgid "The presets in %1 cannot be listed (%2). Nothing there is changed."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"This preset was saved by a newer version of the app. It is left as it is and "
+"not used."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"This preset file cannot be read (%1). It is left as it is and not used. Fix "
+"or remove the file to see it here again."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid ""
+"Preset “%1” allows the devices that are allowed now. The rules USBGuard has "
+"now are unchanged."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "That preset no longer exists."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The change was not saved: %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "The connected devices cannot be read: the system refused to show them."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"The connected devices cannot be read: the USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "That name cannot be used. Choose another."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The change was not made: %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "New Preset…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "From Connected Devices…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "Reading the connected devices…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"The preset gets one rule for each USB device that is allowed now. Devices "
+"that are blocked now get none."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@label:textbox"
+msgid "Name:"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@label:textbox"
+msgid "Name"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"Rules, one per line, in USBGuard's rule language. Comments and lines this "
+"app does not understand are kept as written. Leave it empty for a preset "
+"with no rules."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info:placeholder"
+msgid "allow id 1234:5678 name \"Example\""
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@label:textbox"
+msgid "Rules"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@title:window"
+msgid "Delete this preset?"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is the name of a preset"
+msgid ""
+"“%1” is removed from this computer. The rules USBGuard has now do not change."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@action:button"
+msgid "Delete"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "There are no presets"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid ""
+"A preset is a named set of rules, such as “Home dock” or “Travel”. Make one "
+"from the devices that are allowed now, or write one."
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "%1 rule"
+msgid_plural "%1 rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info"
+msgid "%1 line is not understood and kept as written"
+msgid_plural "%1 lines are not understood and kept as written"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info accessible name of a preset: %1 its name, %2 what it holds"
+msgid "Preset %1, %2"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt ""
+"@info accessible name of a preset file that cannot be used: %1 its path"
+msgid "Unusable preset file %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Rename…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Duplicate…"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Delete…"
 msgstr ""
 
 #: crates/app/qml/ProtectionBanner.qml
@@ -1306,11 +1556,6 @@ msgstr ""
 #: crates/app/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Show Rule Text"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@action:button"
-msgid "Delete"
 msgstr ""
 
 #: crates/app/qml/SettingsPage.qml
