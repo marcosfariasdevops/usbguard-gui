@@ -139,7 +139,8 @@ fn text(rule: &Rule, attribute: &Attribute, values: &Multi<String>, device: &[Ve
 }
 
 /// `USBDeviceID::isSubsetOf`: a wildcard in the source fits anything; a value must be equal
-/// (so a wildcard in the target fits no value).
+/// (so a wildcard in the target fits no value). Equal is equal as text, as upstream compares its
+/// strings: `046D` in a rule does not fit a device's `046d`.
 fn id_subset(source: DeviceId, target: DeviceId) -> bool {
     let parts = |id: DeviceId| match id {
         DeviceId::Any => (None, None),
@@ -152,6 +153,23 @@ fn id_subset(source: DeviceId, target: DeviceId) -> bool {
         return false;
     }
     sp.is_none() || sp == tp
+}
+
+/// Whether the `id` of `rule` can fit no device because of an upper-case digit: the kernel reports
+/// ids in lower case and the daemon compares them as text, so a value with an upper-case digit
+/// covers no device's id. With `one-of` and `match-all` every value must be such a one; with
+/// `none-of` the rule still fits. Such a rule decides nothing, whatever else it says.
+#[must_use]
+pub fn id_fits_no_device(rule: &Rule) -> bool {
+    let Some(Attribute::Id(ids)) = rule.attribute(AttributeKind::Id) else {
+        return false;
+    };
+    let mut dead = ids.values().iter().map(|id| !id.is_lower_case());
+    match ids.op() {
+        SetOp::NoneOf => false,
+        SetOp::OneOf | SetOp::MatchAll => dead.all(|d| d),
+        SetOp::AllOf | SetOp::Equals | SetOp::EqualsOrdered => dead.any(|d| d),
+    }
 }
 
 /// `USBInterfaceType::appliesTo`: the source's own fields must equal the target's.

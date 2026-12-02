@@ -50,12 +50,13 @@ fn write_multi<T>(
     f.write_char('}')
 }
 
+/// The id as written: its digits are not lower-cased.
 impl Display for DeviceId {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Any => f.write_str("*:*"),
-            Self::Vendor(v) => write!(f, "{v:04x}:*"),
-            Self::Exact { vendor, product } => write!(f, "{vendor:04x}:{product:04x}"),
+            Self::Vendor(vendor) => write!(f, "{vendor}:*"),
+            Self::Exact { vendor, product } => write!(f, "{vendor}:{product}"),
         }
     }
 }

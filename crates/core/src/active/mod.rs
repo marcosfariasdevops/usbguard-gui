@@ -3,10 +3,12 @@
 //!
 //! # Equals
 //!
-//! The live policy equals a preset when the preset's rules, in order and in canonical form (the
-//! rule printer), are the rules `listRules` gives. Comments and blank lines in the preset do not
-//! count. A preset with a line the parser does not understand cannot be applied, and so never
-//! equals the live policy.
+//! The live policy equals a preset when the preset's rules, in order, are the rules `listRules`
+//! gives, each compared as the daemon keeps it ([`Rule::key`]): the order a rule's attributes
+//! are written in does not count, since the daemon lists them in its own. Comments, a rule's
+//! trailing one included, and blank lines in the preset do not count either. The order of the
+//! rules and of the values in an attribute does. A preset with a line the parser does not
+//! understand cannot be applied, and so never equals the live policy.
 //!
 //! # The active preset
 //!
@@ -27,6 +29,9 @@
 //! [`Tracker::allow_always_started`] notes whether it equals the live policy then, and the first
 //! listing after the request that is the preset plus that one allow rule (and minus the block rule
 //! Allow always may have replaced) is written into it. Anything else is drift and stays drift.
+//! Only that change is made in the preset: the allow rule's line is added where the live policy
+//! has it (after the last rule when it came last) and the replaced rule's line is removed. Its
+//! comments, its blank lines and the way its other rules are written stay as they are.
 //!
 //! # Applying
 //!
@@ -48,7 +53,7 @@ use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterNam
 use crate::devices::{UsbIds, lockout_names};
 use crate::first_run;
 use crate::presets::{self, Preset, Presets};
-use crate::rule::{Rule, Target};
+use crate::rule::{Document, Line, Rule, Target};
 use crate::store::{File, Problem, State};
 
 /// How the live policy stands against the active preset.
@@ -84,8 +89,16 @@ fn canonical(line: &RuleLine) -> String {
         .map_or_else(|_| line.text.clone(), ToString::to_string)
 }
 
-fn texts(rules: &[Rule]) -> Vec<String> {
-    rules.iter().map(ToString::to_string).collect()
+/// What a live rule is compared by: its [`Rule::key`], or its text as the daemon wrote it when
+/// the parser does not understand it.
+fn key_of(line: &RuleLine) -> String {
+    line.rule
+        .as_ref()
+        .map_or_else(|_| line.text.clone(), Rule::key)
+}
+
+fn keys<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Vec<String> {
+    rules.into_iter().map(Rule::key).collect()
 }
 
 /// Whether the live policy equals `preset` (see the module documentation).
@@ -93,11 +106,10 @@ fn texts(rules: &[Rule]) -> Vec<String> {
 pub fn equals(preset: &Preset, live: &[RuleLine]) -> bool {
     preset.unparsed_count() == 0
         && preset.rule_count() == live.len()
-        && preset.rules().zip(live).all(|(rule, line)| {
-            line.rule
-                .as_ref()
-                .is_ok_and(|l| l.to_string() == rule.to_string())
-        })
+        && preset
+            .rules()
+            .zip(live)
+            .all(|(rule, line)| line.rule.as_ref().is_ok_and(|l| l.same_as(rule)))
 }
 
 /// The rules of a preset that can be applied.
@@ -111,7 +123,8 @@ pub fn applicable(preset: &Preset) -> Result<Vec<Rule>, Failure> {
     }
 }
 
-/// What moving the live rules to a preset adds, removes and moves, as rules in canonical form.
+/// What moving the live rules to a preset adds, removes and moves, each rule as the daemon lists
+/// it ([`Rule::key`]): its attributes in the daemon's order, without its comment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Diff {
     /// In the preset and not live, in the preset's order.
@@ -129,8 +142,10 @@ impl Diff {
     }
 }
 
-/// The [`Diff`] from `live` to `to`. The k-th copy of a rule in one pairs with its k-th copy in the
-/// other; of the pairs, the longest run that keeps its order stays, and the rest moved.
+/// The [`Diff`] from `live` to `to`, both as what the rules are compared by ([`Rule::key`]), so a
+/// rule written in another attribute order or with a comment is not a difference. The k-th copy
+/// of a rule in one pairs with its k-th copy in the other; of the pairs, the longest run that
+/// keeps its order stays, and the rest moved.
 #[must_use]
 pub fn diff(live: &[String], to: &[String]) -> Diff {
     let mut at: HashMap<&str, VecDeque<usize>> = HashMap::new();
@@ -189,30 +204,86 @@ fn longest_increasing(seq: &[usize]) -> Vec<bool> {
     kept
 }
 
-/// Whether `live` is `preset` with the change Allow always makes: one allow rule inserted, or the
-/// first rule (a block or reject rule) removed and an allow rule appended.
-fn allow_always_of(preset: &[String], live: &[RuleLine]) -> bool {
-    let is_allow = |line: &RuleLine| {
+/// The change Allow always made to the live policy, for the active preset to take.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Allowed {
+    /// It replaced the first rule, a block or reject rule: that rule goes.
+    removes_first: bool,
+    /// The rule it added goes before the preset's rule at this place, counted after the removal;
+    /// the number of rules means after the last one.
+    at: usize,
+    /// The allow rule it added, as the daemon lists it.
+    rule: Rule,
+}
+
+/// The change that turns `preset` (its rules' keys) into `live`, when it is one Allow always
+/// makes: one allow rule inserted, or the first rule (a block or reject rule) removed and an
+/// allow rule appended.
+fn allow_always_of(preset: &[String], live: &[RuleLine]) -> Option<Allowed> {
+    let allow = |line: &RuleLine| {
         line.rule
             .as_ref()
-            .is_ok_and(|r| r.target() == Target::Allow)
+            .ok()
+            .filter(|r| r.target() == Target::Allow)
+            .cloned()
     };
-    let live_texts: Vec<String> = live.iter().map(canonical).collect();
+    let live_keys: Vec<String> = live.iter().map(key_of).collect();
     if live.len() == preset.len() + 1 {
-        let split = live_texts
+        let at = live_keys
             .iter()
             .zip(preset)
             .take_while(|(l, p)| l == p)
             .count();
-        return is_allow(&live[split]) && live_texts[split + 1..] == preset[split..];
+        let rule = allow(&live[at])?;
+        return (live_keys[at + 1..] == preset[at..]).then_some(Allowed {
+            removes_first: false,
+            at,
+            rule,
+        });
     }
     if live.len() == preset.len() && !preset.is_empty() {
         let first_blocks = crate::rule::parse_rule(&preset[0])
             .is_ok_and(|r| matches!(r.target(), Target::Block | Target::Reject));
         let last = live.len() - 1;
-        return first_blocks && is_allow(&live[last]) && live_texts[..last] == preset[1..];
+        let rule = allow(&live[last])?;
+        return (first_blocks && live_keys[..last] == preset[1..]).then_some(Allowed {
+            removes_first: true,
+            at: last,
+            rule,
+        });
     }
-    false
+    None
+}
+
+impl Allowed {
+    /// `document` with the change made and nothing else touched: comments, blank lines and the
+    /// way every other rule is written stay. The new rule's line goes right before the rule it
+    /// came before in the live policy, or right after the last rule (so before any comment that
+    /// closes the file) when it came last.
+    fn made_in(&self, document: &Document) -> Document {
+        let mut out = document.clone();
+        let places = |doc: &Document| -> Vec<usize> {
+            (0..doc.lines.len())
+                .filter(|&i| matches!(doc.lines[i], Line::Rule(_)))
+                .collect()
+        };
+        if self.removes_first
+            && let Some(&first) = places(&out).first()
+        {
+            out.lines.remove(first);
+        }
+        let rules = places(&out);
+        let place = match (rules.get(self.at), rules.last()) {
+            (Some(&before), _) => before,
+            (None, Some(&last)) => last + 1,
+            (None, None) => out.lines.len(),
+        };
+        if out.lines.is_empty() {
+            out.final_newline = true;
+        }
+        out.lines.insert(place, Line::Rule(self.rule.clone()));
+        out
+    }
 }
 
 /// What [`Tracker::listed`] did.
@@ -303,9 +374,8 @@ impl Tracker {
     /// The diff from the live rules to `preset`, when they are known.
     #[must_use]
     pub fn diff(&self, preset: &Preset) -> Option<Diff> {
-        let live: Vec<String> = self.live.as_ref()?.iter().map(canonical).collect();
-        let to: Vec<String> = preset.rules().map(ToString::to_string).collect();
-        Some(diff(&live, &to))
+        let live: Vec<String> = self.live.as_ref()?.iter().map(key_of).collect();
+        Some(diff(&live, &keys(preset.rules())))
     }
 
     /// Whether to offer saving the live policy as a preset: there is no active preset, the live
@@ -465,11 +535,13 @@ impl Tracker {
             return Heard::Nothing;
         }
         self.absorb = Absorb::Off;
-        let before: Vec<String> = preset.rules().map(ToString::to_string).collect();
-        if preset.unparsed_count() > 0 || !allow_always_of(&before, live) {
+        if preset.unparsed_count() > 0 {
             return Heard::Nothing;
         }
-        let text = self.live_text().unwrap_or_default();
+        let Some(allowed) = allow_always_of(&keys(preset.rules()), live) else {
+            return Heard::Nothing;
+        };
+        let text = allowed.made_in(preset.document()).to_string();
         match presets.set_rules(&id, &text) {
             Ok(()) => Heard::Absorbed,
             Err(error) => Heard::NotAbsorbed(error),
@@ -597,16 +669,12 @@ pub async fn review<D: Daemon>(
 ) -> Result<Review, Failure> {
     let target = applicable(preset)?;
     not_paused(daemon).await?;
-    let live: Vec<String> = daemon
-        .list_rules(None)
-        .await?
-        .iter()
-        .map(|r| r.rule.to_string())
-        .collect();
+    let live = daemon.list_rules(None).await?;
+    let live = keys(live.iter().map(|r| &r.rule));
     let devices = devices_of(daemon).await?;
     let plan = apply::plan(daemon, &target, options(other_inputs, false, helper)).await?;
     Ok(Review {
-        diff: diff(&live, &texts(&target)),
+        diff: diff(&live, &keys(&target)),
         prompts: plan.prompts(),
         lockout: plan
             .lockout_to_confirm()

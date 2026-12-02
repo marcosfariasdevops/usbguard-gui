@@ -73,6 +73,8 @@ Kirigami.ScrollablePage {
             return i18nc("@info the rule matches one device by its serial number", "this device only");
         case "anyOfModel":
             return i18nc("@info the rule names a model and no serial number", "any device of this model");
+        case "noDevice":
+            return i18nc("@info the rule matches nothing: its ID has capital letters, and USBGuard only matches an ID written in lower case", "no device (its ID is not in lower case)");
         default:
             return i18nc("@info the rule matches devices by something other than a model", "devices that match");
         }

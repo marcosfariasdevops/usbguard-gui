@@ -241,6 +241,41 @@ mod ordering {
         assert_eq!((remove, append), (Vec::new(), Vec::new()));
     }
 
+    // #129: the daemon lists a rule's attributes in its own order and without the comment
+    #[test]
+    fn a_rule_the_daemon_lists_in_its_own_order_without_its_comment_is_kept() {
+        let (remove, append) = steps_of(
+            &[
+                "block id 1111:1111",
+                "allow id 046d:* with-interface 03:*:*",
+            ],
+            &[
+                "block id 1111:1111 # first",
+                "allow with-interface 03:*:* id 046d:*  # mice",
+            ],
+        );
+        assert_eq!((remove, append), (Vec::new(), Vec::new()));
+        // the order of the rules still counts, and so does the order of the values
+        let (remove, append) = steps_of(
+            &[
+                "allow id 046d:* with-interface 03:*:*",
+                "block id 1111:1111",
+            ],
+            &[
+                "block id 1111:1111",
+                "allow with-interface 03:*:* id 046d:* # mice",
+            ],
+        );
+        assert_eq!(remove, [1]);
+        assert_eq!(append, ["allow with-interface 03:*:* id 046d:* # mice"]);
+        let (remove, append) = steps_of(
+            &["allow with-interface equals-ordered { 03:01:01 03:01:02 }"],
+            &["allow with-interface equals-ordered { 03:01:02 03:01:01 }"],
+        );
+        assert_eq!(remove, [1]);
+        assert_eq!(append.len(), 1);
+    }
+
     #[test]
     fn a_live_tail_that_starts_the_target_is_kept() {
         let (remove, append) = steps_of(
@@ -397,6 +432,100 @@ mod happy_path {
             ],
             "and the daemon rejects both when they appear again"
         );
+    }
+
+    // #127: the daemon compares the digits of an id as text, so the upper-case rule is another
+    // rule, one that fits no device
+    #[test]
+    fn a_live_rule_with_an_upper_case_id_is_replaced_by_its_lower_case_form() {
+        let fake = FakeDaemon::new().with_rule_file(rules(&["allow id 046D:C31C"]));
+        let _ = fake.plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+        assert_eq!(states(&fake), [(0xc31c, BLOCK)], "the rule fits no device");
+        let target = rules(&[KEYBOARD]);
+        let plan = block_on(plan(&fake, &target, Options::default())).expect("plans");
+        assert_eq!(plan.append, target);
+        assert_eq!(plan.remove.len(), 1);
+        assert_eq!(plan.devices.len(), 1);
+        let dir = TempDir::new();
+        block_on(apply(&fake, &dir.store(), &target, Options::default())).expect("applies");
+        assert_eq!(live(&fake), target);
+        assert_eq!(states(&fake), [(0xc31c, ALLOW)]);
+    }
+
+    // #158: at the next boot the hub is blocked and the kernel never enumerates the keyboard
+    #[test]
+    fn a_device_behind_a_hub_the_rules_do_not_allow_is_not_authorized() {
+        let fake = FakeDaemon::new();
+        // the root hub the hub hangs from: without it the hub would be the root hub itself
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash = "hash-root-hub".to_owned();
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let mut hub = PluggedDevice::new(0x05e3, 0x0610, "Hub");
+        hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        let mut keyboard = PluggedDevice::new(0x046d, 0xc31c, "Keyboard");
+        keyboard.parent_hash.clone_from(&hub.hash);
+        let hub = fake.plug(hub);
+        let keyboard = fake.plug(keyboard);
+        assert_eq!(
+            states(&fake),
+            [(0x0002, BLOCK), (0x0610, BLOCK), (0xc31c, BLOCK)]
+        );
+
+        let plan_for = |target: &[&str]| {
+            block_on(plan(&fake, &rules(target), Options::default())).expect("plans")
+        };
+        let alone = plan_for(&[KEYBOARD]);
+        assert_eq!(alone.devices, []);
+        assert_eq!(alone.undetermined, [keyboard]);
+        // a hub that a condition decides may be blocked too
+        let unsure = plan_for(&["allow id 05e3:0610 if random", KEYBOARD]);
+        assert_eq!(unsure.devices, []);
+        assert_eq!(unsure.undetermined, [hub, keyboard]);
+
+        let target = ["allow id 05e3:0610", KEYBOARD];
+        let both = plan_for(&target);
+        let allow = |device| DeviceChange {
+            device,
+            target: ALLOW,
+        };
+        assert_eq!(both.devices, [allow(hub), allow(keyboard)]);
+        assert_eq!(both.undetermined, []);
+        let dir = TempDir::new();
+        block_on(apply(
+            &fake,
+            &dir.store(),
+            &rules(&target),
+            Options::default(),
+        ))
+        .expect("applies");
+        assert_eq!(
+            states(&fake),
+            [(0x0002, BLOCK), (0x0610, ALLOW), (0xc31c, ALLOW)]
+        );
+    }
+
+    // #158: the daemon keeps the controllers that are there when it starts, whatever the rules say
+    #[test]
+    fn a_root_hub_without_a_rule_holds_nothing_back() {
+        let fake = FakeDaemon::new();
+        let keyboard = PluggedDevice::new(0x046d, 0xc31c, "Keyboard");
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash.clone_from(&keyboard.parent_hash);
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let keyboard = fake.plug(keyboard);
+        let plan = block_on(plan(&fake, &rules(&[KEYBOARD]), Options::default())).expect("plans");
+        assert_eq!(
+            plan.devices,
+            [DeviceChange {
+                device: keyboard,
+                target: ALLOW
+            }]
+        );
+        assert_eq!(plan.undetermined, []);
     }
 
     #[test]
@@ -689,6 +818,38 @@ mod interruptions {
         only_old_or_target(&fake, &OLD);
     }
 
+    // #129: the daemon lists the target's rules in its own attribute order, without comments
+    #[test]
+    fn a_leftover_whose_target_is_live_in_the_daemons_form_is_the_target() {
+        let dir = TempDir::new();
+        let journal = Journal {
+            old: rules(&["allow id dead:beef"]),
+            target: rules(&[
+                "allow id 046d:c31c # keyboard",
+                "allow name \"x\" id dead:beef",
+                "block id 0781:5567",
+            ]),
+        };
+        dir.store().write(&journal).expect("writes");
+        let live_is = |texts: &[&str]| {
+            let fake = FakeDaemon::new().with_rule_file(rules(texts));
+            block_on(pending(&fake, &dir.store()))
+                .expect("reads")
+                .expect("a journal")
+                .live
+        };
+        assert_eq!(
+            live_is(&[
+                "allow id 046d:c31c",
+                "allow id dead:beef name \"x\"",
+                "block id 0781:5567"
+            ]),
+            Live::Target
+        );
+        assert_eq!(live_is(&["allow id dead:beef # as it was"]), Live::Old);
+        assert_eq!(live_is(&["allow id 046d:c31c"]), Live::Mixed);
+    }
+
     #[test]
     fn the_leftover_says_what_is_live() {
         // after one append the policy is old then new: mixed
@@ -750,6 +911,55 @@ mod interruptions {
         assert_eq!(outcome, Outcome::default());
         assert_eq!(fake.save_count(), saves);
         assert_eq!(dir.store().read(), Ok(None));
+    }
+
+    // #158: putting the old rules back does not authorize what they do not reach either
+    #[test]
+    fn restoring_the_old_set_leaves_a_device_behind_a_hub_it_does_not_allow() {
+        let fake = FakeDaemon::new();
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash = "hash-root-hub".to_owned();
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let mut hub = PluggedDevice::new(0x05e3, 0x0610, "Hub");
+        hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        let mut keyboard = PluggedDevice::new(0x046d, 0xc31c, "Keyboard");
+        keyboard.parent_hash.clone_from(&hub.hash);
+        let _ = fake.plug(hub);
+        let keyboard = fake.plug(keyboard);
+        let restore = |old: &[&str], target: &[&str]| {
+            let journal = Journal {
+                old: rules(old),
+                target: rules(target),
+            };
+            block_on(plan_resolution(
+                &fake,
+                &journal,
+                Resolution::RestoreOld,
+                Options::default(),
+            ))
+            .expect("plans")
+        };
+        let held = restore(&[KEYBOARD], &["block id 046d:c31c"]);
+        assert_eq!(held.devices, []);
+        assert_eq!(held.undetermined, [keyboard]);
+        let hub_rule = "block id 05e3:0610";
+        let reached = restore(
+            &["allow id 05e3:0610", KEYBOARD],
+            &["allow id 05e3:0610", "block id 046d:c31c"],
+        );
+        assert_eq!(
+            reached.devices,
+            [DeviceChange {
+                device: keyboard,
+                target: ALLOW
+            }]
+        );
+        // a hub the old set blocks holds the keyboard back as one it does not name
+        let blocked = restore(&[hub_rule, KEYBOARD], &[hub_rule, "block id 046d:c31c"]);
+        assert_eq!(blocked.devices, []);
+        assert_eq!(blocked.undetermined, [keyboard]);
     }
 
     #[test]
@@ -953,9 +1163,9 @@ mod one_prompt {
         assert!(matches!(large, Err(Error::Refused(_))), "{large:?}");
         let fine = Request::parse(&good, &["allow  id 046D:C31C"], Options::default());
         assert_eq!(
-            fine.map(|r| r.target),
-            Ok(rules(&["allow id 046d:c31c"])),
-            "the helper writes the rule as its own printer prints it"
+            fine.map(|r| r.target.iter().map(ToString::to_string).collect()),
+            Ok(vec!["allow id 046D:C31C".to_owned()]),
+            "the helper writes the rule as its own printer prints it, the id as written"
         );
     }
 

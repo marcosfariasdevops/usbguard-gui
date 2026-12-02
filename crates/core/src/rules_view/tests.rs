@@ -120,6 +120,17 @@ mod describing {
     }
 
     #[test]
+    fn an_id_with_an_upper_case_digit_matches_no_device_and_is_shown_as_written() {
+        let r = row("allow id 046D:C31C serial \"A1\"");
+        assert_eq!((r.reach, r.reach.key()), (Reach::NoDevice, "noDevice"));
+        assert_eq!(r.device_id, "046D:C31C");
+        assert_eq!(r.vendor, "Logitech, Inc.", "the maker is still named");
+        let r = row("block id 046D:*");
+        assert_eq!((r.reach, r.device_id.as_str()), (Reach::NoDevice, "046D:*"));
+        assert_eq!(row("allow id 046d:c31c").reach, Reach::AnyOfModel);
+    }
+
+    #[test]
     fn the_comment_and_every_target_are_kept() {
         assert_eq!(
             row("allow id 046d:c31c # my keyboard").comment,
