@@ -185,7 +185,9 @@ Kirigami.ApplicationWindow {
             "interrupted": interruptedPage,
             "generate": generatePage
         };
-        pageStack.push(root.current !== "about" && root.current !== "settings" && root.current !== "presets" && root.guide in pages ? pages[root.guide] : root.shown);
+        // an unfinished change shows over the presets too: applying one may have left it
+        const guided = root.guide in pages && (root.guide === "interrupted" || (root.current !== "about" && root.current !== "settings" && root.current !== "presets"));
+        pageStack.push(guided ? pages[root.guide] : root.shown);
     }
 
     onGuideChanged: root.place()
@@ -227,6 +229,37 @@ Kirigami.ApplicationWindow {
 
     PresetLibrary {
         id: presetLibrary
+
+        onFinished: activePreset.reload()
+    }
+
+    ActivePreset {
+        id: activePreset
+
+        onPresetsChanged: presetLibrary.reload()
+        onApplyDone: (id, key, detail, names, unfinished) => {
+            if (unfinished) {
+                setup.checkPending();
+            }
+            // the daemon says nothing when its rules change
+            rules.refresh();
+        }
+    }
+
+    // USBGuard says nothing when its rules change: they are listed on connecting, when the window gets
+    // focus and every few minutes while connected, to see whether the active preset still matches.
+    // Listing only reads, and stops while not connected.
+    Timer {
+        interval: 3 * 60 * 1000
+        repeat: true
+        running: connection.state === "connected"
+        onTriggered: rules.refresh()
+    }
+
+    onActiveChanged: {
+        if (root.active && connection.state === "connected") {
+            rules.refresh();
+        }
     }
 
     DesktopShell {
@@ -595,6 +628,7 @@ Kirigami.ApplicationWindow {
         PresetsPage {
             connection: connection
             library: presetLibrary
+            active: activePreset
         }
     }
 
