@@ -1,6 +1,6 @@
 # 0003: Native packages per distro, a Flatpak, and releases from tags
 
-Status: accepted, 2026-12-01.
+Status: accepted, 2026-12-01; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): four packages (`usbguard-gui-kde`, `usbguard-gui-gnome`, `usbguard-gui-helper`, `usbguard-gui-common`), a build that names its frontend, a Flatpak per frontend.
 
 ## Context
 The app ships to Linux desktops: Fedora, Debian and Ubuntu, and Arch, on x86_64 and on ARM and RISC-V boards, plus anyone who prefers a Flatpak. Each distro has its own package format and its own names for the same Qt and Kirigami packages, and a QML module the app imports is a runtime dependency that linking does not reveal.

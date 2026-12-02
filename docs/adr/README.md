@@ -27,3 +27,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0021](0021-disabled-rules-in-presets.md) | Disabled rules in presets, preset file version 2 | Accepted |
 | [0022](0022-preset-names-and-draft-provenance.md) | Preset names as the prompt shows them, where a draft comes from, a new preset's prompt | Accepted |
 | [0023](0023-github-is-the-public-repository.md) | GitHub is the public repository: releases and CI there too | Accepted |
+| [0024](0024-frontend-boundary-and-identity.md) | Shared crates behind one session, and each frontend its own application | Accepted |
