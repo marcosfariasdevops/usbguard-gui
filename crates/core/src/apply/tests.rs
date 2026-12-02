@@ -12,6 +12,10 @@ use crate::daemon::{
 };
 use crate::rule::{InterfaceType, parse_rule};
 
+fn held(device: DeviceHandle, why: Why) -> Held {
+    Held { device, why }
+}
+
 fn rule(text: &str) -> Rule {
     parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))
 }
@@ -404,7 +408,13 @@ mod happy_path {
         let target = rules(&["match id 046d:*", KEYBOARD, "allow id 046d:c077"]);
         let plan = block_on(plan(&fake, &target, Options::default())).expect("plans");
         assert_eq!(plan.devices, [], "neither the keyboard nor the mouse");
-        assert_eq!(plan.undetermined, [DeviceHandle(1), DeviceHandle(2)]);
+        assert_eq!(
+            plan.undetermined,
+            [
+                held(DeviceHandle(1), Why::Unapplicable),
+                held(DeviceHandle(2), Why::Unapplicable)
+            ]
+        );
         assert!(
             plan.lockout.is_some(),
             "the keyboard is lost at the next plug"
@@ -452,6 +462,28 @@ mod happy_path {
         assert_eq!(states(&fake), [(0xc31c, ALLOW)]);
     }
 
+    // #163: the old rules already allow a blocked device behind a hub the rules do not allow
+    #[test]
+    fn a_blocked_device_both_sets_allow_behind_a_blocked_hub_is_held_back() {
+        let fake = FakeDaemon::new();
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash = "hash-root-hub".to_owned();
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let mut hub = PluggedDevice::new(0x05e3, 0x0610, "Hub");
+        hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        let mut flash = PluggedDevice::new(0x0781, 0x5567, "Flash");
+        flash.parent_hash.clone_from(&hub.hash);
+        let _ = fake.plug(hub);
+        let flash = fake.plug(flash);
+        let allow = rule("allow id 0781:5567");
+        block_on(fake.append_rule(&allow, Position::Last, false)).expect("appends");
+        let plan = block_on(plan(&fake, &[allow], Options::default())).expect("plans");
+        assert_eq!(plan.devices, []);
+        assert_eq!(plan.undetermined, [held(flash, Why::BehindBlockedHub)]);
+    }
+
     // #158: at the next boot the hub is blocked and the kernel never enumerates the keyboard
     #[test]
     fn a_device_behind_a_hub_the_rules_do_not_allow_is_not_authorized() {
@@ -478,11 +510,14 @@ mod happy_path {
         };
         let alone = plan_for(&[KEYBOARD]);
         assert_eq!(alone.devices, []);
-        assert_eq!(alone.undetermined, [keyboard]);
+        assert_eq!(alone.undetermined, [held(keyboard, Why::BehindBlockedHub)]);
         // a hub that a condition decides may be blocked too
         let unsure = plan_for(&["allow id 05e3:0610 if random", KEYBOARD]);
         assert_eq!(unsure.devices, []);
-        assert_eq!(unsure.undetermined, [hub, keyboard]);
+        assert_eq!(
+            unsure.undetermined,
+            [held(hub, Why::Condition), held(keyboard, Why::Condition)]
+        );
 
         let target = ["allow id 05e3:0610", KEYBOARD];
         let both = plan_for(&target);
@@ -943,7 +978,10 @@ mod interruptions {
         };
         let held = restore(&[KEYBOARD], &["block id 046d:c31c"]);
         assert_eq!(held.devices, []);
-        assert_eq!(held.undetermined, [keyboard]);
+        assert_eq!(
+            held.undetermined,
+            [super::held(keyboard, Why::BehindBlockedHub)]
+        );
         let hub_rule = "block id 05e3:0610";
         let reached = restore(
             &["allow id 05e3:0610", KEYBOARD],
@@ -959,7 +997,10 @@ mod interruptions {
         // a hub the old set blocks holds the keyboard back as one it does not name
         let blocked = restore(&[hub_rule, KEYBOARD], &[hub_rule, "block id 046d:c31c"]);
         assert_eq!(blocked.devices, []);
-        assert_eq!(blocked.undetermined, [keyboard]);
+        assert_eq!(
+            blocked.undetermined,
+            [super::held(keyboard, Why::BehindBlockedHub)]
+        );
     }
 
     #[test]

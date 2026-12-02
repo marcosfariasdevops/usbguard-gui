@@ -166,11 +166,17 @@ async fn block<D: Daemon>(
 /// The names the device list shows for the input devices `lockout` says would stop working.
 #[must_use]
 pub fn lockout_names(devices: &[Device], lockout: &Lockout) -> Vec<String> {
+    let handles: Vec<DeviceHandle> = lockout.devices.iter().map(|at| at.device).collect();
+    device_names(devices, &handles)
+}
+
+/// The names the device list shows for `handles`, in their order; a handle no device has is left out.
+#[must_use]
+pub fn device_names(devices: &[Device], handles: &[DeviceHandle]) -> Vec<String> {
     let ids = UsbIds::default();
-    lockout
-        .devices
+    handles
         .iter()
-        .filter_map(|at| devices.iter().find(|d| d.handle == at.device))
+        .filter_map(|handle| devices.iter().find(|d| d.handle == *handle))
         .map(|d| sanitize(Row::new(d, &ids).label(), LIMIT))
         .collect()
 }

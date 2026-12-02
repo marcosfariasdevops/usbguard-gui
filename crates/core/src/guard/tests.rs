@@ -241,6 +241,11 @@ fn an_id_with_an_upper_case_digit_fits_no_device() {
     assert!(!dead("block id none-of { 046D:C31C }"));
     assert!(!dead("allow id 046d:c31c"));
     assert!(!dead("allow id *:*"));
+    // match-all compares the reverse subset: a wildcard value fits no device's exact id
+    assert!(dead("allow id match-all { 046d:* }"));
+    assert!(dead("allow id match-all { 046d:* *:* }"));
+    assert!(!dead("allow id match-all { 046d:* 046d:c31c }"));
+    assert!(!dead("allow id match-all { 046d:c31c }"));
     assert!(!dead("allow name \"ABC\""));
     // one-of still fits through its lower-case value, none-of through the value it cannot fit
     assert_eq!(

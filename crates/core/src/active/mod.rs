@@ -50,7 +50,7 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::apply::{self, Helper, Resolution, Store, Via};
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleLine};
-use crate::devices::{UsbIds, lockout_names};
+use crate::devices::{UsbIds, device_names, lockout_names};
 use crate::first_run;
 use crate::presets::{self, Preset, Presets};
 use crate::rule::{BroadRule, Document, Line, Rule, Target, broad_rules};
@@ -698,10 +698,38 @@ pub struct Review {
     /// The input devices that would stop working, when that leaves none: applying then needs the
     /// user's confirmation.
     pub lockout: Option<Vec<String>>,
+    /// The devices the change leaves as they are, by reason.
+    pub held_back: HeldBack,
     /// Every broad rule of the preset ([`broad_rules`]), in its order, to be shown apart in the
     /// review; `live` marks those the live policy has already. The apply is the review that
     /// clears "not reviewed", so it lists them all, not only what changes.
     pub broad: Vec<BroadRule>,
+}
+
+/// The names of the devices [`apply::Plan::undetermined`] lists, by [`apply::Why`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldBack {
+    /// The rules allow them, but not the hub they are plugged into: they stay blocked.
+    pub hub: Vec<String>,
+    /// A condition the app cannot evaluate decides them.
+    pub condition: Vec<String>,
+    /// The first rule that applies is a `match` or `device` rule, which the daemon cannot apply.
+    pub unapplicable: Vec<String>,
+}
+
+impl HeldBack {
+    fn of(devices: &[crate::daemon::Device], held: &[apply::Held]) -> Self {
+        let mut out = Self::default();
+        for one in held {
+            let list = match one.why {
+                apply::Why::BehindBlockedHub => &mut out.hub,
+                apply::Why::Condition => &mut out.condition,
+                apply::Why::Unapplicable => &mut out.unapplicable,
+            };
+            list.extend(device_names(devices, &[one.device]));
+        }
+        out
+    }
 }
 
 /// The dry run of [`apply`]; `helper`: the helper is installed.
@@ -735,6 +763,7 @@ pub async fn review<D: Daemon>(
         lockout: plan
             .lockout_to_confirm()
             .map(|lockout| lockout_names(&devices, lockout)),
+        held_back: HeldBack::of(&devices, &plan.undetermined),
     })
 }
 

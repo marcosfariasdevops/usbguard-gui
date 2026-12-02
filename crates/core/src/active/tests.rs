@@ -353,6 +353,35 @@ mod differences {
         assert_eq!(review.prompts, 1);
     }
 
+    // #163: a device behind a hub the preset does not allow stays blocked; the review names it
+    #[test]
+    fn the_review_names_a_device_held_back_behind_a_blocked_hub() {
+        let fake = FakeDaemon::new();
+        let mut root = PluggedDevice::new(0x1d6b, 0x0002, "xHCI Host Controller");
+        root.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        root.hash = "hash-root-hub".to_owned();
+        root.parent_hash = "hash-controller".to_owned();
+        let _ = fake.plug(root);
+        let mut hub = PluggedDevice::new(0x05e3, 0x0610, "Hub");
+        hub.interfaces = vec![InterfaceType::Protocol(9, 0, 0)];
+        let mut flash = PluggedDevice::new(0x0781, 0x5567, "Flash");
+        flash.interfaces = vec![InterfaceType::Protocol(8, 6, 80)];
+        flash.parent_hash.clone_from(&hub.hash);
+        let _ = fake.plug(hub);
+        let _ = fake.plug(flash);
+        let dir = TempDir::new();
+        let mut presets = dir.presets();
+        let id = presets.create("Flash only", "allow id 0781:5567").unwrap();
+        let first = block_on(review(&fake, presets.get(&id).unwrap(), 0, false)).unwrap();
+        assert_eq!(first.held_back.hub, ["Flash"]);
+
+        let id = presets
+            .create("Hub and flash", "allow id 05e3:0610\nallow id 0781:5567")
+            .unwrap();
+        let second = block_on(review(&fake, presets.get(&id).unwrap(), 0, false)).unwrap();
+        assert_eq!(second.held_back, HeldBack::default());
+    }
+
     #[test]
     fn the_review_names_the_broad_rules_the_apply_adds() {
         let fake = world();

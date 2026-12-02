@@ -93,7 +93,9 @@ mod ffi {
         ///
         /// The last review (`reviewDone`): `added`, `removed` and `moved` are rules, one per line,
         /// with their counts; `prompts` is how many password prompts applying costs (one with the
-        /// helper); `lockout` names the input devices that would stop working, one per line.
+        /// helper); `lockout` names the input devices that would stop working, one per line;
+        /// `heldHub`, `heldCondition` and `heldUnapplicable` name the devices the change leaves as
+        /// they are, one per line, by reason (with `...Count`).
         ///
         /// `broad` is the broad rules the last review found among those the apply adds or moves,
         /// as JSON `[{rule, kinds}]`. `unreviewed` is the ids of the imported presets not applied
@@ -115,6 +117,12 @@ mod ffi {
         #[qproperty(i32, moved_count)]
         #[qproperty(i32, prompts)]
         #[qproperty(QString, lockout)]
+        #[qproperty(QString, held_hub)]
+        #[qproperty(i32, held_hub_count)]
+        #[qproperty(QString, held_condition)]
+        #[qproperty(i32, held_condition_count)]
+        #[qproperty(QString, held_unapplicable)]
+        #[qproperty(i32, held_unapplicable_count)]
         #[qproperty(QString, rejected_rule)]
         #[qproperty(QString, broad)]
         #[qproperty(QString, unreviewed)]
@@ -195,6 +203,12 @@ pub struct ActivePresetRust {
     moved_count: i32,
     prompts: i32,
     lockout: QString,
+    held_hub: QString,
+    held_hub_count: i32,
+    held_condition: QString,
+    held_condition_count: i32,
+    held_unapplicable: QString,
+    held_unapplicable_count: i32,
     rejected_rule: QString,
     broad: QString,
     unreviewed: QString,
@@ -222,6 +236,12 @@ impl Default for ActivePresetRust {
             moved_count: 0,
             prompts: 0,
             lockout: QString::default(),
+            held_hub: QString::default(),
+            held_hub_count: 0,
+            held_condition: QString::default(),
+            held_condition_count: 0,
+            held_unapplicable: QString::default(),
+            held_unapplicable_count: 0,
             rejected_rule: QString::default(),
             broad: QString::from("[]"),
             unreviewed: QString::default(),
@@ -388,6 +408,16 @@ impl ffi::ActivePreset {
                     .set_broad(QString::from(broad_json(&review.broad).as_str()));
                 self.as_mut()
                     .set_lockout(lines(&review.lockout.unwrap_or_default()));
+                let held = &review.held_back;
+                self.as_mut().set_held_hub(lines(&held.hub));
+                self.as_mut().set_held_hub_count(count(held.hub.len()));
+                self.as_mut().set_held_condition(lines(&held.condition));
+                self.as_mut()
+                    .set_held_condition_count(count(held.condition.len()));
+                self.as_mut()
+                    .set_held_unapplicable(lines(&held.unapplicable));
+                self.as_mut()
+                    .set_held_unapplicable_count(count(held.unapplicable.len()));
                 ("ok", String::new())
             }
             Err(failure) => {
