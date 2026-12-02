@@ -148,9 +148,25 @@ mkdir "$tmp/emptydir"
 expect 'checksums: nothing to sum' fail 'no files' sh scripts/release/checksums.sh "$tmp/emptydir"
 
 # upload.sh: DELETE_ASSETS removes the stale signature before the unsigned sums go up (a stub curl logs the calls)
-# why: upload.sh reads the API's answers with jq, which the dev box does not have yet; the test runs where jq is
-if command -v jq >/dev/null; then
+# why: upload.sh reads the API's answers with jq, which the dev box lacks (the release job installs it); a python3 stand-in answers the
+# two filters upload.sh uses on the stub's canned JSON, so the test runs in the box and in CI
 mkdir -p "$tmp/curlbin"
+cat > "$tmp/curlbin/jq" <<'STUB'
+#!/bin/sh
+# usage: jq -r [--arg n NAME] FILTER, FILTER being '.id' or '.[] | select(.name == $n) | .id'
+exec python3 -I -c '
+import json, sys
+args = sys.argv[1:]
+name = args[args.index("--arg") + 2] if "--arg" in args else None
+data = json.load(sys.stdin)
+if args[-1] == ".id":
+    print(data["id"])
+else:
+    for a in data:
+        if a["name"] == name:
+            print(a["id"])
+' "$@"
+STUB
 cat > "$tmp/curlbin/curl" <<'STUB'
 #!/bin/sh
 echo "curl $*" >> "$CURL_LOG"
@@ -159,13 +175,12 @@ case "$*" in
   *"/releases/1/assets") echo '[{"id": 7, "name": "SHA256SUMS.sig"}, {"id": 8, "name": "SHA256SUMS"}]' ;;
 esac
 STUB
-chmod +x "$tmp/curlbin/curl"
+chmod +x "$tmp/curlbin/curl" "$tmp/curlbin/jq"
 upload_unsigned() { PATH="$tmp/curlbin:$PATH" CURL_LOG="$tmp/curl.log" RELEASE_TOKEN=t DELETE_ASSETS=SHA256SUMS.sig sh scripts/release/upload.sh http://forge/api v1.0.0 "$sum_dir/SHA256SUMS"; }
 : > "$tmp/curl.log"
 expect 'upload: the stale signature is deleted' ok 'deleted SHA256SUMS.sig' upload_unsigned
 grep -q 'DELETE .*/releases/1/assets/7' "$tmp/curl.log" || fail 'upload: no DELETE of the signature asset'
 [ "$(grep -n 'DELETE .*assets/7' "$tmp/curl.log" | head -1 | cut -d: -f1)" -lt "$(grep -n 'attachment=' "$tmp/curl.log" | head -1 | cut -d: -f1)" ] || fail 'upload: the signature is deleted after the upload'
-fi
 
 # sbom.sh: one file per program, named after the version, none left in the crates (a stub cargo writes what cyclonedx would)
 sbomrepo=$tmp/sbomrepo
