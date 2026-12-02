@@ -133,6 +133,9 @@ pub struct State {
     /// The id of the preset an apply was moving to when it was left unfinished: it becomes the
     /// active preset if the change is finished, and is dropped if it is undone.
     pub applying_preset: Option<String>,
+    /// The ids of the presets imported (#72) and not applied since: shown as "not reviewed". Kept
+    /// here, not in the preset file, and dropped with the preset.
+    pub unreviewed_presets: Vec<String>,
 }
 
 impl Default for State {
@@ -142,12 +145,27 @@ impl Default for State {
             hold: None,
             active_preset: None,
             applying_preset: None,
+            unreviewed_presets: Vec::new(),
         }
     }
 }
 
 impl Document for State {
     const VERSION: i64 = 1;
+}
+
+impl State {
+    /// Marks the preset `id` "not reviewed" (#72).
+    pub fn mark_unreviewed(&mut self, id: &str) {
+        if !self.unreviewed_presets.iter().any(|u| u == id) {
+            self.unreviewed_presets.push(id.to_owned());
+        }
+    }
+
+    /// Drops the "not reviewed" mark of `id`: it was applied or deleted.
+    pub fn drop_unreviewed(&mut self, id: &str) {
+        self.unreviewed_presets.retain(|u| u != id);
+    }
 }
 
 /// Why a file is not used.
@@ -264,6 +282,23 @@ impl<T: Document> File<T> {
         self.path.as_deref()
     }
 
+    /// Reads the file again, so a change another holder of the same file wrote is seen. A file
+    /// that is not used (see [`Problem`]) is left as it is.
+    pub fn refresh(&mut self) {
+        if self.problem.is_none()
+            && let Some(path) = &self.path
+        {
+            match fs::read_to_string(path) {
+                Ok(text) => match parse::<T>(&text) {
+                    Ok(value) => self.value = value,
+                    Err(problem) => self.problem = Some(problem),
+                },
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => self.problem = Some(Problem::Unreadable(e.to_string())),
+            }
+        }
+    }
+
     /// Keeps `value` and writes it, unless the file on disk is one this version does not use:
     /// then only this run sees the change.
     ///
@@ -302,18 +337,7 @@ impl<T: Document> File<T> {
     /// # Errors
     /// As [`File::save`].
     pub fn update(&mut self, change: impl FnOnce(&mut T)) -> Result<(), Problem> {
-        if self.problem.is_none()
-            && let Some(path) = &self.path
-        {
-            match fs::read_to_string(path) {
-                Ok(text) => match parse::<T>(&text) {
-                    Ok(value) => self.value = value,
-                    Err(problem) => self.problem = Some(problem),
-                },
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => self.problem = Some(Problem::Unreadable(e.to_string())),
-            }
-        }
+        self.refresh();
         let mut value = self.value.clone();
         change(&mut value);
         self.save(value)

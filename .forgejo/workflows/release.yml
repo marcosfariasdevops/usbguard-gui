@@ -19,8 +19,9 @@ jobs:
       image: localhost/usbguard-gui-ci:6
     env:
       CARGO_HOME: /ci-cache/cargo-home
-      # why: a release does not share the pull requests' target dir, so it does not race a run that holds it
-      CARGO_TARGET_DIR: /ci-cache/target/usbguard-gui-release
+      # why: a release does not share the pull requests' target dir, so it does not race a run that holds it. Under another name, as the
+      # runner's runner.envs CARGO_TARGET_DIR wins over a job's env:; the rust step exports it
+      JOB_TARGET_DIR: /ci-cache/target/usbguard-gui-release
     steps:
       # why: the first step, before anything runs: the tag name goes into package files (one is sourced as shell), and a git tag name
       # may hold $(...), quotes or ;. Only 1.2.3, 1.2.3-alpha.1 and 1.2.3-beta.1 release (scripts/release/version.sh checks it again)
@@ -44,7 +45,10 @@ jobs:
       - name: tag-on-master
         run: git merge-base --is-ancestor '${{ github.sha }}' origin/master || { echo "release tags must point at a commit on master"; exit 1; }
       - name: rust
-        run: sh scripts/check/rust.sh
+        run: |
+          export CARGO_TARGET_DIR="$JOB_TARGET_DIR"
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
+          sh scripts/check/rust.sh
       - name: flatpak
         run: sh scripts/check/flatpak.sh
       - name: i18n
@@ -69,7 +73,7 @@ jobs:
       # why: the runner's cache volume keeps the toolchain, the registry and the build per target between releases
       CARGO_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/cargo
       RUSTUP_HOME: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/rustup
-      CARGO_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/target
+      JOB_TARGET_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/target
       # why: the package goes to the cache volume, where the try job (a clean container) and the upload job find it
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}/dist
     steps:
@@ -97,6 +101,10 @@ jobs:
           git checkout -q --detach '${{ github.sha }}'
       - name: build
         run: |
+          # why: the runner's runner.envs sets CARGO_TARGET_DIR and wins over a job's env:, so the job's own dir (one per target, so
+          # the matrix builds never mix glibc or Qt) is kept under another name and exported here
+          export CARGO_TARGET_DIR="$JOB_TARGET_DIR"
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
           rm -rf "$PACKAGE_DIR"
           APP_VERSION="$(sh scripts/release/version.sh)" sh scripts/package/build.sh "$PACKAGE_DIR"
 
