@@ -417,3 +417,20 @@ fn a_second_launch_gives_up_on_a_first_that_never_answers() {
     assert!(asked.is_err());
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
+
+#[test]
+fn a_notification_acts_only_on_the_device_it_described() {
+    let json = r#"{"label":"Keyboard","port":"1-2","kind":"keyboard"}"#;
+    assert!(same_device(json, "Keyboard", "1-2"));
+    // the handle is another device's now
+    assert!(!same_device(json, "Stick", "1-2"));
+    assert!(!same_device(json, "Keyboard", "1-3"));
+    // the device is gone
+    assert!(!same_device("{}", "Keyboard", "1-2"));
+}
+
+#[test]
+fn an_action_while_another_waits_for_its_prompt_is_answered_busy() {
+    assert_eq!(refused_while_busy(true), Some("busy"));
+    assert_eq!(refused_while_busy(false), None);
+}

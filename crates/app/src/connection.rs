@@ -24,7 +24,7 @@ use futures_channel::mpsc::{UnboundedSender, unbounded};
 use usbguard_gui_core::activity::{Entry, Event};
 use usbguard_gui_core::connection::{Command, State, Update, run_from};
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
-use usbguard_gui_core::desktop::{describe_row, device_entries};
+use usbguard_gui_core::desktop::{describe_row, device_entries, refused_while_busy, same_device};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Request, Row, UsbIds, diff, rows};
 use usbguard_gui_core::keeper::{self, Keeper, LetIn, Notice};
 use usbguard_gui_core::ports::{self, Layout, Layouts, Outline, PortId, Side};
@@ -228,6 +228,16 @@ mod ffi {
         /// cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
         fn describe(self: &DaemonConnection, handle: i32) -> QString;
+
+        /// Whether the device with this handle still has this label and port, as a notification
+        /// described it: a handle is used again for another device.
+        #[qinvokable]
+        fn same_device(
+            self: &DaemonConnection,
+            handle: i32,
+            label: &QString,
+            port: &QString,
+        ) -> bool;
 
         /// Try to connect now.
         #[qinvokable]
@@ -816,11 +826,11 @@ impl ffi::DaemonConnection {
         let Ok(handle) = u32::try_from(handle) else {
             return;
         };
-        if *self.busy() {
+        if let Some(result) = refused_while_busy(*self.busy()) {
             // one change at a time: say so, so that whoever asked is not left waiting
             self.action_finished(
                 i32::try_from(handle).unwrap_or(i32::MAX),
-                &QString::from("busy"),
+                &QString::from(result),
                 &QString::default(),
                 &QString::default(),
                 false,
@@ -933,6 +943,14 @@ impl ffi::DaemonConnection {
     fn blocked(self: Pin<&mut Self>, handle: DeviceHandle, second_keyboard: bool) {
         log::info!("device {handle} was plugged in and blocked");
         self.device_blocked(i32::try_from(handle.0).unwrap_or(i32::MAX), second_keyboard);
+    }
+
+    fn same_device(&self, handle: i32, label: &QString, port: &QString) -> bool {
+        same_device(
+            &self.describe(handle).to_string(),
+            &label.to_string(),
+            &port.to_string(),
+        )
     }
 
     fn describe(&self, handle: i32) -> QString {

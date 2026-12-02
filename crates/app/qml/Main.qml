@@ -112,11 +112,7 @@ Kirigami.ApplicationWindow {
         root.show("devices", devicesPage);
         const page = pageStack.currentItem as DevicesPage;
         const device = JSON.parse(appConnection.describe(handle));
-        if (page === null || device.label === undefined) {
-            root.raiseWindow();
-            return;
-        }
-        if (action === "") {
+        if (page === null || device.label === undefined || action === "") {
             root.raiseWindow();
             return;
         }

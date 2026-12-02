@@ -30,7 +30,8 @@ QtObject {
     function notifyDevice(handle, device, payload) {
         notes.shown[handle] = {
             label: device.label,
-            port: device.port
+            port: device.port,
+            payload: payload
         };
         notes.desktop.notify("device-" + handle, payload);
     }
@@ -43,9 +44,8 @@ QtObject {
     // Withdraws the notifications of the devices that left, or that another device now has the handle of.
     function reconcile() {
         for (const key of Object.keys(notes.shown)) {
-            const device = JSON.parse(notes.connection.describe(parseInt(key)));
             const was = notes.shown[key];
-            if (device.label !== was.label || device.port !== was.port) {
+            if (!notes.connection.sameDevice(parseInt(key), was.label, was.port)) {
                 notes.withdraw(key);
             }
         }
@@ -223,6 +223,10 @@ QtObject {
     }
 
     function failed(handle, result, detail) {
+        if (result === "busy") {
+            // an action that was dropped: the running one for this handle may still fail
+            return;
+        }
         const name = notes.acting[handle];
         delete notes.acting[handle];
         if (name === undefined || notes.windowShown) {
@@ -307,7 +311,11 @@ QtObject {
             const handle = parseInt(key.slice(7));
             const acts = action === "allow" || action === "block" || action === "always";
             if (acts && notes.connection.busy) {
-                // the notification stays, to be tried again
+                // the notification stays, to be tried again: the desktop closed it with the click
+                const shown = notes.shown[handle];
+                if (shown !== undefined) {
+                    notes.desktop.notify(key, shown.payload);
+                }
                 notes.desktop.notify("busy", JSON.stringify({
                     title: i18nc("@title notification", "Device not changed"),
                     body: i18nc("@info", "Another change is waiting for the password. Try again when it is done."),
@@ -319,7 +327,7 @@ QtObject {
             const device = JSON.parse(notes.connection.describe(handle));
             const was = notes.shown[handle];
             delete notes.shown[handle];
-            if (was !== undefined && (device.label !== was.label || device.port !== was.port)) {
+            if (was !== undefined && !notes.connection.sameDevice(handle, was.label, was.port)) {
                 // the device this was about is gone and the handle is another device's now
                 notes.desktop.notify("result-" + handle, JSON.stringify({
                     title: i18nc("@title notification", "Device not changed"),
