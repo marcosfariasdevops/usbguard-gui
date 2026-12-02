@@ -42,8 +42,8 @@ msgid "You chose Allow"
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
-msgctxt "@info the user chose Allow Always for a device"
-msgid "You chose Allow Always"
+msgctxt "@info the user chose Allow always for a device"
+msgid "You chose Allow always"
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml

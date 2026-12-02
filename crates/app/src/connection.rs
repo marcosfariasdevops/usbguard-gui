@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_box_returns)]
 
 use core::pin::Pin;
+use std::collections::HashMap;
 use std::path::Path;
 use std::thread;
 
@@ -344,6 +345,9 @@ pub struct DaemonConnectionRust {
     outline: Outline,
     rows: Vec<Row>,
     next_ticket: u64,
+    /// The device each device request in flight is about, as the list had it when the user asked:
+    /// the activity names it even when it has left the list by the time the request ends.
+    asked: HashMap<u64, Row>,
     /// The ticket of the lock-out check in flight, if one is.
     lock_check: Option<u64>,
     commands: Option<UnboundedSender<Command>>,
@@ -374,6 +378,7 @@ impl Default for DaemonConnectionRust {
             outline: Outline::default(),
             rows: Vec::new(),
             next_ticket: 0,
+            asked: HashMap::new(),
             lock_check: None,
             commands: None,
             keeper: None,
@@ -825,7 +830,16 @@ impl ffi::DaemonConnection {
         if matches!(action, Action::AllowAlways { .. }) {
             active::allow_always_started();
         }
+        let row = self
+            .rust()
+            .rows
+            .iter()
+            .find(|row| row.handle.0 == handle)
+            .cloned();
         if self.send_command(Command::Act(request)) {
+            if let Some(row) = row {
+                self.as_mut().rust_mut().asked.insert(ticket, row);
+            }
             self.set_busy(true);
         }
     }
@@ -957,14 +971,11 @@ impl ffi::DaemonConnection {
 
     fn finish(mut self: Pin<&mut Self>, request: &Request, outcome: &Outcome) {
         log::info!("device action {:?}: {}", request.action, outcome.key());
-        if matches!(outcome, Outcome::Done | Outcome::Shadowed)
-            && let Some(row) = self
-                .rust()
-                .rows
-                .iter()
-                .find(|row| row.handle == request.device)
+        let asked = self.as_mut().rust_mut().asked.remove(&request.ticket);
+        if let Some(row) = asked
+            && let Some(event) = Event::for_outcome(request.action, outcome)
         {
-            self.note(row, Event::done(request.action));
+            self.note(&row, event);
         }
         self.as_mut().set_busy(false);
         let names = match outcome {

@@ -171,3 +171,44 @@ fn without_a_home_directory_nothing_is_saved_but_the_run_still_sees_entries() {
     assert!(log.record(entry(1)).is_err());
     assert_eq!(log.entries().len(), 1);
 }
+
+#[test]
+fn a_file_with_too_many_entries_is_trimmed_to_the_newest_when_opened() {
+    let dir = Dir::new("trim");
+    let all: Vec<Entry> = (0..LIMIT as u64 + 5).map(entry).collect();
+    let text = toml::to_string(&Activity {
+        entries: all,
+        ..Activity::default()
+    })
+    .unwrap();
+    fs::create_dir_all(dir.file().parent().unwrap()).unwrap();
+    fs::write(dir.file(), text).unwrap();
+    let log = Log::open(Some(dir.file()));
+    assert_eq!(log.entries().len(), LIMIT);
+    assert_eq!(log.entries()[0].time, 5);
+    assert_eq!(Log::open(Some(dir.file())).entries().len(), LIMIT);
+}
+
+#[test]
+fn only_a_request_that_changed_the_device_is_an_entry() {
+    use crate::daemon::Error;
+    let always = Action::AllowAlways { only_port: false };
+    assert_eq!(
+        Event::for_outcome(Action::Allow, &Outcome::Done),
+        Some(Event::Allow)
+    );
+    assert_eq!(
+        Event::for_outcome(always, &Outcome::Shadowed),
+        Some(Event::AllowAlways)
+    );
+    for outcome in [
+        Outcome::Gone,
+        Outcome::Busy,
+        Outcome::Failed {
+            error: Error::NotRunning,
+            policy_changed: false,
+        },
+    ] {
+        assert_eq!(Event::for_outcome(Action::Block, &outcome), None);
+    }
+}

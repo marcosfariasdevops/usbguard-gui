@@ -31,7 +31,7 @@ Kirigami.ScrollablePage {
         case "allow":
             return i18nc("@info the user chose Allow for a device", "You chose Allow");
         case "allowAlways":
-            return i18nc("@info the user chose Allow Always for a device", "You chose Allow Always");
+            return i18nc("@info the user chose Allow always for a device", "You chose Allow always");
         default:
             return i18nc("@info the user chose Block for a device", "You chose Block");
         }
@@ -113,6 +113,9 @@ Kirigami.ScrollablePage {
         model: page.entries
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
+        activeFocusOnTab: true
+        keyNavigationEnabled: true
+        currentIndex: -1
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
@@ -123,7 +126,7 @@ Kirigami.ScrollablePage {
             explanation: i18nc("@info", "The devices plugged in while the app runs, and what you choose for them, are listed here. The app records them with the window closed too, as long as it runs in the tray.")
         }
 
-        delegate: QQC2.ItemDelegate {
+        delegate: Item {
             id: row
 
             required property var modelData
@@ -140,13 +143,22 @@ Kirigami.ScrollablePage {
             }
 
             width: ListView.view.width
-            hoverEnabled: false
-            down: false
+            implicitHeight: layout.implicitHeight + Kirigami.Units.largeSpacing
 
+            // not interactive: nothing happens on a click, so it is no button; the list's arrow keys move between
+            // entries and a screen reader reads each one by its name
             Accessible.role: Accessible.ListItem
+            Accessible.focusable: true
             Accessible.name: i18nc("@info accessible name of an activity entry: %1 device, %2 what happened, %3 port and time", "%1, %2, %3", name, outcome, details)
 
-            contentItem: RowLayout {
+            RowLayout {
+                id: layout
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Kirigami.Units.largeSpacing
+                anchors.rightMargin: Kirigami.Units.largeSpacing
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
@@ -181,8 +193,7 @@ Kirigami.ScrollablePage {
                         text: row.details
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        opacity: 0.8
-                    }
+                                    }
                 }
             }
         }

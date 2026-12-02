@@ -1,65 +1,113 @@
 //! Recent activity (#27) as a `QObject` for the Activity page. The entries are
 //! `usbguard_gui_core::activity`; this file converts and forwards.
 //!
-//! The log lives in this module, not in the page or the object: [`record`] may be called from any
-//! thread while the window is closed and only the tray runs, and the object, when there is one,
-//! shows what was recorded.
+//! One thread owns the log: [`record`] and the page's Clear send it a message and return, so the
+//! GUI thread never reads or writes the file (ADR 0009's atomic write and its rules for a file
+//! that cannot be read are `core`'s). After each change the thread makes the JSON the page reads
+//! and queues it to the object, if there is one; the page's list is built from it only while the
+//! page is open.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
 #![allow(clippy::unnecessary_box_returns)]
 
 use core::pin::Pin;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
 
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::activity::{Entry, Log, activity_path};
-use usbguard_gui_core::store::Problem;
 
-static LOG: Mutex<Option<Log>> = Mutex::new(None);
 static LINK: Mutex<Option<CxxQtThread<ffi::ActivityLog>>> = Mutex::new(None);
+static WRITER: OnceLock<Sender<Message>> = OnceLock::new();
 
-/// The log, opened on first use.
-fn log() -> MutexGuard<'static, Option<Log>> {
-    // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
-    let mut log = LOG
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if log.is_none() {
-        let opened = Log::open(activity_path());
-        if let Some(problem) = opened.problem() {
-            log::warn!("activity file: {}: {}", problem.key(), problem.detail());
+enum Message {
+    Record(Entry),
+    Clear,
+    /// Send the object what the log holds now.
+    Show,
+}
+
+/// What the page shows: the log as the writer thread read it.
+struct Snapshot {
+    entries: String,
+    count: i32,
+    problem: String,
+    problem_detail: String,
+    path: String,
+}
+
+impl Snapshot {
+    fn of(log: &Log) -> Self {
+        let (problem, problem_detail) = log
+            .problem()
+            .map_or_else(Default::default, |p| (p.key().to_owned(), p.detail()));
+        Self {
+            entries: log.to_json(),
+            count: i32::try_from(log.entries().len()).unwrap_or(i32::MAX),
+            problem,
+            problem_detail,
+            path: log
+                .path()
+                .map_or_else(String::new, |p| p.display().to_string()),
         }
-        *log = Some(opened);
     }
-    log
 }
 
 fn link() -> Option<CxxQtThread<ffi::ActivityLog>> {
-    // why: as above
+    // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
     LINK.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
 }
 
-fn changed() {
-    if let Some(object) = link() {
-        // why: a failed queue means the object is gone, and nobody is left to tell
-        object.queue(ffi::ActivityLog::show).ok();
+/// The writer thread: it opens the log, then does what it is told, in order, until the app ends.
+fn run(messages: &std::sync::mpsc::Receiver<Message>) {
+    let mut log = Log::open(activity_path());
+    if let Some(problem) = log.problem() {
+        log::warn!("activity file: {}: {}", problem.key(), problem.detail());
+    }
+    for message in messages {
+        let done = match message {
+            Message::Record(entry) => log.record(entry),
+            Message::Clear => log.clear(),
+            Message::Show => Ok(()),
+        };
+        if let Err(problem) = done {
+            log::warn!(
+                "activity not saved: {}: {}",
+                problem.key(),
+                problem.detail()
+            );
+        }
+        if let Some(object) = link() {
+            let snapshot = Snapshot::of(&log);
+            // why: a failed queue means the object is gone, and nobody is left to tell
+            object.queue(move |object| object.show(&snapshot)).ok();
+        }
     }
 }
 
-/// Runs on any thread: adds an entry, and writes it. A file that cannot be written is logged and
-/// shown on the page; the entry stays until the app quits.
+fn send(message: Message) {
+    let writer = WRITER.get_or_init(|| {
+        let (sender, receiver) = channel();
+        let spawned = thread::Builder::new()
+            .name("usbguard-activity".to_owned())
+            .spawn(move || run(&receiver));
+        if let Err(error) = spawned {
+            log::error!("cannot start the activity thread: {error}");
+        }
+        sender
+    });
+    // why: a failed send means the thread could not start, which was logged
+    writer.send(message).ok();
+}
+
+/// Runs on any thread: adds an entry and has it written. A file that cannot be written is logged
+/// and shown on the page; the entry stays until the app quits.
 pub fn record(entry: Entry) {
-    if let Some(Err(problem)) = log().as_mut().map(|log| log.record(entry)) {
-        log::warn!(
-            "activity not saved: {}: {}",
-            problem.key(),
-            problem.detail()
-        );
-    }
-    changed();
+    send(Message::Record(entry));
 }
 
 #[cxx_qt::bridge]
@@ -86,7 +134,7 @@ mod ffi {
 
         /// Forgets every entry.
         #[qinvokable]
-        fn clear(self: Pin<&mut ActivityLog>);
+        fn clear(self: &ActivityLog);
     }
 
     impl cxx_qt::Initialize for ActivityLog {}
@@ -114,38 +162,20 @@ impl Default for ActivityLogRust {
 }
 
 impl ffi::ActivityLog {
-    fn clear(self: Pin<&mut Self>) {
-        if let Some(Err(problem)) = log().as_mut().map(Log::clear) {
-            log::warn!(
-                "activity not saved: {}: {}",
-                problem.key(),
-                problem.detail()
-            );
-        }
-        self.show();
+    // why: a Qt invokable has to take self, and the writer thread answers with the empty log
+    #[allow(clippy::unused_self)]
+    fn clear(&self) {
+        send(Message::Clear);
     }
 
-    /// Shows what the log holds now.
-    fn show(mut self: Pin<&mut Self>) {
-        let (entries, count, problem, path) = match log().as_ref() {
-            Some(log) => (
-                log.to_json(),
-                log.entries().len(),
-                log.problem().cloned(),
-                log.path().map(|p| p.display().to_string()),
-            ),
-            None => ("[]".to_owned(), 0, None, None),
-        };
-        let (key, detail) = problem.map_or_else(
-            || (QString::default(), QString::default()),
-            |p: Problem| (QString::from(p.key()), QString::from(p.detail().as_str())),
-        );
+    /// Shows what the writer thread read.
+    fn show(mut self: Pin<&mut Self>, snapshot: &Snapshot) {
         let mut rust = self.as_mut().rust_mut();
-        rust.entries = QString::from(entries.as_str());
-        rust.count = i32::try_from(count).unwrap_or(i32::MAX);
-        rust.problem = key;
-        rust.problem_detail = detail;
-        rust.path = QString::from(path.unwrap_or_default().as_str());
+        rust.entries = QString::from(snapshot.entries.as_str());
+        rust.count = snapshot.count;
+        rust.problem = QString::from(snapshot.problem.as_str());
+        rust.problem_detail = QString::from(snapshot.problem_detail.as_str());
+        rust.path = QString::from(snapshot.path.as_str());
         self.as_mut().entries_changed();
         self.as_mut().count_changed();
         self.as_mut().problem_changed();
@@ -155,10 +185,10 @@ impl ffi::ActivityLog {
 }
 
 impl cxx_qt::Initialize for ffi::ActivityLog {
-    fn initialize(mut self: Pin<&mut Self>) {
+    fn initialize(self: Pin<&mut Self>) {
         *LINK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self.qt_thread());
-        self.as_mut().show();
+        send(Message::Show);
     }
 }

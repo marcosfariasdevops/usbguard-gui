@@ -18,9 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::daemon::DeviceTarget;
-use crate::devices::Action;
-use crate::devices::Row;
 use crate::devices::text::{LIMIT as TEXT_LIMIT, sanitize};
+use crate::devices::{Action, Outcome, Row};
 use crate::store::{Document, File, Problem, state_path};
 
 /// How many entries are kept: the oldest go first.
@@ -70,6 +69,17 @@ impl Event {
             Action::Allow => Self::Allow,
             Action::AllowAlways { .. } => Self::AllowAlways,
             Action::Block => Self::Block,
+        }
+    }
+
+    /// What to record when the request to do `action` ended as `outcome`: only a request that
+    /// changed the device is an entry. Allow always counts when a rule that still blocks the
+    /// device shadows its own, since the device was allowed now.
+    #[must_use]
+    pub const fn for_outcome(action: Action, outcome: &Outcome) -> Option<Self> {
+        match outcome {
+            Outcome::Done | Outcome::Shadowed => Some(Self::done(action)),
+            _ => None,
         }
     }
 
@@ -136,6 +146,12 @@ impl Document for Activity {
     const VERSION: i64 = 1;
 }
 
+/// Drops the oldest entries beyond [`LIMIT`].
+fn trim(activity: &mut Activity) {
+    let extra = activity.entries.len().saturating_sub(LIMIT);
+    activity.entries.drain(..extra);
+}
+
 /// The activity on disk.
 #[derive(Debug)]
 pub struct Log {
@@ -146,9 +162,13 @@ impl Log {
     /// Reads `path`. A file that cannot be used is reported by [`Log::problem`] and left as it is.
     #[must_use]
     pub fn open(path: Option<PathBuf>) -> Self {
-        Self {
-            file: File::open(path),
+        let mut file = File::<Activity>::open(path);
+        if file.value().entries.len() > LIMIT {
+            // a file edited by hand: keep the newest, as recording does; a file that cannot be
+            // written is reported by `problem` and this run still has the trimmed entries
+            let _ = file.update(trim);
         }
+        Self { file }
     }
 
     /// Adds `entry` and drops the oldest beyond [`LIMIT`].
@@ -158,8 +178,7 @@ impl Log {
     pub fn record(&mut self, entry: Entry) -> Result<(), Problem> {
         self.file.update(|activity| {
             activity.entries.push(entry);
-            let extra = activity.entries.len().saturating_sub(LIMIT);
-            activity.entries.drain(..extra);
+            trim(activity);
         })
     }
 
