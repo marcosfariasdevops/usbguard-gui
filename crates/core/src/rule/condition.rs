@@ -125,16 +125,18 @@ fn check_argument(name: ConditionName, argument: Option<&str>) -> Result<(), Con
         (ConditionName::Localtime | ConditionName::AllowedMatches, None) => {
             err("this condition needs an argument")
         }
+        // upstream reads the number and does not check its range
         (ConditionName::Random, Some(a)) => match a.parse::<f64>() {
-            Ok(p) if (0.0..=1.0).contains(&p) => Ok(()),
-            _ => err("random needs a probability between 0 and 1"),
+            Ok(_) => Ok(()),
+            Err(_) => err("random needs a number, the probability of true"),
         },
         (ConditionName::Localtime, Some(a)) => {
-            let (begin, end) = a.split_once('-').map_or((a, None), |(b, e)| (b, Some(e)));
-            match (daytime(begin), end.map(daytime)) {
-                (Some(_), None) => Ok(()),
-                (Some(b), Some(Some(e))) if b <= e => Ok(()),
-                (Some(_), Some(Some(_))) => err("invalid time range (begin > end)"),
+            let (begin, end) = a.split_once('-').unwrap_or((a, ""));
+            // no end, or an empty one (`08:00-`), is the begin time, as upstream reads it
+            let end = if end.is_empty() { begin } else { end };
+            match (daytime(begin), daytime(end)) {
+                (Some(b), Some(e)) if b <= e => Ok(()),
+                (Some(_), Some(_)) => err("invalid time range (begin > end)"),
                 _ => err("invalid time, expected HH:MM or HH:MM:SS (or a range of them)"),
             }
         }
