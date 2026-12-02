@@ -206,7 +206,7 @@ Kirigami.ScrollablePage {
                 onTriggered: {
                     confirm.close();
                     page.applying = true;
-                    page.setup.generate();
+                    page.setup.generate(i18nc("@label the name of a change in the password prompt", "the rules for the devices you chose"));
                 }
             }
         ]

@@ -5,7 +5,8 @@
 //! it never waits on, or disturbs, the connection loop of `connection.rs`.
 //!
 //! The commands the pages show are only text ([`command`](ffi::PolicySetup::command)); nothing here
-//! runs one.
+//! runs one. A change goes through the helper, one password prompt, whenever it is installed, and
+//! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
 #![allow(clippy::unnecessary_box_returns)]
@@ -146,18 +147,19 @@ mod ffi {
         #[qinvokable]
         fn set_checked(self: Pin<&mut PolicySetup>, row: i32, checked: bool);
 
-        /// Write the rules for the ticked devices and allow them now.
+        /// Write the rules for the ticked devices and allow them now. `label` names the change in
+        /// the helper's password prompt.
         #[qinvokable]
-        fn generate(self: Pin<&mut PolicySetup>);
+        fn generate(self: Pin<&mut PolicySetup>, label: &QString);
 
         /// Look for a journal an interrupted change left.
         #[qinvokable]
         fn check_pending(self: Pin<&mut PolicySetup>);
 
         /// Settle the journal: `restore` the old rules or finish the change. `confirmed`: the user saw
-        /// the lock-out.
+        /// the lock-out. `label` names the change in the helper's password prompt.
         #[qinvokable]
-        fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool);
+        fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool, label: &QString);
 
         /// A command to copy, by name: `setup`, `diagnose`, `version`, `allowReads`, or
         /// `install-fedora`, `install-debian`, `install-arch`. Empty for another name.
@@ -367,7 +369,8 @@ impl ffi::PolicySetup {
             let result = futures_executor::block_on(async {
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
-                first_run::review(&daemon, &ids, bus.other_inputs(), &checked).await
+                let helper = bus.helper().await.is_some();
+                first_run::review(&daemon, &ids, bus.other_inputs(), helper, &checked).await
             });
             gui.queue(move |object| object.got_review(seq, result)).ok();
         });
@@ -399,12 +402,13 @@ impl ffi::PolicySetup {
         self.review_done(&QString::from(key), &QString::from(detail.as_str()));
     }
 
-    fn generate(mut self: Pin<&mut Self>) {
+    fn generate(mut self: Pin<&mut Self>, label: &QString) {
         if *self.busy() {
             return;
         }
         self.as_mut().set_busy(true);
         let checked = self.checked_handles();
+        let label = label.to_string();
         let gui = self.qt_thread();
         let started = spawn("usbguard-setup-generate", move || {
             let ids = UsbIds::load();
@@ -412,7 +416,16 @@ impl ffi::PolicySetup {
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
-                first_run::generate(&daemon, &store, &ids, bus.other_inputs(), &checked).await
+                let helper = bus.helper().await;
+                first_run::generate(
+                    &daemon,
+                    &store,
+                    &ids,
+                    bus.other_inputs(),
+                    (helper.as_ref(), &label),
+                    &checked,
+                )
+                .await
             });
             gui.queue(move |object| object.got_generated(result)).ok();
         });
@@ -473,7 +486,8 @@ impl ffi::PolicySetup {
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
-                first_run::interrupted(&daemon, &store, &ids, bus.other_inputs()).await
+                let helper = bus.helper().await.is_some();
+                first_run::interrupted(&daemon, &store, &ids, bus.other_inputs(), helper).await
             });
             gui.queue(move |object| object.got_pending(result)).ok();
         });
@@ -517,11 +531,12 @@ impl ffi::PolicySetup {
         self.set_pending(QString::from(left.live_key()));
     }
 
-    fn settle(mut self: Pin<&mut Self>, restore: bool, confirmed: bool) {
+    fn settle(mut self: Pin<&mut Self>, restore: bool, confirmed: bool, label: &QString) {
         if *self.busy() {
             return;
         }
         self.as_mut().set_busy(true);
+        let label = label.to_string();
         let resolution = if restore {
             Resolution::RestoreOld
         } else {
@@ -534,11 +549,13 @@ impl ffi::PolicySetup {
                 let store = store()?;
                 let bus = SystemBus::new();
                 let daemon = first_run::open(&bus).await?;
+                let helper = bus.helper().await;
                 first_run::settle(
                     &daemon,
                     &store,
                     &ids,
                     bus.other_inputs(),
+                    (helper.as_ref(), &label),
                     resolution,
                     confirmed,
                 )
