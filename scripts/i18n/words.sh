@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 out=crates/frontend-kde/src/words.rs
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
-UPDATE_WORDS=1 cargo test --quiet --locked -p usbguard-gui --bin usbguard-gui -- --nocapture --exact \
+UPDATE_WORDS=1 cargo test --quiet --locked -p usbguard-gui-kde --bin usbguard-gui-kde -- --nocapture --exact \
     words_bridge::words_rs_is_what_core_s_messages_give |
     sed -n '/^\/\/ BEGIN words.rs$/,/^\/\/ END words.rs$/p' | sed '1d;$d' > "$tmp"
 if [ ! -s "$tmp" ]; then

@@ -1,38 +1,85 @@
 #!/bin/sh
-# Inside a container of the target distro: installs the newest package of the app from <dir> with the distro's
-# installer (which pulls the declared dependencies) and starts the app offscreen, as an unprivileged user, for a few seconds.
-# Fails when the install fails, a .deb packs its root directory as anything but 0755, the install changes the mode of /, the app
-# exits early, or it reports a missing QML module or library (an undeclared dependency).
-# sh scripts/package/try.sh <dir>
+# Inside a container of the target distro: installs the newest packages of a frontend (default kde), usbguard-gui-helper and
+# usbguard-gui-common from <dir> with the distro's installer (which pulls the declared dependencies) and starts the frontend
+# offscreen, as an unprivileged user, for a few seconds. Fails when the install fails, a .deb packs its root directory as anything
+# but 0755, the install changes the mode of /, a file of the Helper is not owned by usbguard-gui-helper alone or one of the catalog
+# by usbguard-gui-common alone (or the frontend's package holds either), the app exits early, or it reports a missing QML module or
+# library (an undeclared dependency).
+# sh scripts/package/try.sh <dir> [frontend]
 set -eu
 # why: apt reads a relative dist/x.deb as a package name with a /release, so the directory goes absolute
-dir=$(cd "$1" && pwd)
+dir=$(cd "$1" && pwd) frontend=${2:-}
 cd "$(dirname "$0")/../.."
 . packaging/package.env
-app=$NAME
+. scripts/package/frontend.sh
+app=$PACKAGE helper=$NAME-helper common=$NAME-common
 # why: a container's / has whatever mode its image gives it (555 in Fedora's and Arch's), so the install is judged against that
 root_mode=$(stat -c %a /)
-case $(sh scripts/package/family.sh) in
+format=$(sh scripts/package/family.sh)
+case $format in
   deb)
     apt-get update -qq
-    pkg=$(sh scripts/package/newest.sh "$dir/$app"_*_"$(. /etc/os-release && echo "$ID$VERSION_ID")"_"$(dpkg --print-architecture)".deb)
+    # why: os-release is read in a shell of its own: its NAME would shadow package.env's
+    distro=$(env -i sh -c ". /etc/os-release && echo \"\$ID\$VERSION_ID\"") arch=$(dpkg --print-architecture)
+    pkgs="$(sh scripts/package/newest.sh "$dir/$app"_*_"${distro}_$arch".deb)
+$(sh scripts/package/newest.sh "$dir/$helper"_*_"${distro}_$arch".deb)
+$(sh scripts/package/newest.sh "$dir/$common"_*_"$distro"_all.deb)"
     # why: a root directory packed as 0700 is / on a tool that applies the archive's modes (dpkg itself leaves an existing one alone)
-    dpkg-deb -c "$pkg" | awk '$6 == "./" { found = 1; if ($1 != "drwxr-xr-x" || $2 != "root/root") bad = $1 " " $2 } END { exit !found || bad != "" }' || {
-      echo "the package root ./ is not drwxr-xr-x root/root:" >&2
-      dpkg-deb -c "$pkg" | awk '$6 == "./"' >&2
-      exit 1
-    }
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$pkg" >/dev/null ;;
+    for pkg in $pkgs; do
+      dpkg-deb -c "$pkg" | awk '$6 == "./" { found = 1; if ($1 != "drwxr-xr-x" || $2 != "root/root") bad = $1 " " $2 } END { exit !found || bad != "" }' || {
+        echo "the package root ./ of $pkg is not drwxr-xr-x root/root:" >&2
+        dpkg-deb -c "$pkg" | awk '$6 == "./"' >&2
+        exit 1
+      }
+    done
+    # why: one path per line, split on purpose
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $pkgs >/dev/null ;;
   # why: Fedora ships the D-Bus bridge as its own package, which the RPM has to pull in (ADR 0004)
   rpm)
-    dnf install -y -q --setopt=install_weak_deps=False "$(sh scripts/package/newest.sh "$dir/$app"-*."$(uname -m)".rpm)"
+    dnf install -y -q --setopt=install_weak_deps=False "$(sh scripts/package/newest.sh "$dir/$app"-[0-9]*."$(uname -m)".rpm)" \
+      "$(sh scripts/package/newest.sh "$dir/$helper"-[0-9]*."$(uname -m)".rpm)" "$(sh scripts/package/newest.sh "$dir/$common"-[0-9]*.noarch.rpm)"
     rpm -q usbguard-dbus ;;
   # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
   arch)
     pacman -Syu --noconfirm --disable-download-timeout >/dev/null
-    pacman -U --noconfirm --disable-download-timeout "$(sh scripts/package/newest.sh "$dir/$app"-*-"$(uname -m)".pkg.tar.*)" ;;
+    pacman -U --noconfirm --disable-download-timeout "$(sh scripts/package/newest.sh "$dir/$app"-[0-9]*-"$(uname -m)".pkg.tar.*)" \
+      "$(sh scripts/package/newest.sh "$dir/$helper"-[0-9]*-"$(uname -m)".pkg.tar.*)" "$(sh scripts/package/newest.sh "$dir/$common"-[0-9]*-any.pkg.tar.*)" ;;
 esac
 [ "$(stat -c %a /)" = "$root_mode" ] || { echo "the install changed the mode of / from $root_mode to $(stat -c %a /)" >&2; exit 1; }
+
+# The shared files are owned once (ADR 0024): every file of the Helper's and the catalog's package by that package alone, and none
+# of the frontend's in their places, so a second frontend installs beside this one.
+listed() { # the paths a package lists
+  case $format in
+    deb) dpkg -L "$1" ;;
+    rpm) rpm -ql "$1" ;;
+    arch) pacman -Qlq "$1" ;;
+  esac
+}
+# why: a container image may keep files out on purpose (Arch's NoExtract of usr/share/locale), so ownership is asked of what is there
+files() { listed "$1" | while IFS= read -r f; do [ -f "$f" ] && [ ! -L "$f" ] && echo "$f"; done; }
+owners() { # every package that owns a path, one per line
+  case $format in
+    deb) dpkg -S "$1" | sed 's/: .*//' | tr ',' '\n' | sed 's/^ *//' ;;
+    rpm) rpm -qf --qf '%{NAME}\n' "$1" ;;
+    arch) pacman -Qqo "$1" ;;
+  esac | sort -u
+}
+for pkg in "$helper" "$common"; do
+  for f in $(files "$pkg"); do
+    [ "$(owners "$f")" = "$pkg" ] || { echo "$f is owned by $(owners "$f" | paste -sd' ' -), not by $pkg alone" >&2; exit 1; }
+  done
+done
+for f in /usr/libexec/$helper /usr/lib/systemd/system/$helper.service /usr/lib/systemd/system/$NAME-end-paused.service \
+  /usr/share/dbus-1/system-services/$SHARED_ID.Helper1.service /usr/share/polkit-1/actions/$SHARED_ID.policy; do
+  [ "$(owners "$f")" = "$helper" ] || { echo "$f is not installed by $helper" >&2; exit 1; }
+done
+shared=$(files "$app" | grep -E '^/usr/(libexec|share/locale|share/dbus-1|share/polkit-1|lib/systemd)/' || true)
+[ -z "$shared" ] || { echo "$app holds files of the Helper or the catalog:" >&2; echo "$shared" >&2; exit 1; }
+catalog=$(listed "$common" | grep -c "/LC_MESSAGES/$NAME\.mo\$" || true)
+echo "$helper owns the Helper's files, $common the catalog ($catalog languages)"
+
 # why: the app runs as a user below, which needs to read and cross /
 perm=$(stat -c %A /)
 case ${perm#???????} in r-x | rwx | r-t | rwt) ;; *) echo "/ ($perm) is not readable and searchable by every user" >&2; exit 1 ;; esac

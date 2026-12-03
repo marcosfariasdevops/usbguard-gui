@@ -1,7 +1,8 @@
 #!/bin/sh
-# Prints the build matrix of the foreign-architecture release (.forgejo/workflows/release-foreign.yml) as one line of JSON, and
-# with --targets the space-separated <target>-<arch> names scripts/release/assets.sh takes. The upstream images and platforms come
-# from scripts/package/image.sh, so there is one list. A pair with no image (Fedora has no riscv64) is left out; an empty result
+# Prints the build matrix of the foreign-architecture release (.forgejo/workflows/release-foreign.yml) as one line of JSON, an entry
+# per target, architecture and frontend (FRONTENDS in packaging/package.env), and with --targets the space-separated
+# <target>-<arch>-<frontend> names scripts/release/assets.sh takes. The upstream images and platforms come from scripts/package/image.sh,
+# so there is one list. A pair with no image (Fedora has no riscv64) is left out; an empty result
 # fails (1), an unknown architecture or target fails (2).
 # why: "image" is a local tag, not the upstream name: the runner starts a job container from the image it holds under that name,
 # and the same name on the host is the amd64 image. scripts/release/foreign-images.sh pulls each "source" for its platform and
@@ -9,6 +10,7 @@
 # sh scripts/release/foreign-matrix.sh [--targets] <aarch64|riscv64|both> [<target>...|all]
 set -eu
 cd "$(dirname "$0")/../.."
+. packaging/package.env
 mode=json
 if [ "${1:-}" = --targets ]; then mode=targets; shift; fi
 arches=${1:?usage: sh scripts/release/foreign-matrix.sh [--targets] <aarch64|riscv64|both> [targets|all]}
@@ -30,8 +32,10 @@ for arch in $arches; do
     seen="$seen$target-$arch "
     source=$(sh scripts/package/image.sh "$target" "$arch" 2>/dev/null) || continue
     platform=$(sh scripts/package/image.sh --platform "$arch")
-    json="${json:+$json,}{\"target\":\"$target\",\"arch\":\"$arch\",\"image\":\"localhost/usbguard-gui-foreign:$target-$arch\",\"source\":\"$source\",\"platform\":\"$platform\"}"
-    names="${names:+$names }$target-$arch"
+    for frontend in $FRONTENDS; do
+      json="${json:+$json,}{\"target\":\"$target\",\"arch\":\"$arch\",\"frontend\":\"$frontend\",\"image\":\"localhost/usbguard-gui-foreign:$target-$arch\",\"source\":\"$source\",\"platform\":\"$platform\"}"
+      names="${names:+$names }$target-$arch-$frontend"
+    done
   done
 done
 [ -n "$json" ] || { echo "no package to build for $arches and $distros" >&2; exit 1; }

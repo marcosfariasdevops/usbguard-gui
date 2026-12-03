@@ -1,27 +1,55 @@
 #!/bin/sh
-# Prints the distro packages of the stack (Rust, Qt 6, Kirigami) for a package format, one kind at a time:
-#   build       what scripts/package/stage.sh needs to compile, and git, which metainfo.sh reads the release tags with
-#   runtime     what the app needs to start (the QML modules, which linking does not reveal), plus DEPS_<format> from
-#               packaging/package.env (comma-separated, each in the format's own syntax); the shared libraries are
-#               found from the binary by scripts/package/native.sh. One entry per line, since an entry such as
-#               "usbguard (>= 1.1.2)" holds spaces
-#   recommends  what makes it look right but is not needed to start (the desktop QtQuick Controls style)
-# sh scripts/package/deps.sh build|runtime|recommends deb|rpm|arch
+# Prints the distro packages a package format needs, one kind at a time:
+#   build <format> [frontend]       what scripts/package/stage.sh needs to compile the frontend (default kde), the Helper and the
+#                                   catalog (gettext), and git, which metainfo.sh reads the release tags with
+#   runtime <format> <package>      what a package needs to start, for the package kde (the frontend's: the QML modules, which
+#                                   linking does not reveal), helper or common; the frontend and the Helper add DEPS_<format> from
+#                                   packaging/package.env (comma-separated, each in the format's own syntax). The shared libraries
+#                                   are found from the binaries and the packages' dependencies on each other are added by
+#                                   scripts/package/native.sh. One entry per line, since an entry such as "usbguard (>= 1.1.2)" holds spaces
+#   recommends <format> <package>   what makes it look right but is not needed to start (the desktop QtQuick Controls style)
+# A new frontend is a line in each case below.
+# sh scripts/package/deps.sh build|runtime|recommends deb|rpm|arch [frontend|helper|common]
 set -eu
 cd "$(dirname "$0")/../.."
 . packaging/package.env
 lines() { printf '%s\n' "$1" | tr -s ' ' '\n' | sed '/^$/d'; }
 extra() { printf '%s\n' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//; /^$/d'; }
-case $1-$2 in
-  build-deb) echo ca-certificates git rustup g++ make pkgconf qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libkf6i18n-dev dpkg-dev ;;
-  build-rpm) echo git-core cargo rust gcc-c++ make qt6-qtbase-devel qt6-qtdeclarative-devel kf6-ki18n-devel rpm-build ;;
-  build-arch) echo git rust gcc make pkgconf qt6-base qt6-declarative ki18n base-devel ;;
-  runtime-deb) lines "qml6-module-org-kde-kirigami qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
-    qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-dialogs qml6-module-qtcore"; extra "$DEPS_DEB" ;;
-  runtime-rpm) lines "kf6-kirigami qt6-qtdeclarative"; extra "$DEPS_RPM" ;;
-  runtime-arch) lines "kirigami qt6-declarative"; extra "$DEPS_ARCH" ;;
-  recommends-deb) echo qml6-module-org-kde-desktop ;;
-  recommends-rpm) echo kf6-qqc2-desktop-style ;;
-  recommends-arch) echo qqc2-desktop-style ;;
-  *) echo "usage: sh scripts/package/deps.sh build|runtime|recommends deb|rpm|arch" >&2; exit 2 ;;
+usage() { echo "usage: sh scripts/package/deps.sh build|runtime|recommends deb|rpm|arch [frontend|helper|common]" >&2; exit 2; }
+kind=${1:-} format=${2:-} part=${3:-kde}
+case $kind-$format in build-deb | build-rpm | build-arch | runtime-* | recommends-*) ;; *) usage ;; esac
+case $kind in
+  build)
+    # the shared crates, the Helper, the catalog and the package tools
+    case $format in
+      deb) shared="ca-certificates git rustup gcc make pkgconf gettext dpkg-dev" ;;
+      rpm) shared="git-core cargo rust gcc make gettext rpm-build" ;;
+      arch) shared="git rust gcc make pkgconf gettext base-devel" ;;
+    esac
+    case $part-$format in
+      kde-deb) toolkit="g++ qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libkf6i18n-dev" ;;
+      kde-rpm) toolkit="gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel kf6-ki18n-devel" ;;
+      kde-arch) toolkit="qt6-base qt6-declarative ki18n" ;;
+      *) echo "no build dependencies for the frontend $part" >&2; exit 2 ;;
+    esac
+    echo "$shared $toolkit" ;;
+  runtime)
+    case $format in deb) tool=$DEPS_DEB ;; rpm) tool=$DEPS_RPM ;; *) tool=$DEPS_ARCH ;; esac
+    case $part-$format in
+      kde-deb) lines "qml6-module-org-kde-kirigami qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+        qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-dialogs qml6-module-qtcore"; extra "$tool" ;;
+      kde-rpm) lines "kf6-kirigami qt6-qtdeclarative"; extra "$tool" ;;
+      kde-arch) lines "kirigami qt6-declarative"; extra "$tool" ;;
+      helper-deb | helper-rpm | helper-arch) extra "$tool" ;;
+      common-deb | common-rpm | common-arch) ;;
+      *) usage ;;
+    esac ;;
+  recommends)
+    case $part-$format in
+      kde-deb) echo qml6-module-org-kde-desktop ;;
+      kde-rpm) echo kf6-qqc2-desktop-style ;;
+      kde-arch) echo qqc2-desktop-style ;;
+      helper-deb | helper-rpm | helper-arch | common-deb | common-rpm | common-arch) ;;
+      *) usage ;;
+    esac ;;
 esac

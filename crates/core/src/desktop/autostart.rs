@@ -36,28 +36,28 @@ pub fn entry_path(
     Some(base.join("autostart").join(format!("{app_id}.desktop")))
 }
 
-/// The autostart entry: the app's own desktop entry, with the icon `app_id`, started with [`FLAG`].
+/// The autostart entry: the app's own desktop entry, with the icon `app_id`, its program `binary`
+/// started with [`FLAG`].
 #[must_use]
-pub fn entry(app_id: &str) -> String {
+pub fn entry(app_id: &str, binary: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName={}\nExec={} {FLAG}\nIcon={app_id}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName={}\nExec={binary} {FLAG}\nIcon={app_id}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
         about::TITLE,
-        about::NAME,
     )
 }
 
-/// Writes or removes the autostart entry of `app_id` at `path`; removing one that is not there is
-/// fine.
+/// Writes or removes the autostart entry of `app_id` (its program `binary`) at `path`; removing one
+/// that is not there is fine.
 ///
 /// # Errors
 /// The system's message when the file cannot be written or removed.
-pub fn set_entry(app_id: &str, path: &Path, on: bool) -> Result<(), String> {
+pub fn set_entry(app_id: &str, binary: &str, path: &Path, on: bool) -> Result<(), String> {
     let fail = |e: io::Error| format!("{}: {e}", path.display());
     if on {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(fail)?;
         }
-        fs::write(path, entry(app_id)).map_err(fail)
+        fs::write(path, entry(app_id, binary)).map_err(fail)
     } else {
         match fs::remove_file(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(fail(e)),
@@ -66,13 +66,13 @@ pub fn set_entry(app_id: &str, path: &Path, on: bool) -> Result<(), String> {
     }
 }
 
-/// Asks the Background portal to start the app with the session, or not. The portal asks the user
+/// Asks the Background portal to start the app's program `binary` with the session, or not. The portal asks the user
 /// once; the answer arrives later and is not waited for.
 ///
 /// # Errors
 /// The portal's error.
-pub async fn request_background(conn: &Connection, on: bool) -> Result<(), String> {
-    let commandline = vec![about::NAME.to_owned(), FLAG.to_owned()];
+pub async fn request_background(conn: &Connection, binary: &str, on: bool) -> Result<(), String> {
+    let commandline = vec![binary.to_owned(), FLAG.to_owned()];
     let options: HashMap<&str, Variant<'_>> = HashMap::from([
         ("handle_token", Variant::from("usbguard_gui_autostart")),
         ("autostart", Variant::from(on)),
@@ -92,16 +92,16 @@ pub async fn request_background(conn: &Connection, on: bool) -> Result<(), Strin
     request.map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Starts the app `app_id` with the session or stops, the way this build can: the portal in the
+/// Starts the app `app_id` (its program `binary`) with the session or stops, the way this build can: the portal in the
 /// Flatpak, the entry otherwise. Blocks on the portal call; run it off the GUI thread.
 ///
 /// # Errors
 /// What went wrong, in the system's words.
-pub fn apply(app_id: &str, on: bool) -> Result<(), String> {
+pub fn apply(app_id: &str, binary: &str, on: bool) -> Result<(), String> {
     if super::sandboxed() {
         futures_executor::block_on(async {
             let conn = Connection::session().await.map_err(|e| e.to_string())?;
-            request_background(&conn, on).await
+            request_background(&conn, binary, on).await
         })
     } else {
         let path = entry_path(
@@ -110,6 +110,6 @@ pub fn apply(app_id: &str, on: bool) -> Result<(), String> {
             std::env::var_os("HOME"),
         )
         .ok_or_else(|| "no home directory".to_owned())?;
-        set_entry(app_id, &path, on)
+        set_entry(app_id, binary, &path, on)
     }
 }

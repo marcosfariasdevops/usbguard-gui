@@ -17,6 +17,7 @@ use crate::{Event, Identity, Launch, Order, QuitReason};
 
 const IDENTITY: Identity = Identity {
     app_id: "org.example.App",
+    binary: "example-app",
     dir_name: "example-app",
 };
 
