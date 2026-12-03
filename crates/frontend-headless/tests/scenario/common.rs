@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use usbguard_gui_core::connection::fake::FakeBus;
 use usbguard_gui_core::daemon::{FakeDaemon, PluggedDevice};
@@ -122,7 +122,8 @@ impl Frontend {
     /// Runs the UI thread until the fake desktop shows what `wanted` takes, after the first
     /// `from` things it showed.
     pub fn shown(&mut self, from: usize, wanted: impl Fn(&Shown) -> bool) {
-        for _ in 0..100 {
+        let end = Instant::now() + WAIT;
+        while Instant::now() < end {
             if self.desktop.shown()[from..].iter().any(&wanted) {
                 return;
             }

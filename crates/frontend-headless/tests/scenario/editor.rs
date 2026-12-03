@@ -61,7 +61,7 @@ impl Editor {
             .collect()
     }
 
-    /// Makes an edit; `at` is the rule it is made from, which the edit names as the list showed it.
+    /// Makes an edit; `from` is the rule it is made from, which the edit names as the list showed it.
     fn edit(&mut self, change: EditChange, from: Option<usize>, confirmed: bool) -> Edited {
         // an edit of one rule names it as the list showed it, one of the whole text names that
         let expected = match (&change, from) {
@@ -237,6 +237,11 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
     let text = format!("{KEYBOARD}\n# kept as written\nblock id 1234:5678\n");
     editor.ok(EditChange::Text(text), None);
     assert_eq!(editor.texts(), [KEYBOARD, "block id 1234:5678"]);
+    assert!(
+        editor.text().contains("# kept as written"),
+        "{}",
+        editor.text()
+    );
     assert_eq!(
         parse_rule(&editor.texts()[1]).unwrap().target(),
         Target::Block
