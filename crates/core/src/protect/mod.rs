@@ -28,6 +28,7 @@
 mod config;
 mod idle;
 mod keep;
+mod polkit;
 mod presets;
 mod root_file;
 mod state;
@@ -42,6 +43,7 @@ pub use keep::{
     end_paused, end_value, judge, lock_for_screen, pause, read_state as read_state_for,
     set_active_preset, settle, unlock_for_screen,
 };
+pub use polkit::Polkit;
 pub use presets::{
     Listed, apply_preset, delete_preset, delete_preset_through, list_presets, read_preset,
     rename_preset, rename_preset_through, save_preset, save_preset_through, saved_presets,
@@ -993,80 +995,6 @@ fn outcome_on_wire(o: &Outcome) -> (u32, u32, u32, Vec<u32>) {
         wire_count(o.devices_updated),
         o.devices_gone.iter().map(|d| d.0).collect(),
     )
-}
-
-/// polkit on the system bus, asked without letting it prompt.
-pub struct Polkit {
-    conn: Connection,
-}
-
-impl Polkit {
-    #[must_use]
-    pub const fn new(conn: Connection) -> Self {
-        Self { conn }
-    }
-}
-
-impl Polkit {
-    /// `CheckAuthorization` of `action` for `sender`, with `details`; may prompt when `interactive`.
-    /// Returns whether the caller is authorized, and whether it could be after a prompt
-    /// (`is_challenge`).
-    async fn check(
-        &self,
-        sender: &str,
-        action: &str,
-        details: std::collections::HashMap<&str, String>,
-        interactive: bool,
-    ) -> Result<(bool, bool)> {
-        if sender.is_empty() {
-            return Ok((false, false));
-        }
-        let subject = (
-            "system-bus-name",
-            std::collections::HashMap::from([("name", zbus::Variant::from(sender))]),
-        );
-        // AllowUserInteraction is flag 1
-        let flags = u32::from(interactive);
-        let (allowed, challenge, _details): (
-            bool,
-            bool,
-            std::collections::HashMap<String, String>,
-        ) = call_on(
-            &self.conn,
-            "org.freedesktop.PolicyKit1",
-            "/org/freedesktop/PolicyKit1/Authority",
-            "org.freedesktop.PolicyKit1.Authority",
-            "CheckAuthorization",
-            MethodFlags::empty(),
-            &(subject, action, details, flags, ""),
-        )
-        .await?;
-        Ok((allowed, challenge))
-    }
-}
-
-impl Authority for Polkit {
-    async fn allows(&self, sender: &str) -> Result<bool> {
-        let (allowed, _) = self
-            .check(sender, ACTION, std::collections::HashMap::new(), false)
-            .await?;
-        Ok(allowed)
-    }
-
-    async fn may(&self, sender: &str, action: &'static str) -> Result<bool> {
-        let (allowed, challenge) = self
-            .check(sender, action, std::collections::HashMap::new(), false)
-            .await?;
-        Ok(allowed || challenge)
-    }
-
-    async fn authorizes(&self, sender: &str, details: &Details, interactive: bool) -> Result<bool> {
-        let pairs = details.pairs.iter().cloned().collect();
-        let (allowed, _) = self
-            .check(sender, details.action, pairs, interactive)
-            .await?;
-        Ok(allowed)
-    }
 }
 
 /// What the app changes protection through when nobody may be asked for a password: the helper.
