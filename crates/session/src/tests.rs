@@ -2,11 +2,15 @@
 //! what a frontend sees from connecting to a daemon restart. The UI thread is this test's thread,
 //! which runs the closures the session hands it; the Helper's clock is the session's.
 
+mod desktop;
+
 use std::future::{Future, ready};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::desktop::Desktop;
 use crate::{Changes, Clock, Event, HelperLink, Job, Parts, ProtectionView, Rules, Session};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use usbguard_gui_core::connection::State;
@@ -87,6 +91,11 @@ struct Frontend {
 
 impl Frontend {
     fn start(bus: &FakeBus) -> Self {
+        Self::start_with(bus, Desktop::default(), None)
+    }
+
+    /// A session with the desktop's parts `desktop` and its settings in `settings_file`.
+    fn start_with(bus: &FakeBus, desktop: Desktop, settings_file: Option<PathBuf>) -> Self {
         let (state_changed, changes) = unbounded();
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
@@ -101,6 +110,8 @@ impl Frontend {
             sys: "/nonexistent".into(),
             ports_file: None,
             activity_file: None,
+            settings_file,
+            desktop,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
         };
