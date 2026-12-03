@@ -35,3 +35,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0029](0029-screen-lock-sources.md) | The screen lock is read from every source the desktop serves, and offered only where one exists | Accepted |
 | [0030](0030-gnome-frontend-stack.md) | The GNOME frontend: gtk4-rs, libadwaita-rs and Blueprint, no relm4 | Accepted |
 | [0031](0031-reproducible-package-builds.md) | Package builds are reproducible, and the release proves it | Accepted |
+| [0032](0032-gnome-application-is-non-unique.md) | The GNOME frontend's GApplication is non-unique; the single instance is core's | Accepted |
