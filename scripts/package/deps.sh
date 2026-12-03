@@ -9,7 +9,7 @@
 #                                   scripts/package/native.sh. One entry per line, since an entry such as "usbguard (>= 1.1.2)" holds spaces
 #   recommends <format> <package>   what makes it look right but is not needed to start (the desktop QtQuick Controls style)
 #   try <format> [frontend]         the runtime entries of the frontend's, the Helper's and the catalog's packages together: what
-#                                   CI's package-try image holds (scripts/package/ci-image.sh try, ADR 0027)
+#                                   CI's package-try image holds (scripts/package/ci-image.sh, ADR 0027)
 # A new frontend is a line in each case below.
 # sh scripts/package/deps.sh build|runtime|recommends|try deb|rpm|arch [frontend|helper|common]
 set -eu

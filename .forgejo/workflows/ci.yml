@@ -102,15 +102,17 @@ jobs:
       # standard:begin rust-steps
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
-        # why: the runner's runner.envs sets CARGO_TARGET_DIR and wins over a job's env:, so the command sets it. The tests run once, in
-        # the tests step
-        run: NO_TESTS=1 CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh shared
+        # why: the runner's runner.envs sets CARGO_TARGET_DIR and wins over a job's env:, so the command sets it. The build dir is this
+        # pull request's, shared with its other runs: the lock waits for a cancelled run that still compiles, and the tracked files take
+        # the current time once it is held, or cargo would judge them by mtime against that run's newer dep-info (scripts/ci/target.sh).
+        # The tests run once, in the tests step
+        run: flock "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && NO_TESTS=1 CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh shared'
       # standard:end rust-steps
       # why: the shared crates' tests, once, under coverage: pass or fail, and the line coverage of crates/core with its floor
-      # (docs/testing.md)
+      # (docs/testing.md); then their doctests, which cargo-llvm-cov does not run. The same lock and touch as the rust step
       - name: tests
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: CARGO_TARGET_DIR=/ci-target sh scripts/check/coverage.sh
+        run: flock "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target sh scripts/check/coverage.sh'
       # why: the frontend boundary of ADR 0024 in both directions: no toolkit in the shared crates and the Helper, no D-Bus, thread,
       # executor or user file in a frontend (docs/frontends.md)
       - name: boundary
@@ -180,10 +182,10 @@ jobs:
         id: target
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: sh scripts/ci/target.sh "$TARGET_DIR"
-      # why: CARGO_TARGET_DIR in the command, as in the check job
+      # why: CARGO_TARGET_DIR in the command, the lock and the touch, as in the check job's rust step
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh kde
+        run: flock "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh kde'
       - name: cache
         if: ${{ always() && steps.target.outcome == 'success' }}
         run: sccache --show-stats
@@ -276,10 +278,11 @@ jobs:
       fail-fast: false
       matrix:
         # why: image is Fedora 45 with git and the build dependencies scripts/package/deps.sh lists for the frontend, built on the runner's
-        # host by scripts/package/ci-image.sh build <frontend> from .forgejo/package-build.Containerfile. Bump its tag with any change to
-        # that file or to deps.sh (build.sh fails on a stale image)
+        # host by scripts/package/ci-image.sh <frontend> from .forgejo/package-build.Containerfile, together with package-try's image and
+        # under the same number (so both hold the same Qt). Bump both tags with any change to either Containerfile or to deps.sh
+        # (build.sh and try.sh fail on a stale image)
         include:
-          - { frontend: kde, image: 'localhost/usbguard-gui-package-build-kde:5' }
+          - { frontend: kde, image: 'localhost/usbguard-gui-package-build-kde:6' }
     container:
       image: ${{ matrix.image }}
     env:
@@ -340,10 +343,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # why: image is .forgejo/package-try.Containerfile for the frontend, built on the runner's host by scripts/package/ci-image.sh try
-        # <frontend>. Bump its tag with any change to that file or to deps.sh's runtime lists (try.sh fails on a stale image)
+        # why: image is .forgejo/package-try.Containerfile for the frontend, built with package-build's image by
+        # scripts/package/ci-image.sh <frontend> under the same number (see package-build)
         include:
-          - { frontend: kde, image: 'localhost/usbguard-gui-package-try-kde:1' }
+          - { frontend: kde, image: 'localhost/usbguard-gui-package-try-kde:6' }
     container:
       image: ${{ matrix.image }}
     env:

@@ -14,7 +14,7 @@ build=$(sh scripts/package/deps.sh build "$format" "$FRONTEND")
 # image built from another list is stale, and installing here would hide it
 preinstalled=/usr/local/share/usbguard-gui/build-deps
 if [ -f "$preinstalled" ]; then
-  [ "$(cat "$preinstalled")" = "$build" ] || { echo "the image's build dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh) and bump its tag in ci.yml" >&2; exit 1; }
+  [ "$(cat "$preinstalled")" = "$build" ] || { echo "the image's build dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh) and bump its tags in ci.yml" >&2; exit 1; }
   format=preinstalled
 fi
 # why: $build is a list of packages, one argument each, so it is split on purpose
