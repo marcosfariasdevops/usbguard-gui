@@ -276,7 +276,7 @@ fn a_rule_that_cannot_be_parsed_is_a_line_not_an_error() {
         assert!(
             matches!(
                 client.list_rules(None).await,
-                Err(Error::Unreadable(ref why)) if why.contains("allow frobnicate 3")
+                Err(Error::Unreadable(ref u)) if u.text.contains("allow frobnicate 3")
             ),
             "list_rules stays strict: it hands out rules, not text, and names the one it cannot read"
         );
@@ -312,7 +312,7 @@ async fn odd_device_behaviour<D: Daemon>(d: &D, [keyboard, lossy, odd]: [DeviceH
     assert_eq!(of(odd).rule.to_string(), "block if false");
     let refused = readable(all.clone()).unwrap_err();
     assert!(
-        matches!(&refused, Error::Unreadable(why) if why.contains("block id 1234:5679 frobnicate 3")),
+        matches!(&refused, Error::Unreadable(u) if u.text.contains("block id 1234:5679 frobnicate 3")),
         "{refused:?}"
     );
     assert_eq!(readable(vec![of(keyboard).clone()]).unwrap().len(), 1);

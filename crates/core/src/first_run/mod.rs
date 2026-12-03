@@ -47,7 +47,7 @@ use crate::devices::{Kind, Row, UsbIds};
 use crate::guard::{self, Fate, Lockout};
 use crate::policy::{Options as PolicyOptions, generate_from};
 use crate::rule::{Attribute, Rule, Target};
-use crate::text::{DaemonFault, Message};
+use crate::text::{Fault, Message};
 
 /// The longest a rule is shown, in characters.
 const RULE_LIMIT: usize = 512;
@@ -179,9 +179,9 @@ impl Failure {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Journal(why) => why.clone(),
+            Self::Journal(why) => Message::because(Fault::JournalUnusable, why),
             Self::Daemon { error, .. } => Message::explain(error),
-            Self::Rejected { .. } => Message::explain_fault(DaemonFault::Refused),
+            Self::Rejected { reason, .. } => Message::because(Fault::Refused, reason),
             _ => String::new(),
         }
     }

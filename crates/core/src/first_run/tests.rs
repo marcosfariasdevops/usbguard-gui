@@ -525,7 +525,10 @@ fn a_malformed_journal_is_reported_with_its_file() {
     std::fs::write(dir.0.join(apply::FILE_NAME), "garbage").unwrap();
     let failure = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0, false)).unwrap_err();
     assert_eq!(failure.key(), "journal");
-    assert!(failure.detail().contains(apply::FILE_NAME));
+    assert_eq!(
+        failure.detail(),
+        "the record of the unfinished change could not be used"
+    );
 }
 
 /// A bus that counts how often the daemon is connected to.

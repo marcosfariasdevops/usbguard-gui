@@ -78,10 +78,7 @@ fn every_state_has_a_distinct_key() {
     keys.sort_unstable();
     keys.dedup();
     assert_eq!(keys.len(), states.len());
-    assert_eq!(
-        states[4].detail(),
-        "the USBGuard service does not answer as this app expects"
-    );
+    assert_eq!(states[4].detail(), "");
     assert_eq!(states[6].detail(), "the system reported an error");
     assert_eq!(states[5].key(), "readsDenied");
     assert_eq!(states[2].detail(), "");

@@ -26,7 +26,7 @@ use zbus::{Connection, DBusError, Message};
 use super::proxy::{DevicesProxy, INTERFACE_XML, IntrospectableProxy, PolicyProxy, RootProxy};
 use super::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, MatchedRule, Parameter,
-    ParameterName, PolicyRule, Position, Presence, Result, RuleId, RuleLine,
+    ParameterName, PolicyRule, Position, Presence, Result, RuleId, RuleLine, Unreadable,
 };
 use crate::connection::Connector;
 use crate::rule::{ParseError, Rule, Target, parse_rule};
@@ -239,20 +239,9 @@ fn classify(name: &str, message: &str) -> Error {
     }
 }
 
-/// The [`Error`] a failed zbus call comes to. The daemon's own text is kept in the error for the log, which is the
-/// only place it is shown: the UI says it from the catalog.
+/// The [`Error`] a failed zbus call comes to. It keeps the daemon's own text, which is logged where the error is
+/// shown ([`crate::text::Message::explain`]), never shown.
 pub(crate) fn from_zbus(error: &zbus::Error) -> Error {
-    let typed = typed_zbus(error);
-    match &typed {
-        Error::Incompatible(_) | Error::Refused(_) | Error::Other(_) => {
-            log::warn!("the daemon call failed: {typed}");
-        }
-        _ => log::debug!("the daemon call failed: {typed}"),
-    }
-    typed
-}
-
-fn typed_zbus(error: &zbus::Error) -> Error {
     match error {
         zbus::Error::MethodError(name, message, _) => {
             classify(name.as_str(), message.as_deref().unwrap_or_default())
@@ -299,7 +288,10 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Error {
 
 /// What a caller that has to understand every rule gets for one this client cannot parse.
 pub(crate) fn unreadable_rule(text: &str, why: &ParseError) -> Error {
-    Error::Unreadable(format!("this app cannot read the rule `{text}`: {why}"))
+    Error::Unreadable(Box::new(Unreadable {
+        text: text.to_owned(),
+        why: why.to_string(),
+    }))
 }
 
 fn rule_from_wire(text: &str) -> Result<Rule> {

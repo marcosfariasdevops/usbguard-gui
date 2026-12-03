@@ -22,9 +22,8 @@ fn error(e: Error) -> fdo::Error {
         Error::NotReady => {
             fdo::Error::NoServer("USBGuard DBus service is not connected to the daemon".to_owned())
         }
-        Error::Incompatible(m) | Error::Refused(m) | Error::Unreadable(m) | Error::Other(m) => {
-            fdo::Error::Failed(m)
-        }
+        Error::Incompatible(m) | Error::Refused(m) | Error::Other(m) => fdo::Error::Failed(m),
+        e @ (Error::Unreadable(_) | Error::Stopped) => fdo::Error::Failed(e.to_string()),
     }
 }
 

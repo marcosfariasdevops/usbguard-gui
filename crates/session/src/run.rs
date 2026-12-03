@@ -26,6 +26,7 @@ use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal};
 use usbguard_gui_core::store::File;
+use usbguard_gui_core::text::{Fault, Message};
 
 use crate::desktop::Heard;
 use crate::helper::Ask;
@@ -767,7 +768,7 @@ impl Inner {
             .update(|layouts| correct(correction, layouts, &outline));
         self.ports_problem = saved.err().map(|problem| {
             log::warn!("port corrections not saved: {}", problem.detail());
-            problem.detail()
+            Message::explain_fault(Fault::from(&problem))
         });
         self.refresh_ports();
     }

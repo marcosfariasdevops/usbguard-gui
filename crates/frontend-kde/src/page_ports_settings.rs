@@ -39,7 +39,7 @@ mod ffi {
         #[qinvokable]
         fn duplicate_layout_hint(self: &PortsSettingsText, layout: &QString) -> QString;
 
-        /// The ports' corrections could not be saved, `detail` the system's error message.
+        /// The ports' corrections could not be saved, `detail` the reason, a clause.
         #[qinvokable]
         fn ports_not_saved(self: &PortsSettingsText, detail: &QString) -> QString;
 

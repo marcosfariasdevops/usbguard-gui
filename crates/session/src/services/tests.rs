@@ -620,7 +620,7 @@ fn a_panic_on_the_services_thread_leaves_the_services_running() {
 fn a_job_that_stops_unexpectedly_is_a_failure() {
     let failure = super::first_run::stopped(true);
     assert_eq!(failure.key(), "error");
-    assert_eq!(failure.detail(), "the system reported an error");
+    assert_eq!(failure.detail(), "the job stopped unexpectedly");
     assert!(
         failure.unfinished(),
         "a write that stops may leave a journal to look for"

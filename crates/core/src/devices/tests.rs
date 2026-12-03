@@ -316,8 +316,8 @@ fn a_device_that_cannot_be_read_is_shown_and_acted_on_but_gets_no_rule_of_ours()
     assert!(
         matches!(
             &always,
-            Outcome::Failed { error: Error::Unreadable(why), policy_changed: false }
-                if why.contains("frobnicate")
+            Outcome::Failed { error: Error::Unreadable(u), policy_changed: false }
+                if u.text.contains("frobnicate")
         ),
         "{always:?}"
     );

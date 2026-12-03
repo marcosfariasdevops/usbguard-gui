@@ -560,10 +560,10 @@ fn to_fdo(error: Error) -> fdo::Error {
         Error::NotRunning | Error::NotReady => {
             fdo::Error::NoServer("the USBGuard daemon is not running".to_owned())
         }
-        Error::Refused(why)
-        | Error::Incompatible(why)
-        | Error::Unreadable(why)
-        | Error::Other(why) => fdo::Error::Failed(why),
+        Error::Refused(why) | Error::Incompatible(why) | Error::Other(why) => {
+            fdo::Error::Failed(why)
+        }
+        error @ (Error::Unreadable(_) | Error::Stopped) => fdo::Error::Failed(error.to_string()),
     }
 }
 

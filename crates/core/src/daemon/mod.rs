@@ -159,9 +159,10 @@ impl Device {
     #[must_use]
     pub fn unread_error(&self) -> Option<Error> {
         self.unreadable.as_ref().map(|text| {
-            Error::Unreadable(format!(
-                "this app cannot read the connected device `{text}`"
-            ))
+            Error::Unreadable(Box::new(Unreadable {
+                text: text.clone(),
+                why: "it is not a device description this app knows".to_owned(),
+            }))
         })
     }
 }
@@ -395,6 +396,15 @@ pub enum Event {
 /// A stream of [`Event`]s. It ends when the connection closes.
 pub type Events = Pin<Box<dyn Stream<Item = Event> + Send>>;
 
+/// What a client that has to understand everything cannot read, for [`Error::Unreadable`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unreadable {
+    /// The rule or the device description as the daemon wrote it.
+    pub text: String,
+    /// What the parser says of it.
+    pub why: String,
+}
+
 /// Why a call failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -414,8 +424,11 @@ pub enum Error {
     /// rule it cannot use.
     Refused(String),
     /// The daemon listed a rule or a device this client cannot read, to a caller that has to
-    /// understand every one. The text names it.
-    Unreadable(String),
+    /// understand every one. `text` is the rule or the device description as the daemon wrote it, `why` what the
+    /// parser says of it.
+    Unreadable(Box<Unreadable>),
+    /// A job of the app that was to call the daemon stopped before it answered.
+    Stopped,
     /// Anything else: no system bus, a closed connection, an authorization service that failed.
     Other(String),
 }
@@ -430,7 +443,13 @@ impl fmt::Display for Error {
             }
             Self::Incompatible(why) => write!(f, "incompatible USBGuard service: {why}"),
             Self::Refused(why) => write!(f, "the daemon refused: {why}"),
-            Self::Unreadable(why) | Self::Other(why) => f.write_str(why),
+            Self::Unreadable(unreadable) => write!(
+                f,
+                "this app cannot read `{}`: {}",
+                unreadable.text, unreadable.why
+            ),
+            Self::Stopped => f.write_str("the job stopped unexpectedly"),
+            Self::Other(why) => f.write_str(why),
         }
     }
 }

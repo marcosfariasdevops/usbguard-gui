@@ -138,7 +138,7 @@ pub(super) struct FirstRun {
 /// a journal.
 pub(super) fn stopped(unfinished: bool) -> Failure {
     Failure::Daemon {
-        error: Error::Other("the job stopped unexpectedly".to_owned()),
+        error: Error::Stopped,
         unfinished,
     }
 }
