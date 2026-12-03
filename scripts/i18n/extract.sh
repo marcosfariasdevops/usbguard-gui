@@ -30,7 +30,7 @@ if [ -s "$err" ]; then
 fi
 # why: the constructors of crates/core/src/text: tr(context, id) and trn(context, singular, plural, count)
 # a test's own messages (tests.rs) are not the app's
-find crates/core/src/text crates/app/src -name '*.rs' -not -name 'tests.rs' -not -path '*/tests/*' | LC_ALL=C sort | xargs xgettext \
+find crates/core/src/text crates/frontend-*/src -name '*.rs' -not -name 'tests.rs' -not -path '*/tests/*' | LC_ALL=C sort | xargs xgettext \
     --language=Rust --from-code=UTF-8 --add-location=file --sort-by-file \
     --no-git --package-name="$name" --msgid-bugs-address=none --copyright-holder= \
     -ktr:1c,2 -ktrn:1c,2,3 \

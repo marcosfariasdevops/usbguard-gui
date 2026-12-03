@@ -1,0 +1,63 @@
+#!/bin/sh
+# The frontend boundary of ADR 0024 (docs/frontends.md), held in both directions:
+# - the shared crates (core, session), the Helper and the headless frontend have no toolkit crate (Qt, CXX-Qt, GTK, libadwaita,
+#   Relm4) anywhere in their dependency tree, their tests' included;
+# - the Helper depends on core alone among the workspace's crates, and its tree holds no catalog reader (core's catalog feature,
+#   a gettext crate): it shows no text (ADR 0026);
+# - a frontend crate (crates/frontend-*) lists neither zbus nor a futures or async runtime crate among its dependencies, and its
+#   sources (src/, Rust and C++) make no D-Bus call, use no daemon client, start no thread, run no executor and read no file of
+#   the user's directories: that is the session's.
+# Prints one line per miss and exits 1 if there is any. Run it in the dev box: sh scripts/dev/box sh scripts/check/boundary.sh
+# [workspace root] (default: this repository; scripts/check/scripts.sh runs it on copies with a breach injected).
+set -eu
+cd "${1:-$(dirname "$0")/../..}"
+misses=$(mktemp)
+trap 'rm -f "$misses"' EXIT
+miss() { echo "boundary: $*" >> "$misses"; }
+
+# the crate names in a dependency tree, one per line
+tree() { cargo tree --locked --prefix none --format '{p}' "$@" | sed 's/ .*//' | sort -u; }
+toolkit='^(cxx-qt.*|qt.*|gtk.*|gdk.*|libadwaita.*|relm4.*)$'
+
+for pkg in usbguard-gui-core usbguard-gui-session usbguard-gui-helper usbguard-gui-headless; do
+  for crate in $(tree -p "$pkg" -e normal,build,dev | grep -E "$toolkit" || true); do
+    miss "$pkg has the toolkit crate $crate in its dependency tree"
+  done
+done
+
+for crate in $(tree -p usbguard-gui-helper -e normal,build --depth 1 | grep -E '^usbguard-gui-' | grep -vx 'usbguard-gui-helper' || true); do
+  [ "$crate" = usbguard-gui-core ] || miss "the helper depends on $crate; it depends on usbguard-gui-core alone"
+done
+# why: built on its own, as scripts/package/stage.sh builds it, nothing may turn core's catalog reader back on
+if cargo tree --locked -p usbguard-gui-helper -e features | grep -q 'usbguard-gui-core feature "catalog"'; then
+  miss "the helper builds with core's catalog feature"
+fi
+for crate in $(tree -p usbguard-gui-helper -e normal,build | grep -E '^gettext' || true); do
+  miss "the helper has the gettext reader $crate in its dependency tree"
+done
+
+for manifest in crates/frontend-*/Cargo.toml; do
+  [ -e "$manifest" ] || continue
+  dir=${manifest%/Cargo.toml}
+  pkg=$(sed -n 's/^name *= *"\(.*\)"$/\1/p' "$manifest" | head -n 1)
+  for crate in $(tree -p "$pkg" -e normal --depth 1 | grep -E '^(zbus.*|zvariant.*|futures.*|tokio.*|async-.*)$' || true); do
+    miss "$pkg depends on $crate: D-Bus and the executor are the session's"
+  done
+  # why: a comment may name what it does not do; a line that starts with // or * is not read
+  find "$dir/src" -type f \( -name '*.rs' -o -name '*.cpp' -o -name '*.h' \) | LC_ALL=C sort | while IFS= read -r file; do
+    awk -v file="$file" '
+      /^[ \t]*(\/\/|\*|\/\*)/ { next }
+      /zbus|QDBus|sd_bus/ { print file ":" NR ": a D-Bus call; the session and its desktop seam make them" }
+      /usbguard_gui_core::daemon/ { print file ":" NR ": the daemon client; the session talks to the daemon (its types are re-exported by usbguard_gui_session)" }
+      /(^|[^A-Za-z_])thread::|QThread|QtConcurrent|std::async|std::jthread/ { print file ":" NR ": a thread; the session owns the threads" }
+      /futures_executor|block_on|tokio|async_std/ { print file ":" NR ": an executor; the session runs its own" }
+      /std::fs|(^|[^A-Za-z_])fs::|File::(open|create)|read_to_string|XDG_(CONFIG|DATA|STATE|CACHE)_HOME|Dirs::|QStandardPaths|QFile|QSettings/ { print file ":" NR ": a file of the user'"'"'s; the session reads and writes them" }
+    ' "$file"
+  done >> "$misses"
+done
+
+if [ -s "$misses" ]; then
+  cat "$misses" >&2
+  echo "$(wc -l < "$misses" | tr -d ' ') breaches of the frontend boundary (docs/frontends.md)" >&2
+  exit 1
+fi

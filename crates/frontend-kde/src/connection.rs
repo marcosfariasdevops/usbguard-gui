@@ -22,12 +22,13 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Wanted};
-use usbguard_gui_session::{DeviceChoice, Event, PortCorrection, PortsView, ProtectionView};
+use usbguard_gui_session::{
+    DeviceChoice, DeviceHandle, Event, PortCorrection, PortsView, ProtectionView,
+};
 
 use crate::session;
 use crate::text as words;

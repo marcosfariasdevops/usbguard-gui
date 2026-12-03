@@ -1,4 +1,4 @@
-//! A desktop with no bus for the tests: it records what the session showed through each part and
+//! A desktop with no bus for the tests (of the session, and of a frontend with the `fake` feature): it records what the session showed through each part and
 //! lets the test say what the desktop heard.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -58,11 +58,13 @@ impl FakeDesktop {
     }
 
     /// What the session showed so far.
+    #[must_use]
     pub fn shown(&self) -> Vec<Shown> {
         self.lock().shown.clone()
     }
 
     /// Whether the session started `part`.
+    #[must_use]
     pub fn started(&self, part: Part) -> bool {
         self.lock()
             .reports
@@ -81,6 +83,7 @@ impl FakeDesktop {
     }
 
     /// The parts for a session: every one, or every one but the status icon.
+    #[must_use]
     pub fn desktop(&self, status_icon: bool) -> Desktop {
         let part = |part| {
             Box::new(FakePart {

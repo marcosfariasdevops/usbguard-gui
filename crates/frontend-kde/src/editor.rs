@@ -11,14 +11,13 @@ use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::editor::{Edit, EditError, parse_one, parse_text};
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::ports::templates::{self, Applied, Kind};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
-    Answer, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
+    Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
 };
 
 use crate::session;
