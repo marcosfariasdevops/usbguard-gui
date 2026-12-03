@@ -3944,3 +3944,528 @@ msgid ""
 "The preset changed elsewhere while this text was open, so it was not saved. "
 "Discard your changes to see the preset as it is now."
 msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "New preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Import"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "From connected devices"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Save all"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Save into preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Re-apply preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Save as preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Preset from connected devices"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Rename preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Duplicate preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Save as preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "New preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:accessible the name of the preset's name field"
+msgid "Name"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:placeholder an example of a rule"
+msgid "allow id 1234:5678 name \"Example\""
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:accessible the name of the field for the preset's rules"
+msgid "Rules"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Apply anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {dir} is the directory of the rule files an administrator adds"
+msgid ""
+"Every rule USBGuard has that the preset lacks is removed, including rules an "
+"administrator put in {dir}, and the preset's rules are all written to "
+"USBGuard's last rule file."
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Save all presets?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Import preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Delete this preset?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Discard unsaved changes?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Re-apply"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Discard changes"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Edit rules"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Edit as text"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Export"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Enable anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Disable anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Move anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Change anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Add rule"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Delete this rule?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Add rule"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:accessible the name of the list of connected devices"
+msgid "Device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:placeholder an example of a rule"
+msgid "block id 1234:5678 name \"Example\""
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:accessible the name of the field for a typed rule"
+msgid "Rule"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:heading a rule that matches every device"
+msgid "Every device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:heading a rule that names no device"
+msgid "Devices that match this rule"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Move up"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Move down"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Change to"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title"
+msgid "Rule text"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Save anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@title:window"
+msgid "Discard your changes?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@action:button"
+msgid "Go to error"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {fact} is a fact about one thing, or nothing"
+msgid "{fact}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info {first} is a fact about one thing and {rest} the facts that follow it, "
+"in one summary line"
+msgid "{first} · {rest}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info the place of a rule in the order, {position} a number"
+msgid "{position}."
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of a rule's switch, {device} is a device name"
+msgid "Rule enabled: {device}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info:heading {count} is a number of rules"
+msgid "{count} rule added"
+msgid_plural "{count} rules added"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info:heading {count} is a number of rules"
+msgid "{count} rule removed"
+msgid_plural "{count} rules removed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info:heading {count} is a number of rules"
+msgid "{count} rule moved"
+msgid_plural "{count} rules moved"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {count} is the number of password prompts"
+msgid "This asks for your password once."
+msgid_plural "This asks for your password {count} times, once for each change."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {prompts} says how many password prompts it takes"
+msgid ""
+"The rules USBGuard has become the preset's, in its order, and the connected "
+"devices follow them now. {prompts}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info:title the title of a dialog, {preset} is the name of a preset"
+msgid "Apply “{preset}”?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info {names} is a list of device names, one per line; {count} their number, "
+"which the English leaves out"
+msgid ""
+"Apply leaves this device blocked: the hub it is plugged into is not "
+"allowed:\n"
+"{names}"
+msgid_plural ""
+"Apply leaves these devices blocked: the hub they are plugged into is not "
+"allowed:\n"
+"{names}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info {names} is a list of device names, one per line; {count} their number, "
+"which the English leaves out"
+msgid ""
+"The rules do not settle this device (a condition decides), so Apply leaves "
+"it as it is:\n"
+"{names}"
+msgid_plural ""
+"The rules do not settle these devices (a condition decides), so Apply leaves "
+"them as they are:\n"
+"{names}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info {names} is a list of device names, one per line; {count} their number, "
+"which the English leaves out"
+msgid ""
+"A match or device rule decides this device, which USBGuard cannot apply, so "
+"Apply leaves it as it is:\n"
+"{names}"
+msgid_plural ""
+"A match or device rule decides these devices, which USBGuard cannot apply, "
+"so Apply leaves them as they are:\n"
+"{names}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info:title the title of a dialog, {preset} is the name of a preset"
+msgid "Save “{preset}”?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info {count} is the number of presets, which the English leaves out"
+msgid ""
+"This preset is saved with one password prompt. Check that the prompt counts "
+"the same."
+msgid_plural ""
+"These presets are saved one after the other, with one password prompt each. "
+"Check that each prompt counts the same."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@item {preset} is the name of a preset, {added} {removed} {moved} numbers of "
+"rules"
+msgid "“{preset}”: {added} added, {removed} removed, {moved} moved"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@item {preset} is the name of a preset that was never saved, {count} its "
+"number of rules"
+msgid "“{preset}” (new): {count} rule"
+msgid_plural "“{preset}” (new): {count} rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@item {preset} is the name of a preset"
+msgid "{preset} copy"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info:title the title of a file dialog, {preset} is the name of a preset"
+msgid "Export “{preset}”"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid ""
+"“{preset}” is removed from this computer. The rules USBGuard has now do not "
+"change."
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid ""
+"The changes to “{preset}” since it was last saved are lost. Its saved copy "
+"stays as it is."
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid ""
+"The rules USBGuard has no longer match the active preset “{preset}”: "
+"something changed them since it was applied."
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {count} is the number of rules in a preset"
+msgid "{count} rule"
+msgid_plural "{count} rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {count} is a number of broad rules in the preset"
+msgid "{count} broad rule"
+msgid_plural "{count} broad rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {count} is a number of disabled rules in the preset"
+msgid "{count} rule disabled"
+msgid_plural "{count} rules disabled"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {count} is a number of lines of the preset"
+msgid "{count} line is not understood and kept as written"
+msgid_plural "{count} lines are not understood and kept as written"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of a preset file that cannot be used, {path} its "
+"path"
+msgid "Unusable preset file {path}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of a preset in the list, {preset} its name, "
+"{summary} what it holds"
+msgid "Preset {preset}, {summary}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info:title the title of a page, {preset} is the name of a preset"
+msgid "Rules of “{preset}”"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info:title the title of a page, {preset} is the name of a preset"
+msgid "Rule text of “{preset}”"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid ""
+"“{preset}” is the active preset and has changed: the rules USBGuard has are "
+"not these until you apply it."
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {count} is a number of lines of the preset"
+msgid ""
+"{count} line of this preset is not understood. It is kept as written and not "
+"listed here, and the preset cannot be applied until it is fixed or removed."
+msgid_plural ""
+"{count} lines of this preset are not understood. They are kept as written "
+"and not listed here, and the preset cannot be applied until they are fixed "
+"or removed."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid ""
+"The rule for “{device}” is removed from the preset. The rules USBGuard has "
+"now do not change until the preset is applied."
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of a rule, {position} its place in the order, "
+"{title} its device, {decision} what it does"
+msgid "Rule {position}, {title}, {decision}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+#, rust-format
+msgctxt "@info {decision} is what the rule does, the rule is disabled"
+msgid "{decision}, disabled"
+msgstr ""
