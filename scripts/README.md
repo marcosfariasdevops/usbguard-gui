@@ -15,8 +15,8 @@ Translations ([ADR 0026](../docs/adr/0026-user-facing-text-in-core.md)):
 
 | Folder | What | Scripts |
 | --- | --- | --- |
-| `scripts/i18n` | Translatable strings | `extract.sh` (the Rust messages and the QML strings into the one `po/usbguard-gui.pot`, merged into each `po/<lang>.po`), `pseudo.sh` (a pseudo-translation of the template, never shipped, to see on screen which text comes from the catalog) |
-| `scripts/check` | A check CI runs | `i18n.sh` (fails on an untranslated string in the QML, a stale template, a Rust message without a context or with a glossary term spelled otherwise, a translation that changed a message's placeholders or lost its mnemonic, and a sentence in the Rust outside the text module) |
+| `scripts/i18n` | Translatable strings | `extract.sh` (the Rust messages into the one `po/usbguard-gui.pot`, merged into each `po/<lang>.po`), `pseudo.sh` (a pseudo-translation of the template, never shipped, to see on screen which text comes from the catalog) |
+| `scripts/check` | A check CI runs | `i18n.sh` (fails on a translation call or words in the QML, a frontend's own message not on the allowlist in `docs/frontends.md`, a stale template, a Rust message without a context or with a glossary term spelled otherwise, a translation that changed a message's placeholders or lost its mnemonic, and a sentence in the Rust outside the text module) |
 
 Packaging and releases ([ADR 0003](../docs/adr/0003-packaging-and-releases.md)):
 

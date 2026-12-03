@@ -37,7 +37,7 @@ jobs:
     container:
       # why: also the dev toolbox's image (scripts/dev/box); built on the runner's host by scripts/ci/image.sh. Bump the tag with
       # any change to .forgejo/ci.Containerfile (and the one in release.yml)
-      image: localhost/usbguard-gui-ci:9
+      image: localhost/usbguard-gui-ci:11
     env:
       # standard:begin rust-env
       # why: the runner's cache volume keeps the registry and the build between jobs; one target dir per repo
@@ -119,7 +119,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci:9
+      image: localhost/usbguard-gui-ci:11
     env:
       CARGO_HOME: /ci-cache/cargo-home
     steps:
@@ -146,7 +146,7 @@ jobs:
     runs-on: light
     timeout-minutes: 30
     container:
-      image: localhost/usbguard-gui-ci:9
+      image: localhost/usbguard-gui-ci:11
     steps:
       - name: checkout
         env:
@@ -173,7 +173,7 @@ jobs:
       # why: Fedora 45 with git and the build dependencies of scripts/package/deps.sh, built on the runner's host by
       # scripts/package/ci-image.sh from .forgejo/package-build.Containerfile. Bump the tag with any change to that file or to deps.sh
       # (build.sh fails on a stale image). package-try below stays on the bare image
-      image: localhost/usbguard-gui-package-build:2
+      image: localhost/usbguard-gui-package-build:3
     outputs:
       run: ${{ steps.changes.outputs.run }}
     env:

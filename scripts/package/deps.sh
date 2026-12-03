@@ -13,9 +13,9 @@ cd "$(dirname "$0")/../.."
 lines() { printf '%s\n' "$1" | tr -s ' ' '\n' | sed '/^$/d'; }
 extra() { printf '%s\n' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//; /^$/d'; }
 case $1-$2 in
-  build-deb) echo ca-certificates git rustup g++ make pkgconf qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libkf6i18n-dev dpkg-dev ;;
-  build-rpm) echo git-core cargo rust gcc-c++ make qt6-qtbase-devel qt6-qtdeclarative-devel kf6-ki18n-devel rpm-build ;;
-  build-arch) echo git rust gcc make pkgconf qt6-base qt6-declarative ki18n base-devel ;;
+  build-deb) echo ca-certificates git rustup g++ make pkgconf qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools dpkg-dev ;;
+  build-rpm) echo git-core cargo rust gcc-c++ make qt6-qtbase-devel qt6-qtdeclarative-devel rpm-build ;;
+  build-arch) echo git rust gcc make pkgconf qt6-base qt6-declarative base-devel ;;
   runtime-deb) lines "qml6-module-org-kde-kirigami qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
     qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-dialogs qml6-module-qtcore"; extra "$DEPS_DEB" ;;
   runtime-rpm) lines "kf6-kirigami qt6-qtdeclarative"; extra "$DEPS_RPM" ;;

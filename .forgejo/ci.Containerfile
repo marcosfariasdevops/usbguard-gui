@@ -20,8 +20,8 @@ RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gc
       qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel kf6-qqc2-desktop-style mesa-dri-drivers \
  && dnf clean all
 # standard:end rust-kirigami
-# why: ki18n (headers, to link KLocalization) and gettext (xgettext, scripts/i18n/extract.sh) for the translatable strings, see ADR 0006
-RUN dnf install -y --setopt=install_weak_deps=False kf6-ki18n-devel gettext && dnf clean all
+# why: gettext (xgettext, msgfmt, scripts/i18n/extract.sh and pseudo.sh) for the one catalog, see ADR 0026
+RUN dnf install -y --setopt=install_weak_deps=False gettext && dnf clean all
 # why: line coverage of crates/core (scripts/check/coverage.sh, see docs/testing.md). cargo-llvm-cov is not packaged: a release binary, checked
 # against its sha256; llvm gives it llvm-cov and llvm-profdata (LLVM_COV, LLVM_PROFDATA in the env point it at them). cargo-cyclonedx
 # (packaged) writes the SBOM of a release
