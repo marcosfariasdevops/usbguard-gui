@@ -15,7 +15,12 @@ use crate::daemon::{DeviceHandle, PluggedDevice};
 
 #[test]
 fn only_connected_is_connected() {
-    assert!(State::Connected { devices: Vec::new() }.is_connected());
+    assert!(
+        State::Connected {
+            devices: Vec::new()
+        }
+        .is_connected()
+    );
     for state in [
         State::Connecting,
         State::NotRunning,

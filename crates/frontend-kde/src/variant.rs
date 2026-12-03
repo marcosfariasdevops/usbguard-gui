@@ -20,11 +20,11 @@ use crate::text as words;
 /// `dataChanged` takes; `None` for a model with no rows.
 pub fn changed_span(rows: usize, roles: &[i32]) -> Option<(i32, i32, QList<i32>)> {
     let last = i32::try_from(rows.checked_sub(1)?).unwrap_or(i32::MAX);
-    let mut list = QList::<i32>::default();
+    let mut changed = QList::<i32>::default();
     for role in roles {
-        list.append(*role);
+        changed.append(*role);
     }
-    Some((0, last, list))
+    Some((0, last, changed))
 }
 
 /// A value the QML reads as a JS object or array.

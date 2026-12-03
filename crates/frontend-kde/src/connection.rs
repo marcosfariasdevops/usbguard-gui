@@ -503,8 +503,9 @@ impl ffi::DaemonConnection {
 
     fn rename_layout(&self, index: i32, name: &QString) -> bool {
         // the session renames only a layout it has, as the page last heard; false for one that is gone, like a blank name
-        usize::try_from(index)
-            .is_ok_and(|index| index < self.rust().layout_count && self.save_layout(LayoutForm::Rename(index), name))
+        usize::try_from(index).is_ok_and(|index| {
+            index < self.rust().layout_count && self.save_layout(LayoutForm::Rename(index), name)
+        })
     }
 
     /// Asks the session for what the layout dialog's `form` makes of `name`; false for a blank name.
