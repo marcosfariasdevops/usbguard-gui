@@ -26,7 +26,8 @@ use super::{
 use crate::fake::FakeStore;
 use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Session};
 
-const WAIT: Duration = Duration::from_secs(5);
+/// How long a test waits for what it awaits: a guard against a hang, never the rule under test.
+const WAIT: Duration = Duration::from_secs(60);
 
 fn rule(text: &str) -> Rule {
     parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))

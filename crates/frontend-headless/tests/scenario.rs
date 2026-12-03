@@ -25,7 +25,8 @@ use usbguard_gui_session::{
 };
 
 const START: u64 = 1_800_000_000;
-const WAIT: Duration = Duration::from_secs(5);
+/// A guard against a hang, never the rule under test: far longer than a loaded machine needs.
+const WAIT: Duration = Duration::from_secs(60);
 
 const IDENTITY: Identity = Identity {
     app_id: "dev.marcosfarias.UsbguardGui.Headless",
