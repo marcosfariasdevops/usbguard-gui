@@ -1,29 +1,25 @@
 //! The first-run assistant as a `QObject` that is also the list of devices to choose from (a
-//! `QAbstractListModel`). Everything it knows comes from `usbguard_gui_core::first_run`; this file
-//! converts and forwards, one short thread per job, each answer queued onto the GUI thread. A job
-//! opens its own connection to the daemon, and only when the bus says the daemon runs (ADR 0004), so
-//! it never waits on, or disturbs, the connection loop of `connection.rs`.
+//! `QAbstractListModel`). The assistant is the session's (#233): it lists the devices, reviews the
+//! choice, writes the rules, looks for and settles an interrupted change, and says which first-run
+//! page the state calls for; this file keeps the list with what is ticked, converts and forwards.
 //!
 //! The commands the pages show are only text ([`command`](ffi::PolicySetup::command)); nothing here
 //! runs one. A change goes through the helper, one password prompt, whenever it is installed, and
 //! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
 
 use crate::text as words;
-use core::future::Future;
 use core::pin::Pin;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::thread;
-use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::apply::{Resolution, Store};
-use usbguard_gui_core::connection::Connector;
-use usbguard_gui_core::daemon::{DeviceHandle, Error, SystemBus};
-use usbguard_gui_core::devices::UsbIds;
-use usbguard_gui_core::first_run::{self, Candidate, Failure, Interrupted, Review, commands};
+use usbguard_gui_core::daemon::DeviceHandle;
+use usbguard_gui_core::first_run::{Candidate, Interrupted, commands};
+use usbguard_gui_core::text::Message;
+use usbguard_gui_session::{Answer, Event, FirstRunEvent, Session};
+
+use crate::session;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -58,7 +54,10 @@ mod ffi {
         /// the choice now: the rules that would be written (one per line), how many password prompts
         /// writing them costs, and the input devices that would stop working (one per line, empty when
         /// none). `pending` is empty, or what is live after an interrupted change: `old`, `target` or
-        /// `mixed`, with its counts and the cost of each way out.
+        /// `mixed`, with its counts and the cost of each way out. `guide` is the first-run page the
+        /// state calls for (`notInstalled`, `notRunning`, `incompatible`, `readsDenied`,
+        /// `checking`, `interrupted`, `generate`), empty when the pages of the window apply;
+        /// `journalError` says why the record of an interrupted change cannot be read, if it cannot.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -74,6 +73,8 @@ mod ffi {
         #[qproperty(i32, finish_prompts)]
         #[qproperty(QString, restore_lockout)]
         #[qproperty(QString, finish_lockout)]
+        #[qproperty(QString, guide)]
+        #[qproperty(QString, journal_error)]
         type PolicySetup = super::PolicySetupRust;
 
         #[cxx_override]
@@ -164,6 +165,11 @@ mod ffi {
         #[qinvokable]
         fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool, label: &QString);
 
+        /// The user skipped writing a first policy: the guide leaves that page until the next
+        /// connection.
+        #[qinvokable]
+        fn skip(self: Pin<&mut PolicySetup>);
+
         /// A command to copy, by name: `setup`, `diagnose`, `version`, `allowReads`, or
         /// `install-fedora`, `install-debian`, `install-arch`. Empty for another name.
         #[qinvokable]
@@ -171,21 +177,12 @@ mod ffi {
     }
 
     impl cxx_qt::Threading for PolicySetup {}
+    impl cxx_qt::Initialize for PolicySetup {}
 }
 
 struct Entry {
     candidate: Candidate,
     checked: bool,
-}
-
-/// Reviews run one at a time, so ticking fast cannot start many.
-#[derive(Default, PartialEq, Eq)]
-enum ReviewState {
-    #[default]
-    Idle,
-    Running,
-    /// The choice changed while one ran: another follows, for the latest choice.
-    Again,
 }
 
 #[derive(Default)]
@@ -202,19 +199,24 @@ pub struct PolicySetupRust {
     finish_prompts: i32,
     restore_lockout: QString,
     finish_lockout: QString,
+    guide: QString,
+    journal_error: QString,
     entries: Vec<Entry>,
-    review: ReviewState,
-    /// A look for a journal was asked for while a job ran.
-    check_wanted: bool,
 }
 
 fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
 }
 
-/// A message in words, or nothing for no message.
-fn said(message: Option<Message>) -> String {
-    message.map_or_else(String::new, |message| words::show(&message))
+/// What to tell of an answer, in words; empty when there is nothing to tell.
+fn said(answer: &Answer) -> QString {
+    QString::from(
+        answer
+            .message
+            .as_ref()
+            .map_or_else(String::new, |message: &Message| words::show(message))
+            .as_str(),
+    )
 }
 
 fn count(value: usize) -> i32 {
@@ -223,36 +225,6 @@ fn count(value: usize) -> i32 {
 
 fn lines(names: &[String]) -> QString {
     QString::from(names.join("\n").as_str())
-}
-
-/// Runs `job` on its own thread; `false` when the thread could not start.
-fn spawn(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
-    match thread::Builder::new().name(name.to_owned()).spawn(job) {
-        Ok(_) => true,
-        Err(error) => {
-            log::error!("cannot start the {name} thread: {error}");
-            false
-        }
-    }
-}
-
-/// Runs a job's future to its end. A panic in it (`unfinished`: a write job, which may have left a
-/// journal) becomes a failure, so the answer is still queued and
-/// `busy` is cleared.
-fn run<R>(unfinished: bool, job: impl Future<Output = Result<R, Failure>>) -> Result<R, Failure> {
-    catch_unwind(AssertUnwindSafe(|| futures_executor::block_on(job))).unwrap_or_else(|_| {
-        log::error!("a first-run job panicked");
-        Err(Failure::Daemon {
-            error: Error::Other("the job stopped unexpectedly".to_owned()),
-            unfinished,
-        })
-    })
-}
-
-fn store() -> Result<Store, Failure> {
-    Store::in_state_home(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME")).ok_or_else(
-        || Failure::Journal("no state directory: XDG_STATE_HOME and HOME are unset".to_owned()),
-    )
 }
 
 impl ffi::PolicySetup {
@@ -308,59 +280,13 @@ impl ffi::PolicySetup {
         QString::from(commands::by_key(&key.to_string()).unwrap_or_default())
     }
 
-    fn load(mut self: Pin<&mut Self>) {
-        if *self.busy() {
-            return;
-        }
-        self.as_mut().set_busy(true);
-        let gui = self.qt_thread();
-        let started = spawn("usbguard-setup-load", move || {
-            let result = run(false, async {
-                let ids = UsbIds::shared();
-                let bus = SystemBus::new();
-                let daemon = first_run::open(&bus).await?;
-                first_run::load(&daemon, ids).await
-            });
-            gui.queue(move |object| object.got_candidates(result)).ok();
-        });
-        if !started {
-            self.set_busy(false);
-        }
-    }
-
-    fn got_candidates(mut self: Pin<&mut Self>, result: Result<Vec<Candidate>, Failure>) {
-        self.as_mut().finish_job();
-        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
-        unsafe { self.as_mut().begin_reset_model() };
-        let ok = result.is_ok();
-        let (key, text) = match result {
-            Ok(found) => {
-                log::info!("first run: {} devices to choose from", found.len());
-                self.as_mut().rust_mut().entries = found
-                    .into_iter()
-                    .map(|candidate| Entry {
-                        checked: candidate.checked_by_default(),
-                        candidate,
-                    })
-                    .collect();
-                ("ok", String::new())
-            }
-            Err(failure) => {
-                log::warn!("first run: listing failed: {}", failure.key());
-                self.as_mut().rust_mut().entries.clear();
-                (
-                    failure.key(),
-                    said(Message::devices_not_listed_because(&failure)),
-                )
-            }
-        };
-        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
-        unsafe { self.as_mut().end_reset_model() };
-        self.as_mut()
-            .load_done(&QString::from(key), &QString::from(text.as_str()));
-        if ok {
-            self.review();
-        }
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn load(self: Pin<&mut Self>) {
+        session::with(Session::list_candidates);
     }
 
     fn set_checked(mut self: Pin<&mut Self>, row: i32, checked: bool) {
@@ -377,16 +303,8 @@ impl ffi::PolicySetup {
         let index = self.index(row, 0, &QModelIndex::default());
         self.as_mut()
             .data_changed(&index, &index, &QList::<i32>::default());
-        self.review();
-    }
-
-    /// A job ended: idle again, and run the look for a journal that was asked for meanwhile.
-    fn finish_job(mut self: Pin<&mut Self>) {
-        self.as_mut().set_busy(false);
-        if self.rust().check_wanted {
-            self.as_mut().rust_mut().check_wanted = false;
-            self.check_pending();
-        }
+        let chosen = self.checked_handles();
+        session::with(|session| session.review_choice(chosen));
     }
 
     fn checked_handles(&self) -> Vec<DeviceHandle> {
@@ -398,168 +316,69 @@ impl ffi::PolicySetup {
             .collect()
     }
 
-    /// Reads what the choice now would write; a newer ask makes an older answer void.
-    fn review(mut self: Pin<&mut Self>) {
-        if self.rust().review != ReviewState::Idle {
-            self.as_mut().rust_mut().review = ReviewState::Again;
-            return;
-        }
-        self.as_mut().rust_mut().review = ReviewState::Running;
-        let checked = self.checked_handles();
-        let gui = self.qt_thread();
-        let started = spawn("usbguard-setup-review", move || {
-            let result = run(false, async {
-                let ids = UsbIds::shared();
-                let bus = SystemBus::new();
-                let daemon = first_run::open(&bus).await?;
-                let helper = bus.helper().await.is_some();
-                first_run::review(&daemon, ids, bus.other_inputs(), helper, &checked).await
-            });
-            gui.queue(move |object| object.got_review(result)).ok();
-        });
-        if !started {
-            self.as_mut().rust_mut().review = ReviewState::Idle;
-        }
+    fn generate(self: Pin<&mut Self>, label: &QString) {
+        let (chosen, label) = (self.checked_handles(), label.to_string());
+        session::with(|session| session.generate_policy(chosen, label));
     }
 
-    fn got_review(mut self: Pin<&mut Self>, result: Result<Review, Failure>) {
-        let again = self.rust().review == ReviewState::Again;
-        self.as_mut().rust_mut().review = ReviewState::Idle;
-        if again {
-            // the choice moved on while this ran: only the review of the latest one is shown
-            self.review();
-            return;
-        }
-        let (key, text) = match result {
-            Ok(review) => {
-                self.as_mut()
-                    .set_rules(QString::from(review.rules.join("\n").as_str()));
-                self.as_mut().set_rule_count(count(review.rules.len()));
-                self.as_mut().set_prompts(count(review.prompts));
-                self.as_mut()
-                    .set_lockout(lines(&review.lockout.unwrap_or_default()));
-                ("ok", String::new())
-            }
-            Err(failure) => {
-                log::warn!("first run: review failed: {}", failure.key());
-                self.as_mut().set_rules(QString::default());
-                self.as_mut().set_rule_count(0);
-                self.as_mut().set_prompts(0);
-                self.as_mut().set_lockout(QString::default());
-                (
-                    failure.key(),
-                    said(Message::devices_not_listed_because(&failure)),
-                )
-            }
-        };
-        self.review_done(&QString::from(key), &QString::from(text.as_str()));
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn check_pending(self: Pin<&mut Self>) {
+        session::with(Session::check_interrupted);
     }
 
-    fn generate(mut self: Pin<&mut Self>, label: &QString) {
-        if *self.busy() {
-            return;
-        }
-        self.as_mut().set_busy(true);
-        let checked = self.checked_handles();
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn settle(self: Pin<&mut Self>, restore: bool, confirmed: bool, label: &QString) {
         let label = label.to_string();
-        let gui = self.qt_thread();
-        let started = spawn("usbguard-setup-generate", move || {
-            let result = run(true, async {
-                let ids = UsbIds::shared();
-                let store = store()?;
-                let bus = SystemBus::new();
-                let daemon = first_run::open(&bus).await?;
-                let helper = bus.helper().await;
-                first_run::generate(
-                    &daemon,
-                    &store,
-                    ids,
-                    bus.other_inputs(),
-                    (helper.as_ref(), &label),
-                    &checked,
-                )
-                .await
-            });
-            gui.queue(move |object| object.got_generated(result)).ok();
-        });
-        if !started {
-            self.set_busy(false);
-        }
+        session::with(|session| session.settle_interrupted(restore, confirmed, label));
     }
 
-    fn got_generated(
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn skip(self: Pin<&mut Self>) {
+        session::with(Session::skip_first_run);
+    }
+
+    fn loaded(mut self: Pin<&mut Self>, answer: &Answer, candidates: Vec<(Candidate, bool)>) {
+        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().entries = candidates
+            .into_iter()
+            .map(|(candidate, checked)| Entry { candidate, checked })
+            .collect();
+        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
+        unsafe { self.as_mut().end_reset_model() };
+        self.load_done(&QString::from(answer.key), &said(answer));
+    }
+
+    fn reviewed(
         mut self: Pin<&mut Self>,
-        result: Result<usbguard_gui_core::apply::Outcome, Failure>,
+        answer: &Answer,
+        review: Option<&usbguard_gui_core::first_run::Review>,
     ) {
-        self.as_mut().finish_job();
-        let (key, text, unfinished, prompts) = match result {
-            Ok(outcome) => {
-                log::info!(
-                    "first run: wrote {} rules, {} devices allowed",
-                    outcome.appended,
-                    outcome.devices_updated
-                );
-                ("done", String::new(), false, outcome.prompts)
-            }
-            Err(failure) => {
-                log::warn!("first run: generating failed: {}", failure.key());
-                (
-                    failure.key(),
-                    said(Message::write_failed_because(&failure)),
-                    failure.unfinished(),
-                    0,
-                )
-            }
-        };
-        self.generate_done(
-            &QString::from(key),
-            &QString::from(text.as_str()),
-            unfinished,
-            count(prompts),
-        );
-    }
-
-    fn check_pending(mut self: Pin<&mut Self>) {
-        if *self.busy() {
-            // after the job that is running, so it never reads a journal half way through a change
-            self.as_mut().rust_mut().check_wanted = true;
-            return;
-        }
-        self.as_mut().set_busy(true);
-        let gui = self.qt_thread();
-        let started = spawn("usbguard-setup-pending", move || {
-            let result = run(false, async {
-                let ids = UsbIds::shared();
-                let store = store()?;
-                let bus = SystemBus::new();
-                let daemon = first_run::open(&bus).await?;
-                let helper = bus.helper().await.is_some();
-                first_run::interrupted(&daemon, &store, ids, bus.other_inputs(), helper).await
-            });
-            gui.queue(move |object| object.got_pending(result)).ok();
+        let (rules, prompts, lockout) = review.map_or_else(Default::default, |review| {
+            (
+                review.rules.clone(),
+                review.prompts,
+                review.lockout.clone().unwrap_or_default(),
+            )
         });
-        if !started {
-            self.set_busy(false);
-        }
-    }
-
-    fn got_pending(mut self: Pin<&mut Self>, result: Result<Option<Interrupted>, Failure>) {
-        self.as_mut().finish_job();
-        let (key, text) = match result {
-            Ok(left) => {
-                self.as_mut().show_pending(left.as_ref());
-                ("ok", String::new())
-            }
-            Err(failure) => {
-                log::warn!("first run: looking for a journal failed: {}", failure.key());
-                self.as_mut().show_pending(None);
-                (
-                    failure.key(),
-                    said(Message::journal_unreadable_because(&failure)),
-                )
-            }
-        };
-        self.pending_checked(&QString::from(key), &QString::from(text.as_str()));
+        self.as_mut()
+            .set_rules(QString::from(rules.join("\n").as_str()));
+        self.as_mut().set_rule_count(count(rules.len()));
+        self.as_mut().set_prompts(count(prompts));
+        self.as_mut().set_lockout(lines(&lockout));
+        self.review_done(&QString::from(answer.key), &said(answer));
     }
 
     fn show_pending(mut self: Pin<&mut Self>, left: Option<&Interrupted>) {
@@ -567,7 +386,6 @@ impl ffi::PolicySetup {
             self.as_mut().set_pending(QString::default());
             return;
         };
-        log::info!("an interrupted rule change was found: {}", left.live_key());
         let none = Vec::new();
         self.as_mut().set_pending_old(count(left.old));
         self.as_mut().set_pending_target(count(left.target));
@@ -581,71 +399,60 @@ impl ffi::PolicySetup {
         self.set_pending(QString::from(left.live_key()));
     }
 
-    fn settle(mut self: Pin<&mut Self>, restore: bool, confirmed: bool, label: &QString) {
-        if *self.busy() {
-            return;
-        }
-        self.as_mut().set_busy(true);
-        let label = label.to_string();
-        let resolution = if restore {
-            Resolution::RestoreOld
-        } else {
-            Resolution::FinishTarget
-        };
-        let gui = self.qt_thread();
-        let started = spawn("usbguard-setup-settle", move || {
-            let result = run(true, async {
-                let ids = UsbIds::shared();
-                let store = store()?;
-                let bus = SystemBus::new();
-                let daemon = first_run::open(&bus).await?;
-                let helper = bus.helper().await;
-                first_run::settle(
-                    &daemon,
-                    &store,
-                    ids,
-                    bus.other_inputs(),
-                    (helper.as_ref(), &label),
-                    resolution,
-                    confirmed,
-                )
-                .await
-            });
-            gui.queue(move |object| object.got_settled(result)).ok();
-        });
-        if !started {
-            self.set_busy(false);
+    /// Runs on the GUI thread: takes in one event of the session's.
+    fn hear(mut self: Pin<&mut Self>, event: FirstRunEvent) {
+        match event {
+            FirstRunEvent::Busy(busy) => self.set_busy(busy),
+            FirstRunEvent::Loaded { answer, candidates } => self.loaded(&answer, candidates),
+            FirstRunEvent::Reviewed { answer, review } => self.reviewed(&answer, review.as_ref()),
+            FirstRunEvent::Generated {
+                answer,
+                unfinished,
+                prompts,
+            } => self.generate_done(
+                &QString::from(answer.key),
+                &said(&answer),
+                unfinished,
+                count(prompts),
+            ),
+            FirstRunEvent::Checked {
+                answer,
+                interrupted,
+            } => {
+                self.as_mut().show_pending(interrupted.as_ref());
+                let journal = if answer.key == "journal" {
+                    said(&answer)
+                } else {
+                    QString::default()
+                };
+                self.as_mut().set_journal_error(journal);
+                self.pending_checked(&QString::from(answer.key), &said(&answer));
+            }
+            FirstRunEvent::Settled { answer, names } => {
+                self.settle_done(&QString::from(answer.key), &said(&answer), &lines(&names));
+            }
         }
     }
+}
 
-    fn got_settled(
-        mut self: Pin<&mut Self>,
-        result: Result<usbguard_gui_core::apply::Outcome, Failure>,
-    ) {
-        self.as_mut().finish_job();
-        let (key, text, names) = match result {
-            Ok(_) => {
-                log::info!("the interrupted rule change was settled");
-                ("done", String::new(), String::new())
+impl cxx_qt::Initialize for ffi::PolicySetup {
+    fn initialize(self: Pin<&mut Self>) {
+        let object = self.qt_thread();
+        session::listen(move |event| match event {
+            Event::FirstRun(event) => {
+                let event = event.clone();
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                object.queue(move |object| object.hear(event)).ok();
             }
-            Err(failure) => {
-                log::warn!("settling failed: {}", failure.key());
-                let names = match &failure {
-                    Failure::Lockout(names) => names.join("\n"),
-                    _ => String::new(),
-                };
-                (
-                    failure.key(),
-                    said(Message::settle_failed_because(&failure)),
-                    names,
-                )
+            Event::Guide(guide) => {
+                let guide = *guide;
+                // why: as above
+                object
+                    .queue(move |object| object.set_guide(QString::from(guide.key())))
+                    .ok();
             }
-        };
-        self.settle_done(
-            &QString::from(key),
-            &QString::from(text.as_str()),
-            &QString::from(names.as_str()),
-        );
+            _ => {}
+        });
     }
 }
 
@@ -678,17 +485,5 @@ mod tests {
                 "the delegate requires {name}, which no role of PolicySetup names"
             );
         }
-    }
-
-    #[test]
-    fn a_panicking_job_becomes_a_failure() {
-        let result: Result<(), Failure> = run(true, async { panic!("injected") });
-        let failure = result.expect_err("the panic is an error");
-        assert_eq!(failure.key(), "error");
-        assert_eq!(failure.detail(), "the job stopped unexpectedly");
-        assert!(
-            failure.unfinished(),
-            "a panic while writing leaves a journal to look for"
-        );
     }
 }

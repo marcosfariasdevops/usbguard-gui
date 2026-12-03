@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 
 use cxx_qt::{CxxQtThread, Threading};
-use usbguard_gui_session::{Event, Parts, Rules, Session};
+use usbguard_gui_session::{Event, Parts, PresetsEvent, Rules, Session};
 
 /// A bridge that takes the session's events.
 type Listener = Box<dyn Fn(&Event)>;
@@ -20,7 +20,8 @@ type Listener = Box<dyn Fn(&Event)>;
 struct Hub {
     session: Option<Session>,
     listeners: Vec<Listener>,
-    /// The last activity, Helper state and rule listing, for a listener that comes later.
+    /// The last activity, Helper state, rule listing, presets, active preset and first-run page, for
+    /// a listener that comes later.
     snapshots: Vec<Event>,
 }
 
@@ -83,6 +84,9 @@ fn dispatch(event: &Event) {
 fn replaces(new: &Event, kept: &Event) -> bool {
     match (new, kept) {
         (Event::Rules(Rules::Failed(_)), Event::Rules(kept)) => matches!(kept, Rules::Failed(_)),
+        (Event::Presets(new), Event::Presets(kept)) => {
+            std::mem::discriminant(new) == std::mem::discriminant(kept)
+        }
         _ => std::mem::discriminant(new) == std::mem::discriminant(kept),
     }
 }
@@ -91,9 +95,11 @@ fn replaces(new: &Event, kept: &Event) -> bool {
 fn snapshot(event: &Event) -> Option<Event> {
     match event {
         // a failed listing keeps the rows of the last one and says why they may be stale
-        Event::Activity(_) | Event::Helper(_) | Event::Rules(Rules::Cleared | Rules::Failed(_)) => {
-            Some(event.clone())
-        }
+        Event::Activity(_)
+        | Event::Helper(_)
+        | Event::Guide(_)
+        | Event::Presets(PresetsEvent::Library(_) | PresetsEvent::Active(_))
+        | Event::Rules(Rules::Cleared | Rules::Failed(_)) => Some(event.clone()),
         // a listing that comes later replaces the rows it has, which may be none
         Event::Rules(Rules::Listed { lines, rows, .. }) => Some(Event::Rules(Rules::Listed {
             lines: lines.clone(),

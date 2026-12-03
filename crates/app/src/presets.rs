@@ -1,31 +1,23 @@
-//! The presets as a `QAbstractListModel` for the Presets page, from `usbguard_gui_core::presets`
-//! (ADR 0012). The list holds the presets by name and then the files that are not used (damaged), so
-//! none is hidden. Each change is saved at once and answered by [`finished`](ffi::PresetLibrary)
-//! signal; this file only converts and forwards. With the helper's store (ADR 0020) the files are
-//! drafts: Save, a rename or a delete of a saved preset goes through the helper on a thread of its
-//! own, since it waits at a password prompt (`crate::saved`). Import and export take the file the page's file
-//! dialog chose (through the portal under Flatpak) and go to `presets::transfer`; an import only
-//! makes a preset, it never applies one. Generating from the connected devices reads the
-//! daemon on a thread of its own, the way the first-run assistant does, and never writes to it.
+//! The presets as a `QAbstractListModel` for the Presets page (ADR 0012). The list holds the
+//! presets by name and then the files that are not used (damaged), so none is hidden. The library
+//! is the session's (#233): every change goes to it and is answered by the
+//! [`finished`](ffi::PresetLibrary) signal, and the list follows the presets as the session gives
+//! them; this file only converts and forwards. Import and export take the file the page's file
+//! dialog chose (through the portal under Flatpak) and hand its path to the session.
 
 use core::pin::Pin;
 use std::path::PathBuf;
-use std::thread;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
-use usbguard_gui_core::daemon::Error as DaemonError;
-use usbguard_gui_core::daemon::{Device, SystemBus};
-use usbguard_gui_core::first_run::{self, Failure};
-use usbguard_gui_core::presets::{self, Error, ImportError, Preset, Presets, export_file_name};
-
-use crate::saved;
+use usbguard_gui_core::presets::{Error, Preset, Presets, export_file_name};
 use usbguard_gui_core::rule::broad_json;
-use usbguard_gui_core::store::{File, State, state_path};
 use usbguard_gui_core::text::Message;
+use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
+use crate::session;
 use crate::text as words;
 
 /// `Qt::UserRole`, where a model's own roles start.
@@ -165,17 +157,13 @@ mod ffi {
         #[qinvokable]
         fn row_of(self: &PresetLibrary, id: &QString) -> i32;
 
-        /// Reads the presets again, after a preset file was changed elsewhere in the app.
+        /// Reads the presets again, after a preset file may have changed outside the app.
         #[qinvokable]
         fn reload(self: Pin<&mut PresetLibrary>);
 
         /// Deletes a preset: a draft here, a saved one through the helper (one password prompt).
         #[qinvokable]
         fn remove_preset(self: Pin<&mut PresetLibrary>, id: &QString);
-
-        /// The saved presets were read (again): the other views read the presets again.
-        #[qsignal]
-        fn saved_read(self: Pin<&mut PresetLibrary>);
 
         /// Reads the saved presets again, after they could not be read.
         #[qinvokable]
@@ -234,6 +222,7 @@ struct Row {
     unsaved: bool,
 }
 
+#[derive(Default)]
 pub struct PresetLibraryRust {
     count: i32,
     problem: QString,
@@ -245,36 +234,9 @@ pub struct PresetLibraryRust {
     waiting: bool,
     store_problem: QString,
     store_text: QString,
-    presets: Presets,
-    /// The state file, where an import marks its preset "not reviewed" and a delete drops it.
-    state: File<State>,
+    /// The presets as the session last gave them.
+    view: Option<PresetsView>,
     rows: Vec<Row>,
-}
-
-impl Default for PresetLibraryRust {
-    fn default() -> Self {
-        let presets = saved::open();
-        Self {
-            count: 0,
-            problem: QString::default(),
-            problem_text: QString::default(),
-            store: false,
-            unsaved_count: 0,
-            waiting: false,
-            store_problem: QString::default(),
-            store_text: QString::default(),
-            path: QString::from(
-                presets
-                    .dir()
-                    .map_or_default(|p| p.display().to_string())
-                    .as_str(),
-            ),
-            busy: false,
-            presets,
-            state: File::open(state_path()),
-            rows: Vec::new(),
-        }
-    }
 }
 
 fn index_of(value: usize) -> i32 {
@@ -285,10 +247,13 @@ fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
 }
 
-/// The local path of a file URL from the file dialog; `None` for any other URL.
-fn local(file: &QUrl) -> Option<PathBuf> {
-    file.is_local_file()
-        .then(|| PathBuf::from(file.to_local_file_or_default().to_string()))
+/// The path of a file URL from the file dialog; another URL as it is, which no file has.
+fn path_of(file: &QUrl) -> PathBuf {
+    if file.is_local_file() {
+        PathBuf::from(file.to_local_file_or_default().to_string())
+    } else {
+        PathBuf::from(file.to_string())
+    }
 }
 
 fn rows(presets: &Presets) -> Vec<Row> {
@@ -359,402 +324,169 @@ impl ffi::PresetLibrary {
         names
     }
 
-    /// Shows the presets as they are now and why the directory is not usable, if it is not.
-    fn show(mut self: Pin<&mut Self>) {
+    fn presets(&self) -> Option<&Presets> {
+        self.rust().view.as_ref().map(|view| &*view.presets)
+    }
+
+    /// Shows the presets as the session gave them and why the directory is not usable, if it is not.
+    fn show(mut self: Pin<&mut Self>, view: PresetsView) {
+        let path = view
+            .presets
+            .dir()
+            .map_or_else(String::new, |p| p.display().to_string());
+        let new = rows(&view.presets);
         // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
-        let new = rows(&self.rust().presets);
         self.as_mut().rust_mut().rows = new;
         // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
-        let count = index_of(self.rust().presets.presets().len());
-        let (key, text) = self.rust().presets.problem().map_or_else(
+        let count = index_of(view.presets.presets().len());
+        let (key, problem) = view.presets.problem().map_or_else(
             || (QString::default(), QString::default()),
             |p| {
-                let path = self.path().to_string();
                 (
                     QString::from(p.key()),
                     QString::from(words::show(&Message::directory_problem(p, &path)).as_str()),
                 )
             },
         );
-        let store = self.rust().presets.has_store();
-        let unsaved = self.rust().rows.iter().filter(|r| r.unsaved).count();
-        let (store_key, store_why) = saved::problem();
-        let store_text = if store_key == "unreadable" {
-            words::show(&Message::StoreUnreadable { detail: store_why })
-        } else {
-            String::new()
+        let store_text = match &view.store {
+            StoreState::Unreadable(why) => words::show(&Message::StoreUnreadable {
+                detail: why.clone(),
+            }),
+            StoreState::Loading | StoreState::Known => String::new(),
         };
-        self.as_mut().set_store_problem(QString::from(store_key));
+        let unsaved = self.rust().rows.iter().filter(|r| r.unsaved).count();
+        self.as_mut().set_path(QString::from(path.as_str()));
+        self.as_mut()
+            .set_store_problem(QString::from(view.store.key()));
         self.as_mut()
             .set_store_text(QString::from(store_text.as_str()));
         self.as_mut().set_count(count);
         self.as_mut().set_problem(key);
-        self.as_mut().set_store(store);
+        self.as_mut().set_store(view.presets.has_store());
         self.as_mut().set_unsaved_count(index_of(unsaved));
-        self.set_problem_text(text);
+        self.as_mut().set_busy(view.generating);
+        self.as_mut().set_waiting(view.waiting);
+        self.as_mut().set_problem_text(problem);
+        self.rust_mut().view = Some(view);
     }
 
-    /// Tells the page how a change through the helper ended, after reading the presets again. `saved` is how many
-    /// presets a Save All saved.
-    fn helper_done(
-        mut self: Pin<&mut Self>,
-        action: &str,
-        id: &str,
-        saved: Result<usize, DaemonError>,
-    ) {
-        self.as_mut().set_waiting(false);
-        self.as_mut().rust_mut().presets = saved::open();
-        let (id, key, message) = match saved {
-            Ok(count) => {
-                let preset = || self.name_of(&QString::from(id)).to_string();
-                let message = match action {
-                    "save" => Some(Message::PresetSaved { preset: preset() }),
-                    "saveAll" => Some(Message::PresetsSaved { count }),
-                    _ => None,
-                };
-                (id.to_owned(), "", message)
-            }
-            Err(error) => {
-                let key = saved::failure(&error);
-                log::warn!("presets: {action}: {key}");
-                (String::new(), key, Some(Message::helper_failure(&error)))
-            }
-        };
-        self.announce(action, &id, key, message.as_ref());
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn create(self: Pin<&mut Self>, name: &QString, rules: &QString) {
+        let (name, rules) = (name.to_string(), rules.to_string());
+        session::with(|session| session.create_preset(name, rules));
     }
 
-    /// Shows the presets as they are now and tells the page how a change ended; `message` is what to say, if
-    /// anything.
-    fn announce(
-        mut self: Pin<&mut Self>,
-        action: &str,
-        id: &str,
-        key: &str,
-        message: Option<&Message>,
-    ) {
-        self.as_mut().show();
-        let text = message.map_or_else(String::new, words::show);
-        self.finished(
-            &QString::from(action),
-            &QString::from(id),
-            &QString::from(key),
-            &QString::from(text.as_str()),
-        );
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn generate(self: Pin<&mut Self>, name: &QString) {
+        let name = name.to_string();
+        session::with(|session| session.generate_preset(name));
     }
 
-    /// Runs `job` (a change through the helper, which may wait at a password prompt) on a thread
-    /// of its own, reads the saved presets again there, and hands what it returned to `then` on
-    /// the GUI thread.
-    fn through_helper<T: Send + 'static>(
-        mut self: Pin<&mut Self>,
-        job: impl FnOnce() -> T + Send + 'static,
-        then: impl FnOnce(Pin<&mut Self>, T) + Send + 'static,
-    ) {
-        if *self.waiting() {
-            return;
-        }
-        self.as_mut().set_waiting(true);
-        let gui = self.qt_thread();
-        let started = thread::Builder::new()
-            .name("usbguard-presets-helper".to_owned())
-            .spawn(move || {
-                let answer = job();
-                saved::refresh();
-                // why: a failed queue means the object is gone, and nobody is left to tell
-                gui.queue(move |object| then(object, answer)).ok();
-            });
-        if let Err(error) = started {
-            log::error!("cannot start the presets thread: {error}");
-            self.set_waiting(false);
-        }
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn rename(self: Pin<&mut Self>, id: &QString, name: &QString) {
+        let (id, name) = (id.to_string(), name.to_string());
+        session::with(|session| session.rename_preset(id, name));
     }
 
-    /// Reads the saved presets on a thread of its own, then shows them and tells the other views.
-    fn read_store(self: Pin<&mut Self>) {
-        let gui = self.qt_thread();
-        let started = thread::Builder::new()
-            .name("usbguard-presets-read".to_owned())
-            .spawn(move || {
-                saved::refresh();
-                // why: a failed queue means the object is gone, and nobody is left to tell
-                gui.queue(|mut object| {
-                    object.as_mut().rust_mut().presets = saved::open();
-                    object.as_mut().show();
-                    object.saved_read();
-                })
-                .ok();
-            });
-        if let Err(error) = started {
-            log::error!("cannot start the presets thread: {error}");
-        }
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn duplicate(self: Pin<&mut Self>, id: &QString, name: &QString) {
+        let (id, name) = (id.to_string(), name.to_string());
+        session::with(|session| session.duplicate_preset(id, name));
     }
 
-    fn retry(self: Pin<&mut Self>) {
-        self.read_store();
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn remove_preset(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        session::with(|session| session.remove_preset(id));
     }
 
-    fn save_review(&self, id: &QString) -> QString {
-        let review = self.rust().presets.save_diff(&id.to_string());
-        let json = review.map_or_else(
-            || serde_json::json!({}),
-            |d| {
-                serde_json::json!({
-                    "saved": self.rust().presets.is_saved(&id.to_string()),
-                    "added": d.added.join("\n"),
-                    "removed": d.removed.join("\n"),
-                    "moved": d.moved.join("\n"),
-                    "addedCount": d.added.len(),
-                    "removedCount": d.removed.len(),
-                    "movedCount": d.moved.len(),
-                })
-            },
-        );
-        QString::from(json.to_string().as_str())
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn import_file(self: Pin<&mut Self>, file: &QUrl) {
+        let path = path_of(file);
+        session::with(|session| session.import_preset(path));
     }
 
-    fn save_all_review(&self) -> QString {
-        let presets = &self.rust().presets;
-        let all: Vec<serde_json::Value> = presets
-            .presets()
-            .iter()
-            .filter_map(|p| {
-                let d = presets.save_diff(p.id())?;
-                Some(serde_json::json!({
-                    "name": p.name(),
-                    "saved": presets.is_saved(p.id()),
-                    "added": d.added.len(),
-                    "removed": d.removed.len(),
-                    "moved": d.moved.len(),
-                }))
-            })
-            .collect();
-        QString::from(serde_json::Value::from(all).to_string().as_str())
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn export_preset(self: Pin<&mut Self>, id: &QString, file: &QUrl) {
+        let (id, path) = (id.to_string(), path_of(file));
+        session::with(|session| session.export_preset(id, path));
     }
 
-    /// The draft `old` is in the store as `new`: the draft goes unless it was edited while the
-    /// prompt was open (then it stays, as changes to `new`), and the active preset and the "not
-    /// reviewed" mark follow a changed id.
-    fn took_in(mut self: Pin<&mut Self>, old: &str, new: &str, sent: &str) {
-        let rust = self.as_mut().rust_mut();
-        let rust = rust.get_mut();
-        match rust.presets.discard_if(old, new, sent) {
-            Ok(true) => {}
-            Ok(false) => log::info!("presets: edited while saving; the newer edits stay a draft"),
-            Err(error) => log::warn!("presets: the saved draft stays: {}", error.key()),
-        }
-        crate::helper::saved(old, new);
-        if old != new
-            && let Err(problem) = rust.state.update(|state| state.moved(old, new))
-        {
-            log::warn!(
-                "state file: the preset's new id is not noted: {}",
-                problem.key()
-            );
-        }
-    }
-
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
     fn save(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        if !saved::problem().0.is_empty() {
-            return;
-        }
-        let Some((sent, name, text)) = self.rust().presets.save_request(&id) else {
-            self.done("save", Err(Error::NotFound));
-            return;
-        };
-        self.through_helper(
-            move || {
-                let result = saved::save(&sent, &name, &text);
-                (id, text, result)
-            },
-            |mut object, (old, text, result)| {
-                if let Ok(new) = &result {
-                    object.as_mut().took_in(&old, new, &text);
-                }
-                let new = result.as_ref().map_or_else(|_| String::new(), Clone::clone);
-                object.helper_done("save", &new, result.map(|_| 0));
-            },
-        );
+        session::with(|session| session.save_preset(id));
     }
 
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
     fn save_all(self: Pin<&mut Self>) {
-        if !saved::problem().0.is_empty() {
-            return;
-        }
-        let requests: Vec<(String, (String, String, String))> = self
-            .rust()
-            .presets
-            .presets()
-            .iter()
-            .filter_map(|p| Some((p.id().to_owned(), self.rust().presets.save_request(p.id())?)))
-            .collect();
-        if requests.is_empty() {
-            self.done("saveAll", Err(Error::NotFound));
-            return;
-        }
-        self.through_helper(
-            move || {
-                let mut taken = Vec::new();
-                for (old, (sent, name, text)) in requests {
-                    match saved::save(&sent, &name, &text) {
-                        Ok(new) => taken.push((old, new, text)),
-                        Err(error) => return (taken, Err(error)),
-                    }
-                }
-                (taken, Ok(()))
-            },
-            |mut object, (taken, result)| {
-                for (old, new, text) in &taken {
-                    object.as_mut().took_in(old, new, text);
-                }
-                let result = result.map(|()| taken.len());
-                object.helper_done("saveAll", "", result);
-            },
-        );
+        session::with(Session::save_all_presets);
     }
 
-    fn discard(mut self: Pin<&mut Self>, id: &QString) {
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn discard(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let result = self.as_mut().rust_mut().presets.discard(&id).map(|()| id);
-        self.done("discard", result);
+        session::with(|session| session.discard_preset(id));
     }
 
-    /// Tells the page how an action ended and shows the list again.
-    fn done(self: Pin<&mut Self>, action: &str, result: Result<String, Error>) {
-        let (id, key, message) = match result {
-            Ok(id) => {
-                let name = self.name_of(&QString::from(id.as_str())).to_string();
-                let message = match action {
-                    "export" => Some(Message::Exported { preset: name }),
-                    "generate" => Some(Message::Generated { preset: name }),
-                    _ => None,
-                };
-                (id, "", message)
-            }
-            Err(error) => {
-                log::warn!("presets: {action}: {}", error.key());
-                (
-                    String::new(),
-                    error.key(),
-                    Some(Message::library_error(&error)),
-                )
-            }
-        };
-        self.announce(action, &id, key, message.as_ref());
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn reload(self: Pin<&mut Self>) {
+        session::with(Session::reload_presets);
     }
 
-    fn create(mut self: Pin<&mut Self>, name: &QString, rules: &QString) {
-        let result = self
-            .as_mut()
-            .rust_mut()
-            .presets
-            .create(&name.to_string(), &rules.to_string());
-        self.done("create", result);
-    }
-
-    fn rename(mut self: Pin<&mut Self>, id: &QString, name: &QString) {
-        let id = id.to_string();
-        if self.rust().presets.is_saved(&id) {
-            let name = name.to_string().trim().to_owned();
-            if let Some(problem) = self.rust().presets.name_problem(&name, Some(&id)) {
-                self.done("rename", Err(Error::Name(problem)));
-                return;
-            }
-            self.through_helper(
-                move || (id.clone(), saved::rename(&id, &name)),
-                |object, (id, result)| {
-                    object.helper_done("rename", &id, result.map(|()| 0));
-                },
-            );
-            return;
-        }
-        let result = self
-            .as_mut()
-            .rust_mut()
-            .presets
-            .rename(&id, &name.to_string())
-            .map(|()| id);
-        self.done("rename", result);
-    }
-
-    fn duplicate(mut self: Pin<&mut Self>, id: &QString, name: &QString) {
-        let result = self
-            .as_mut()
-            .rust_mut()
-            .presets
-            .duplicate(&id.to_string(), &name.to_string());
-        self.done("duplicate", result);
-    }
-
-    fn remove_preset(mut self: Pin<&mut Self>, id: &QString) {
-        let id = id.to_string();
-        let presets = &self.rust().presets;
-        if presets.is_saved(&id) || presets.damaged().iter().any(|d| d.saved && d.id == id) {
-            self.through_helper(
-                move || (id.clone(), saved::delete(&id)),
-                |mut object, (id, result)| {
-                    if result.is_ok() {
-                        drop_draft(object.as_mut().rust_mut().get_mut(), &id);
-                    }
-                    object.helper_done("remove", &id, result.map(|()| 0));
-                },
-            );
-            return;
-        }
-        let rust = self.as_mut().rust_mut();
-        let rust = rust.get_mut();
-        let result = rust
-            .presets
-            .delete_unmarking(&id, &mut rust.state)
-            .map(|dropped| {
-                if let Some(problem) = dropped {
-                    log::warn!("state file: the mark is not dropped: {}", problem.key());
-                }
-                id
-            });
-        self.done("remove", result);
-    }
-
-    fn import_file(mut self: Pin<&mut Self>, file: &QUrl) {
-        // the file may have been made by another copy of the app meanwhile: import into what is on disk
-        self.as_mut().rust_mut().presets = saved::open();
-        let result = match local(file) {
-            Some(path) => {
-                let rust = self.as_mut().rust_mut();
-                let rust = rust.get_mut();
-                rust.presets
-                    .import_marked(&path, &mut rust.state)
-                    .map(|(id, marked)| {
-                        if let Some(problem) = marked {
-                            log::warn!("state file: not marked not reviewed: {}", problem.key());
-                        }
-                        id
-                    })
-            }
-            None => Err(ImportError::Unreadable(file.to_string())),
-        };
-        let (id, key, message) = match result {
-            Ok(id) => {
-                let preset = self.name_of(&QString::from(id.as_str())).to_string();
-                (id, "", Message::Imported { preset })
-            }
-            Err(error) => {
-                log::warn!("presets: import: {}", error.key());
-                (String::new(), error.key(), Message::import_error(&error))
-            }
-        };
-        self.announce("import", &id, key, Some(&message));
-    }
-
-    fn export_preset(mut self: Pin<&mut Self>, id: &QString, file: &QUrl) {
-        let id = id.to_string();
-        let result = match local(file) {
-            Some(path) => self.rust().presets.export(&id, &path).map(|()| id),
-            None => Err(Error::Unwritable(file.to_string())),
-        };
-        self.as_mut().done("export", result);
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn retry(self: Pin<&mut Self>) {
+        session::with(Session::read_saved_presets);
     }
 
     // why: a QML invokable has to take self, though the name is the same for every list
@@ -768,17 +500,15 @@ impl ffi::PresetLibrary {
 
     fn broad_rules(&self, id: &QString) -> QString {
         let broad = self
-            .rust()
-            .presets
-            .get(&id.to_string())
+            .presets()
+            .and_then(|presets| presets.get(&id.to_string()))
             .map_or_default(Preset::broad_rules);
         QString::from(broad_json(&broad).as_str())
     }
 
     fn name_of(&self, id: &QString) -> QString {
-        self.rust()
-            .presets
-            .get(&id.to_string())
+        self.presets()
+            .and_then(|presets| presets.get(&id.to_string()))
             .map_or_else(QString::default, |p| QString::from(p.name()))
     }
 
@@ -791,21 +521,54 @@ impl ffi::PresetLibrary {
             .map_or(-1, index_of)
     }
 
-    fn reload(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().presets = saved::open();
-        self.as_mut().show();
-        if saved::needs_read() {
-            self.read_store();
-        }
+    fn save_review(&self, id: &QString) -> QString {
+        let id = id.to_string();
+        let json = self
+            .presets()
+            .and_then(|presets| Some((presets, presets.save_diff(&id)?)))
+            .map_or_else(
+                || serde_json::json!({}),
+                |(presets, d)| {
+                    serde_json::json!({
+                        "saved": presets.is_saved(&id),
+                        "added": d.added.join("\n"),
+                        "removed": d.removed.join("\n"),
+                        "moved": d.moved.join("\n"),
+                        "addedCount": d.added.len(),
+                        "removedCount": d.removed.len(),
+                        "movedCount": d.moved.len(),
+                    })
+                },
+            );
+        QString::from(json.to_string().as_str())
+    }
+
+    fn save_all_review(&self) -> QString {
+        let all: Vec<serde_json::Value> = self.presets().map_or_default(|presets| {
+            presets
+                .presets()
+                .iter()
+                .filter_map(|p| {
+                    let d = presets.save_diff(p.id())?;
+                    Some(serde_json::json!({
+                        "name": p.name(),
+                        "saved": presets.is_saved(p.id()),
+                        "added": d.added.len(),
+                        "removed": d.removed.len(),
+                        "moved": d.moved.len(),
+                    }))
+                })
+                .collect()
+        });
+        QString::from(serde_json::Value::from(all).to_string().as_str())
     }
 
     fn name_problem_text(&self, name: &QString, except: &QString) -> QString {
         let except = except.to_string();
         let except = (!except.is_empty()).then_some(except.as_str());
         let text = self
-            .rust()
-            .presets
-            .name_problem(&name.to_string(), except)
+            .presets()
+            .and_then(|presets| presets.name_problem(&name.to_string(), except))
             .and_then(Message::name_problem)
             .map_or_else(String::new, |message| words::show(&message));
         QString::from(text.as_str())
@@ -815,85 +578,44 @@ impl ffi::PresetLibrary {
         let except = except.to_string();
         let except = (!except.is_empty()).then_some(except.as_str());
         let key = self
-            .rust()
-            .presets
-            .name_problem(&name.to_string(), except)
+            .presets()
+            .and_then(|presets| presets.name_problem(&name.to_string(), except))
             .map_or("", |p| Error::Name(p).key());
         QString::from(key)
     }
 
-    fn generate(mut self: Pin<&mut Self>, name: &QString) {
-        if *self.busy() {
-            return;
-        }
-        let name = name.to_string();
-        if let Some(problem) = self.rust().presets.name_problem(&name, None) {
-            self.done("generate", Err(Error::Name(problem)));
-            return;
-        }
-        self.as_mut().set_busy(true);
-        let gui = self.qt_thread();
-        let started = thread::Builder::new()
-            .name("usbguard-presets-generate".to_owned())
-            .spawn(move || {
-                let result: Result<Vec<Device>, Failure> = futures_executor::block_on(async {
-                    let bus = SystemBus::new();
-                    let daemon = first_run::open(&bus).await?;
-                    Ok(presets::from_connected(&daemon).await?)
-                });
-                // why: a failed queue means the object is gone, and nobody is left to tell
-                gui.queue(move |object| object.got_devices(&name, result))
-                    .ok();
-            });
-        if let Err(error) = started {
-            log::error!("cannot start the presets thread: {error}");
-            self.set_busy(false);
-        }
-    }
-
-    /// Runs on the GUI thread, queued by the generate job.
-    fn got_devices(mut self: Pin<&mut Self>, name: &str, result: Result<Vec<Device>, Failure>) {
-        self.as_mut().set_busy(false);
-        match result {
-            Ok(devices) => {
-                log::info!("presets: generating from {} devices", devices.len());
-                let made = self
-                    .as_mut()
-                    .rust_mut()
-                    .presets
-                    .create_from_devices(name, &devices);
-                self.done("generate", made);
-            }
-            Err(failure) => {
-                log::warn!("presets: generating failed: {}", failure.key());
-                self.announce(
-                    "generate",
-                    "",
-                    failure.key(),
-                    Some(&Message::devices_failure(&failure)),
+    /// Runs on the GUI thread: takes in one event of the session's.
+    fn hear(self: Pin<&mut Self>, event: PresetsEvent) {
+        match event {
+            PresetsEvent::Library(view) => self.show(view),
+            PresetsEvent::Done { action, id, answer } => {
+                let text = answer
+                    .message
+                    .as_ref()
+                    .map_or_else(String::new, words::show);
+                self.finished(
+                    &QString::from(action.key()),
+                    &QString::from(id.as_str()),
+                    &QString::from(answer.key),
+                    &QString::from(text.as_str()),
                 );
             }
+            _ => {}
         }
     }
 }
 
 impl cxx_qt::Initialize for ffi::PresetLibrary {
-    fn initialize(mut self: Pin<&mut Self>) {
-        self.as_mut().show();
-        if saved::needs_read() {
-            self.read_store();
-        }
-    }
-}
-
-/// A removed preset's draft, if it has one, and its unreviewed mark go with it.
-fn drop_draft(rust: &mut PresetLibraryRust, id: &str) {
-    if let Err(error) = rust.presets.discard(id)
-        && error != Error::NotFound
-    {
-        log::warn!("presets: the draft stays: {}", error.key());
-    }
-    if let Err(problem) = rust.state.update(|s| s.drop_unreviewed(id)) {
-        log::warn!("state file: the mark is not dropped: {}", problem.key());
+    fn initialize(self: Pin<&mut Self>) {
+        let object = self.qt_thread();
+        session::listen(move |event| {
+            if let Event::Presets(event @ (PresetsEvent::Library(_) | PresetsEvent::Done { .. })) =
+                event
+            {
+                let event = event.clone();
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                object.queue(move |object| object.hear(event)).ok();
+            }
+        });
     }
 }
