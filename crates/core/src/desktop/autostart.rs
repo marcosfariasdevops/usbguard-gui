@@ -17,10 +17,14 @@ use crate::daemon::call_on;
 /// The argument an autostarted app gets.
 pub const FLAG: &str = "--autostart";
 
-/// The autostart entry's path: `config_home/autostart/<app id>.desktop`, `config_home` being
+/// The autostart entry's path: `config_home/autostart/<app_id>.desktop`, `config_home` being
 /// `XDG_CONFIG_HOME` when absolute, else `home/.config`.
 #[must_use]
-pub fn entry_path(config_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+pub fn entry_path(
+    app_id: &str,
+    config_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
     let base = config_home
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -29,34 +33,31 @@ pub fn entry_path(config_home: Option<OsString>, home: Option<OsString>) -> Opti
                 .filter(|p| p.is_absolute())
                 .map(|h| h.join(".config"))
         })?;
-    Some(
-        base.join("autostart")
-            .join(format!("{}.desktop", about::APP_ID)),
-    )
+    Some(base.join("autostart").join(format!("{app_id}.desktop")))
 }
 
-/// The autostart entry: the app's own desktop entry, started with [`FLAG`].
+/// The autostart entry: the app's own desktop entry, with the icon `app_id`, started with [`FLAG`].
 #[must_use]
-pub fn entry() -> String {
+pub fn entry(app_id: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName={}\nExec={} {FLAG}\nIcon={}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName={}\nExec={} {FLAG}\nIcon={app_id}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
         about::TITLE,
         about::NAME,
-        about::APP_ID
     )
 }
 
-/// Writes or removes the autostart entry at `path`; removing one that is not there is fine.
+/// Writes or removes the autostart entry of `app_id` at `path`; removing one that is not there is
+/// fine.
 ///
 /// # Errors
 /// The system's message when the file cannot be written or removed.
-pub fn set_entry(path: &Path, on: bool) -> Result<(), String> {
+pub fn set_entry(app_id: &str, path: &Path, on: bool) -> Result<(), String> {
     let fail = |e: io::Error| format!("{}: {e}", path.display());
     if on {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(fail)?;
         }
-        fs::write(path, entry()).map_err(fail)
+        fs::write(path, entry(app_id)).map_err(fail)
     } else {
         match fs::remove_file(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(fail(e)),
@@ -91,12 +92,12 @@ pub async fn request_background(conn: &Connection, on: bool) -> Result<(), Strin
     request.map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Starts with the session or stops, the way this build can: the portal in the Flatpak, the
-/// entry otherwise. Blocks on the portal call; run it off the GUI thread.
+/// Starts the app `app_id` with the session or stops, the way this build can: the portal in the
+/// Flatpak, the entry otherwise. Blocks on the portal call; run it off the GUI thread.
 ///
 /// # Errors
 /// What went wrong, in the system's words.
-pub fn apply(on: bool) -> Result<(), String> {
+pub fn apply(app_id: &str, on: bool) -> Result<(), String> {
     if super::sandboxed() {
         futures_executor::block_on(async {
             let conn = Connection::session().await.map_err(|e| e.to_string())?;
@@ -104,10 +105,11 @@ pub fn apply(on: bool) -> Result<(), String> {
         })
     } else {
         let path = entry_path(
+            app_id,
             std::env::var_os("XDG_CONFIG_HOME"),
             std::env::var_os("HOME"),
         )
         .ok_or_else(|| "no home directory".to_owned())?;
-        set_entry(&path, on)
+        set_entry(app_id, &path, on)
     }
 }

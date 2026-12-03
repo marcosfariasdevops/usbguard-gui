@@ -7,7 +7,8 @@
 //! `org.freedesktop.Notifications` and `org.freedesktop.ScreenSaver` (ADR 0005).
 //!
 //! [`Desktop::start`] runs it all on its own thread and reports each [`Event`] to a callback,
-//! from that thread or from `zbus`'s; [`Desktop`] takes the app's requests from any thread.
+//! from that thread or from `zbus`'s; [`Desktop`] takes the app's requests from any thread. The
+//! session reaches it through its desktop seam (ADR 0024), whose default implementation this is.
 
 pub mod autostart;
 pub mod instance;
@@ -145,17 +146,22 @@ pub struct Desktop {
 
 impl Desktop {
     /// Starts the thread: connects to the session bus (or uses the `owner`, the connection that owns the app
-    /// id, see [`instance::claim`]), puts up the tray item, follows the notifications and the screen
-    /// lock. `events` is called from that thread and from `zbus`'s.
+    /// id, see [`instance::claim`]), puts up the tray item of the app `app_id` when `tray`, follows the
+    /// notifications and the screen lock. `events` is called from that thread and from `zbus`'s.
     #[must_use]
     pub fn start(
         owner: Option<instance::Owner>,
+        app_id: &str,
+        tray: bool,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Self {
         let (requests, receiver) = unbounded();
+        let app_id = app_id.to_owned();
         let spawned = thread::Builder::new()
             .name("usbguard-desktop".to_owned())
-            .spawn(move || futures_executor::block_on(run(owner, receiver, events)));
+            .spawn(move || {
+                futures_executor::block_on(run(owner, &app_id, tray, receiver, events));
+            });
         if let Err(error) = spawned {
             log::error!("cannot start the desktop thread: {error}");
         }
@@ -254,10 +260,12 @@ impl Services {
     }
 }
 
-/// Puts up the tray item, the notifier and the signal streams on `conn`.
+/// Puts up the tray item (when `tray`), the notifier and the signal streams on `conn`.
 async fn start(
     conn: &Connection,
     gate: Option<instance::Gate>,
+    app_id: &str,
+    tray: bool,
     events: impl Fn(Event) + Send + Sync + 'static,
 ) -> (Services, BoxStream<'static, Wake>) {
     let sandboxed = sandboxed();
@@ -267,21 +275,29 @@ async fn start(
         gate.open(&events);
     }
     let tray_events = std::sync::Arc::clone(&events);
-    let mut tray = match tray::Tray::serve(conn, move |event| tray_events(event)).await {
-        Ok(tray) => Some(tray),
-        Err(error) => {
-            log::warn!("cannot put up the tray item: {error}");
-            None
+    let mut tray = if tray {
+        match tray::Tray::serve(conn, app_id, move |event| tray_events(event)).await {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                log::warn!("cannot put up the tray item: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let watcher: BoxStream<'static, tray::Watch> = if tray.is_none() {
+        stream::pending().boxed()
+    } else {
+        match tray::watcher(conn).await {
+            Ok(owners) => owners,
+            Err(error) => {
+                log::warn!("cannot follow the tray: {error}");
+                stream::pending().boxed()
+            }
         }
     };
-    let watcher: BoxStream<'static, tray::Watch> = match tray::watcher(conn).await {
-        Ok(owners) => owners,
-        Err(error) => {
-            log::warn!("cannot follow the tray: {error}");
-            stream::pending().boxed()
-        }
-    };
-    let notifier = notify::Notifier::new(conn.clone(), sandboxed).await;
+    let notifier = notify::Notifier::new(conn.clone(), sandboxed, app_id).await;
     let notes = notifier.signals().await;
     let screen = screen::follow(conn, sandboxed).await;
     let signals: BoxStream<'static, Wake> = stream::select(
@@ -304,6 +320,8 @@ async fn start(
 
 async fn run(
     owner: Option<instance::Owner>,
+    app_id: &str,
+    tray: bool,
     mut requests: futures_channel::mpsc::UnboundedReceiver<Request>,
     events: impl Fn(Event) + Send + Sync + 'static,
 ) {
@@ -319,7 +337,7 @@ async fn run(
             }
         },
     };
-    let (mut services, mut signals) = start(&conn, gate, events).await;
+    let (mut services, mut signals) = start(&conn, gate, app_id, tray, events).await;
     loop {
         let wake = match future::select(requests.next(), signals.next()).await {
             Either::Left((request, _)) => Wake::Request(request),

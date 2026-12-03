@@ -12,11 +12,14 @@ use zbus::proxy::MethodFlags;
 use zbus::{Connection, Variant, connection, interface};
 
 use super::Event;
-use crate::about;
 use crate::daemon::call_on;
 
-/// Where the running app answers `org.freedesktop.Application`.
-pub const OBJECT_PATH: &str = "/dev/marcosfarias/UsbguardGui";
+/// Where the running app `app_id` answers `org.freedesktop.Application`: the id with its dots as
+/// slashes (and a `-`, which a path cannot hold, as `_`), as `GApplication` makes it.
+#[must_use]
+pub fn object_path(app_id: &str) -> String {
+    format!("/{}", app_id.replace('.', "/").replace('-', "_"))
+}
 
 /// How long a second launch waits for the first to answer before it runs on its own.
 const ANSWER_WITHIN: Duration = Duration::from_secs(5);
@@ -87,12 +90,12 @@ impl Gate {
     }
 }
 
-/// Claims the app id on the session bus, or hands `token` to the app that holds it.
+/// Claims `app_id` on the session bus, or hands `token` to the app that holds it.
 ///
 /// The interface is served before the name is requested, so a second launch that calls as soon as
 /// the name is owned gets an answer (zbus drops a call that arrives before it serves the object).
 #[must_use]
-pub fn claim(token: Option<&str>) -> Claim {
+pub fn claim(app_id: &str, token: Option<&str>) -> Claim {
     futures_executor::block_on(async {
         let gate = Gate::default();
         let application = Application {
@@ -101,12 +104,13 @@ pub fn claim(token: Option<&str>) -> Claim {
                 Arc::new(move |event| gate.report(event))
             },
         };
-        let builder = connection::Builder::session().serve_at(OBJECT_PATH, application);
+        let path = object_path(app_id);
+        let builder = connection::Builder::session().serve_at(path.as_str(), application);
         let Ok(conn) = builder.build().await else {
             return Claim::Alone;
         };
         match conn
-            .request_name_with_flags(about::APP_ID, RequestNameFlags::DO_NOT_QUEUE)
+            .request_name_with_flags(app_id, RequestNameFlags::DO_NOT_QUEUE)
             .await
         {
             Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {
@@ -119,7 +123,7 @@ pub fn claim(token: Option<&str>) -> Claim {
                     .iter()
                     .map(|t| ("activation-token", Variant::from(*t)))
                     .collect();
-                match activate(&conn, &data, ANSWER_WITHIN).await {
+                match activate(&conn, app_id, &data, ANSWER_WITHIN).await {
                     Ok(()) => Claim::Raised,
                     // starting anyway would run two keepers, trays and writers of the state (ADR 0009)
                     Err(error) => {
@@ -133,17 +137,19 @@ pub fn claim(token: Option<&str>) -> Claim {
     })
 }
 
-/// Calls `Activate` on the app that owns the app id, giving up after `within`.
+/// Calls `Activate` on the app that owns `app_id`, giving up after `within`.
 pub(crate) async fn activate(
     conn: &Connection,
+    app_id: &str,
     data: &HashMap<&str, Variant<'_>>,
     within: Duration,
 ) -> Result<(), String> {
     let body = (data,);
+    let path = object_path(app_id);
     let call = call_on::<_, ()>(
         conn,
-        about::APP_ID,
-        OBJECT_PATH,
+        app_id,
+        &path,
         "org.freedesktop.Application",
         "Activate",
         MethodFlags::empty(),
