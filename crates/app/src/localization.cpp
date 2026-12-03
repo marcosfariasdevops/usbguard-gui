@@ -9,8 +9,13 @@
 #include <KI18n/KLocalizedQmlContext>
 #endif
 
-void setup_localization(QQmlApplicationEngine& engine, const QString& domain)
+void setup_localization(QQmlApplicationEngine& engine, const QString& domain, const QStringList& languages, const QString& localeDir)
 {
     KLocalizedString::setApplicationDomain(domain.toUtf8());
+    if (!localeDir.isEmpty()) {
+        KLocalizedString::addDomainLocaleDir(domain.toUtf8(), localeDir);
+    }
+    // why: the shared code picked the languages (ADR 0026); en_US is ki18n's name for the untranslated text
+    KLocalizedString::setLanguages(languages.isEmpty() ? QStringList{QStringLiteral("en_US")} : languages);
     KLocalization::setupLocalizedContext(&engine);
 }
