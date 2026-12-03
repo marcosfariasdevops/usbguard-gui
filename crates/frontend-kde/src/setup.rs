@@ -14,9 +14,9 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::first_run::{Candidate, Interrupted, commands};
+use usbguard_gui_core::first_run::{Candidate, Interrupted, Selection, commands};
 use usbguard_gui_core::text::Message;
-use usbguard_gui_session::{Answer, DeviceHandle, Event, FirstRunEvent, Session};
+use usbguard_gui_session::{Answer, Event, FirstRunEvent, Session};
 
 use crate::session;
 
@@ -179,11 +179,6 @@ mod ffi {
     impl cxx_qt::Initialize for PolicySetup {}
 }
 
-struct Entry {
-    candidate: Candidate,
-    checked: bool,
-}
-
 #[derive(Default)]
 pub struct PolicySetupRust {
     busy: bool,
@@ -200,7 +195,7 @@ pub struct PolicySetupRust {
     finish_lockout: QString,
     guide: QString,
     journal_error: QString,
-    entries: Vec<Entry>,
+    choice: Selection,
 }
 
 fn text(value: &str) -> QVariant {
@@ -228,13 +223,12 @@ fn lines(names: &[String]) -> QString {
 
 impl ffi::PolicySetup {
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let Some(entry) = usize::try_from(index.row())
+        let Some((c, checked)) = usize::try_from(index.row())
             .ok()
-            .and_then(|at| self.rust().entries.get(at))
+            .and_then(|at| self.rust().choice.entries().get(at))
         else {
             return QVariant::default();
         };
-        let c = &entry.candidate;
         match role - USER_ROLE {
             0 => QVariant::from(&i32::try_from(c.row.handle.0).unwrap_or(i32::MAX)),
             1 => text(c.row.label()),
@@ -247,14 +241,14 @@ impl ffi::PolicySetup {
             8 => QVariant::from(&c.external),
             9 => QVariant::from(&c.storage),
             10 => QVariant::from(&c.required),
-            11 => QVariant::from(&entry.checked),
+            11 => QVariant::from(checked),
             12 => text(&c.rule),
             _ => QVariant::default(),
         }
     }
 
     fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        count(self.rust().entries.len())
+        count(self.rust().choice.entries().len())
     }
 
     // why: a Qt override has to take self, the roles are the same for every model
@@ -292,31 +286,17 @@ impl ffi::PolicySetup {
         let Ok(at) = usize::try_from(row) else {
             return;
         };
-        let Some(entry) = self.rust().entries.get(at) else {
+        let Some(chosen) = self.as_mut().rust_mut().choice.set_chosen(at, checked) else {
             return;
         };
-        if entry.candidate.required || entry.checked == checked {
-            return;
-        }
-        self.as_mut().rust_mut().entries[at].checked = checked;
         let index = self.index(row, 0, &QModelIndex::default());
         self.as_mut()
             .data_changed(&index, &index, &QList::<i32>::default());
-        let chosen = self.checked_handles();
         session::with(|session| session.review_choice(chosen));
     }
 
-    fn checked_handles(&self) -> Vec<DeviceHandle> {
-        self.rust()
-            .entries
-            .iter()
-            .filter(|e| e.checked)
-            .map(|e| e.candidate.row.handle)
-            .collect()
-    }
-
     fn generate(self: Pin<&mut Self>, label: &QString) {
-        let (chosen, label) = (self.checked_handles(), label.to_string());
+        let (chosen, label) = (self.rust().choice.chosen(), label.to_string());
         session::with(|session| session.generate_policy(chosen, label));
     }
 
@@ -351,10 +331,7 @@ impl ffi::PolicySetup {
     fn loaded(mut self: Pin<&mut Self>, answer: &Answer, candidates: Vec<(Candidate, bool)>) {
         // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
-        self.as_mut().rust_mut().entries = candidates
-            .into_iter()
-            .map(|(candidate, checked)| Entry { candidate, checked })
-            .collect();
+        self.as_mut().rust_mut().choice = Selection::new(candidates);
         // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
         self.load_done(&QString::from(answer.key), &said(answer));
@@ -419,12 +396,11 @@ impl ffi::PolicySetup {
                 interrupted,
             } => {
                 self.as_mut().show_pending(interrupted.as_ref());
-                let journal = if answer.key == "journal" {
-                    said(&answer)
-                } else {
-                    QString::default()
-                };
-                self.as_mut().set_journal_error(journal);
+                let journal = answer
+                    .journal_problem()
+                    .map_or_else(String::new, words::show);
+                self.as_mut()
+                    .set_journal_error(QString::from(journal.as_str()));
                 self.pending_checked(&QString::from(answer.key), &said(&answer));
             }
             FirstRunEvent::Settled { answer, names } => {

@@ -651,3 +651,42 @@ mod command_texts {
         }
     }
 }
+
+#[test]
+fn a_selection_toggles_what_may_be_toggled_and_answers_what_is_chosen() {
+    let w = world();
+    let found = candidates(&listed(&w.fake), &ids());
+    let mut choice = Selection::new(
+        found
+            .into_iter()
+            .map(|c| {
+                let chosen = c.checked_by_default();
+                (c, chosen)
+            })
+            .collect(),
+    );
+    let first = choice.chosen();
+    assert_ne!(first.len(), 0);
+    let required = choice
+        .entries()
+        .iter()
+        .position(|(c, _)| c.required)
+        .unwrap();
+    let optional = choice
+        .entries()
+        .iter()
+        .position(|(c, chosen)| !c.required && !chosen)
+        .expect("a candidate that starts unchecked");
+    // a root hub cannot be unticked, and the choice is as it was
+    assert_eq!(choice.set_chosen(required, false), None);
+    assert_eq!(choice.chosen(), first);
+    // ticking another adds it; ticking it again changes nothing
+    let handle = choice.entries()[optional].0.row.handle;
+    let after = choice.set_chosen(optional, true).expect("ticked");
+    assert!(after.contains(&handle));
+    assert_eq!(after.len(), first.len() + 1);
+    assert_eq!(choice.set_chosen(optional, true), None);
+    // unticking it goes back, and a row that is not there is no change
+    assert_eq!(choice.set_chosen(optional, false), Some(first));
+    assert_eq!(choice.set_chosen(999, true), None);
+}

@@ -83,6 +83,17 @@ impl Answer {
     pub const fn new(key: &'static str, message: Option<Message>) -> Self {
         Self { key, message }
     }
+
+    /// What to tell about an interrupted change whose journal could not be read, `None` for any
+    /// other answer.
+    #[must_use]
+    pub fn journal_problem(&self) -> Option<&Message> {
+        if self.key == "journal" {
+            self.message.as_ref()
+        } else {
+            None
+        }
+    }
 }
 
 /// What the preset services tell the frontend.

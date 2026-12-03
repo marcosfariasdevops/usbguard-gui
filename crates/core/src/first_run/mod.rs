@@ -32,6 +32,8 @@
 //! lock-out guard stops the change until a keyboard or mouse is checked ([`Review::lockout`]).
 
 pub mod commands;
+mod selection;
+pub use selection::Selection;
 #[cfg(test)]
 mod tests;
 

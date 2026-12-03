@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use usbguard_gui_core::daemon::PluggedDevice;
+use usbguard_gui_core::first_run::Selection;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{Event, FirstRunEvent, Guide};
 
@@ -34,11 +35,24 @@ fn the_policy_is_generated_from_the_connected_devices() {
     });
     assert_eq!(answer.key, "ok");
     assert_eq!(candidates.len(), 2, "{candidates:?}");
-    let keyboard = candidates
+    let mut choice = Selection::new(candidates);
+    let keyboard = choice
+        .entries()
         .iter()
         .map(|(candidate, _)| candidate.row.handle)
         .find(|handle| *handle != stick)
         .expect("the keyboard is listed");
+    // the page's boxes: both devices are called out, so nothing is chosen at first, and ticking a
+    // box answers the choice that the review is asked about
+    assert_eq!(choice.chosen(), Vec::new());
+    let at = choice
+        .entries()
+        .iter()
+        .position(|(candidate, _)| candidate.row.handle == keyboard)
+        .expect("the keyboard's row");
+    assert_eq!(choice.set_chosen(at, true), Some(vec![keyboard]));
+    assert_eq!(choice.set_chosen(at, true), None);
+    assert_eq!(choice.set_chosen(at, false), Some(Vec::new()));
 
     // choosing nothing would leave nothing to type on: the review says so
     app.ui.mark();
@@ -48,7 +62,8 @@ fn the_policy_is_generated_from_the_connected_devices() {
 
     // the keyboard alone is fine
     app.ui.mark();
-    app.ui.session().review_choice(vec![keyboard]);
+    let chosen = choice.set_chosen(at, true).expect("the keyboard is ticked");
+    app.ui.session().review_choice(chosen);
     let review = reviewed(&mut app);
     assert_eq!(review.lockout, None);
     assert_eq!(review.rules.len(), 1, "{:?}", review.rules);

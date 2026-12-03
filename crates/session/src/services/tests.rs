@@ -626,3 +626,15 @@ fn a_job_that_stops_unexpectedly_is_a_failure() {
         "a write that stops may leave a journal to look for"
     );
 }
+
+#[test]
+fn only_a_journal_answer_has_a_journal_problem() {
+    let said = Some(usbguard_gui_core::text::Message::DeviceWithoutName);
+    assert!(
+        Answer::new("journal", said.clone())
+            .journal_problem()
+            .is_some()
+    );
+    assert!(Answer::new("journal", None).journal_problem().is_none());
+    assert!(Answer::new("ok", said).journal_problem().is_none());
+}
