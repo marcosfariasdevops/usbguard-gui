@@ -80,7 +80,6 @@ pub fn bus(helper: bool, rules: &[&str]) -> FakeBus {
 pub struct Frontend {
     pub ui: Headless,
     pub desktop: FakeDesktop,
-    tag: u64,
 }
 
 impl Frontend {
@@ -103,7 +102,6 @@ impl Frontend {
         let mut frontend = Self {
             ui: Headless::start(parts),
             desktop,
-            tag: 0,
         };
         frontend.until("the window to show", |event| {
             matches!(event, Event::Window(_)).then_some(())
@@ -144,12 +142,6 @@ impl Frontend {
             self.ui.run_for(Duration::from_millis(50));
         }
         panic!("not shown; shown: {:#?}", self.desktop.shown());
-    }
-
-    /// The next number for a request of the rule editor.
-    pub fn next_tag(&mut self) -> u64 {
-        self.tag += 1;
-        self.tag
     }
 
     /// The presets as the last [`PresetsEvent::Library`] showed them.

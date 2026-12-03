@@ -147,10 +147,6 @@ Kirigami.ScrollablePage {
         templateRules.open(page.active.activeId);
     }
 
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.portsSettingsUnnamedDevice;
-    }
-
     function askLayoutName(mode) {
         page.layoutMode = mode;
         layoutNameField.text = mode === "rename" ? page.layouts.names[page.layouts.active] : "";
@@ -590,7 +586,7 @@ Kirigami.ScrollablePage {
                     required property string label
                     required property string port
 
-                    text: PortsSettingsText.deviceChoice(page.nameOf(choice.label), choice.port)
+                    text: PortsSettingsText.deviceChoice(choice.label, choice.port)
                     checked: page.chosen !== null && page.chosen.viaPorts.indexOf(choice.port) >= 0
                     // a device names itself, so its label is plain text
                     contentItem: QQC2.Label {
@@ -1035,7 +1031,7 @@ Kirigami.ScrollablePage {
                     required property string ruleText
 
                     Layout.fillWidth: true
-                    visible: page.connection.ruleNamesPort(rule.port, page.chosenId)
+                    visible: page.outline !== null && page.connection.ruleNamesPort(rule.port, page.chosenId)
                     onVisibleChanged: rulesForPort.recount()
                     text: PortsSettingsText.ruleLine(rule.targetText, rule.label.length > 0 ? rule.label : rule.ruleText)
                     textFormat: Text.PlainText

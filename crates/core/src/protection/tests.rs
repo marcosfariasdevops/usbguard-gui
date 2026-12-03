@@ -200,3 +200,16 @@ fn an_outcome_hands_over_its_names_and_detail() {
     assert_ne!(failed.detail(), "");
     assert_eq!(Outcome::Done.names(), [] as [String; 0]);
 }
+
+#[test]
+fn a_protection_is_named_by_its_key() {
+    for state in [
+        Protection::Protected,
+        Protection::Locked,
+        Protection::Paused,
+        Protection::Custom,
+    ] {
+        assert_eq!(Protection::from_key(state.key()), Some(state));
+    }
+    assert_eq!(Protection::from_key(""), None);
+}

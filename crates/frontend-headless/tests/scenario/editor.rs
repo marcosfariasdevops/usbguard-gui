@@ -239,15 +239,20 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
 }
 
 #[test]
-fn the_text_page_is_told_where_the_first_bad_line_is() {
+fn the_text_page_checks_as_the_session_will_save() {
     let home = Home::new();
-    let editor = Editor::start(&home, &format!("{KEYBOARD}\n"), 1);
-    // what the page checks while the user types, with no round trip to the session
-    assert_eq!(
-        usbguard_gui_core::editor::text_problem(&editor.text()),
-        None
-    );
-    let problem = usbguard_gui_core::editor::text_problem(&format!("{KEYBOARD}\nnot a rule\n"))
-        .expect("the second line is no rule");
+    let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n"), 1);
+    let bad = format!("{KEYBOARD}\nnot a rule\n");
+    // what the page says while the user types is what saving then answers
+    let problem =
+        usbguard_gui_core::editor::text_problem(&bad).expect("the second line is no rule");
     assert_eq!(problem.line, 2);
+    let edited = editor.edit(EditChange::Text(bad), None, false);
+    assert_eq!(edited.answer.key, problem.error.key());
+    assert_eq!(editor.texts(), [KEYBOARD], "nothing was changed");
+    // and a text the check accepts is saved
+    let good = format!("{KEYBOARD}\nblock id 1234:5678\n");
+    assert_eq!(usbguard_gui_core::editor::text_problem(&good), None);
+    editor.ok(EditChange::Text(good), None);
+    assert_eq!(editor.texts().len(), 2);
 }

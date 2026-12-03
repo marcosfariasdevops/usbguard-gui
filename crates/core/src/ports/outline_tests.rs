@@ -267,3 +267,14 @@ fn a_rule_names_a_port_when_one_of_its_ports_is() {
     assert!(!entry.named_by("9-9"));
     assert!(!entry.named_by(""));
 }
+
+#[test]
+fn a_rule_naming_1_10_does_not_name_1_1() {
+    let outline = Outline::new(&map_of("vm"), &[], None);
+    let mut entry = outline.entries().next().expect("a port").clone();
+    entry.port.halves[0].via_port = "1-1".to_owned();
+    assert!(entry.named_by("1-1"));
+    assert!(!entry.named_by("1-10"));
+    assert!(!entry.named_by("1-10, 1-11"));
+    assert!(!entry.named_by("1-1x"));
+}

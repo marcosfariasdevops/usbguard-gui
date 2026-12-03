@@ -2,28 +2,25 @@
 //! The Presets page offers Apply from this and shows the reason beside the button.
 
 use super::{Error, NameProblem, Presets};
+use crate::active::Status;
+use crate::protection::Protection;
 
 /// What the rest of the window knows that decides whether anything can be applied.
-// why: each bool is one fact the window reports, and the offer is decided from all of them
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each bool is one fact the window reports, and the offer is decided from all of them"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApplyContext<'a> {
     /// The daemon is connected.
     pub connected: bool,
-    /// The protection is Paused: the rules' outcome is judged against what Paused allows, so
-    /// applying waits until it ends.
-    pub paused: bool,
+    /// The protection, `None` while it is not known. While it is Paused the rules' outcome is judged
+    /// against what Paused allows, so applying waits until it ends.
+    pub protection: Option<Protection>,
     /// The active preset is being read, applied or settled.
     pub busy: bool,
     /// The saved presets are known: until they are, nothing is saved or applied.
     pub store_known: bool,
     /// The id of the active preset, empty for none.
     pub active_id: &'a str,
-    /// The live rules are the active preset's, as applied.
-    pub active_applied: bool,
+    /// How the live policy stands against the active preset.
+    pub active_status: Status,
 }
 
 /// Why Apply is off or comes with a catch.
@@ -51,8 +48,12 @@ pub struct ApplyOffer {
 impl ApplyContext<'_> {
     /// Whether the window lets a preset be applied at all now: connected, not Paused and not busy.
     #[must_use]
-    pub const fn open(&self) -> bool {
-        self.connected && !self.paused && !self.busy
+    pub fn open(connected: bool, protection: Option<Protection>, busy: bool) -> bool {
+        connected && protection != Some(Protection::Paused) && !busy
+    }
+
+    fn paused(&self) -> bool {
+        self.protection == Some(Protection::Paused)
     }
 }
 
@@ -69,10 +70,13 @@ impl Presets {
         let unreadable = preset.unparsed_count() > 0;
         // with the store only the saved copy is applied: a draft never saved cannot be
         let unsaved_for_good = self.has_store() && !self.is_saved(id);
-        let in_effect = context.active_id == id && context.active_applied;
-        let enabled =
-            context.open() && context.store_known && !unreadable && !unsaved_for_good && !in_effect;
-        let hint = if context.paused {
+        let in_effect = context.active_id == id && context.active_status == Status::Active;
+        let enabled = ApplyContext::open(context.connected, context.protection, context.busy)
+            && context.store_known
+            && !unreadable
+            && !unsaved_for_good
+            && !in_effect;
+        let hint = if context.paused() {
             Some(ApplyHint::EndPausedFirst)
         } else if unreadable {
             Some(ApplyHint::NotUnderstood)

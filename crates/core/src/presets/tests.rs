@@ -1189,14 +1189,16 @@ mod listing {
 
 mod offer {
     use super::*;
+    use crate::active::Status;
+    use crate::protection::Protection;
 
     const READY: ApplyContext<'static> = ApplyContext {
         connected: true,
-        paused: false,
+        protection: Some(Protection::Protected),
         busy: false,
         store_known: true,
         active_id: "",
-        active_applied: false,
+        active_status: Status::Modified,
     };
 
     fn desk(dir: &Dir) -> (Presets, String) {
@@ -1231,7 +1233,7 @@ mod offer {
         let dir = Dir::new("offer-blocked");
         let (presets, id) = desk(&dir);
         let paused = ApplyContext {
-            paused: true,
+            protection: Some(Protection::Paused),
             ..READY
         };
         assert_eq!(
@@ -1274,13 +1276,13 @@ mod offer {
         // the preset in effect is not applied again
         let applied = ApplyContext {
             active_id: &id,
-            active_applied: true,
+            active_status: Status::Active,
             ..READY
         };
         assert!(!presets.apply_offer(&id, &applied).enabled);
         let modified = ApplyContext {
             active_id: &id,
-            active_applied: false,
+            active_status: Status::Modified,
             ..READY
         };
         assert!(presets.apply_offer(&id, &modified).enabled);

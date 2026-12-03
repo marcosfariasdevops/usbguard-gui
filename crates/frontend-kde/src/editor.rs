@@ -43,7 +43,6 @@ const ROLES: [&str; 16] = [
     "reachText",
 ];
 
-/// The number of the next edit, unique among every list's.
 #[cxx_qt::bridge]
 mod ffi {
     unsafe extern "C++" {

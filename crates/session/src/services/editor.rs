@@ -60,6 +60,7 @@ pub struct EditRequest {
     pub confirmed: bool,
 }
 
+/// The number of the next edit, unique among every list's.
 static NEXT_TAG: AtomicU64 = AtomicU64::new(1);
 
 impl EditRequest {

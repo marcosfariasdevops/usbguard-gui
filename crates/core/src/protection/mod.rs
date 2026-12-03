@@ -69,6 +69,14 @@ impl Protection {
         }
     }
 
+    /// The state [`Protection::key`] names.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Protected, Self::Locked, Self::Paused, Self::Custom]
+            .into_iter()
+            .find(|state| state.key() == key)
+    }
+
     /// Whether `baseline` blocks unknown devices, so that Protected can be reached: a baseline that
     /// allows them is Custom whatever the daemon runs, and asking for Protected changes nothing.
     #[must_use]

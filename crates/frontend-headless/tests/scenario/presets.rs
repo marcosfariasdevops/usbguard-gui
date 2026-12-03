@@ -4,8 +4,10 @@
 
 use std::sync::Arc;
 
+use usbguard_gui_core::active::Status;
 use usbguard_gui_core::editor::Edit;
 use usbguard_gui_core::presets::{ApplyContext, ApplyHint, ApplyOffer};
+use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
@@ -40,11 +42,11 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
     // what the Presets page offers: Apply works for a saved preset, not while Paused or unconnected
     let ready = ApplyContext {
         connected: true,
-        paused: false,
+        protection: Some(Protection::Protected),
         busy: false,
         store_known: true,
         active_id: "",
-        active_applied: false,
+        active_status: Status::Modified,
     };
     assert_eq!(
         view.presets.apply_offer("saved-desk", &ready),
@@ -54,7 +56,7 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
         }
     );
     let paused = ApplyContext {
-        paused: true,
+        protection: Some(Protection::Paused),
         ..ready
     };
     assert_eq!(
@@ -114,15 +116,15 @@ fn an_edit_of_a_saved_preset_is_a_draft_that_is_saved_or_discarded() {
     });
 
     let add = |app: &mut Frontend, rule: &str| {
-        let tag = app.next_tag();
+        let request = EditRequest::new(
+            "saved-desk".to_owned(),
+            EditChange::Add(rule.to_owned()),
+            String::new(),
+            false,
+        );
+        let tag = request.tag;
         app.ui.mark();
-        app.ui.session().edit_preset(EditRequest {
-            tag,
-            preset: "saved-desk".to_owned(),
-            change: EditChange::Add(rule.to_owned()),
-            expected: String::new(),
-            confirmed: false,
-        });
+        app.ui.session().edit_preset(request);
         app.until("the edit's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done, answer, ..
@@ -240,18 +242,18 @@ fn without_the_helper_there_is_no_store_and_the_presets_are_files() {
     assert!(!view.presets.has_store());
 
     // and it can still be edited
-    let tag = app.next_tag();
-    app.ui.mark();
-    app.ui.session().edit_preset(EditRequest {
-        tag,
-        preset: id.clone(),
-        change: EditChange::Rule(Edit::SetTarget {
+    let request = EditRequest::new(
+        id.clone(),
+        EditChange::Rule(Edit::SetTarget {
             at: 0,
             target: Target::Reject,
         }),
-        expected: KEYBOARD.to_owned(),
-        confirmed: true,
-    });
+        KEYBOARD.to_owned(),
+        true,
+    );
+    let tag = request.tag;
+    app.ui.mark();
+    app.ui.session().edit_preset(request);
     app.until("the edit's end", |event| match event {
         Event::Presets(PresetsEvent::Edited {
             tag: done, answer, ..

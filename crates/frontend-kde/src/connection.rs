@@ -244,7 +244,6 @@ mod ffi {
         #[qinvokable]
         fn reset_ports(self: &DaemonConnection, id: &QString);
 
-        /// Adds a layout named `name` and makes it active, a copy of the active one when `copy`.
         /// Accepts the layout dialog: `form` is `new`, `duplicate` or `rename` (the active layout),
         /// `name` as typed. False when there is nothing to do (a blank name), so the dialog stays.
         #[qinvokable]
@@ -253,12 +252,6 @@ mod ffi {
         /// Whether a rule's ports, as the rules list gives them (`1-1, 1-2`), name the port `id`.
         #[qinvokable]
         fn rule_names_port(self: &DaemonConnection, rule_ports: &QString, id: &QString) -> bool;
-
-        #[qinvokable]
-        fn add_layout(self: &DaemonConnection, name: &QString, copy: bool);
-
-        #[qinvokable]
-        fn rename_layout(self: &DaemonConnection, index: i32, name: &QString);
 
         #[qinvokable]
         fn remove_layout(self: &DaemonConnection, index: i32);
@@ -498,15 +491,18 @@ impl ffi::DaemonConnection {
     }
 
     fn save_layout(&self, form: &QString, name: &QString) -> bool {
-        let correction = PortCorrection::from_layout_form(
-            LayoutForm::from_key(&form.to_string()),
-            &name.to_string(),
-            self.rust().active_layout,
-        );
-        correction.is_some_and(|correction| {
-            self.correct(correction);
-            true
-        })
+        let (form, name) = (LayoutForm::from_key(&form.to_string()), name.to_string());
+        let Some(correction) =
+            PortCorrection::from_layout_form(form, &name, self.rust().active_layout)
+        else {
+            // a blank name keeps the dialog open; a rename with no layout is not offered by the page
+            if !name.trim().is_empty() {
+                log::warn!("the layout dialog asked for {form:?} with no layout to apply it to");
+            }
+            return false;
+        };
+        self.correct(correction);
+        true
     }
 
     fn rule_names_port(&self, rule_ports: &QString, id: &QString) -> bool {
@@ -514,22 +510,6 @@ impl ffi::DaemonConnection {
             .outline
             .entry(&id.to_string())
             .is_some_and(|entry| entry.named_by(&rule_ports.to_string()))
-    }
-
-    fn add_layout(&self, name: &QString, copy: bool) {
-        self.correct(PortCorrection::AddLayout {
-            name: name.to_string(),
-            copy,
-        });
-    }
-
-    fn rename_layout(&self, index: i32, name: &QString) {
-        if let Ok(index) = usize::try_from(index) {
-            self.correct(PortCorrection::RenameLayout {
-                index,
-                name: name.to_string(),
-            });
-        }
     }
 
     fn remove_layout(&self, index: i32) {
