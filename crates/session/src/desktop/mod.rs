@@ -35,7 +35,8 @@ pub enum Heard {
     Raise(Option<String>),
 }
 
-/// Where a part reports what it heard; callable from any thread.
+/// Where a part reports what it heard; callable from any thread. It may be called while the part
+/// holds a lock of its own, so it must not block or call back into the part.
 pub type Report = Arc<dyn Fn(Heard) + Send + Sync>;
 
 /// The status icon: shows a state and a menu, reports a click, a chosen item and whether it is

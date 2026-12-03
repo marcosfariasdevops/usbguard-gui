@@ -93,15 +93,24 @@ fn route(link: &Weak<Mutex<Shared>>, event: zbus_desktop::Event) {
         return;
     };
     let (kind, heard) = heard(event);
-    let report = match &mut lock(&link).routes[index(kind)] {
-        Route::Waiting(kept) => {
-            kept.push(heard);
-            return;
+    // reported under the lock, so an event cannot overtake one held before its part started
+    match &mut lock(&link).routes[index(kind)] {
+        Route::Waiting(kept) => kept.push(heard),
+        Route::Open(report) => report(heard),
+        Route::Closed => {}
+    }
+}
+
+/// Opens the route of `kind` to `report`, which first hears what was held for it. Held events
+/// are reported under the lock, so none that comes meanwhile overtakes them.
+fn open(link: &Mutex<Shared>, kind: Kind, report: &Report) {
+    let mut shared = lock(link);
+    let route = &mut shared.routes[index(kind)];
+    if let Route::Waiting(kept) = std::mem::replace(route, Route::Open(Arc::clone(report))) {
+        for heard in kept {
+            report(heard);
         }
-        Route::Open(report) => Arc::clone(report),
-        Route::Closed => return,
-    };
-    report(heard);
+    }
 }
 
 /// The desktop thread, started once: with the status icon only while its part is there.
@@ -127,19 +136,7 @@ struct Part {
 
 impl Part {
     fn start(&self, report: &Report) {
-        let kept = {
-            let mut shared = lock(&self.link);
-            match std::mem::replace(
-                &mut shared.routes[index(self.kind)],
-                Route::Open(Arc::clone(report)),
-            ) {
-                Route::Waiting(kept) => kept,
-                Route::Open(_) | Route::Closed => Vec::new(),
-            }
-        };
-        for heard in kept {
-            report(heard);
-        }
+        open(&self.link, self.kind, report);
         ensure_started(&self.link);
     }
 
@@ -216,15 +213,19 @@ impl Autostart for SystemAutostart {
     }
 }
 
-/// Every part of the desktop on the session bus, for the app `identity`.
-#[must_use]
-pub fn system(identity: &Identity) -> Desktop {
-    let link: Link = Arc::new(Mutex::new(Shared {
-        app_id: identity.app_id,
+fn link(app_id: &'static str) -> Link {
+    Arc::new(Mutex::new(Shared {
+        app_id,
         owner: None,
         desktop: None,
         routes: KINDS.map(|_| Route::Waiting(Vec::new())),
-    }));
+    }))
+}
+
+/// Every part of the desktop on the session bus, for the app `identity`.
+#[must_use]
+pub fn system(identity: &Identity) -> Desktop {
+    let link = link(identity.app_id);
     let part = |kind| Part {
         link: Arc::clone(&link),
         kind,
@@ -237,5 +238,51 @@ pub fn system(identity: &Identity) -> Desktop {
             app_id: identity.app_id,
         })),
         instance: Some(Box::new(part(Kind::Instance))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn a_held_event_is_heard_before_any_that_comes_while_its_part_starts() {
+        for _ in 0..50 {
+            let link = link("org.example.App");
+            let weak = Arc::downgrade(&link);
+            route(&weak, zbus_desktop::Event::ScreenLocked(true));
+            let (sent, heard) = channel();
+            let report: Report = Arc::new(move |heard| sent.send(heard).unwrap());
+            let later = thread::spawn(move || {
+                for _ in 0..20 {
+                    route(&weak, zbus_desktop::Event::ScreenLocked(false));
+                }
+            });
+            open(&link, Kind::ScreenLock, &report);
+            later.join().unwrap();
+            drop(report);
+            let heard: Vec<Heard> = heard.try_iter().collect();
+            let first = heard.first().cloned();
+            assert_eq!(first, Some(Heard::ScreenLocked(true)), "{heard:?}");
+            assert_eq!(heard.len(), 21);
+        }
+    }
+
+    #[test]
+    fn a_dropped_part_hears_nothing() {
+        let link = link("org.example.App");
+        let weak = Arc::downgrade(&link);
+        drop(Part {
+            link: Arc::clone(&link),
+            kind: Kind::StatusIcon,
+        });
+        route(&weak, zbus_desktop::Event::Activated);
+        assert!(matches!(
+            lock(&link).routes[index(Kind::StatusIcon)],
+            Route::Closed
+        ));
     }
 }
