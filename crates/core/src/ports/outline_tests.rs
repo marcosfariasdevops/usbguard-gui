@@ -191,3 +191,79 @@ fn a_port_is_named_by_the_user_else_by_the_kernel_in_either_half() {
     assert_eq!(named.port_name("2-1").as_deref(), Some("Left USB-C"));
     assert_eq!(named.port_name("9-9"), None);
 }
+
+#[test]
+fn a_state_has_an_icon_and_an_unknown_one_a_question() {
+    assert_eq!(state_icon("allowed"), "emblem-success");
+    assert_eq!(state_icon("blocked"), "emblem-locked");
+    assert_eq!(state_icon("rejected"), "emblem-locked");
+    assert_eq!(state_icon("empty"), "drive-removable-media-usb");
+    assert_eq!(state_icon("unknown"), "dialog-question");
+    assert_eq!(state_icon("anything"), "dialog-question");
+}
+
+#[test]
+fn a_port_is_found_by_its_id_among_all_of_them() {
+    let outline = Outline::new(&map_of("vm"), &[], None);
+    assert_eq!(outline.entries().count(), 15);
+    let first = outline.entries().next().expect("a port").clone();
+    assert_eq!(outline.entry(first.port.id.as_str()), Some(&first));
+    assert_eq!(outline.entry("no such port"), None);
+    assert!(!outline.corrected());
+}
+
+#[test]
+fn a_port_is_drawn_where_the_user_put_it_unless_hidden() {
+    let outline = Outline::new(&map_of("vm"), &[], None);
+    let mut entry = outline.entries().next().expect("a port").clone();
+    assert_eq!(entry.drawn_side(), entry.firmware_side);
+    assert!(!entry.corrected());
+    entry.correction.side = Some(Side::Back);
+    assert_eq!(entry.drawn_side(), Some(Side::Back));
+    assert!(entry.corrected());
+    entry.correction.hidden = true;
+    assert_eq!(entry.drawn_side(), None);
+}
+
+#[test]
+fn the_back_and_the_front_run_across() {
+    assert_eq!(Side::ALL.map(Side::across), [false, false, true, true]);
+}
+
+#[test]
+fn a_port_says_what_is_in_it_and_how_it_is_called() {
+    let outline = Outline::new(&map_of("vm"), &[], None);
+    let mut entry = outline.entries().next().expect("a port").clone();
+    entry.devices.clear();
+    assert_eq!(entry.contents(), Contents::Empty);
+    let plugged = |label: &str| Plugged {
+        handle: None,
+        label: label.into(),
+        state: "allowed",
+    };
+    entry.devices = vec![plugged("Mouse")];
+    assert_eq!(entry.contents(), Contents::One("Mouse"));
+    entry.devices = vec![plugged("Mouse"), plugged("Hub"), plugged("Key")];
+    assert_eq!(
+        entry.contents(),
+        Contents::More {
+            first: "Mouse",
+            others: 2
+        }
+    );
+    assert_eq!(entry.title(), Title::Kernel(entry.via_names()));
+    entry.correction.name = "Left dock".into();
+    assert_eq!(entry.title(), Title::Named("Left dock"));
+}
+
+#[test]
+fn a_rule_names_a_port_when_one_of_its_ports_is() {
+    let outline = Outline::new(&map_of("vm"), &[], None);
+    let entry = outline.entries().next().expect("a port");
+    let own = entry.via_names();
+    let one = own.split(", ").next().expect("a name");
+    assert!(entry.named_by(one));
+    assert!(entry.named_by(&format!("9-9, {one}")));
+    assert!(!entry.named_by("9-9"));
+    assert!(!entry.named_by(""));
+}

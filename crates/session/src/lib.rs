@@ -387,6 +387,49 @@ pub enum PortCorrection {
     SwitchLayout(usize),
 }
 
+/// What the layout dialog of the Ports page does with the name it asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutForm {
+    /// A layout that starts with the ports where the firmware puts them.
+    New,
+    /// A copy of the active layout.
+    Duplicate,
+    /// A new name for the active layout.
+    Rename,
+}
+
+impl LayoutForm {
+    /// The form a frontend's word names (`new`, `duplicate`, `rename`); any other is `New`.
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "duplicate" => Self::Duplicate,
+            "rename" => Self::Rename,
+            _ => Self::New,
+        }
+    }
+}
+
+impl PortCorrection {
+    /// What the layout dialog asks for once the user accepts it: the correction for `form` with
+    /// `name` as typed (blanks around it do not count) and `active`, the index of the active
+    /// layout. `None` when there is nothing to do: the name is blank, or there is no layout to
+    /// rename.
+    #[must_use]
+    pub fn from_layout_form(form: LayoutForm, name: &str, active: Option<usize>) -> Option<Self> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let name = name.to_owned();
+        match form {
+            LayoutForm::Rename => active.map(|index| Self::RenameLayout { index, name }),
+            LayoutForm::New => Some(Self::AddLayout { name, copy: false }),
+            LayoutForm::Duplicate => Some(Self::AddLayout { name, copy: true }),
+        }
+    }
+}
+
 /// The handle a frontend talks to the session through. Cheap to clone; every clone is the same
 /// session.
 #[derive(Clone)]

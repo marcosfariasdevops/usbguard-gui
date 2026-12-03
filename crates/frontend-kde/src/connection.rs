@@ -27,7 +27,7 @@ use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
-    DeviceChoice, DeviceHandle, Event, PortCorrection, PortsView, ProtectionView,
+    DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
 };
 
 use crate::session;
@@ -245,6 +245,15 @@ mod ffi {
         fn reset_ports(self: &DaemonConnection, id: &QString);
 
         /// Adds a layout named `name` and makes it active, a copy of the active one when `copy`.
+        /// Accepts the layout dialog: `form` is `new`, `duplicate` or `rename` (the active layout),
+        /// `name` as typed. False when there is nothing to do (a blank name), so the dialog stays.
+        #[qinvokable]
+        fn save_layout(self: &DaemonConnection, form: &QString, name: &QString) -> bool;
+
+        /// Whether a rule's ports, as the rules list gives them (`1-1, 1-2`), name the port `id`.
+        #[qinvokable]
+        fn rule_names_port(self: &DaemonConnection, rule_ports: &QString, id: &QString) -> bool;
+
         #[qinvokable]
         fn add_layout(self: &DaemonConnection, name: &QString, copy: bool);
 
@@ -314,6 +323,9 @@ pub struct DaemonConnectionRust {
     port_map: QVariant,
     ports_problem: QString,
     port_layouts: QVariant,
+    /// The ports and the active layout as the session last said, for what the Ports page asks.
+    outline: Outline,
+    active_layout: Option<usize>,
     rows: Vec<Row>,
 }
 
@@ -333,6 +345,8 @@ impl Default for DaemonConnectionRust {
             port_map: Outline::default().to_variant(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
+            outline: Outline::default(),
+            active_layout: None,
             rows: Vec::new(),
         }
     }
@@ -483,6 +497,25 @@ impl ffi::DaemonConnection {
         ));
     }
 
+    fn save_layout(&self, form: &QString, name: &QString) -> bool {
+        let correction = PortCorrection::from_layout_form(
+            LayoutForm::from_key(&form.to_string()),
+            &name.to_string(),
+            self.rust().active_layout,
+        );
+        correction.is_some_and(|correction| {
+            self.correct(correction);
+            true
+        })
+    }
+
+    fn rule_names_port(&self, rule_ports: &QString, id: &QString) -> bool {
+        self.rust()
+            .outline
+            .entry(&id.to_string())
+            .is_some_and(|entry| entry.named_by(&rule_ports.to_string()))
+    }
+
     fn add_layout(&self, name: &QString, copy: bool) {
         self.correct(PortCorrection::AddLayout {
             name: name.to_string(),
@@ -615,6 +648,8 @@ impl ffi::DaemonConnection {
         let problem = view.problem.as_deref().unwrap_or_default();
         self.as_mut().set_ports_problem(QString::from(problem));
         self.as_mut().set_port_layouts(view.layouts.to_variant());
+        self.as_mut().rust_mut().active_layout = view.layouts.active_index();
+        self.as_mut().rust_mut().outline = view.outline.clone();
         self.set_port_map(view.outline.to_variant());
     }
 

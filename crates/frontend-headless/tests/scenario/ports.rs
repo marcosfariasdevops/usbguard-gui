@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use usbguard_gui_core::active::Status;
-use usbguard_gui_core::ports::{Correction, Entry, PortId, Side};
+use usbguard_gui_core::ports::{Correction, Entry, PortId, Side, Title};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    EditChange, EditRequest, Event, PortCorrection, PortsView, PresetsEvent,
+    EditChange, EditRequest, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent,
 };
 
 use crate::common::{Frontend, Home, bus};
@@ -121,6 +121,14 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     );
     assert_eq!(corrected(&view, &upper).unwrap().name, "Left USB-C");
     assert_eq!(view.problem, None);
+    // what the page asks of the outline about that port
+    let named = view
+        .outline
+        .entry(upper.as_str())
+        .expect("the port is in the tree");
+    assert!(named.corrected() && view.outline.corrected());
+    assert_eq!(named.title(), Title::Named("Left USB-C"));
+    assert_eq!(named.drawn_side(), Some(Side::Left));
 
     // a side, and back to the firmware's
     let view = correct(
@@ -163,6 +171,11 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
         |view| view.outline.hidden == 1,
     );
     assert_eq!(side(&view, Side::Left), [&lower]);
+    let hidden = view
+        .outline
+        .entry(upper.as_str())
+        .expect("a hidden port stays in the tree");
+    assert_eq!(hidden.drawn_side(), None);
 
     // every correction of the layout undone
     let view = correct(&mut app, PortCorrection::Reset(None), |view| {
@@ -174,10 +187,8 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     // layouts: a copy, a name for it, back to the first, and gone
     let view = correct(
         &mut app,
-        PortCorrection::AddLayout {
-            name: "Desk".to_owned(),
-            copy: true,
-        },
+        PortCorrection::from_layout_form(LayoutForm::Duplicate, " Desk ", None)
+            .expect("a copy named Desk"),
         |view| view.layouts.layouts.len() == 2,
     );
     assert_eq!(
@@ -186,10 +197,8 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     );
     let view = correct(
         &mut app,
-        PortCorrection::RenameLayout {
-            index: 1,
-            name: "Dock".to_owned(),
-        },
+        PortCorrection::from_layout_form(LayoutForm::Rename, "Dock", Some(view.layouts.active))
+            .expect("a rename of the active layout"),
         |view| view.layouts.names().any(|name| name == "Dock"),
     );
     assert_eq!(view.layouts.active, 1);
