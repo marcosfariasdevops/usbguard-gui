@@ -36,11 +36,11 @@ jobs:
       # why: the base stage of .forgejo/ci.Containerfile, built on the runner's host by scripts/ci/image.sh with every other stage and
       # the dev toolbox's image. Bump the one number of every localhost/usbguard-gui-ci-* tag with any change to that file (here, in
       # the kde job and in release.yml)
-      image: localhost/usbguard-gui-ci-base:12
+      image: localhost/usbguard-gui-ci-base:13
     env:
       # standard:begin rust-env
       # why: the runner's cache volume keeps the registry and the compiler cache between jobs, and each job's build of each pull request
-      # (or branch) in a directory of its own, TARGET_DIR, which the target step links to /ci-target (scripts/ci/target.sh, ADR 0027)
+      # (or branch) in a directory of its own, TARGET_DIR, which the target step links to /ci-target (scripts/ci/target.sh)
       CARGO_HOME: /ci-cache/cargo-home
       TARGET_DIR: /ci-cache/usbguard-gui/target/${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}-check
       # why: sccache (in the image) caches the compiled crates across pull requests on the volume, capped. It serves this job alone on a
@@ -149,7 +149,7 @@ jobs:
     timeout-minutes: 20
     container:
       # why: the kde stage of .forgejo/ci.Containerfile (see the check job's image)
-      image: localhost/usbguard-gui-ci-kde:12
+      image: localhost/usbguard-gui-ci-kde:13
     # why: as the check job's (the same compiler, so the same cache)
     env:
       CARGO_HOME: /ci-cache/cargo-home
@@ -198,7 +198,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci-base:12
+      image: localhost/usbguard-gui-ci-base:13
     env:
       CARGO_HOME: /ci-cache/cargo-home
     steps:
@@ -224,7 +224,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci-base:12
+      image: localhost/usbguard-gui-ci-base:13
     steps:
       - name: checkout
         env:
@@ -249,7 +249,7 @@ jobs:
     runs-on: light
     timeout-minutes: 30
     container:
-      image: localhost/usbguard-gui-ci-base:12
+      image: localhost/usbguard-gui-ci-base:13
     steps:
       - name: checkout
         env:
