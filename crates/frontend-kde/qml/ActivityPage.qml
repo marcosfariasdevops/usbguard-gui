@@ -5,7 +5,8 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
+// why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
+// pragma ComponentBehavior: Bound
 // qmllint disable unqualified
 
 // What was plugged in while the app ran and what the user did about it, newest first (#27). The app records it in the
@@ -18,7 +19,7 @@ Kirigami.ScrollablePage {
 
     readonly property var entries: JSON.parse(page.log.entries)
 
-    title: i18nc("@title", "Activity")
+    title: Words.devicesActivityTitle
 
     // The outcome is never told by colour alone: each has its own icon and its own words.
     function eventIcon(key) {
@@ -40,9 +41,9 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            text: i18nc("@action:button", "Clear…")
+            text: Words.devicesClear
             icon.name: "edit-clear-history"
-            tooltip: i18nc("@info:tooltip", "Remove every entry from the activity")
+            tooltip: Words.devicesClearTooltip
             enabled: page.log.count > 0
             onTriggered: clearDialog.open()
         }
@@ -65,13 +66,13 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: clearDialog
 
-        title: i18nc("@title:window", "Clear the Activity?")
-        subtitle: i18nc("@info", "Every entry is removed. This cannot be undone.")
+        title: Words.devicesClearTitle
+        subtitle: Words.devicesClearText
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Clear")
+                text: Words.devicesClearButton
                 icon.name: "edit-clear-history"
                 onTriggered: {
                     clearDialog.close();
@@ -105,8 +106,8 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: list.count === 0
             icon.name: "view-history"
-            text: i18nc("@info", "Nothing yet")
-            explanation: i18nc("@info", "The devices plugged in while the app runs, and what you choose for them, are listed here. The app records them with the window closed too, as long as it runs in the tray.")
+            text: Words.devicesNothingYet
+            explanation: Words.devicesNothingYetExplained
         }
 
         delegate: QQC2.ItemDelegate {
@@ -114,12 +115,12 @@ Kirigami.ScrollablePage {
 
             required property var modelData
 
-            readonly property string name: modelData.device.length > 0 ? modelData.device : i18nc("@title a device that reports no name", "Unnamed device")
+            readonly property string name: modelData.device.length > 0 ? modelData.device : Words.devicesUnnamedDevice
             readonly property string outcome: modelData.eventText
             readonly property string details: {
                 const parts = [];
                 if (modelData.port.length > 0) {
-                    parts.push(i18nc("@info %1 is a port name", "Port %1", modelData.port));
+                    parts.push(DevicesText.port(modelData.port));
                 }
                 parts.push(page.timeLabel(modelData.time));
                 return parts.join(" · ");
@@ -134,7 +135,7 @@ Kirigami.ScrollablePage {
             // the ring, and a screen reader reads each entry by its name
             Accessible.role: Accessible.ListItem
             Accessible.focusable: true
-            Accessible.name: i18nc("@info accessible name of an activity entry: %1 device, %2 what happened, %3 port and time", "%1, %2, %3", name, outcome, details)
+            Accessible.name: DevicesText.activityAccessible(name, outcome, details)
 
             contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing
