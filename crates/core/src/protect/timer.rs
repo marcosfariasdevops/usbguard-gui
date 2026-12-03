@@ -62,7 +62,10 @@ fn civil(days: u64) -> (u64, u64, u64) {
 }
 
 /// The timer's properties for a deadline `deadline` (seconds since the epoch) that is `length`
-/// seconds away. Only the deadline varies.
+/// seconds away. Only the deadline varies. The names are the ones systemd's `StartTransientUnit`
+/// takes for a timer (`src/core/dbus-timer.c`): `TimersMonotonic` and `TimersCalendar` with the
+/// unit file's base names (`OnActiveSec`, its value in microseconds, and `OnCalendar`). A timer
+/// has no `Unit` to set: it starts the service of its own name, [`END_UNIT`].
 #[must_use]
 pub fn properties(deadline: u64, length: u64) -> Vec<(&'static str, Variant<'static>)> {
     vec![
@@ -70,7 +73,6 @@ pub fn properties(deadline: u64, length: u64) -> Vec<(&'static str, Variant<'sta
             "Description",
             Variant::from("USBGuard GUI: end Paused at its deadline"),
         ),
-        ("Unit", Variant::from(END_UNIT)),
         (
             "TimersCalendar",
             Variant::from(vec![("OnCalendar".to_owned(), calendar(deadline))]),
@@ -78,7 +80,7 @@ pub fn properties(deadline: u64, length: u64) -> Vec<(&'static str, Variant<'sta
         (
             "TimersMonotonic",
             Variant::from(vec![(
-                "OnActiveUSec".to_owned(),
+                "OnActiveSec".to_owned(),
                 length.saturating_mul(1_000_000),
             )]),
         ),
@@ -178,7 +180,15 @@ mod tests {
                 .map(|(_, v)| v.clone())
                 .unwrap()
         };
-        assert_eq!(get("Unit"), Variant::from(END_UNIT));
+        assert!(
+            props.iter().all(|(n, _)| *n != "Unit"),
+            "a timer's Unit is not settable"
+        );
+        assert_eq!(
+            TIMER_UNIT.strip_suffix(".timer"),
+            END_UNIT.strip_suffix(".service"),
+            "the timer starts the service of its own name"
+        );
         assert_eq!(
             get("TimersCalendar"),
             Variant::from(vec![(
@@ -188,7 +198,7 @@ mod tests {
         );
         assert_eq!(
             get("TimersMonotonic"),
-            Variant::from(vec![("OnActiveUSec".to_owned(), 900_000_000_u64)])
+            Variant::from(vec![("OnActiveSec".to_owned(), 900_000_000_u64)])
         );
         assert_eq!(get("RemainAfterElapse"), Variant::from(false));
     }
