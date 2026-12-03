@@ -85,19 +85,43 @@ fn an_app_that_only_shows_its_window_shows_it_even_when_autostarted() {
 
 #[test]
 fn quit_asks_and_says_how_long_paused_has_left() {
+    let reason = |paused_minutes, background| {
+        Order::ConfirmQuit(QuitReason {
+            paused_minutes,
+            background,
+        })
+    };
     let mut window = Window::new(launch(false, false, false));
-    assert_eq!(window.quit(), Order::ConfirmQuit(QuitReason::Plain));
+    assert_eq!(window.quit(), reason(None, true));
     window.paused_left(Some(14 * 60 + 1));
-    assert_eq!(
-        window.quit(),
-        Order::ConfirmQuit(QuitReason::Paused { minutes: 15 })
-    );
+    assert_eq!(window.quit(), reason(Some(15), true));
     window.paused_left(Some(0));
-    assert_eq!(window.quit(), Order::ConfirmQuit(QuitReason::Plain));
+    assert_eq!(window.quit(), reason(None, true));
     assert_eq!(Window::quit_confirmed(), Order::Quit { code: 0 });
 }
 
 #[test]
 fn a_ui_that_failed_quits_with_code_1() {
     assert_eq!(ui_failed(), Order::Quit { code: 1 });
+}
+
+#[test]
+fn quit_in_an_app_that_only_shows_its_window_says_another_app_notifies() {
+    let mut window = Window::new(launch(false, true, false));
+    let Order::ConfirmQuit(reason) = window.quit() else {
+        panic!("Quit does not ask");
+    };
+    assert!(!reason.background);
+    assert_eq!(
+        reason.message(),
+        Message::QuitExplained {
+            minutes: 0,
+            background: false,
+        }
+    );
+    window.acquired();
+    let Order::ConfirmQuit(reason) = window.quit() else {
+        panic!("Quit does not ask");
+    };
+    assert!(reason.background);
 }

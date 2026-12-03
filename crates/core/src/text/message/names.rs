@@ -237,13 +237,29 @@ pub fn pause_explained() -> Entry {
     )
 }
 
-pub fn quit_while_paused(minutes: u64) -> Entry {
-    trn(
-        "@info {count} is a number of minutes",
-        "Paused goes on after you quit and ends on its own in {count} minute. You will get no notifications about blocked devices until you start the app again.",
-        "Paused goes on after you quit and ends on its own in {count} minutes. You will get no notifications about blocked devices until you start the app again.",
-        minutes,
-    )
+pub fn quit_explained(minutes: u64, background: bool) -> Entry {
+    match (minutes, background) {
+        (0, true) => tr(
+            "@info",
+            "The USBGuard service keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.",
+        ),
+        (0, false) => tr(
+            "@info",
+            "The USBGuard service keeps protecting this computer, and the USBGuard GUI app that is running in the background keeps sending the notifications.",
+        ),
+        (minutes, true) => trn(
+            "@info {count} is a number of minutes",
+            "Paused goes on after you quit and ends on its own in {count} minute. You will get no notifications about blocked devices until you start the app again.",
+            "Paused goes on after you quit and ends on its own in {count} minutes. You will get no notifications about blocked devices until you start the app again.",
+            minutes,
+        ),
+        (minutes, false) => trn(
+            "@info {count} is a number of minutes",
+            "Paused goes on after you quit and ends on its own in {count} minute. The USBGuard GUI app that is running in the background keeps sending the notifications.",
+            "Paused goes on after you quit and ends on its own in {count} minutes. The USBGuard GUI app that is running in the background keeps sending the notifications.",
+            minutes,
+        ),
+    }
 }
 
 pub fn paused_ended(late: bool) -> Entry {
@@ -272,8 +288,22 @@ pub fn samples() -> Vec<Message> {
         Message::ProtectionNotConnectedHint,
         Message::ProtectionEndFailedHint,
         Message::PauseExplained,
-        Message::QuitWhilePaused { minutes: 1 },
-        Message::QuitWhilePaused { minutes: 5 },
+        Message::QuitExplained {
+            minutes: 0,
+            background: true,
+        },
+        Message::QuitExplained {
+            minutes: 0,
+            background: false,
+        },
+        Message::QuitExplained {
+            minutes: 1,
+            background: true,
+        },
+        Message::QuitExplained {
+            minutes: 5,
+            background: false,
+        },
         Message::PausedEnded { late: true },
         Message::PausedEnded { late: false },
     ];

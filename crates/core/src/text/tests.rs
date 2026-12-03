@@ -24,9 +24,22 @@ fn checked_mnemonic_tags() -> Vec<String> {
 fn paused_words_count_the_minutes_and_say_when_it_ended_late() {
     use super::Message;
     let english = Text::english();
-    let quit = |minutes| english.show(&Message::QuitWhilePaused { minutes }).text;
-    assert!(quit(1).contains("in 1 minute."), "{}", quit(1));
-    assert!(quit(5).contains("in 5 minutes."), "{}", quit(5));
+    let quit = |minutes, background| {
+        english
+            .show(&Message::QuitExplained {
+                minutes,
+                background,
+            })
+            .text
+    };
+    assert!(quit(1, true).contains("in 1 minute."), "{}", quit(1, true));
+    assert!(quit(5, true).contains("in 5 minutes."), "{}", quit(5, true));
+    // only the app that runs in the background says the notifications stop
+    for minutes in [0, 5] {
+        assert!(quit(minutes, true).contains("no notifications"));
+        assert!(!quit(minutes, false).contains("no notifications"));
+        assert!(quit(minutes, false).contains("keeps sending the notifications"));
+    }
     let ended = |late| english.show(&Message::PausedEnded { late }).text;
     assert!(ended(true).starts_with("Paused ended while the app was not running."));
     assert_eq!(

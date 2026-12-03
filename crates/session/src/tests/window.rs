@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use usbguard_gui_core::connection::fake::FakeBus;
 use usbguard_gui_core::daemon::{Daemon, DeviceTarget, PluggedDevice};
-use usbguard_gui_core::desktop::Note;
+use usbguard_gui_core::desktop::{Look, MenuItem, Note};
 use usbguard_gui_core::devices::{Action, Outcome};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 
@@ -143,7 +143,10 @@ fn quit_while_paused_says_how_long_it_has_left_and_leaves_it_to_the_helper() {
     ui.session.quit();
     assert_eq!(
         order(&mut ui, "the question"),
-        Order::ConfirmQuit(QuitReason::Plain)
+        Order::ConfirmQuit(QuitReason {
+            paused_minutes: None,
+            background: true,
+        })
     );
 
     ui.session.pause(15);
@@ -152,7 +155,10 @@ fn quit_while_paused_says_how_long_it_has_left_and_leaves_it_to_the_helper() {
     ui.session.quit();
     assert_eq!(
         order(&mut ui, "the question"),
-        Order::ConfirmQuit(QuitReason::Paused { minutes: 15 })
+        Order::ConfirmQuit(QuitReason {
+            paused_minutes: Some(15),
+            background: true,
+        })
     );
     ui.mark();
     ui.session.quit_confirmed();
@@ -298,10 +304,34 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     assert!(!desktop.started(Part::ScreenLock));
     assert!(desktop.started(Part::Instance));
     ui.session.notify("busy", Note::default());
+    let look = Look {
+        icon: "security-high".to_owned(),
+        title: "USBGuard".to_owned(),
+        tooltip: "Protected".to_owned(),
+        attention: false,
+    };
+    let menu = vec![MenuItem {
+        key: "open".to_owned(),
+        label: "Open".to_owned(),
+        ..MenuItem::default()
+    }];
+    ui.session
+        .show_status_icon(Look::default(), vec![MenuItem::default()]);
+    ui.session.show_status_icon(look.clone(), menu.clone());
     ui.mark();
     ui.session.window_closed();
     assert_eq!(order(&mut ui, "quit on close"), Order::Quit { code: 0 });
     assert_eq!(desktop.shown(), []);
+    // Quit does not say the notifications stop: the app in the background sends them
+    ui.mark();
+    ui.session.quit();
+    assert_eq!(
+        order(&mut ui, "the question"),
+        Order::ConfirmQuit(QuitReason {
+            paused_minutes: None,
+            background: false,
+        })
+    );
 
     // the app that ran in the background quits, and the bus gives this one the name
     ui.mark();
@@ -312,6 +342,8 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     assert!(desktop.started(Part::StatusIcon));
     assert!(desktop.started(Part::Notifications));
     assert!(desktop.started(Part::ScreenLock));
+    // the icon shows the last look and menu asked for while queued, not a blank one
+    assert_eq!(desktop.shown(), [Shown::StatusIcon(look, menu)]);
     desktop.hear(Heard::StatusIconShown(true));
     ui.until("the status icon", |event| {
         (*event == Event::StatusIcon(true)).then_some(())
@@ -321,9 +353,10 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     ui.session.notify("busy", Note::default());
     ui.run_for(Duration::from_millis(100));
     assert_eq!(
-        desktop.shown(),
-        [Shown::Notification("busy".to_owned(), Note::default())]
+        desktop.shown().last(),
+        Some(&Shown::Notification("busy".to_owned(), Note::default()))
     );
+    assert_eq!(desktop.shown().len(), 2);
 }
 
 #[test]

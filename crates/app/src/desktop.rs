@@ -16,7 +16,7 @@ use core::pin::Pin;
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
 use usbguard_gui_core::desktop;
-use usbguard_gui_session::{Event, Order, QuitReason};
+use usbguard_gui_session::{Event, Order};
 
 use crate::text as words;
 use crate::{platform, session};
@@ -70,9 +70,9 @@ mod ffi {
         #[qsignal]
         fn raise_requested(self: Pin<&mut DesktopShell>);
 
-        /// Ask the user to confirm Quit; `minutes` Paused has left, 0 when it is not on.
+        /// Ask the user to confirm Quit, saying `text` beside the question.
         #[qsignal]
-        fn confirm_quit(self: Pin<&mut DesktopShell>, minutes: i32);
+        fn confirm_quit(self: Pin<&mut DesktopShell>, text: &QString);
 
         /// Quit now with exit code `code`.
         #[qsignal]
@@ -112,10 +112,6 @@ mod ffi {
         /// What Paused does, before it is turned on.
         #[qinvokable]
         fn pause_explained(self: &DesktopShell) -> QString;
-
-        /// What quitting while Paused means, with the `minutes` it has left.
-        #[qinvokable]
-        fn quit_while_paused(self: &DesktopShell, minutes: i32) -> QString;
 
         /// That Paused has ended; `late` when it ended while the app was not running.
         #[qinvokable]
@@ -219,16 +215,6 @@ impl ffi::DesktopShell {
         clippy::unused_self,
         reason = "a QML invokable has to take self, though the words are the same for every shell"
     )]
-    fn quit_while_paused(&self, minutes: i32) -> QString {
-        let minutes = u64::try_from(minutes).unwrap_or_default();
-        QString::from(words::show(&Message::QuitWhilePaused { minutes }).as_str())
-    }
-
-    // why: a QML invokable has to take self, though the words are the same for every shell
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self, though the words are the same for every shell"
-    )]
     fn paused_ended(&self, late: bool) -> QString {
         QString::from(words::show(&Message::PausedEnded { late }).as_str())
     }
@@ -282,11 +268,8 @@ impl ffi::DesktopShell {
                 self.raise_requested();
             }
             Order::ConfirmQuit(reason) => {
-                let minutes = match reason {
-                    QuitReason::Paused { minutes } => i32::try_from(minutes).unwrap_or(i32::MAX),
-                    QuitReason::Plain => 0,
-                };
-                self.confirm_quit(minutes);
+                let text = words::show(&reason.message());
+                self.confirm_quit(&QString::from(text.as_str()));
             }
             Order::Quit { code } => self.quit_now(code),
         }

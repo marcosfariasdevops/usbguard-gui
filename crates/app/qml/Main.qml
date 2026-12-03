@@ -27,8 +27,8 @@ Kirigami.ApplicationWindow {
     // True once the session said to quit, so closing the window then ends the app.
     property bool quitting: false
 
-    // The minutes Paused has left as the session asked to confirm Quit, 0 when it is not on.
-    property int quitMinutes: 0
+    // What the Quit dialog says beside the question, in the session's words.
+    property string quitText: ""
 
     // The input devices Locked would stop when they are next plugged in, one per line.
     property string lockedNames: ""
@@ -73,13 +73,6 @@ Kirigami.ApplicationWindow {
 
     function lockedText() {
         return i18nc("@info %1 is a list of device names, one per line", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:\n%1", root.lockedNames);
-    }
-
-    function quitText() {
-        if (root.quitMinutes > 0) {
-            return appDesktop.quitWhilePaused(root.quitMinutes);
-        }
-        return i18nc("@info", "The USBGuard service keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
     }
 
     // The session answers with the question (onConfirmQuit).
@@ -191,8 +184,8 @@ Kirigami.ApplicationWindow {
         onShowWindow: root.raiseWindow()
         onHideWindow: root.hide()
         onRaiseRequested: root.raiseWindow()
-        onConfirmQuit: minutes => {
-            root.quitMinutes = minutes;
+        onConfirmQuit: text => {
+            root.quitText = text;
             root.raiseWindow();
             quitDialog.open();
         }
@@ -284,7 +277,7 @@ Kirigami.ApplicationWindow {
         id: quitDialog
 
         title: i18nc("@title:window", "Quit USBGuard GUI?")
-        subtitle: root.quitText()
+        subtitle: root.quitText
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {

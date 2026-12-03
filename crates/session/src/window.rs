@@ -2,6 +2,8 @@
 //! at the start, whether closing it keeps the app running, what Quit asks. The session decides and
 //! tells the frontend what to do as an [`Order`]; the frontend reports what happened to its window.
 
+use usbguard_gui_core::text::Message;
+
 use crate::Launch;
 
 /// How long an app started with the session to stay out of sight waits for a status icon before
@@ -26,11 +28,24 @@ pub enum Order {
 
 /// What the Quit dialog says beside the question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuitReason {
-    /// The daemon keeps protecting, but nothing is told until the app runs again.
-    Plain,
-    /// Paused goes on after the app quits, and the Helper ends it in `minutes` (ADR 0025).
-    Paused { minutes: u64 },
+pub struct QuitReason {
+    /// Paused goes on after the app quits, and the Helper ends it in this many minutes (ADR 0025);
+    /// `None` when Paused is not on.
+    pub paused_minutes: Option<u64>,
+    /// This app runs the background part, so no notifications come once it quits; otherwise the
+    /// app that holds the background name keeps sending them (ADR 0024).
+    pub background: bool,
+}
+
+impl QuitReason {
+    /// The words, from the shared catalog (ADR 0026).
+    #[must_use]
+    pub fn message(&self) -> Message {
+        Message::QuitExplained {
+            minutes: self.paused_minutes.unwrap_or(0),
+            background: self.background,
+        }
+    }
 }
 
 /// The order for a frontend whose UI could not be built: quit with code 1, which frees the
@@ -130,13 +145,13 @@ impl Window {
     /// The user chose Quit: it asks first. Quit does not end Paused, the Helper does at its
     /// deadline (ADR 0025), so the question only says how long Paused has left.
     pub fn quit(&self) -> Order {
-        let reason = match self.paused_left {
-            Some(left) if left > 0 => QuitReason::Paused {
-                minutes: left.div_ceil(60),
-            },
-            _ => QuitReason::Plain,
-        };
-        Order::ConfirmQuit(reason)
+        Order::ConfirmQuit(QuitReason {
+            paused_minutes: self
+                .paused_left
+                .filter(|left| *left > 0)
+                .map(|left| left.div_ceil(60)),
+            background: self.background(),
+        })
     }
 
     /// The user confirmed Quit: the app quits now, whatever Paused does.

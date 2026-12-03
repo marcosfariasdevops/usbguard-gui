@@ -26,6 +26,8 @@ pub struct Outside {
     desktop: Desktop,
     /// Where they report, for the parts started when this app takes over the background part.
     report: Report,
+    /// What the status icon was last asked to show, kept while queued for the take-over.
+    icon_shown: Option<(Look, Vec<MenuItem>)>,
     settings: File<Settings>,
     /// The settings as last sent, for a frontend that asks before the event arrives.
     view: Arc<Mutex<SettingsView>>,
@@ -48,6 +50,7 @@ impl Outside {
             icon_at: None,
             desktop,
             report,
+            icon_shown: None,
             settings,
             view,
             screen_locked: false,
@@ -110,6 +113,12 @@ impl Inner {
         self.outside.window.acquired();
         let report = Arc::clone(&self.outside.report);
         self.outside.desktop.start_background(&report);
+        // the icon shows what the frontend asked for while this app waited, not a blank one
+        if let Some((look, menu)) = self.outside.icon_shown.take()
+            && let Some(icon) = &mut self.outside.desktop.status_icon
+        {
+            icon.show(look, menu);
+        }
         self.emit(Event::Background);
     }
 
@@ -194,8 +203,11 @@ impl Inner {
         }
     }
 
+    /// Shows the status icon, from the app that runs in the background only; another one keeps
+    /// what it would show, for when it takes over.
     pub(super) fn show_status_icon(&mut self, look: Look, menu: Vec<MenuItem>) {
         if !self.outside.window.background() {
+            self.outside.icon_shown = Some((look, menu));
             return;
         }
         if let Some(icon) = &mut self.outside.desktop.status_icon {
