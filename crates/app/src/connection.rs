@@ -42,14 +42,25 @@ use usbguard_gui_core::text::Message;
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
 fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
-    let device = row.map_or("", Row::label);
-    let device = if device.is_empty() {
-        words::show(&Message::DeviceWithoutName)
-    } else {
-        device.to_owned()
-    };
+    let device = device_name(row.map_or("", Row::label));
     Message::device_outcome(&device, outcome)
         .map_or_else(String::new, |message| words::show(&message))
+}
+
+/// How a sentence names a device with this label.
+fn device_name(label: &str) -> String {
+    if label.is_empty() {
+        words::show(&Message::DeviceWithoutName)
+    } else {
+        label.to_owned()
+    }
+}
+
+/// What a notification says of a device that went away before it could be changed.
+fn gone_text(label: &str) -> String {
+    words::show(&Message::DeviceGone {
+        device: device_name(label),
+    })
 }
 
 /// What a notification says of a device ([`describe_row`]), with the name of its kind in words.
@@ -269,6 +280,10 @@ mod ffi {
             label: &QString,
             port: &QString,
         ) -> bool;
+
+        /// The sentence for the device with this label going away before it could be changed.
+        #[qinvokable]
+        fn gone_text(self: &DaemonConnection, label: &QString) -> QString;
 
         /// Try to connect now.
         #[qinvokable]
@@ -987,6 +1002,14 @@ impl ffi::DaemonConnection {
         self.device_blocked(i32::try_from(handle.0).unwrap_or(i32::MAX), second_keyboard);
     }
 
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the sentence is the same for every connection"
+    )]
+    fn gone_text(&self, label: &QString) -> QString {
+        QString::from(gone_text(&label.to_string()).as_str())
+    }
+
     fn same_device(&self, handle: i32, label: &QString, port: &QString) -> bool {
         same_device(
             &self.describe(handle).to_string(),
@@ -1173,5 +1196,22 @@ fn forward(gui: &cxx_qt::CxxQtThread<ffi::DaemonConnection>, ids: &UsbIds, updat
             gui.queue(move |object| object.blocked(handle, second_keyboard))
                 .ok();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gone_text;
+
+    #[test]
+    fn a_device_gone_is_named_by_its_label_or_as_unnamed() {
+        assert_eq!(
+            gone_text("Keyboard"),
+            "“Keyboard” is no longer connected, so nothing was changed."
+        );
+        assert_eq!(
+            gone_text(""),
+            "“Unnamed device” is no longer connected, so nothing was changed."
+        );
     }
 }

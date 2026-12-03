@@ -209,7 +209,7 @@ QtObject {
         }
     }
 
-    function failed(handle, result, detail) {
+    function failed(handle, result, text) {
         if (result === "busy") {
             // an action that was dropped: the running one for this handle may still fail
             return;
@@ -219,30 +219,13 @@ QtObject {
         if (name === undefined || notes.windowShown) {
             return;
         }
-        let body;
-        switch (result) {
-        case "done":
-        case "busy":
+        // done and busy say nothing, and for confirmCertain and confirmPossible the window asks
+        if (text.length === 0) {
             return;
-        case "denied":
-            body = i18nc("@info %1 is a device name", "“%1” was not changed: the password prompt was refused or cancelled.", name);
-            break;
-        case "notRunning":
-            body = i18nc("@info %1 is a device name", "“%1” was not changed: the USBGuard service is not running.", name);
-            break;
-        case "gone":
-            body = i18nc("@info %1 is a device name", "“%1” is no longer connected, so nothing was changed.", name);
-            break;
-        case "confirmCertain":
-        case "confirmPossible":
-            // the window asks; nothing to say here
-            return;
-        default:
-            body = i18nc("@info %1 is a device name, %2 the system's error message", "“%1” was not changed: %2", name, detail);
         }
         notes.desktop.notify("result-" + handle, JSON.stringify({
             title: i18nc("@title notification", "Device not changed"),
-            body: body,
+            body: text,
             icon: "dialog-error"
         }));
     }
@@ -284,7 +267,7 @@ QtObject {
         }
 
         function onActionFinished(handle, result, detail, names, text) {
-            notes.failed(handle, result, detail);
+            notes.failed(handle, result, text);
         }
     }
 
@@ -318,7 +301,7 @@ QtObject {
                 // the device this was about is gone and the handle is another device's now
                 notes.desktop.notify("result-" + handle, JSON.stringify({
                     title: i18nc("@title notification", "Device not changed"),
-                    body: i18nc("@info %1 is a device name", "“%1” is no longer connected, so nothing was changed.", notes.name(was.label)),
+                    body: notes.connection.goneText(was.label),
                     icon: "dialog-error"
                 }));
                 return;

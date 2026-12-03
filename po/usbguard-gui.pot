@@ -1056,26 +1056,6 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name"
-msgid "“%1” was not changed: the password prompt was refused or cancelled."
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name"
-msgid "“%1” was not changed: the USBGuard service is not running."
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name"
-msgid "“%1” is no longer connected, so nothing was changed."
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name, %2 the system's error message"
-msgid "“%1” was not changed: %2"
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
 msgctxt "@title notification"
 msgid "Device not changed"
 msgstr ""
