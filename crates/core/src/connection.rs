@@ -61,6 +61,7 @@ use crate::protect::Tightener;
 use crate::protection::{self, HelperCall, Hold, Values, baseline_after_restart, values_of};
 use crate::rule::{Rule, Target};
 use crate::rules_view::{Removal, RemoveOutcome, perform_removal};
+use crate::text::{Fault, Message};
 
 /// Where the app stands with the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,12 +85,21 @@ pub enum State {
 }
 
 impl State {
+    /// The key of [`State::Connected`].
+    pub const CONNECTED_KEY: &'static str = "connected";
+
+    /// Whether this is [`State::Connected`].
+    #[must_use]
+    pub const fn is_connected(&self) -> bool {
+        matches!(self, Self::Connected { .. })
+    }
+
     /// A stable name for the QML to switch on: no UI text, see ADR 0006.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
             Self::Connecting => "connecting",
-            Self::Connected { .. } => "connected",
+            Self::Connected { .. } => Self::CONNECTED_KEY,
             Self::NotRunning => "notRunning",
             Self::NotInstalled => "notInstalled",
             Self::Incompatible(_) => "incompatible",
@@ -98,12 +108,12 @@ impl State {
         }
     }
 
-    /// The system's own words for what went wrong, for the states that have any.
+    /// The catalog's words for what went wrong, for the states that have any; the system's own text is only logged.
     #[must_use]
-    pub fn detail(&self) -> &str {
+    pub fn detail(&self) -> String {
         match self {
-            Self::Incompatible(why) | Self::Error(why) => why,
-            _ => "",
+            Self::Error(_) => Message::explain_fault(Fault::Other),
+            _ => String::new(),
         }
     }
 

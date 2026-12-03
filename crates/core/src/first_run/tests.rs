@@ -525,7 +525,10 @@ fn a_malformed_journal_is_reported_with_its_file() {
     std::fs::write(dir.0.join(apply::FILE_NAME), "garbage").unwrap();
     let failure = block_on(interrupted(&w.fake, &dir.store(), &ids(), 0, false)).unwrap_err();
     assert_eq!(failure.key(), "journal");
-    assert!(failure.detail().contains(apply::FILE_NAME));
+    assert_eq!(
+        failure.detail(),
+        "the record of the unfinished change could not be used"
+    );
 }
 
 /// A bus that counts how often the daemon is connected to.
@@ -650,4 +653,63 @@ mod command_texts {
             assert!(!ALLOW_READS.contains(write));
         }
     }
+}
+
+#[test]
+fn a_selection_toggles_what_may_be_toggled_and_answers_what_is_chosen() {
+    let w = world();
+    let found = candidates(&listed(&w.fake), &ids());
+    let mut choice = Selection::new(
+        found
+            .into_iter()
+            .map(|c| {
+                let chosen = c.checked_by_default();
+                (c, chosen)
+            })
+            .collect(),
+    );
+    let first = choice.chosen();
+    assert_ne!(first.len(), 0);
+    let required = choice
+        .entries()
+        .iter()
+        .position(|(c, _)| c.required)
+        .unwrap();
+    let optional = choice
+        .entries()
+        .iter()
+        .position(|(c, chosen)| !c.required && !chosen)
+        .expect("a candidate that starts unchecked");
+    // a root hub cannot be unticked, and the choice is as it was
+    assert_eq!(choice.set_chosen(required, false), None);
+    assert_eq!(choice.chosen(), first);
+    // ticking another adds it; ticking it again changes nothing
+    let handle = choice.entries()[optional].0.row.handle;
+    let after = choice.set_chosen(optional, true).expect("ticked");
+    assert!(after.contains(&handle));
+    assert_eq!(after.len(), first.len() + 1);
+    assert_eq!(choice.set_chosen(optional, true), None);
+    // unticking it goes back, and a row that is not there is no change
+    assert_eq!(choice.set_chosen(optional, false), Some(first));
+    assert_eq!(choice.set_chosen(999, true), None);
+}
+
+#[test]
+fn the_text_logged_for_a_failure_holds_no_rule_or_serial() {
+    let failure = Failure::Rejected {
+        rule: "allow id 1234:5678 serial \"SECRET\"".to_owned(),
+        reason: "no such parent".to_owned(),
+        unfinished: false,
+    };
+    let raw = failure.raw();
+    assert_eq!(raw, "the daemon refused a rule: no such parent");
+    assert!(!raw.contains("SECRET"));
+    let unreadable = Failure::Daemon {
+        error: Error::Unreadable(Box::new(crate::daemon::Unreadable {
+            text: "allow serial \"SECRET\"".to_owned(),
+            why: "bad".to_owned(),
+        })),
+        unfinished: false,
+    };
+    assert!(!unreadable.raw().contains("SECRET"), "{}", unreadable.raw());
 }

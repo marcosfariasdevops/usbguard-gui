@@ -199,6 +199,27 @@ impl Row {
             &self.name
         }
     }
+
+    /// How a line of a list names the rule: its device (see [`Row::label`]), else the rule's own text.
+    #[must_use]
+    pub fn line_label(&self) -> &str {
+        match self.label() {
+            "" => &self.text,
+            label => label,
+        }
+    }
+
+    /// Whether the rule's ports (`1-1, 1-2`) include one of `via_names`, a port's kernel names in
+    /// the same form. Whole names only: `1-10` is not `1-1`.
+    #[must_use]
+    pub fn names_port(&self, via_names: &str) -> bool {
+        !self.port.is_empty()
+            && !via_names.is_empty()
+            && self
+                .port
+                .split(", ")
+                .any(|name| via_names.split(", ").any(|via| via == name))
+    }
 }
 
 /// The rows of a listing, in the policy's order, which is the order the daemon decides in.

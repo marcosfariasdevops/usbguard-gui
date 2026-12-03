@@ -13,6 +13,7 @@ use crate::daemon::{
 use crate::guard::{self, Certainty, Lockout, Subject, Verdict};
 use crate::policy::{Options, ViaPort, rule_for};
 use crate::rule::{AttributeKind, Target};
+use crate::text::Message;
 
 /// What the user chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,8 +92,18 @@ impl Outcome {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Failed { error, .. } => error.to_string(),
+            Self::Failed { error, .. } => Message::explain(error),
             _ => String::new(),
+        }
+    }
+
+    /// The devices Block would leave no working input for, for the outcome that asks first; none for
+    /// the others.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        match self {
+            Self::NeedsConfirmation { names, .. } => names,
+            _ => &[],
         }
     }
 

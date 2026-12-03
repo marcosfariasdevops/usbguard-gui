@@ -12,7 +12,8 @@ use std::sync::Arc;
 use usbguard_gui_core::daemon::Error as DaemonError;
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor;
-use usbguard_gui_core::presets::{Error, Presets, Saved, StoreError};
+use usbguard_gui_core::ports::{PortId, templates};
+use usbguard_gui_core::presets::{Error, Preset, Presets, Saved, StoreError};
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::store::{File, State};
 use usbguard_gui_core::text::Message;
@@ -134,6 +135,26 @@ impl PresetsView {
     }
 }
 
+impl PresetsView {
+    /// The preset `id` as rule text, empty when no preset has that id.
+    #[must_use]
+    pub fn text_of(&self, id: &str) -> String {
+        self.presets.get(id).map_or_default(Preset::text)
+    }
+
+    /// The template of the port `port`, whose kernel names are `via`, in the preset `id`.
+    #[must_use]
+    pub fn port_template(
+        &self,
+        id: &str,
+        port: &PortId,
+        via: &[String],
+    ) -> Option<templates::Applied> {
+        let preset = self.presets.get(id)?;
+        templates::applied(preset.document(), port, via)
+    }
+}
+
 /// What the services thread keeps of the library.
 pub(super) struct Library {
     known: Known,
@@ -168,7 +189,7 @@ fn fetch(store: &dyn SavedStore) -> Known {
         Ok(None) => Known::NoStore,
         Ok(Some(saved)) => Known::Saved(saved),
         Err(error) => {
-            log::warn!("the saved presets cannot be read: {error}");
+            log::warn!("the saved presets cannot be read: {}", error.for_log());
             Known::Unreadable(error.to_string())
         }
     }
@@ -330,7 +351,12 @@ impl Services {
                 (id, Answer::new("", message))
             }
             Err(error) => {
-                log::warn!("presets: {}: {}", action.key(), error.key());
+                log::warn!(
+                    "presets: {}: {}: {}",
+                    action.key(),
+                    error.key(),
+                    error.detail()
+                );
                 (
                     String::new(),
                     Answer::new(error.key(), Some(Message::library_error(&error))),
@@ -355,7 +381,7 @@ impl Services {
             }
             Err(error) => {
                 let key = failure(&error);
-                log::warn!("presets: {}: {key}", action.key());
+                log::warn!("presets: {}: {key}: {error}", action.key());
                 (
                     String::new(),
                     Answer::new(key, Some(Message::helper_failure(&error))),
@@ -528,7 +554,7 @@ impl Services {
                 (id, Answer::new("", Some(Message::Imported { preset })))
             }
             Err(error) => {
-                log::warn!("presets: import: {}", error.key());
+                log::warn!("presets: import: {}: {}", error.key(), error.detail());
                 (
                     String::new(),
                     Answer::new(error.key(), Some(Message::import_error(&error))),
@@ -634,7 +660,11 @@ impl Services {
                         s.done(PresetAction::Generate, made);
                     }
                     Err(failure) => {
-                        log::warn!("presets: generating failed: {}", failure.key());
+                        log::warn!(
+                            "presets: generating failed: {}: {}",
+                            failure.key(),
+                            failure.raw()
+                        );
                         let answer =
                             Answer::new(failure.key(), Some(Message::devices_failure(&failure)));
                         s.announce(PresetAction::Generate, String::new(), answer);

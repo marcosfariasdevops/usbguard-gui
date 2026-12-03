@@ -309,11 +309,15 @@ impl Inner {
                     self.notify_device(&row, note);
                 }
                 (LetIn::Failed(error), Some(row), Some(device)) => {
+                    log::warn!(
+                        "a device Paused let in was not blocked: {}",
+                        error.for_log()
+                    );
                     let note = Note {
                         title: self.say(&Message::NoteNotBlockedTitle),
                         body: self.say(&Message::NoteNotBlocked {
                             device: Box::new(device),
-                            detail: error.to_string(),
+                            detail: Message::explain(error),
                         }),
                         icon: "dialog-error".to_owned(),
                         actions: self.buttons(&[DeviceButton::Block, DeviceButton::AllowAlways]),

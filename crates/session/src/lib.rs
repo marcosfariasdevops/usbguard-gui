@@ -205,6 +205,19 @@ pub enum DeviceChoice {
     AllowAlways,
 }
 
+impl DeviceChoice {
+    /// The choice a frontend's word names (`allow`, `block`, `always`); any other asks to show the device.
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "allow" => Self::Allow,
+            "block" => Self::Block,
+            "always" => Self::AllowAlways,
+            _ => Self::Show,
+        }
+    }
+}
+
 /// The ports with what is in them (ADR 0013) and the user's layouts (ADR 0016).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortsView {
@@ -372,6 +385,35 @@ pub enum PortCorrection {
     },
     RemoveLayout(usize),
     SwitchLayout(usize),
+}
+
+/// What the layout dialog of the Ports page does with the name it asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutForm {
+    /// A layout that starts with the ports where the firmware puts them.
+    New,
+    /// A copy of the active layout.
+    Duplicate,
+    /// A new name for the layout at this index: there is always one to rename.
+    Rename(usize),
+}
+
+impl PortCorrection {
+    /// What the layout dialog asks for once the user accepts it: the correction for `form` with
+    /// `name` as typed (blanks around it do not count). `None` when the name is blank.
+    #[must_use]
+    pub fn from_layout_form(form: LayoutForm, name: &str) -> Option<Self> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let name = name.to_owned();
+        Some(match form {
+            LayoutForm::Rename(index) => Self::RenameLayout { index, name },
+            LayoutForm::New => Self::AddLayout { name, copy: false },
+            LayoutForm::Duplicate => Self::AddLayout { name, copy: true },
+        })
+    }
 }
 
 /// The handle a frontend talks to the session through. Cheap to clone; every clone is the same

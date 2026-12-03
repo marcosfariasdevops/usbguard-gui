@@ -1,10 +1,11 @@
 //! The desktop around the window (ADR 0008): the tray icon and its menu, notifications, and the
-//! screen lock, all on the session bus with `zbus`, as the daemon client is on the system bus.
+//! screen lock, all on the session bus with `zbus` (the screen lock also reads logind on the system
+//! bus), as the daemon client is on the system bus.
 //!
 //! The text the user reads is written by the session and comes here as data ([`Look`],
 //! [`MenuItem`], [`Note`]), so this module translates nothing (ADR 0026). In the Flatpak, notifications and the
 //! screen lock go through their portals, which need no permission; natively through
-//! `org.freedesktop.Notifications` and `org.freedesktop.ScreenSaver` (ADR 0005).
+//! `org.freedesktop.Notifications` and the screen lock sources of ADR 0029 (ADR 0005).
 //!
 //! [`Desktop::start`] runs it all on its own thread and reports each [`Event`] to a callback,
 //! from that thread or from `zbus`'s; [`Desktop`] takes the app's requests from any thread. The
@@ -15,6 +16,7 @@ pub mod background;
 pub mod instance;
 mod notify;
 mod owner;
+mod proxy;
 mod screen;
 #[cfg(test)]
 mod tests;
@@ -29,6 +31,8 @@ use futures_util::StreamExt;
 use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream};
 use zbus::Connection;
+
+use crate::devices::{Kind, Row};
 
 pub use notify::{Note, NoteAction};
 pub use tray::{Look, MenuItem};
@@ -47,6 +51,8 @@ pub enum Event {
     NotificationAction { key: String, action: String },
     /// Whether the screen is locked now.
     ScreenLocked(bool),
+    /// Whether the desktop tells of the screen lock at all (ADR 0029).
+    ScreenLockAvailable(bool),
     /// Another launch asked this app to show its window, with the activation token it was given
     /// (empty when none).
     Raise(String),
@@ -68,20 +74,33 @@ pub fn sandboxed() -> bool {
     std::path::Path::new("/.flatpak-info").exists()
 }
 
-/// One device as the window describes it: JSON `{label, vendor, port, kind, scope,
-/// state, input}`, with the list's cleaned strings and never its serial.
+/// One device as the window describes it: the list's cleaned strings, never its serial.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceSummary {
+    pub label: String,
+    pub vendor: String,
+    pub port: String,
+    /// The first kind of the device, [`Kind::Other`] when it has none.
+    pub kind: Kind,
+    /// [`Row::scope_key`].
+    pub scope: &'static str,
+    /// [`Row::state_key`].
+    pub state: &'static str,
+    pub input: bool,
+}
+
+/// What the window says of `row`.
 #[must_use]
-pub fn describe_row(row: &crate::devices::Row) -> String {
-    serde_json::json!({
-        "label": row.label(),
-        "vendor": row.vendor,
-        "port": row.port,
-        "kind": row.kinds.first().map_or("other", |kind| kind.key()),
-        "scope": row.scope_key(),
-        "state": row.state_key(),
-        "input": row.input,
-    })
-    .to_string()
+pub fn describe_row(row: &Row) -> DeviceSummary {
+    DeviceSummary {
+        label: row.label().to_owned(),
+        vendor: row.vendor.clone(),
+        port: row.port.clone(),
+        kind: row.kinds.first().copied().unwrap_or(Kind::Other),
+        scope: row.scope_key(),
+        state: row.state_key(),
+        input: row.input,
+    }
 }
 
 /// The handle to the desktop thread. Dropping it ends the thread.
@@ -102,13 +121,19 @@ impl Desktop {
     ) -> Self {
         let (requests, receiver) = unbounded();
         let app_id = app_id.to_owned();
+        let events: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(events);
+        let told = std::sync::Arc::clone(&events);
         let spawned = thread::Builder::new()
             .name("usbguard-desktop".to_owned())
             .spawn(move || {
-                futures_executor::block_on(run(owner, &app_id, tray, receiver, events));
+                futures_executor::block_on(run(owner, &app_id, tray, receiver, move |event| {
+                    told(event);
+                }));
             });
         if let Err(error) = spawned {
             log::error!("cannot start the desktop thread: {error}");
+            // nothing follows the lock then
+            events(Event::ScreenLockAvailable(false));
         }
         Self { requests }
     }
@@ -170,7 +195,7 @@ enum Wake {
     Request(Option<Request>),
     Watcher(tray::Watch),
     Notification(notify::Signal),
-    Screen(bool),
+    Screen(screen::Screen),
 }
 
 /// What the background task keeps up: the tray item, the notifier and where events go.
@@ -222,7 +247,12 @@ impl Services {
                     (self.events)(Event::NotificationAction { key, action });
                 }
             }
-            Wake::Screen(locked) => (self.events)(Event::ScreenLocked(locked)),
+            Wake::Screen(screen::Screen::Locked(locked)) => {
+                (self.events)(Event::ScreenLocked(locked));
+            }
+            Wake::Screen(screen::Screen::Available(available)) => {
+                (self.events)(Event::ScreenLockAvailable(available));
+            }
         }
     }
 }
@@ -271,7 +301,14 @@ async fn start(
     };
     let notifier = notify::Notifier::new(conn.clone(), sandboxed, app_id).await;
     let notes = notifier.signals().await;
-    let screen = screen::follow(conn, sandboxed).await;
+    // why: logind is on the system bus, which the Flatpak does not reach (ADR 0005)
+    let system = if sandboxed {
+        None
+    } else {
+        Connection::system().await.ok()
+    };
+    let current = std::env::var("XDG_CURRENT_DESKTOP").ok();
+    let screen = screen::follow(conn, system.as_ref(), sandboxed, current.as_deref()).await;
     let signals: BoxStream<'static, Wake> = stream::select(
         stream::select(watcher.map(Wake::Watcher), notes.map(Wake::Notification)),
         screen.map(Wake::Screen),
@@ -305,6 +342,7 @@ async fn run(
             Ok(conn) => (conn, None),
             Err(error) => {
                 log::warn!("no session bus, so no tray or notifications: {error}");
+                events(Event::ScreenLockAvailable(false));
                 // keep taking requests so senders never fail, and do nothing with them
                 while requests.next().await.is_some() {}
                 return;

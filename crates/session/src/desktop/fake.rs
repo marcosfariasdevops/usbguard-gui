@@ -109,7 +109,7 @@ impl FakeDesktop {
                 Part::StatusIcon
             }
             Heard::NotificationAction { .. } => Part::Notifications,
-            Heard::ScreenLocked(_) => Part::ScreenLock,
+            Heard::ScreenLocked(_) | Heard::ScreenLockAvailable(_) => Part::ScreenLock,
             Heard::Raise(_) => Part::Instance,
             Heard::BackgroundAcquired => Part::Background,
         };

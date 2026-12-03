@@ -73,6 +73,14 @@ pub enum Status {
 }
 
 impl Status {
+    /// The status [`Status::key`] names.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::None, Self::Unknown, Self::Active, Self::Modified]
+            .into_iter()
+            .find(|status| status.key() == key)
+    }
+
     /// A stable name for the QML: no UI text.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -539,6 +547,15 @@ impl Tracker {
         equal && self.name(Some(id.to_owned())).is_some()
     }
 
+    /// An apply of the preset `id` found the live rules equal to it and wrote nothing, so the
+    /// Helper was not asked and has not made it the active preset. Like [`Tracker::adopt`]: the id to
+    /// name to the Helper (`SetActivePreset`), shown as active until its state is read again. Without
+    /// the Helper there is none.
+    #[must_use]
+    pub fn applied_unchanged(&mut self, id: &str) -> Option<String> {
+        self.name(Some(id.to_owned()))
+    }
+
     /// `id` is to be the active preset; it is, as far as this run shows, with the Helper. The id to
     /// name to the Helper, if any.
     fn name(&mut self, id: Option<String>) -> Option<String> {
@@ -671,6 +688,15 @@ impl Failure {
         match self {
             Self::Unparsed(n) => n.to_string(),
             Self::Change(failure) => failure.detail(),
+            _ => String::new(),
+        }
+    }
+
+    /// The system's own text, English, for the log: never shown (see [`Failure::detail`]).
+    #[must_use]
+    pub fn raw(&self) -> String {
+        match self {
+            Self::Change(failure) => failure.raw(),
             _ => String::new(),
         }
     }

@@ -26,6 +26,7 @@ use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal};
 use usbguard_gui_core::store::File;
+use usbguard_gui_core::text::{Fault, Message};
 
 use crate::desktop::Heard;
 use crate::helper::Ask;
@@ -376,6 +377,9 @@ impl Inner {
             Update::Rules(result) => self.listed(result),
             Update::Removed { removal, outcome } => {
                 log::info!("rule removal: {}", outcome.key());
+                if let rules_view::RemoveOutcome::Failed(error) = &outcome {
+                    log::warn!("rule removal failed: {}", error.for_log());
+                }
                 self.rules_busy = false;
                 self.emit(Event::RulesBusy(false));
                 let label = std::mem::take(&mut self.removing);
@@ -477,7 +481,7 @@ impl Inner {
                 }));
             }
             Err(error) => {
-                log::warn!("listing the rules failed: {error}");
+                log::warn!("listing the rules failed: {}", error.for_log());
                 self.emit(Event::Rules(Rules::Failed(error)));
             }
         }
@@ -522,6 +526,13 @@ impl Inner {
 
     fn finish(&mut self, request: &Request, outcome: Outcome) {
         log::info!("device action {:?}: {}", request.action, outcome.key());
+        if let Outcome::Failed { error, .. } = &outcome {
+            log::warn!(
+                "device action {:?} failed: {}",
+                request.action,
+                error.for_log()
+            );
+        }
         if matches!(request.action, Action::AllowAlways { .. }) {
             // before the listing that follows the request
             self.emit(Event::AllowAlwaysEnded {
@@ -604,6 +615,13 @@ impl Inner {
             return;
         }
         log::info!("protection {:?}: {}", request.wanted, outcome.key());
+        if let protection::Outcome::Failed(error) = &outcome {
+            log::warn!(
+                "protection {:?} failed: {}",
+                request.wanted,
+                error.for_log()
+            );
+        }
         if matches!(outcome, protection::Outcome::NeedsConfirmation { .. }) {
             // asked for from the status icon with the window hidden: the question needs it
             self.order(Order::Show);
@@ -618,6 +636,7 @@ impl Inner {
     /// Takes in what the Helper's `ReadState` answered.
     fn helper_read(&mut self, state: Option<HelperState>) {
         self.emit(Event::Helper(state.clone()));
+        self.helper_keeps_state(state.is_some());
         let notices = self.keeper.helper_state(state, self.clock.now());
         self.kept(notices);
     }
@@ -767,7 +786,7 @@ impl Inner {
             .update(|layouts| correct(correction, layouts, &outline));
         self.ports_problem = saved.err().map(|problem| {
             log::warn!("port corrections not saved: {}", problem.detail());
-            problem.detail()
+            Message::explain_fault(Fault::from(&problem))
         });
         self.refresh_ports();
     }

@@ -61,7 +61,7 @@ Kirigami.ApplicationWindow {
     function showDevice(handle, ask) {
         root.show("devices", devicesPage);
         const page = pageStack.currentItem as DevicesPage;
-        const device = JSON.parse(appConnection.describe(handle));
+        const device = appConnection.describe(handle);
         if (page === null || device.label === undefined || ask === "look") {
             root.raiseWindow();
             return;
@@ -372,7 +372,7 @@ Kirigami.ApplicationWindow {
                 checkable: true
                 checked: appConnection.protection === "protected"
                 // Protected means the baseline: in Custom, with a baseline that allows unknown devices, it changes nothing
-                enabled: appConnection.state === "connected" && appConnection.baselineGuarded
+                enabled: appConnection.connected && appConnection.baselineGuarded
                 tooltip: appConnection.baselineGuarded ? "" : Words.appNoProtected
                 onTriggered: {
                     appConnection.protect("protected", false, false);
@@ -384,7 +384,7 @@ Kirigami.ApplicationWindow {
                 icon.name: "object-locked"
                 checkable: true
                 checked: appConnection.protection === "locked"
-                enabled: appConnection.state === "connected"
+                enabled: appConnection.connected
                 onTriggered: {
                     appConnection.protect("locked", false, false);
                     checked = Qt.binding(() => appConnection.protection === "locked");
@@ -396,7 +396,7 @@ Kirigami.ApplicationWindow {
                 checkable: true
                 checked: appConnection.protection === "paused"
                 // the helper starts and ends Paused; it is offered only when the helper can keep the deadline (ADR 0025)
-                enabled: appConnection.state === "connected" && appConnection.canPause && appConnection.protection !== "paused" && appConnection.protection !== "custom"
+                enabled: appConnection.connected && appConnection.canPause && appConnection.protection !== "paused" && appConnection.protection !== "custom"
                 onTriggered: {
                     pauseDialog.open();
                     checked = Qt.binding(() => appConnection.protection === "paused");

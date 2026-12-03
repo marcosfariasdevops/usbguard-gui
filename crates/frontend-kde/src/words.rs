@@ -256,9 +256,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_delete_layout, cxx_name = "portsSettingsDeleteLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_reset_all, cxx_name = "portsSettingsResetAll", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_refresh, cxx_name = "portsSettingsRefresh", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_unnamed_device, cxx_name = "portsSettingsUnnamedDevice", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_empty, cxx_name = "portsSettingsEmpty", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_unnamed_layout, cxx_name = "portsSettingsUnnamedLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_rename, cxx_name = "portsSettingsRename", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_create, cxx_name = "portsSettingsCreate", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_new_layout_hint, cxx_name = "portsSettingsNewLayoutHint", READ, CONSTANT)]
@@ -331,6 +328,8 @@ mod ffi {
         #[qproperty(QString, ports_settings_tray_note, cxx_name = "portsSettingsTrayNote", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_screen_lock, cxx_name = "portsSettingsScreenLock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_locked_while_locked, cxx_name = "portsSettingsLockedWhileLocked", READ, CONSTANT)]
+        #[qproperty(QString, ports_settings_lock_unavailable, cxx_name = "portsSettingsLockUnavailable", READ, CONSTANT)]
+        #[qproperty(QString, ports_settings_lock_helper_old, cxx_name = "portsSettingsLockHelperOld", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_lock_note, cxx_name = "portsSettingsLockNote", READ, CONSTANT)]
         // guide
         #[qproperty(QString, guide_set_up_title, cxx_name = "guideSetUpTitle", READ, CONSTANT)]
@@ -623,9 +622,6 @@ pub struct WordsRust {
     ports_settings_delete_layout: QString,
     ports_settings_reset_all: QString,
     ports_settings_refresh: QString,
-    ports_settings_unnamed_device: QString,
-    ports_settings_empty: QString,
-    ports_settings_unnamed_layout: QString,
     ports_settings_rename: QString,
     ports_settings_create: QString,
     ports_settings_new_layout_hint: QString,
@@ -698,6 +694,8 @@ pub struct WordsRust {
     ports_settings_tray_note: QString,
     ports_settings_screen_lock: QString,
     ports_settings_locked_while_locked: QString,
+    ports_settings_lock_unavailable: QString,
+    ports_settings_lock_helper_old: QString,
     ports_settings_lock_note: QString,
     // guide
     guide_set_up_title: QString,
@@ -994,9 +992,6 @@ impl Default for WordsRust {
             ports_settings_delete_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DeleteLayout)),
             ports_settings_reset_all: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ResetAll)),
             ports_settings_refresh: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Refresh)),
-            ports_settings_unnamed_device: say(Fixed::PortsSettings(pages::ports_settings::Fixed::UnnamedDevice)),
-            ports_settings_empty: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Empty)),
-            ports_settings_unnamed_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::UnnamedLayout)),
             ports_settings_rename: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Rename)),
             ports_settings_create: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Create)),
             ports_settings_new_layout_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutHint)),
@@ -1069,6 +1064,8 @@ impl Default for WordsRust {
             ports_settings_tray_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TrayNote)),
             ports_settings_screen_lock: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ScreenLock)),
             ports_settings_locked_while_locked: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockedWhileLocked)),
+            ports_settings_lock_unavailable: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockUnavailable)),
+            ports_settings_lock_helper_old: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockHelperOld)),
             ports_settings_lock_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockNote)),
             // guide
             guide_set_up_title: say(Fixed::Guide(pages::guide::Fixed::SetUpTitle)),

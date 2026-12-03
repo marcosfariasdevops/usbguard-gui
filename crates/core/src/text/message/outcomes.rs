@@ -17,7 +17,82 @@ pub enum AppFile {
     Activity,
 }
 
+/// Why something failed, as far as the user is told: the kind of it, never the system's own text, which only goes to the
+/// log. Each kind is a clause that fills the `{detail}` of the messages of an outcome.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// The password prompt was refused or cancelled, or the session may not do it at all.
+    NotAuthorized,
+    /// `USBGuard` is not running.
+    NotRunning,
+    /// The D-Bus service is not connected to the daemon yet.
+    NotReady,
+    /// The service does not answer as the app expects.
+    Incompatible,
+    /// The daemon understood the call and refused it.
+    Refused,
+    /// The daemon holds something this app cannot read; `text` is that rule or device as the daemon wrote it, which is
+    /// data, not prose.
+    Unreadable { text: String },
+    /// An operation of the app stopped before it finished.
+    Stopped,
+    /// Any other failure of a call to the daemon.
+    Other,
+    /// A file could not be read.
+    FileUnreadable,
+    /// A file could not be written.
+    FileUnwritable,
+    /// A rule is not one `USBGuard` reads.
+    RuleNotValid,
+    /// The record of an unfinished change could not be used.
+    JournalUnusable,
+}
+
+impl From<&Error> for Fault {
+    fn from(error: &Error) -> Self {
+        match error {
+            Error::NotAuthorized => Self::NotAuthorized,
+            Error::NotRunning => Self::NotRunning,
+            Error::NotReady => Self::NotReady,
+            Error::Incompatible(_) => Self::Incompatible,
+            Error::Refused(_) => Self::Refused,
+            Error::Unreadable(u) => Self::Unreadable {
+                text: u.text.clone(),
+            },
+            Error::Stopped => Self::Stopped,
+            Error::Other(_) => Self::Other,
+        }
+    }
+}
+
+impl From<&Problem> for Fault {
+    fn from(problem: &Problem) -> Self {
+        match problem {
+            Problem::Unwritable(_) => Self::FileUnwritable,
+            Problem::Unreadable(_) | Problem::Newer(_) => Self::FileUnreadable,
+        }
+    }
+}
+
 impl Message {
+    /// The words for why a call to the daemon failed, to fill the `detail` of an outcome: a clause in the language
+    /// of the catalog, with no capital and no full stop. The system's own text is not in it, and this logs nothing:
+    /// it is a builder of words, called whenever the words are drawn. The raw text is logged once, where the failure
+    /// arises (the session).
+    ///
+    /// Shown through the catalog of the process ([`crate::text::show`]), so it is in the language that was picked at
+    /// start-up, and English before that.
+    #[must_use]
+    pub fn explain(error: &Error) -> String {
+        Self::explain_fault(Fault::from(error))
+    }
+
+    /// The words of a kind of failure.
+    #[must_use]
+    pub fn explain_fault(fault: Fault) -> String {
+        crate::text::show(&Self::Reason(fault)).text
+    }
+
     /// What happened to a device, for the outcomes that say anything; `device` is how it is named in a sentence.
     /// `None` for a change that went through, one that waits for the user's answer and one that never started.
     #[must_use]
@@ -41,7 +116,7 @@ impl Message {
             } => Some(Self::DeviceNotRunning { device }),
             Outcome::Failed { error, .. } => Some(Self::DeviceFailed {
                 device,
-                detail: error.to_string(),
+                detail: Self::explain(error),
             }),
         }
     }
@@ -62,7 +137,7 @@ impl Message {
             }
             RemoveOutcome::Failed(error) => Some(Self::RuleFailed {
                 rule,
-                detail: error.to_string(),
+                detail: Self::explain(error),
             }),
         }
     }
@@ -73,7 +148,7 @@ impl Message {
         match error {
             Error::NotAuthorized => Self::RulesNotListedDenied,
             _ => Self::RulesNotListed {
-                detail: error.to_string(),
+                detail: Self::explain(error),
             },
         }
     }
@@ -167,8 +242,8 @@ impl Message {
     #[must_use]
     pub fn journal_unreadable_because(failure: &Failure) -> Option<Self> {
         match failure {
-            Failure::Journal(detail) => Some(Self::JournalUnreadable {
-                detail: detail.clone(),
+            Failure::Journal(_) => Some(Self::JournalUnreadable {
+                detail: Self::explain_fault(Fault::JournalUnusable),
             }),
             _ => None,
         }
@@ -202,7 +277,7 @@ pub(super) fn device_denied(device: &str) -> Entry {
 pub(super) fn device_not_running(device: &str) -> Entry {
     tr(
         "@info {device} is a device name",
-        "“{device}” was not changed: the USBGuard service is not running.",
+        "“{device}” was not changed: USBGuard is not running.",
     )
     .with("device", device)
 }
@@ -225,7 +300,7 @@ pub(super) fn device_shadowed(device: &str) -> Entry {
 
 pub(super) fn device_failed(device: &str, detail: &str) -> Entry {
     tr(
-        "@info {device} is a device name, {detail} the system's error message",
+        "@info {device} is a device name, {detail} the reason, a clause",
         "“{device}” was not changed: {detail}",
     )
     .with("device", device)
@@ -243,7 +318,7 @@ pub(super) fn rule_denied(rule: &str) -> Entry {
 pub(super) fn rule_not_running(rule: &str) -> Entry {
     tr(
         "@info {rule} is a device name",
-        "The rule for “{rule}” was not deleted: the USBGuard service is not running.",
+        "The rule for “{rule}” was not deleted: USBGuard is not running.",
     )
     .with("rule", rule)
 }
@@ -258,7 +333,7 @@ pub(super) fn rule_changed(rule: &str) -> Entry {
 
 pub(super) fn rule_failed(rule: &str, detail: &str) -> Entry {
     tr(
-        "@info {rule} is a device name, {detail} the system's error message",
+        "@info {rule} is a device name, {detail} the reason, a clause",
         "The rule for “{rule}” was not deleted: {detail}",
     )
     .with("rule", rule)
@@ -272,9 +347,65 @@ pub(super) fn rules_not_listed_denied() -> Entry {
     )
 }
 
+// why: the context is repeated as a literal in each clause: xgettext reads only literals, and scripts/i18n/extract.sh
+// is managed by the project standard
+pub(super) fn fault(fault: &Fault) -> Entry {
+    match fault {
+        Fault::NotAuthorized => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "the system did not allow it",
+        ),
+        Fault::NotRunning => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "USBGuard is not running",
+        ),
+        Fault::NotReady => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "USBGuard is not ready yet",
+        ),
+        Fault::Incompatible => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "USBGuard does not answer as this app expects",
+        ),
+        Fault::Refused => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "USBGuard refused it",
+        ),
+        Fault::Unreadable { text } => tr(
+            "@info {text} is a rule or a device as USBGuard wrote it; the clause ends sentences such as “Not changed: …”, keep it a clause, with no capital and no full stop",
+            "USBGuard holds something this app cannot read: {text}",
+        )
+        .with("text", text.as_str()),
+        Fault::Stopped => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "the operation stopped before it finished",
+        ),
+        Fault::Other => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "the system reported an error",
+        ),
+        Fault::FileUnreadable => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "a file could not be read",
+        ),
+        Fault::FileUnwritable => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "a file could not be written",
+        ),
+        Fault::RuleNotValid => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "the rule is not one USBGuard reads",
+        ),
+        Fault::JournalUnusable => tr(
+            "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
+            "the record of the unfinished change could not be used",
+        ),
+    }
+}
+
 pub(super) fn rules_not_listed(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "The rules cannot be listed: {detail}",
     )
     .with("detail", detail)
@@ -290,7 +421,7 @@ pub(super) fn service_not_running() -> Entry {
 
 pub(super) fn devices_not_listed(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "The USB devices could not be listed: {detail}",
     )
     .with("detail", detail)
@@ -324,7 +455,7 @@ pub(super) fn write_service_stopped() -> Entry {
 
 pub(super) fn write_failed(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "Nothing was changed: {detail}",
     )
     .with("detail", detail)
@@ -339,7 +470,7 @@ pub(super) fn settle_denied() -> Entry {
 
 pub(super) fn settle_failed(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "The change is still unfinished: {detail}",
     )
     .with("detail", detail)
@@ -347,14 +478,15 @@ pub(super) fn settle_failed(detail: &str) -> Entry {
 
 pub(super) fn journal_unreadable(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message, naming the file",
-        "USBGuard's rules were not touched. Move or delete the file this message names, then press Retry. {detail}",
+        "@info {detail} is the reason, a clause, naming the file",
+        "USBGuard's rules were not touched: {detail}. Move or delete that file (its path is in the system journal), then press Retry.",
     )
     .with("detail", detail)
 }
 
 pub(super) fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Entry {
-    let detail = problem.detail();
+    // the clause is said in the language of this message; the file's own text is in the log of the session
+    let detail = Message::Reason(Fault::from(problem));
     match (file, problem) {
         (AppFile::Settings, Problem::Newer(_)) => tr(
             "@info {path} is a file path",
@@ -362,12 +494,12 @@ pub(super) fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Entr
         )
         .with("path", path),
         (AppFile::Settings, Problem::Unwritable(_)) => tr(
-            "@info {detail} is the system's error message",
+            "@info {detail} is the reason, a clause",
             "The settings cannot be saved: {detail}. Changes made here last until the app quits.",
         )
         .with("detail", detail),
         (AppFile::Settings, Problem::Unreadable(_)) => tr(
-            "@info {path} is a file path, {detail} the system's error message",
+            "@info {path} is a file path, {detail} the reason, a clause",
             "The settings in {path} cannot be read ({detail}). The file is left as it is and the defaults are used; changes made here last until the app quits. Fix or remove the file to save settings again.",
         )
         .with("path", path)
@@ -378,12 +510,12 @@ pub(super) fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Entr
         )
         .with("path", path),
         (AppFile::Activity, Problem::Unwritable(_)) => tr(
-            "@info {detail} is the system's error message",
+            "@info {detail} is the reason, a clause",
             "The activity cannot be saved: {detail}. What is recorded now lasts until the app quits.",
         )
         .with("detail", detail),
         (AppFile::Activity, Problem::Unreadable(_)) => tr(
-            "@info {path} is a file path, {detail} the system's error message",
+            "@info {path} is a file path, {detail} the reason, a clause",
             "The activity in {path} cannot be read ({detail}). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again.",
         )
         .with("path", path)
@@ -431,6 +563,20 @@ pub fn samples() -> Vec<Message> {
         Message::WriteFailed { detail: detail() },
         Message::SettleDenied,
         Message::SettleFailed { detail: detail() },
+        Message::Reason(Fault::NotAuthorized),
+        Message::Reason(Fault::NotRunning),
+        Message::Reason(Fault::NotReady),
+        Message::Reason(Fault::Incompatible),
+        Message::Reason(Fault::Refused),
+        Message::Reason(Fault::Unreadable {
+            text: "allow frobnicate 3".to_owned(),
+        }),
+        Message::Reason(Fault::Stopped),
+        Message::Reason(Fault::Other),
+        Message::Reason(Fault::FileUnreadable),
+        Message::Reason(Fault::FileUnwritable),
+        Message::Reason(Fault::RuleNotValid),
+        Message::Reason(Fault::JournalUnusable),
         Message::JournalUnreadable { detail: detail() },
     ];
     for file in [AppFile::Settings, AppFile::Activity] {
@@ -452,6 +598,7 @@ pub fn samples() -> Vec<Message> {
 #[cfg(all(test, feature = "catalog"))]
 mod tests {
     use super::*;
+    use crate::daemon::Unreadable;
     use crate::text::Text;
 
     fn said(message: Option<Message>) -> String {
@@ -480,7 +627,7 @@ mod tests {
         );
         assert_eq!(
             say(&failed(Error::NotReady, false)),
-            "“Stick” was not changed: the USBGuard service is not running."
+            "“Stick” was not changed: USBGuard is not running."
         );
     }
 
@@ -522,7 +669,7 @@ mod tests {
             said(Message::settle_failed_because(&Failure::Journal(
                 "x".into()
             ))),
-            "The change is still unfinished: x"
+            "The change is still unfinished: the record of the unfinished change could not be used"
         );
     }
 
@@ -539,7 +686,102 @@ mod tests {
         };
         assert_eq!(
             shown(AppFile::Activity, Problem::Unreadable("bad".into())),
-            "The activity in /a/b cannot be read (bad). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again."
+            "The activity in /a/b cannot be read (a file could not be read). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again."
         );
+    }
+
+    #[test]
+    fn the_system_text_is_not_in_what_the_user_reads() {
+        use crate::connection::State;
+        use crate::protection;
+        use crate::rules_view::RemoveOutcome;
+
+        let raw = "/home/user/secret-path: value of InsertedDevicePolicy";
+        let clean = |text: &str| {
+            assert!(!text.contains("secret-path"), "{text}");
+            assert!(!text.contains("InsertedDevicePolicy"), "{text}");
+        };
+        for error in [
+            Error::Incompatible(raw.to_owned()),
+            Error::Refused(raw.to_owned()),
+            Error::Unreadable(Box::new(Unreadable {
+                text: "allow frobnicate 3".to_owned(),
+                why: raw.to_owned(),
+            })),
+            Error::Other(raw.to_owned()),
+        ] {
+            let fragment = Message::explain(&error);
+            clean(&fragment);
+
+            let outcome = Outcome::Failed {
+                error: error.clone(),
+                policy_changed: false,
+            };
+            let shown = Message::device_outcome("Keyboard", &outcome).expect("a message");
+            clean(&crate::text::show(&shown).text);
+            assert_eq!(outcome.detail(), fragment);
+
+            let removal = RemoveOutcome::Failed(error.clone());
+            let shown = Message::removal_outcome("a rule", &removal).expect("a message");
+            clean(&crate::text::show(&shown).text);
+            assert_eq!(removal.detail(), fragment);
+
+            let protect = protection::Outcome::Failed(error.clone());
+            assert_eq!(protect.detail(), fragment);
+
+            let failure = Failure::Daemon {
+                error: error.clone(),
+                unfinished: false,
+            };
+            assert_eq!(failure.detail(), fragment);
+            let shown = Message::write_failed_because(&failure).expect("a message");
+            clean(&crate::text::show(&shown).text);
+
+            clean(&said(Some(Message::rules_not_listed_because(&error))));
+            clean(&said(Some(Message::helper_failure(&error))));
+        }
+        clean(&Failure::Journal(raw.to_owned()).detail());
+        clean(
+            &Failure::Rejected {
+                rule: "block".to_owned(),
+                reason: raw.to_owned(),
+                unfinished: false,
+            }
+            .detail(),
+        );
+        clean(&State::Error(raw.to_owned()).detail());
+        assert_eq!(State::Incompatible(raw.to_owned()).detail(), "");
+        let refused = Error::Refused(format!("unwritable: {raw}"));
+        clean(&said(Some(Message::helper_failure(&refused))));
+        for problem in [
+            Problem::Unreadable(raw.to_owned()),
+            Problem::Unwritable(raw.to_owned()),
+        ] {
+            clean(&said(Some(Message::damaged_preset(&problem, false))));
+            clean(&said(Some(Message::directory_problem(&problem, "/dir"))));
+            clean(&said(Some(Message::settings_problem(
+                &problem,
+                "/dir/settings.toml",
+            ))));
+        }
+    }
+
+    #[test]
+    fn every_kind_of_failure_has_its_own_words() {
+        let all = [
+            Error::NotAuthorized,
+            Error::NotRunning,
+            Error::NotReady,
+            Error::Incompatible(String::new()),
+            Error::Refused(String::new()),
+            Error::Stopped,
+            Error::Other(String::new()),
+        ];
+        let mut said: Vec<_> = all.iter().map(Message::explain).collect();
+        said.sort();
+        said.dedup();
+        assert_eq!(said.len(), all.len());
+        let stopped = Message::explain(&Error::Stopped);
+        assert_eq!(stopped, "the operation stopped before it finished");
     }
 }

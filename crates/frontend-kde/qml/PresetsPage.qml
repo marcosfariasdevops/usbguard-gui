@@ -28,11 +28,11 @@ Kirigami.ScrollablePage {
     // The preset a review or an apply is for, and its name.
     property string applyId: ""
     property string applyName: ""
-    // The preset Save reviews, its name, and what it changes (JSON from PresetLibrary.saveReview).
+    // The preset Save reviews, its name, and what it changes (from PresetLibrary.saveReview).
     property string saveId: ""
     property string saveName: ""
     property var saveChanges: ({})
-    // What Save All saves (JSON from PresetLibrary.saveAllReview).
+    // What Save All saves (from PresetLibrary.saveAllReview).
     property var saveAllChanges: []
     // The saved presets are known: Save and Apply can be offered.
     readonly property bool storeKnown: page.library.storeProblem === ""
@@ -41,8 +41,8 @@ Kirigami.ScrollablePage {
     property string mode: ""
     property string targetId: ""
     property string targetName: ""
-    // The broad rules of the preset just imported, as JSON, shown under the message until the next action.
-    property string importedBroad: "[]"
+    // The broad rules of the preset just imported, shown under the message until the next action.
+    property var importedBroad: []
 
     title: Words.presetsTitle
 
@@ -106,8 +106,40 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // Applying is refused while Paused: the rules' outcome is judged against what Paused allows.
-    readonly property bool canApply: page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy
+    // What the library judges Apply by (the rows' applyEnabled and applyTooltip, and canApply): handed over when one of the facts changes.
+    function handOverApplyFacts() {
+        page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status);
+    }
+
+    Connections {
+        target: page.connection
+
+        function onConnectedChanged() {
+            page.handOverApplyFacts();
+        }
+
+        function onProtectionChanged() {
+            page.handOverApplyFacts();
+        }
+    }
+
+    Connections {
+        target: page.active
+
+        function onBusyChanged() {
+            page.handOverApplyFacts();
+        }
+
+        function onActiveIdChanged() {
+            page.handOverApplyFacts();
+        }
+
+        function onStatusChanged() {
+            page.handOverApplyFacts();
+        }
+    }
+
+    Component.onCompleted: page.handOverApplyFacts()
 
     readonly property bool takesRules: page.mode === "new"
     readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
@@ -224,13 +256,13 @@ Kirigami.ScrollablePage {
     function askSave(id, name) {
         page.saveId = id;
         page.saveName = name;
-        page.saveChanges = JSON.parse(page.library.saveReview(id));
+        page.saveChanges = page.library.saveReview(id);
         message.visible = false;
         saveDialog.open();
     }
 
     function askSaveAll() {
-        page.saveAllChanges = JSON.parse(page.library.saveAllReview());
+        page.saveAllChanges = page.library.saveAllReview();
         message.visible = false;
         saveAllDialog.open();
     }
@@ -251,10 +283,9 @@ Kirigami.ScrollablePage {
 
     // How a change that ended is shown: its words come with it, only the kind of message is decided here.
     function finished(action, id, key, text) {
-        page.importedBroad = "[]";
+        page.importedBroad = [];
         if (key !== "") {
-            const warning = key === "notFound" || key === "emptyName" || key === "invalidName" || key === "nameTaken";
-            page.show(warning ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
+            page.show(page.library.isWarning(key) ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
             return;
         }
         if (action === "import") {
@@ -288,7 +319,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsFromDevices
             icon.name: "drive-removable-media-usb"
-            enabled: page.connection.state === "connected" && !page.library.busy
+            enabled: page.connection.connected && !page.library.busy
             onTriggered: page.openDialog("generate", "", "")
         },
         Kirigami.Action {
@@ -431,7 +462,7 @@ Kirigami.ScrollablePage {
                     text: Words.presetsReapplyPreset
                     icon.name: "view-refresh"
                     tooltip: Words.presetsReapplyHint
-                    enabled: page.canApply
+                    enabled: page.library.canApply
                     onTriggered: page.askApply(page.active.activeId, page.active.activeName)
                 }
             ]
@@ -593,7 +624,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: applyDialog.lockedOut ? Words.presetsApplyAnyway : Words.presetsApply
                 icon.name: applyDialog.lockedOut ? "dialog-warning" : "dialog-ok-apply"
-                enabled: page.canApply
+                enabled: page.library.canApply
                 onTriggered: {
                     applyDialog.close();
                     message.visible = false;
@@ -860,6 +891,9 @@ Kirigami.ScrollablePage {
             required property bool unsaved
 
             readonly property bool isActive: !damaged && presetId === page.active.activeId
+            // Whether Apply works and why not, decided by the shared code from the facts the window gives the library.
+            required property bool applyEnabled
+            required property string applyTooltip
             readonly property bool notReviewed: !damaged && page.active.unreviewed.split("\n").indexOf(presetId) >= 0
 
             readonly property string summary: damaged ? reason : PresetsText.summary(row.isActive ? page.active.status : "", row.unsaved, row.saved, row.notReviewed, ruleCount, broadCount, disabledCount, unreadableLines)
@@ -930,8 +964,8 @@ Kirigami.ScrollablePage {
                             icon.name: "dialog-ok-apply"
                             visible: !row.damaged
                             // with the store only the saved copy is applied: a draft never saved cannot be
-                            enabled: page.canApply && page.storeKnown && row.unreadableLines === 0 && !(page.library.store && !row.saved) && !(row.isActive && page.active.status === "active")
-                            tooltip: page.connection.protection === "paused" ? Words.presetsEndPausedFirst : row.unreadableLines > 0 ? Words.presetsNotUnderstood : !page.storeKnown ? Words.presetsStoreNotRead : page.library.store && !row.saved ? Words.presetsSaveFirst : row.unsaved ? Words.presetsAppliesSaved : ""
+                            enabled: row.applyEnabled
+                            tooltip: row.applyTooltip
                             onTriggered: page.askApply(row.presetId, row.name)
                         },
                         Kirigami.Action {

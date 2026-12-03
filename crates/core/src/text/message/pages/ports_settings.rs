@@ -15,10 +15,6 @@ fixed! {
     DeleteLayout => tr("@action:button", "Delete layout").asks(),
     ResetAll => tr("@action:button", "Reset all to firmware"),
     Refresh => tr("@action:button", "Refresh"),
-    UnnamedDevice => tr("@item device without a name", "Unnamed device"),
-    /// What is in a port with nothing in it.
-    Empty => tr("@label port state", "Empty"),
-    UnnamedLayout => tr("@item a port layout the user did not name", "Unnamed layout"),
     Rename => tr("@action:button", "Rename"),
     Create => tr("@action:button", "Create"),
     NewLayoutHint => tr("@info", "The new layout starts with the ports where the firmware puts them."),
@@ -127,6 +123,14 @@ fixed! {
     ),
     ScreenLock => tr("@label:group the options about the lock screen", "Screen lock"),
     LockedWhileLocked => tr("@option:check", "Locked while the screen is locked"),
+    LockUnavailable => tr(
+        "@info why the option about the lock screen cannot be used",
+        "This desktop does not tell the app when the screen is locked, so Locked while the screen is locked cannot follow it. A lock the app already holds stays until the screen locker is back or you turn this off.",
+    ),
+    LockHelperOld => tr(
+        "@info why the option about the lock screen cannot be used",
+        "The USBGuard GUI helper installed on this computer is too old to keep the lock for the screen. Update it to use Locked while the screen is locked.",
+    ),
     LockNote => tr(
         "@info",
         "Every USB device plugged in while the screen is locked is blocked, and Paused ends. When you unlock, protection goes back to Protected and the devices blocked meanwhile are listed. A state you chose yourself is left as it is.",
@@ -150,6 +154,12 @@ pub enum Page {
     TemplateDevices { count: u64 },
     /// A port template that allows one `kind` of device, as the list of kinds names it.
     TemplateKind { kind: String },
+    /// A device that has no name.
+    UnnamedDevice,
+    /// What is in a port with nothing in it.
+    Empty,
+    /// A port layout the user did not name.
+    UnnamedLayout,
     /// A port's accessible name: its `name`, what is in it (`contents`) and its `state`.
     PortAccessible {
         name: String,
@@ -160,7 +170,7 @@ pub enum Page {
     PortButton { name: String, contents: String },
     /// A port's tooltip: its `name` and its `state`.
     PortTooltip { name: String, state: String },
-    /// The ports' corrections could not be saved, `detail` the system's error message.
+    /// The ports' corrections could not be saved, `detail` the reason, a clause.
     PortsNotSaved { detail: String },
     /// How many ports (`count`) are hidden from the outline.
     HiddenPorts { count: u64 },
@@ -197,6 +207,12 @@ impl Page {
                 "The template was not written: {reason}",
             )
             .with("reason", reason.as_str()),
+            Self::UnnamedDevice => tr("@item device without a name", "Unnamed device"),
+            Self::Empty => tr("@label port state", "Empty"),
+            Self::UnnamedLayout => tr(
+                "@item a port layout the user did not name",
+                "Unnamed layout",
+            ),
             Self::Contents { first, count } => trn(
                 "@label {first} is a device name, {count} how many more devices",
                 "{first} and {count} more",
@@ -233,7 +249,7 @@ impl Page {
             Self::PortButton { name, contents } => port_button(name, contents),
             Self::PortTooltip { name, state } => port_tooltip(name, state),
             Self::PortsNotSaved { detail } => tr(
-                "@info {detail} is the system's error message",
+                "@info {detail} is the reason, a clause",
                 "Changes to the ports last until the app quits: they could not be saved. {detail}",
             )
             .with("detail", detail.as_str()),
@@ -401,6 +417,9 @@ pub(super) fn samples() -> Vec<Message> {
         Page::LockOut {
             names: text("Keyboard\nMouse"),
         },
+        Page::UnnamedDevice,
+        Page::Empty,
+        Page::UnnamedLayout,
     ]
     .into_iter()
     .map(|page| Message::Page(super::Page::PortsSettings(page)))

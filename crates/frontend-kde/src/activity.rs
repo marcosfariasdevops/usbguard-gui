@@ -1,6 +1,6 @@
 //! Recent activity (#27) as a `QObject` for the Activity page. The session (ADR 0024) writes the
-//! log and decides when an entry is written; this file shows what it hands over, with the JSON the
-//! page reads, and forwards Clear.
+//! log and decides when an entry is written; this file shows what it hands over, as the list the
+//! page reads (`variant.rs`), and forwards Clear.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
 #![expect(
@@ -11,30 +11,32 @@
 use core::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
-use usbguard_gui_core::activity;
+use cxx_qt_lib::{QString, QVariant};
 use usbguard_gui_core::text::Message as Words;
 use usbguard_gui_session::{ActivityView, Event, Session};
 
 use crate::session;
 use crate::text as words;
+use crate::variant::{list, list_of};
 
 #[cxx_qt::bridge]
 mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
     }
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// The recent activity, newest first, as JSON `[{time, device, port, event}]`
-        /// (`usbguard_gui_core::activity::to_json`); `count` is how many there are.
+        /// The recent activity, newest first, as a JS array of
+        /// `{time, device, port, event, eventText}` (`activity::Entry` in `variant.rs`); `count` is how many there are.
         /// `problem` is empty, or `unreadable`, `newer` or `unwritable` when the file is not used
         /// (`problemText` says why, in words).
         #[qobject]
         #[qml_element]
-        #[qproperty(QString, entries, READ, NOTIFY)]
+        #[qproperty(QVariant, entries, READ, NOTIFY)]
         #[qproperty(i32, count, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
         #[qproperty(QString, problem_text, READ, NOTIFY)]
@@ -50,7 +52,7 @@ mod ffi {
 }
 
 pub struct ActivityLogRust {
-    entries: QString,
+    entries: QVariant,
     count: i32,
     problem: QString,
     problem_text: QString,
@@ -59,7 +61,7 @@ pub struct ActivityLogRust {
 impl Default for ActivityLogRust {
     fn default() -> Self {
         Self {
-            entries: QString::from("[]"),
+            entries: list(std::iter::empty()),
             count: 0,
             problem: QString::default(),
             problem_text: QString::default(),
@@ -90,7 +92,7 @@ impl ffi::ActivityLog {
             )
         });
         let mut rust = self.as_mut().rust_mut();
-        rust.entries = QString::from(activity::to_json(&view.entries).as_str());
+        rust.entries = list_of(view.entries.iter().rev());
         rust.count = i32::try_from(view.entries.len()).unwrap_or(i32::MAX);
         rust.problem = QString::from(problem.as_str());
         rust.problem_text = QString::from(problem_text.as_str());

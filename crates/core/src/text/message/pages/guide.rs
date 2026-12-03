@@ -65,7 +65,7 @@ fixed! {
     // USBGuard is not a version this app supports
     UpdateTitle => tr("@title", "Update USBGuard"),
     Incompatible => tr("@info", "This version of USBGuard is not supported"),
-    /// Why, when the service did not say what is missing.
+    /// What the service not being a supported version means, and what to do.
     IncompatibleText => tr(
         "@info",
         "This app needs USBGuard 1.1.2 or newer. Update USBGuard with your distribution's package manager, then press Retry.",
@@ -134,8 +134,6 @@ pub enum Page {
     Maker { maker: String, id: String },
     /// A device's kind and port.
     KindPort { kind: String, port: String },
-    /// This version of `USBGuard` is not supported: `detail` is what is missing, in English.
-    Incompatible { detail: String },
     /// Put back the `rules` old rules, with `prompts` password prompts.
     Restore { rules: u64, prompts: u64 },
     /// Finish the change that writes `rules` rules, with `prompts` password prompts.
@@ -222,11 +220,6 @@ impl Page {
             )
             .with("kind", kind.as_str())
             .with("port", port.as_str()),
-            Self::Incompatible { detail } => tr(
-                "@info {detail} is what is missing, in English",
-                "This app needs USBGuard 1.1.2 or newer. The service answers, but {detail}. Update USBGuard with your distribution's package manager, then press Retry.",
-            )
-            .with("detail", detail.as_str()),
             Self::Restore { rules, prompts } => then(
                 part(Self::RestoreRules { count: *rules }),
                 part(Self::Prompts { count: *prompts }),
@@ -341,9 +334,6 @@ pub(super) fn samples() -> Vec<Message> {
         Page::KindPort {
             kind: "Keyboard".into(),
             port: "1-2".into(),
-        },
-        Page::Incompatible {
-            detail: "it has no DevicePolicyChanged signal".into(),
         },
         Page::Restore {
             rules: 1,

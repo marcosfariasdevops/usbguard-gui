@@ -1,11 +1,12 @@
 #!/bin/sh
-# Fails on words in the QML that do not come from the shared code, and while po/<name>.pot is not what
-# scripts/i18n/extract.sh extracts now. For the Rust messages (ADR 0026) it also fails on a message without a context, on a
-# glossary term spelled otherwise than docs/glossary.md spells it, on a translation in po/<lang>.po whose placeholders are
-# not the message's or that lost the message's mnemonic, on a tr() or trn() whose context or words are not literals (which
-# extraction leaves out), and on a string literal in the Rust that reads like a sentence for the user but does not go
-# through the text module (see "Rust text" below for how that is told), and on a message of a frontend's own that is not on
-# the allowlist in docs/frontends.md.
+# Fails on words in the QML that do not come from the shared code, while po/<name>.pot is not what scripts/i18n/extract.sh
+# extracts now, and on a po/<lang>.po that is not in step with it (see "Each translation" below; untranslated and fuzzy
+# messages are only counted). For the Rust messages (ADR 0026) it also fails on a message without a context, on a glossary
+# term spelled otherwise than docs/glossary.md spells it, on a translation in po/<lang>.po whose placeholders are not the
+# message's or that lost the message's mnemonic, on a tr() or trn() whose context or words are not literals (which
+# extraction leaves out), on a string literal in the Rust that reads like a sentence for the user but does not go through
+# the text module (see "Rust text" below for how that is told), and on a message of a frontend's own that is not on the
+# allowlist in docs/frontends.md.
 #
 # The QML (ADR 0026: no QML file holds a translatable string; the pages show the shared code's messages through the Words
 # singleton and the page bridges) fails, line by line, a comment left out, on:
@@ -111,6 +112,25 @@ find crates/core/src crates/session/src crates/frontend-*/src -name '*.rs' -not 
 
 sh scripts/i18n/extract.sh "$pot"
 cmp -s "$pot" "po/$name.pot" || echo "po/$name.pot: out of date, run sh scripts/i18n/extract.sh" >> "$misses"
+
+# Each translation is in step with the template: msgfmt --check (header, plural forms, format strings), no message the
+# template lacks or that it has and the translation lacks, no obsolete entry (#~), and the header's Language is the file's
+# name. A message that is untranslated or fuzzy does not fail: it is counted and printed, so a change to an English text
+# is not blocked by the translations that follow it (scripts/i18n/extract.sh merges it into every po and drops what is
+# obsolete).
+find po -name '*.po' | LC_ALL=C sort | while IFS= read -r po; do
+    lang=$(basename "$po" .po)
+    msgfmt --check --output-file=/dev/null "$po" 2>&1 | sed "s|^|$po: |" >> "$misses" || true
+    msgcmp --use-untranslated "$po" "$pot" 2>&1 | sed "s|^|$po: |" >> "$misses" || true
+    msgcmp --use-untranslated "$pot" "$po" 2>&1 | sed "s|^|$po: |" >> "$misses" || true
+    obsolete=$(grep -c '^#~ msgid ' "$po" || true)
+    [ "$obsolete" -eq 0 ] || echo "$po: $obsolete obsolete entries; run sh scripts/i18n/extract.sh" >> "$misses"
+    grep -q "^\"Language: $lang\\\\n\"$" "$po" || echo "$po: the header's Language is not $lang" >> "$misses"
+    untranslated=$(msgattrib --untranslated --no-obsolete --no-wrap "$po" | grep -c '^msgid ' || true)
+    fuzzy=$(msgattrib --only-fuzzy --no-obsolete --no-wrap "$po" | grep -c '^msgid ' || true)
+    # why: msgattrib prints the header entry, which has an empty msgid, when there is any message left
+    echo "$po: $((untranslated > 0 ? untranslated - 1 : 0)) untranslated, $((fuzzy > 0 ? fuzzy - 1 : 0)) fuzzy"
+done
 
 # The catalog's Rust messages: contexts and glossary spelling in the template, placeholders and mnemonics in each language.
 # why: python3 (in the box's image) reads the .po format; a message is the Rust's when a reference names a .rs file

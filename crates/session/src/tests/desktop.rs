@@ -204,6 +204,70 @@ fn the_screen_lock_reaches_the_keeper_when_the_setting_is_on() {
 }
 
 #[test]
+fn the_settings_say_whether_the_desktop_tells_of_the_screen_lock() {
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
+    // taken as available until the desktop says
+    assert!(ui.session.settings().screen_lock_available);
+    desktop.hear(Heard::ScreenLockAvailable(false));
+    ui.until("the setting unavailable", |event| match event {
+        Event::Settings(view) if !view.screen_lock_available => Some(()),
+        _ => None,
+    });
+    assert!(!ui.session.settings().screen_lock_available);
+    // a change of a setting keeps what the desktop said
+    ui.session.set(Setting::LockOnScreenLock, true);
+    ui.until("the change", |event| match event {
+        Event::Settings(view) if view.settings.lock_on_screen_lock => {
+            assert!(!view.screen_lock_available);
+            Some(())
+        }
+        _ => None,
+    });
+    desktop.hear(Heard::ScreenLockAvailable(true));
+    ui.until("the setting available again", |event| match event {
+        Event::Settings(view) if view.screen_lock_available => Some(()),
+        _ => None,
+    });
+}
+
+#[test]
+fn a_helper_that_does_not_answer_read_state_is_said_in_the_settings() {
+    // no Helper on the bus: nothing answers ReadState, which the screen lock's hold needs
+    let bus = super::FakeBus::new(true, true);
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
+    ui.until("the Helper not answering", |event| match event {
+        Event::Settings(view) if !view.helper_keeps_state => Some(()),
+        _ => None,
+    });
+    assert!(!ui.session.settings().helper_keeps_state);
+    // and one that answers is
+    let bus = bus_with_helper();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
+    ui.connected();
+    ui.protection("Protected", |view| {
+        view.shown == Some(Protection::Protected)
+    });
+    assert!(ui.session.settings().helper_keeps_state);
+}
+
+#[test]
+fn without_a_screen_lock_part_the_setting_is_unavailable() {
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut parts = desktop.desktop(true);
+    parts.screen_lock = None;
+    let mut ui = Frontend::start_with(&bus, parts, None);
+    ui.until("the setting unavailable", |event| match event {
+        Event::Settings(view) if !view.screen_lock_available => Some(()),
+        _ => None,
+    });
+    assert!(!ui.session.settings().screen_lock_available);
+}
+
+#[test]
 fn the_screen_lock_leaves_protection_alone_when_the_setting_is_off() {
     let bus = bus_with_helper();
     let desktop = FakeDesktop::default();
@@ -226,4 +290,17 @@ fn the_screen_lock_leaves_protection_alone_when_the_setting_is_off() {
         )),
         "{later:#?}"
     );
+}
+
+#[test]
+fn a_settings_file_problem_logs_its_text_once() {
+    super::raw_log::capture();
+    let dir = Dir::new("raw-log");
+    fs::write(dir.settings(), "version = 7\n").unwrap();
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), Some(dir.settings()));
+    let (_, problem) = settings_event(&mut ui);
+    assert_eq!(problem, Some(Problem::Newer(7)));
+    assert_eq!(super::raw_log::count(&["settings not saved: newer: 7"]), 1);
 }

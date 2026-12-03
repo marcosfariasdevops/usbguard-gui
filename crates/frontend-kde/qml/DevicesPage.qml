@@ -96,7 +96,7 @@ Kirigami.ScrollablePage {
     // Closes a dialog whose device is not in the list any more.
     function closeGoneDialogs() {
         for (const dialog of [lockoutDialog, alwaysDialog]) {
-            if (dialog.opened && page.connection.describe(dialog.handle) === "{}") {
+            if (dialog.opened && page.connection.describe(dialog.handle).label === undefined) {
                 if (dialog === lockoutDialog) {
                     lockoutDialog.answered = true;
                 }
@@ -148,8 +148,8 @@ Kirigami.ScrollablePage {
             page.closeGoneDialogs();
         }
 
-        function onStateChanged() {
-            if (page.connection.state !== "connected") {
+        function onConnectedChanged() {
+            if (!page.connection.connected) {
                 page.closeDialogs();
             }
         }
@@ -361,7 +361,7 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.state === "connected" && list.count === 0
+            visible: page.connection.connected && list.count === 0
             icon.name: "drive-removable-media-usb"
             text: Words.devicesNoDevices
         }

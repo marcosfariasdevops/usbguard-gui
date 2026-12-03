@@ -284,7 +284,7 @@ impl Inner {
             }
             protection::Outcome::NoHelper => self.say(&Message::HelperMissing),
             protection::Outcome::Failed(error) if !matches!(error, Error::NotAuthorized) => {
-                error.to_string()
+                Message::explain(error)
             }
             _ => return,
         };

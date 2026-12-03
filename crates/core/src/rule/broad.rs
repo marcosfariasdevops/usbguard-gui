@@ -122,24 +122,6 @@ pub fn broad_rules<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Vec<BroadRu
         .collect()
 }
 
-/// `rules` as a JSON array of `{"rule": text, "kinds": [key..], "live": bool}` ([`Broad::key`]), for the QML.
-#[must_use]
-pub fn broad_json(rules: &[BroadRule]) -> String {
-    serde_json::Value::Array(
-        rules
-            .iter()
-            .map(|b| {
-                serde_json::json!({
-                    "rule": b.rule,
-                    "kinds": b.kinds.iter().map(|k| k.key()).collect::<Vec<_>>(),
-                    "live": b.live,
-                })
-            })
-            .collect(),
-    )
-    .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,16 +206,6 @@ mod tests {
         ] {
             assert_eq!(kinds(text), NONE, "{text}");
         }
-    }
-
-    #[test]
-    fn the_json_names_the_rule_and_the_kinds() {
-        let rule = parse_rule("allow if true").expect("a rule");
-        assert_eq!(
-            broad_json(&broad_rules([&rule])),
-            r#"[{"kinds":["bare","condition"],"live":false,"rule":"allow if true"}]"#
-        );
-        assert_eq!(broad_json(&[]), "[]");
     }
 
     #[test]

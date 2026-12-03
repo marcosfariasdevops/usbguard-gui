@@ -58,7 +58,9 @@ use std::fmt;
 use crate::daemon::{Event, Presence};
 
 pub use corrections::{Correction, Layout, Layouts};
-pub use outline::{Entry, Line, Outline, Plugged, Side, Status, along, firmware_side};
+pub use outline::{
+    Contents, Entry, Line, Outline, Plugged, Side, Status, Title, along, firmware_side, state_icon,
+};
 pub use scan::scan;
 
 /// A physical socket's stable name, see the module's "The id".

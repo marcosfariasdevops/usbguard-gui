@@ -11,7 +11,7 @@ Kirigami.InlineMessage {
     readonly property string status: connection.state
 
     width: parent ? parent.width : implicitWidth
-    visible: status !== "connected"
+    visible: !connection.connected
     position: Kirigami.InlineMessage.Position.Header
     type: status === "connecting" ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
     text: {
@@ -23,7 +23,7 @@ Kirigami.InlineMessage {
         case "notInstalled":
             return Words.appNotInstalled;
         case "incompatible":
-            return AppText.notSupported(connection.detail);
+            return AppText.notSupported();
         case "readsDenied":
             return Words.appReadsDenied;
         default:

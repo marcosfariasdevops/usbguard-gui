@@ -9,6 +9,7 @@ use super::row::error_key;
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleId};
 use crate::devices::actions::lockout_names;
 use crate::guard::{self, Certainty, Lockout};
+use crate::text::Message;
 
 /// One request to delete a rule. `ticket` is the caller's own number for it, echoed back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +62,7 @@ impl RemoveOutcome {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Failed(error) => error.to_string(),
+            Self::Failed(error) => Message::explain(error),
             _ => String::new(),
         }
     }

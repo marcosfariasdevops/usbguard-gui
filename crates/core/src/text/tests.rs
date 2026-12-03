@@ -91,7 +91,7 @@ const GERMAN: &str =
     "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=2; plural=(n != 1);\n";
 const POLISH: &str = "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n";
 
-const NOT_CHANGED: &str = "“{device}” was not changed: the USBGuard service is not running.";
+const NOT_CHANGED: &str = "“{device}” was not changed: USBGuard is not running.";
 const SAVED: (&str, &str) = ("{count} preset is saved.", "{count} presets are saved.");
 const REMOVED: (&str, &str) = (
     "{count} rule of “{preset}” is removed.",
@@ -200,7 +200,7 @@ fn fills_named_placeholders_after_translation_in_each_language() {
     );
     assert_eq!(
         shown(&Text::english(), &entry),
-        "“Stick {count} _X” was not changed: the USBGuard service is not running."
+        "“Stick {count} _X” was not changed: USBGuard is not running."
     );
 }
 

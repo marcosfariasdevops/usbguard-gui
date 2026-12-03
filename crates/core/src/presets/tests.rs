@@ -1135,3 +1135,266 @@ mod drafts {
         assert_eq!(presets.get("office-2").unwrap().text(), STICK);
     }
 }
+
+mod listing {
+    use super::*;
+
+    #[test]
+    fn the_list_has_the_presets_then_the_files_that_are_not_used() {
+        let dir = Dir::new("listing");
+        let mut presets = dir.open();
+        let id = presets.create("Desk", "allow id 046d:c31c\n").unwrap();
+        fs::write(dir.file("broken"), "not toml at all = = =").unwrap();
+        let presets = dir.open();
+        let rows = presets.list();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(
+            (rows[0].id.as_str(), rows[0].name.as_str()),
+            (id.as_str(), "Desk")
+        );
+        assert_eq!(rows[0].rule_count, 1);
+        assert!(!rows[0].damaged() && !rows[0].unsaved);
+        assert_eq!(rows[1].id, "broken");
+        assert!(rows[1].damaged());
+        // a damaged file is no preset: it has no place for a page to jump to
+        assert_eq!(presets.row_of(&id), Some(0));
+        assert_eq!(presets.row_of("broken"), None);
+        assert_eq!(presets.row_of("none"), None);
+        assert_eq!(presets.unsaved_count(), 0);
+    }
+
+    #[test]
+    fn a_draft_is_counted_and_reviewed_against_its_saved_copy() {
+        let dir = Dir::new("listing-drafts");
+        let saved = Saved {
+            presets: vec![Preset::from_text("desk", "Desk", "allow id 046d:c31c\n")],
+            damaged: Vec::new(),
+        };
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(saved), Some(dir.state()));
+        assert_eq!(presets.save_review("desk"), None, "no draft");
+        assert_eq!(presets.save_all_review(), []);
+        presets
+            .set_rules("desk", "allow id 046d:c31c\nblock id 1234:5678\n")
+            .unwrap();
+        let review = presets.save_review("desk").expect("a draft");
+        assert_eq!(review.name, "Desk");
+        assert!(review.saved);
+        assert_eq!(review.diff.added.len(), 1);
+        assert_eq!(presets.unsaved_count(), 1);
+        assert!(presets.list()[0].unsaved);
+        let all = presets.save_all_review();
+        assert_eq!(all, [review]);
+    }
+}
+
+mod offer {
+    use super::*;
+    use crate::active::Status;
+    use crate::protection::Protection;
+
+    const READY: ApplyContext<'static> = ApplyContext {
+        connected: true,
+        protection: Some(Protection::Protected),
+        busy: false,
+        store_known: true,
+        active_id: "",
+        active_status: Status::Modified,
+    };
+
+    fn desk(dir: &Dir) -> (Presets, String) {
+        let mut presets = dir.open();
+        let id = presets.create("Desk", "allow id 046d:c31c\n").unwrap();
+        (presets, id)
+    }
+
+    #[test]
+    fn a_preset_can_be_applied_when_nothing_is_in_the_way() {
+        let dir = Dir::new("offer-ready");
+        let (presets, id) = desk(&dir);
+        let offer = presets.apply_offer(&id, &READY);
+        assert_eq!(
+            offer,
+            ApplyOffer {
+                enabled: true,
+                hint: None
+            }
+        );
+        assert_eq!(
+            presets.apply_offer("none", &READY),
+            ApplyOffer {
+                enabled: false,
+                hint: None
+            }
+        );
+    }
+
+    #[test]
+    fn the_facts_a_frontend_hands_over_make_the_offer() {
+        use crate::presets::ApplyFacts;
+        let dir = Dir::new("offer-facts");
+        let (presets, id) = desk(&dir);
+        let facts = ApplyFacts::from_keys(true, "protected", false, "", "modified");
+        assert!(facts.open());
+        assert_eq!(
+            facts.offer(&presets, &id, true),
+            ApplyOffer {
+                enabled: true,
+                hint: None
+            }
+        );
+        // the saved presets not read yet
+        assert_eq!(
+            facts.offer(&presets, &id, false),
+            ApplyOffer {
+                enabled: false,
+                hint: Some(ApplyHint::StoreNotRead)
+            }
+        );
+        let paused = ApplyFacts::from_keys(true, "paused", false, "", "modified");
+        assert!(!paused.open());
+        assert_eq!(
+            paused.offer(&presets, &id, true),
+            ApplyOffer {
+                enabled: false,
+                hint: Some(ApplyHint::EndPausedFirst)
+            }
+        );
+        // not connected, busy, or the preset already in effect: off with nothing to tell
+        for facts in [
+            ApplyFacts::from_keys(false, "protected", false, "", "modified"),
+            ApplyFacts::from_keys(true, "protected", true, "", "modified"),
+            ApplyFacts::from_keys(true, "protected", false, &id, "active"),
+        ] {
+            assert_eq!(
+                facts.offer(&presets, &id, true),
+                ApplyOffer {
+                    enabled: false,
+                    hint: None
+                }
+            );
+        }
+        // keys nobody knows: not known, so nothing is paused
+        assert_eq!(
+            ApplyFacts::from_keys(true, "", false, "", ""),
+            ApplyFacts {
+                connected: true,
+                ..ApplyFacts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn what_is_in_the_way_is_said_in_order() {
+        let dir = Dir::new("offer-blocked");
+        let (presets, id) = desk(&dir);
+        let paused = ApplyContext {
+            protection: Some(Protection::Paused),
+            ..READY
+        };
+        assert_eq!(
+            presets.apply_offer(&id, &paused),
+            ApplyOffer {
+                enabled: false,
+                hint: Some(ApplyHint::EndPausedFirst)
+            }
+        );
+        let unknown = ApplyContext {
+            store_known: false,
+            ..READY
+        };
+        assert_eq!(
+            presets.apply_offer(&id, &unknown),
+            ApplyOffer {
+                enabled: false,
+                hint: Some(ApplyHint::StoreNotRead)
+            }
+        );
+        // not connected or busy: off, with nothing to tell
+        for context in [
+            ApplyContext {
+                connected: false,
+                ..READY
+            },
+            ApplyContext {
+                busy: true,
+                ..READY
+            },
+        ] {
+            assert_eq!(
+                presets.apply_offer(&id, &context),
+                ApplyOffer {
+                    enabled: false,
+                    hint: None
+                }
+            );
+        }
+        // the preset in effect is not applied again
+        let applied = ApplyContext {
+            active_id: &id,
+            active_status: Status::Active,
+            ..READY
+        };
+        assert!(!presets.apply_offer(&id, &applied).enabled);
+        let modified = ApplyContext {
+            active_id: &id,
+            active_status: Status::Modified,
+            ..READY
+        };
+        assert!(presets.apply_offer(&id, &modified).enabled);
+    }
+
+    #[test]
+    fn with_a_store_only_a_saved_preset_is_applied_and_a_draft_applies_its_saved_copy() {
+        let dir = Dir::new("offer-store");
+        let saved = Saved {
+            presets: vec![Preset::from_text("desk", "Desk", "allow id 046d:c31c\n")],
+            damaged: Vec::new(),
+        };
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(saved), Some(dir.state()));
+        assert_eq!(
+            presets.apply_offer("desk", &READY),
+            ApplyOffer {
+                enabled: true,
+                hint: None
+            }
+        );
+        presets.set_rules("desk", "block id 1234:5678\n").unwrap();
+        assert_eq!(
+            presets.apply_offer("desk", &READY),
+            ApplyOffer {
+                enabled: true,
+                hint: Some(ApplyHint::AppliesSaved)
+            }
+        );
+        let id = presets.create("Office", "allow id 046d:c31c\n").unwrap();
+        assert_eq!(
+            presets.apply_offer(&id, &READY),
+            ApplyOffer {
+                enabled: false,
+                hint: Some(ApplyHint::SaveFirst)
+            }
+        );
+    }
+
+    #[test]
+    fn a_preset_with_lines_nobody_reads_is_not_applied() {
+        let dir = Dir::new("offer-unparsed");
+        let mut presets = dir.open();
+        let id = presets
+            .create("Odd", "allow id 046d:c31c\nfuture-clause nonsense here\n")
+            .unwrap();
+        let offer = presets.apply_offer(&id, &READY);
+        assert!(!offer.enabled);
+        assert_eq!(offer.hint, Some(ApplyHint::NotUnderstood));
+    }
+
+    #[test]
+    fn only_what_the_user_can_put_right_is_a_warning() {
+        for key in ["notFound", "emptyName", "invalidName", "nameTaken"] {
+            assert!(Error::key_warns(key), "{key}");
+        }
+        for key in ["unwritable", "unparsed", "denied", ""] {
+            assert!(!Error::key_warns(key), "{key}");
+        }
+    }
+}

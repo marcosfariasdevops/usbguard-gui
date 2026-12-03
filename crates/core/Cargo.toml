@@ -20,7 +20,6 @@ futures-util.workspace = true
 libc.workspace = true
 log.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 toml.workspace = true
 zbus.workspace = true
 zbus_xml.workspace = true
@@ -29,6 +28,8 @@ zbus_xml.workspace = true
 # why: property tests of the parsers the helper reads as root (#189)
 proptest = { workspace = true }
 futures-executor.workspace = true
+# why: the tests read the notification texts the session writes as JSON
+serde_json.workspace = true
 # why: the tests serve the daemon's interfaces on a socket pair, which needs zbus's peer-to-peer mode
 zbus = { workspace = true, features = ["p2p"] }
 

@@ -8,11 +8,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use zbus::proxy::MethodFlags;
-use zbus::{Connection, OwnedObjectPath, Variant};
+use zbus::{Connection, Variant};
 
+use super::proxy::BackgroundProxy;
 use crate::about;
-use crate::daemon::call_on;
+use crate::daemon::wire;
 
 /// The argument an autostarted app gets.
 pub const FLAG: &str = "--autostart";
@@ -79,17 +79,11 @@ pub async fn request_background(conn: &Connection, binary: &str, on: bool) -> Re
         ("commandline", Variant::from(commandline)),
         ("dbus-activatable", Variant::from(false)),
     ]);
-    let request: crate::daemon::Result<OwnedObjectPath> = call_on(
-        conn,
-        "org.freedesktop.portal.Desktop",
-        "/org/freedesktop/portal/desktop",
-        "org.freedesktop.portal.Background",
-        "RequestBackground",
-        MethodFlags::empty(),
-        &("", options),
-    )
-    .await;
-    request.map(|_| ()).map_err(|e| e.to_string())
+    let request = async {
+        let portal = wire(BackgroundProxy::new(conn).await)?;
+        wire(portal.request_background("", &options).await)
+    };
+    request.await.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Starts the app `app_id` (its program `binary`) with the session or stops, the way this build can: the portal in the

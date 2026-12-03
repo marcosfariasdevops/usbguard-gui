@@ -338,12 +338,9 @@ mod happy_path {
         let cases = [
             (
                 world().with_unparsed_rule("allow frobnicate 3"),
-                "the rule `allow frobnicate 3`",
+                "allow frobnicate 3",
             ),
-            (
-                with_device,
-                "the connected device `block id 1234:5679 frobnicate 3`",
-            ),
+            (with_device, "block id 1234:5679 frobnicate 3"),
         ];
         for (fake, named) in cases {
             let (saves, dir) = (fake.save_count(), TempDir::new());
@@ -355,13 +352,14 @@ mod happy_path {
                 Options::default(),
             ));
             let Err(ApplyError::Daemon {
-                cause: Error::Unreadable(why),
+                cause: Error::Unreadable(unreadable),
                 left: Left::Unchanged,
                 ..
             }) = &result
             else {
                 panic!("{named}: {result:?}");
             };
+            let why = &unreadable.text;
             assert!(why.contains(named), "{why}");
             assert!(result.unwrap_err().to_string().contains(named));
             assert_eq!(flaky.writes(), [] as [&str; 0]);

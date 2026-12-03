@@ -31,3 +31,5 @@ Each record says what was decided and why. A later record that changes one says 
 | [0025](0025-helper-keeps-paused-and-the-active-preset.md) | The Helper keeps the Paused hold and the active preset, and ends Paused at its deadline | Accepted |
 | [0026](0026-user-facing-text-in-core.md) | User-facing text in the shared crates, one gettext catalog translated once | Accepted |
 | [0027](0027-ci-runs-side-by-side.md) | CI runs side by side: a compiler cache, a build directory per pull request, the tests once, a package-try image | Accepted |
+| [0028](0028-standard-libraries-and-own-integrations.md) | Standard libraries against our own desktop and system integrations: the criteria and one table | Accepted |
+| [0029](0029-screen-lock-sources.md) | The screen lock is read from every source the desktop serves, and offered only where one exists | Accepted |

@@ -1,0 +1,258 @@
+//! The rule editor: a rule added, changed, enabled, moved and deleted, the whole text edited, and
+//! what it says when an edit cannot be made.
+
+use std::sync::Arc;
+
+use usbguard_gui_core::editor::Edit;
+use usbguard_gui_core::rule::{Target, parse_rule};
+use usbguard_gui_session::fake::FakeStore;
+use usbguard_gui_session::{
+    Answer, EditChange, EditRequest, Event, PresetAction, PresetRules, PresetsEvent,
+};
+
+use crate::common::{Frontend, Home, bus};
+
+const KEYBOARD: &str = "allow id 046d:c31c";
+const STICK: &str = "allow id 0781:5567";
+
+/// The editor's view of the preset `id`.
+struct Editor {
+    app: Frontend,
+    id: String,
+}
+
+impl Editor {
+    /// A preset of `rules`, made through the session.
+    fn start(home: &Home, rules: &str, other_inputs: usize) -> Self {
+        let bus = bus(false, &[KEYBOARD]);
+        bus.bus().other_inputs = other_inputs;
+        let mut app = Frontend::start(home, &bus, Arc::new(FakeStore::default()));
+        app.ui
+            .session()
+            .create_preset("Desk".to_owned(), rules.to_owned());
+        let (id, answer) = app.done(PresetAction::Create);
+        assert_eq!(answer.key, "", "{answer:?}");
+        Self { app, id }
+    }
+
+    /// The rules of the preset as the last event showed them, each with whether it is disabled.
+    fn rules(&self) -> PresetRules {
+        self.app
+            .latest_library()
+            .rules(&self.id)
+            .expect("the preset is listed")
+    }
+
+    /// The preset's whole text, as the last event showed it.
+    fn text(&self) -> String {
+        self.app.latest_library().text_of(&self.id)
+    }
+
+    fn texts(&self) -> Vec<String> {
+        self.rules()
+            .rows
+            .iter()
+            .map(|(row, _)| row.raw.clone())
+            .collect()
+    }
+
+    /// Makes an edit; `from` is the rule it is made from, which the edit names as the list showed it.
+    fn edit(&mut self, change: EditChange, from: Option<usize>, confirmed: bool) -> Edited {
+        // an edit of one rule names it as the list showed it, one of the whole text names that
+        let expected = match (&change, from) {
+            (EditChange::Text(_), _) => self.text(),
+            (_, from) => from.map_or_else(String::new, |at| self.texts()[at].clone()),
+        };
+        let request = EditRequest::new(self.id.clone(), change, expected, confirmed);
+        let tag = request.tag;
+        self.app.ui.mark();
+        self.app.ui.session().edit_preset(request);
+        self.app.until("the edit's end", |event| match event {
+            Event::Presets(PresetsEvent::Edited {
+                tag: done,
+                answer,
+                names,
+                position,
+                ..
+            }) if *done == tag => Some(Edited {
+                answer: answer.clone(),
+                names: names.clone(),
+                position: *position,
+            }),
+            _ => None,
+        })
+    }
+
+    fn ok(&mut self, change: EditChange, from: Option<usize>) -> Edited {
+        let edited = self.edit(change, from, false);
+        assert_eq!(edited.answer.key, "", "{:?}", edited.answer);
+        edited
+    }
+}
+
+struct Edited {
+    answer: Answer,
+    names: Vec<String>,
+    position: Option<usize>,
+}
+
+#[test]
+fn a_rule_is_added_changed_enabled_moved_and_deleted() {
+    let home = Home::new();
+    let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n{STICK}\n"), 1);
+    assert_eq!(editor.texts(), [KEYBOARD, STICK]);
+
+    // add: after the last rule, which is where it is shown
+    let edited = editor.ok(EditChange::Add("block id 1234:5678".to_owned()), None);
+    assert_eq!(edited.position, Some(2));
+    assert_eq!(editor.texts(), [KEYBOARD, STICK, "block id 1234:5678"]);
+
+    // change: the target of the second rule
+    let edited = editor.ok(
+        EditChange::Rule(Edit::SetTarget {
+            at: 1,
+            target: Target::Reject,
+        }),
+        Some(1),
+    );
+    assert_eq!(edited.position, Some(1));
+    assert_eq!(editor.rules().rows[1].0.target, Some(Target::Reject));
+
+    // disable and enable again
+    editor.ok(
+        EditChange::Rule(Edit::SetEnabled {
+            at: 2,
+            enabled: false,
+        }),
+        Some(2),
+    );
+    assert!(editor.rules().rows[2].1, "the third rule is disabled");
+    editor.ok(
+        EditChange::Rule(Edit::SetEnabled {
+            at: 2,
+            enabled: true,
+        }),
+        Some(2),
+    );
+    assert!(!editor.rules().rows[2].1);
+
+    // move: the rule is where the edit says it is
+    let moved = editor.texts()[2].clone();
+    let edited = editor.ok(EditChange::Rule(Edit::MoveUp { at: 2 }), Some(2));
+    assert_eq!(edited.position, Some(1));
+    assert_eq!(editor.texts()[1], moved);
+    let edited = editor.ok(EditChange::Rule(Edit::MoveDown { at: 1 }), Some(1));
+    assert_eq!(edited.position, Some(2));
+    assert_eq!(editor.texts()[2], moved);
+    // the first rule cannot go up
+    let edited = editor.edit(EditChange::Rule(Edit::MoveUp { at: 0 }), Some(0), false);
+    assert_eq!(edited.answer.key, "atEdge");
+    assert!(edited.answer.message.is_some());
+
+    // delete
+    editor.ok(EditChange::Rule(Edit::Delete { at: 2 }), Some(2));
+    assert_eq!(editor.texts().len(), 2);
+    assert!(!editor.texts().contains(&moved));
+}
+
+#[test]
+fn an_edit_that_cannot_be_made_says_why_and_changes_nothing() {
+    let home = Home::new();
+    let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n{STICK}\n"), 1);
+    let before = editor.texts();
+
+    for (text, key) in [
+        ("", "empty"),
+        ("not a rule", "invalidRule"),
+        ("allow id 1111:2222\nallow id 3333:4444", "notOneRule"),
+    ] {
+        let edited = editor.edit(EditChange::Add(text.to_owned()), None, false);
+        assert_eq!(edited.answer.key, key, "{text:?}");
+        assert!(edited.answer.message.is_some(), "{text:?}");
+    }
+    // a rule that decides nothing
+    let edited = editor.edit(
+        EditChange::Rule(Edit::SetTarget {
+            at: 1,
+            target: Target::Match,
+        }),
+        Some(1),
+        false,
+    );
+    assert_eq!(edited.answer.key, "notDeciding");
+    // a list that is out of date
+    let edited = editor.edit(EditChange::Rule(Edit::Delete { at: 1 }), None, false);
+    assert_eq!(edited.answer.key, "changed");
+    let edited = editor.edit(EditChange::Rule(Edit::Delete { at: 9 }), Some(1), false);
+    assert_eq!(edited.answer.key, "changed");
+    assert_eq!(editor.texts(), before, "nothing was changed");
+}
+
+#[test]
+fn blocking_the_only_keyboard_waits_for_the_confirmation() {
+    let home = Home::new();
+    let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n"), 0);
+    let block = EditChange::Rule(Edit::SetTarget {
+        at: 0,
+        target: Target::Block,
+    });
+
+    let edited = editor.edit(block.clone(), Some(0), false);
+    assert_eq!(edited.answer.key, "lockout");
+    assert_eq!(edited.names.len(), 1, "{:?}", edited.names);
+    assert_eq!(editor.texts(), [KEYBOARD], "nothing was written");
+
+    let edited = editor.edit(block, Some(0), true);
+    assert_eq!(edited.answer.key, "");
+    assert_eq!(editor.rules().rows[0].0.target, Some(Target::Block));
+}
+
+#[test]
+fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
+    let home = Home::new();
+    let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n{STICK}\n"), 1);
+    let before = editor.texts();
+
+    let edited = editor.edit(
+        EditChange::Text(format!("{KEYBOARD}\nthis is no rule\n")),
+        None,
+        false,
+    );
+    assert_eq!(edited.answer.key, "invalidRule");
+    assert!(edited.answer.message.is_some());
+    let edited = editor.edit(EditChange::Text("allow id 1:2\0\n".to_owned()), None, false);
+    assert_eq!(edited.answer.key, "nul");
+    assert_eq!(editor.texts(), before, "nothing was changed");
+
+    let text = format!("{KEYBOARD}\n# kept as written\nblock id 1234:5678\n");
+    editor.ok(EditChange::Text(text), None);
+    assert_eq!(editor.texts(), [KEYBOARD, "block id 1234:5678"]);
+    assert!(
+        editor.text().contains("# kept as written"),
+        "{}",
+        editor.text()
+    );
+    assert_eq!(
+        parse_rule(&editor.texts()[1]).unwrap().target(),
+        Target::Block
+    );
+}
+
+#[test]
+fn the_text_page_checks_as_the_session_will_save() {
+    let home = Home::new();
+    let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n"), 1);
+    let bad = format!("{KEYBOARD}\nnot a rule\n");
+    // what the page says while the user types is what saving then answers
+    let problem =
+        usbguard_gui_core::editor::text_problem(&bad).expect("the second line is no rule");
+    assert_eq!(problem.line, 2);
+    let edited = editor.edit(EditChange::Text(bad), None, false);
+    assert_eq!(edited.answer.key, problem.error.key());
+    assert_eq!(editor.texts(), [KEYBOARD], "nothing was changed");
+    // and a text the check accepts is saved
+    let good = format!("{KEYBOARD}\nblock id 1234:5678\n");
+    assert_eq!(usbguard_gui_core::editor::text_problem(&good), None);
+    editor.ok(EditChange::Text(good), None);
+    assert_eq!(editor.texts().len(), 2);
+}

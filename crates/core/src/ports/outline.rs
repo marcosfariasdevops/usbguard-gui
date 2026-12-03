@@ -16,16 +16,13 @@
 //! - **Tree**: each controller and below it every port, internal and hidden ones included, a hub's
 //!   ports under the hub's port.
 //!
-//! The QML reads it as JSON ([`Outline::to_json`]); every text in it is already safe to show.
-
-use serde_json::{Value, json};
+//! Every text in it is already safe to show; a frontend turns it into what its toolkit reads.
 
 use serde::{Deserialize, Serialize};
 
 use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
 use crate::devices::Row;
-use crate::text::{self, Message};
 
 /// A side of the computer the outline draws ports on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +52,13 @@ impl Side {
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.key() == key)
+    }
+
+    /// Whether the ports along this side run left to right (the back and the front) and not top to
+    /// bottom: a move along the side is then a move left or right.
+    #[must_use]
+    pub const fn across(self) -> bool {
+        matches!(self, Self::Back | Self::Front)
     }
 
     /// A stable name for the QML: no UI text.
@@ -95,6 +99,18 @@ impl Status {
     }
 }
 
+/// The icon for a state of a port (`empty`, `allowed`, `blocked`, `unknown`) or of a device in it
+/// (`allowed`, `blocked`, `rejected`, `unknown`): an icon name of the freedesktop theme.
+#[must_use]
+pub fn state_icon(state: &str) -> &'static str {
+    match state {
+        "allowed" => "emblem-success",
+        "blocked" | "rejected" => "emblem-locked",
+        "empty" => "drive-removable-media-usb",
+        _ => "dialog-question",
+    }
+}
+
 /// A device in a port.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plugged {
@@ -118,11 +134,77 @@ pub struct Entry {
     pub firmware_side: Option<Side>,
 }
 
+/// What is in a port, in a few words: the first device, and how many more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Contents<'a> {
+    Empty,
+    /// One device, by its label, empty when it has none.
+    One(&'a str),
+    /// The first device's label and how many more there are.
+    More {
+        first: &'a str,
+        others: usize,
+    },
+}
+
+/// How a port is called: by the user's name, else by the kernel's names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Title<'a> {
+    Named(&'a str),
+    /// The kernel's names, as a rule's via-port writes them (`1-1, 1-2`).
+    Kernel(String),
+}
+
 impl Entry {
     /// Whether it has a `SuperSpeed` (USB 3) half.
     #[must_use]
     pub fn usb3(&self) -> bool {
         self.port.halves.iter().any(|h| h.super_speed)
+    }
+
+    /// Whether the user changed anything about it.
+    #[must_use]
+    pub fn corrected(&self) -> bool {
+        self.correction != Correction::default()
+    }
+
+    /// The side it is drawn on: the user's, else the firmware's; none for a port without one and
+    /// for a hidden one.
+    #[must_use]
+    pub fn drawn_side(&self) -> Option<Side> {
+        if self.correction.hidden {
+            return None;
+        }
+        self.correction.side.or(self.firmware_side)
+    }
+
+    /// The kernel's names for the port, as a rule's via-port writes them.
+    #[must_use]
+    pub fn via_names(&self) -> String {
+        self.port.via_ports().collect::<Vec<_>>().join(", ")
+    }
+
+    /// What is in it, in a few words.
+    #[must_use]
+    pub fn contents(&self) -> Contents<'_> {
+        match self.devices.as_slice() {
+            [] => Contents::Empty,
+            [only] => Contents::One(&only.label),
+            [first, rest @ ..] => Contents::More {
+                first: &first.label,
+                others: rest.len(),
+            },
+        }
+    }
+
+    /// How it is called.
+    #[must_use]
+    pub fn title(&self) -> Title<'_> {
+        if self.correction.name.is_empty() {
+            Title::Kernel(self.via_names())
+        } else {
+            Title::Named(&self.correction.name)
+        }
     }
 }
 
@@ -245,6 +327,26 @@ fn branch(inputs: &Inputs<'_>, port: &Port, depth: usize, tree: &mut Vec<Line>) 
 }
 
 impl Outline {
+    /// Every port, in the order of the tree, the hidden ones and the internal ones too.
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.tree.iter().filter_map(|line| match line {
+            Line::Port { entry, .. } => Some(entry),
+            Line::Controller(_) => None,
+        })
+    }
+
+    /// The port with this id.
+    #[must_use]
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries().find(|entry| entry.port.id.as_str() == id)
+    }
+
+    /// Whether any port is corrected, so that going back to the firmware's has something to do.
+    #[must_use]
+    pub fn corrected(&self) -> bool {
+        self.entries().any(Entry::corrected)
+    }
+
     /// Groups `map`'s ports, with `layout`'s corrections, and puts `rows`, the daemon's devices, in
     /// them. A corrected side places any port, an internal one too; a hidden port is only in the tree.
     #[must_use]
@@ -319,66 +421,4 @@ impl Outline {
     pub fn placed(&self) -> bool {
         self.sides.iter().any(|(_, ports)| !ports.is_empty())
     }
-
-    /// The outline for the QML: `{placed, hidden, sides: {left, right, back, front}, ports, dock, tree}`,
-    /// each port `{id, viaPorts, usb3, external, dock, lid, status, devices: [{handle, label, state}],
-    /// name, hidden, side, firmwareSide, corrected}` (handle -1 when the daemon does not list it;
-    /// `side` the corrected side or "", `firmwareSide` the firmware's or ""), each tree line
-    /// `{depth, controller}` for a controller (depth 0) or `{depth, port}`.
-    #[must_use]
-    pub fn to_json(&self) -> String {
-        let sides: serde_json::Map<String, Value> = self
-            .sides
-            .iter()
-            .map(|(side, ports)| {
-                (
-                    side.key().to_owned(),
-                    ports.iter().map(entry_json).collect(),
-                )
-            })
-            .collect();
-        let tree: Vec<Value> = self
-            .tree
-            .iter()
-            .map(|line| match line {
-                Line::Controller(name) => json!({"depth": 0, "controller": name}),
-                Line::Port { depth, entry } => json!({"depth": depth, "port": entry_json(entry)}),
-            })
-            .collect();
-        json!({
-            "placed": self.placed(),
-            "sideNames": Side::ALL.map(|s| (s.key().to_owned(), Value::from(text::show(&Message::PortSide(s)).text))).into_iter().collect::<serde_json::Map<_, _>>(),
-            "hidden": self.hidden,
-            "sides": sides,
-            "ports": self.unplaced.iter().map(entry_json).collect::<Vec<_>>(),
-            "dock": self.docked.iter().map(entry_json).collect::<Vec<_>>(),
-            "tree": tree,
-        })
-        .to_string()
-    }
-}
-
-fn entry_json(entry: &Entry) -> Value {
-    json!({
-        "id": entry.port.id.as_str(),
-        "viaPorts": entry.port.via_ports().collect::<Vec<_>>(),
-        "usb3": entry.usb3(),
-        "external": entry.port.is_external(),
-        "dock": entry.port.behind_removable_hub,
-        "lid": entry.port.location.is_some_and(|l| l.lid),
-        "status": entry.status.key(),
-        "statusText": text::show(&Message::PortStatus(entry.status)).text,
-        "name": entry.correction.name,
-        "hidden": entry.correction.hidden,
-        "side": entry.correction.side.map_or("", Side::key),
-        "firmwareSide": entry.firmware_side.map_or("", Side::key),
-        "firmwareSideText": entry.firmware_side.map_or_else(String::new, |s| text::show(&Message::PortSide(s)).text),
-        "corrected": entry.correction != Correction::default(),
-        "devices": entry.devices.iter().map(|d| json!({
-            "handle": d.handle.map_or(-1, i64::from),
-            "label": d.label,
-            "state": d.state,
-            "stateText": text::show(&Message::device_state_key(d.state)).text,
-        })).collect::<Vec<_>>(),
-    })
 }

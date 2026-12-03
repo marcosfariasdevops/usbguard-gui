@@ -6,10 +6,12 @@
 //! again.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::editor::{
     Edit, EditError, Request, Surroundings, apply_edit, parse_one, parse_text, rule_for_device,
+    split_list,
 };
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::ports::templates;
@@ -56,6 +58,41 @@ pub struct EditRequest {
     pub expected: String,
     /// The user saw the lock-out.
     pub confirmed: bool,
+}
+
+/// The number of the next edit, unique among every list's.
+static NEXT_TAG: AtomicU64 = AtomicU64::new(1);
+
+impl EditRequest {
+    /// A request with a tag of its own, the next one this process has not used.
+    #[must_use]
+    pub fn new(preset: String, change: EditChange, expected: String, confirmed: bool) -> Self {
+        Self {
+            tag: NEXT_TAG.fetch_add(1, Ordering::Relaxed),
+            preset,
+            change,
+            expected,
+            confirmed,
+        }
+    }
+}
+
+impl EditChange {
+    /// A template for the port `port`, from the texts a frontend has: `via` the port's kernel
+    /// names and `handles` the chosen devices' handles, each list between commas; a handle that is
+    /// no number is left out.
+    #[must_use]
+    pub fn port_template(port: &str, via: &str, choice: &str, handles: &str) -> Self {
+        Self::PortTemplate {
+            port: PortId::from_string(port.to_owned()),
+            via: split_list(via),
+            choice: choice.to_owned(),
+            handles: split_list(handles)
+                .iter()
+                .filter_map(|handle| handle.parse().ok().map(DeviceHandle))
+                .collect(),
+        }
+    }
 }
 
 const fn action_of(edit: &Edit) -> &'static str {
@@ -240,7 +277,7 @@ impl Services {
         let (answer, names, position) = match result {
             Ok(()) => (Answer::new("", None), Vec::new(), position),
             Err(error) => {
-                log::warn!("rule editor: {action}: {}", error.key());
+                log::warn!("rule editor: {action}: {}: {}", error.key(), error.detail());
                 let names = match error {
                     EditError::Lockout { names, .. } => names.clone(),
                     _ => Vec::new(),

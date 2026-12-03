@@ -5,19 +5,21 @@
 use core::pin::Pin;
 
 use cxx_qt::Threading;
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QVariant};
 use usbguard_gui_core::active::Review;
-use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_session::{ActiveView, Answer, Event, PresetsEvent};
 
 use crate::session;
 use crate::text as words;
+use crate::variant::{list, list_of};
 
 #[cxx_qt::bridge]
 mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
     }
 
     #[auto_cxx_name]
@@ -35,7 +37,7 @@ mod ffi {
         /// they are, one per line, by reason (with `...Count`).
         ///
         /// `broad` is the broad rules the last review found among those the apply adds or moves,
-        /// as JSON `[{rule, kinds}]`. `unreviewed` is the ids of the imported presets not applied
+        /// as a JS array of `{rule, kinds, live}`. `unreviewed` is the ids of the imported presets not applied
         /// since, one per line.
         #[qobject]
         #[qml_element]
@@ -58,7 +60,7 @@ mod ffi {
         #[qproperty(i32, held_condition_count)]
         #[qproperty(QString, held_unapplicable)]
         #[qproperty(i32, held_unapplicable_count)]
-        #[qproperty(QString, broad)]
+        #[qproperty(QVariant, broad)]
         #[qproperty(QString, unreviewed)]
         type ActivePreset = super::ActivePresetRust;
 
@@ -128,7 +130,7 @@ pub struct ActivePresetRust {
     held_condition_count: i32,
     held_unapplicable: QString,
     held_unapplicable_count: i32,
-    broad: QString,
+    broad: QVariant,
     unreviewed: QString,
 }
 
@@ -154,7 +156,7 @@ impl Default for ActivePresetRust {
             held_condition_count: 0,
             held_unapplicable: QString::default(),
             held_unapplicable_count: 0,
-            broad: QString::from("[]"),
+            broad: list(std::iter::empty()),
             unreviewed: QString::default(),
         }
     }
@@ -212,8 +214,7 @@ impl ffi::ActivePreset {
             self.as_mut().set_removed_count(count(diff.removed.len()));
             self.as_mut().set_moved_count(count(diff.moved.len()));
             self.as_mut().set_prompts(count(review.prompts));
-            self.as_mut()
-                .set_broad(QString::from(broad_json(&review.broad).as_str()));
+            self.as_mut().set_broad(list_of(&review.broad));
             self.as_mut()
                 .set_lockout(lines(review.lockout.as_deref().unwrap_or_default()));
             let held = &review.held_back;

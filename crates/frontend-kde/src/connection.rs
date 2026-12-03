@@ -1,7 +1,7 @@
 //! The daemon connection as a `QObject` that is also the list of connected devices (a
 //! `QAbstractListModel`). The session (`usbguard_gui_session`, ADR 0024) owns the connection, the
 //! keeper, the tickets, the ports and the clocks; this file converts what it says into Qt
-//! properties, signals and rows, with the JSON the QML reads, and forwards the QML's calls to it.
+//! properties, signals and rows, with the values the QML reads (`variant.rs`), and forwards the QML's calls to it.
 //! It starts no thread and waits on nothing.
 //!
 //! The list is a model, not a list property, so the view keeps its scroll position, focus and
@@ -25,14 +25,14 @@ use cxx_qt_lib::{
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
-use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Wanted};
+use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
-    DeviceChoice, DeviceHandle, Event, PortCorrection, PortsView, ProtectionView,
+    DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
 };
 
 use crate::session;
 use crate::text as words;
-use usbguard_gui_core::devices::Kind;
+use crate::variant::{ToVariant, map};
 use usbguard_gui_core::text::Message;
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
@@ -49,15 +49,6 @@ fn device_name(label: &str) -> String {
     } else {
         label.to_owned()
     }
-}
-
-/// What the window says of a device ([`describe_row`]), with the name of its kind in words.
-fn described(row: &Row) -> String {
-    let mut device: serde_json::Value =
-        serde_json::from_str(&describe_row(row)).unwrap_or_default();
-    let kind = row.kinds.first().copied().unwrap_or(Kind::Other);
-    device["kindName"] = words::show(&Message::DeviceKind(kind)).into();
-    device.to_string()
 }
 
 /// `Qt::UserRole`, where a model's own roles start.
@@ -104,7 +95,7 @@ mod ffi {
         /// Whether USBGuard can be reached, and the devices it lists. `state` is one of `connecting`,
         /// `connected`, `notRunning`, `notInstalled`, `incompatible`, `readsDenied` and `error`; `detail`
         /// is the system's text for `incompatible` and `error`; `policyEmpty` is true while the daemon holds
-        /// no rules; `busy` is true while a device action waits for its password prompt. `protection` is
+        /// no rules; `connected` is true while `state` is `connected`; `busy` is true while a device action waits for its password prompt. `protection` is
         /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
         /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
         /// `baselineGuarded` is false when the baseline allows unknown devices: Protected cannot be reached then;
@@ -114,16 +105,16 @@ mod ffi {
         /// could not end Paused and tries again, so the tray shows an error, never Protected;
         /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
         /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
-        /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         /// `portMap` is the computer's USB ports with what is in
-        /// them, as JSON (`usbguard_gui_core::ports::Outline::to_json`), read again by the session
+        /// them, as a JS object (`Outline` in `variant.rs`), read again by the session
         /// whenever the devices change (ADR 0013) and when `refreshPorts` asks, with the user's
         /// corrections from `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
-        /// `portLayouts` is the layouts as JSON `{active, names}` (`Layouts::to_json`).
+        /// `portLayouts` is the layouts as a JS object `{active, names}` (`Layouts` in `variant.rs`).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
         #[qproperty(QString, state)]
+        #[qproperty(bool, connected)]
         #[qproperty(QString, detail)]
         #[qproperty(i32, device_count)]
         #[qproperty(bool, policy_empty)]
@@ -133,9 +124,9 @@ mod ffi {
         #[qproperty(bool, baseline_guarded)]
         #[qproperty(QString, paused_left_text)]
         #[qproperty(bool, can_pause)]
-        #[qproperty(QString, port_map)]
+        #[qproperty(QVariant, port_map)]
         #[qproperty(QString, ports_problem)]
-        #[qproperty(QString, port_layouts)]
+        #[qproperty(QVariant, port_layouts)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -218,10 +209,10 @@ mod ffi {
         #[qsignal]
         fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
 
-        /// A device in the list as JSON `{label, vendor, port, kind, scope, state}`, with its strings
-        /// cleaned as the list shows them; `{}` when it is not connected.
+        /// A device in the list as a JS object `{label, vendor, port, kind, kindName, scope, state, input}`, with its
+        /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
-        fn describe(self: &DaemonConnection, handle: i32) -> QString;
+        fn describe(self: &DaemonConnection, handle: i32) -> QVariant;
 
         /// Try to connect now.
         #[qinvokable]
@@ -254,12 +245,15 @@ mod ffi {
         #[qinvokable]
         fn reset_ports(self: &DaemonConnection, id: &QString);
 
-        /// Adds a layout named `name` and makes it active, a copy of the active one when `copy`.
+        /// Accepts the layout dialog for a new layout named `name` as typed, a copy of the active one when
+        /// `copy`. False when there is nothing to do (a blank name), so the dialog stays.
         #[qinvokable]
-        fn add_layout(self: &DaemonConnection, name: &QString, copy: bool);
+        fn add_layout(self: &DaemonConnection, name: &QString, copy: bool) -> bool;
 
+        /// Accepts the layout dialog for the layout at `index` getting the name `name` as typed. False when
+        /// there is nothing to do (a blank name or no such layout), so the dialog stays.
         #[qinvokable]
-        fn rename_layout(self: &DaemonConnection, index: i32, name: &QString);
+        fn rename_layout(self: &DaemonConnection, index: i32, name: &QString) -> bool;
 
         #[qinvokable]
         fn remove_layout(self: &DaemonConnection, index: i32);
@@ -312,6 +306,7 @@ mod ffi {
 )]
 pub struct DaemonConnectionRust {
     state: QString,
+    connected: bool,
     detail: QString,
     device_count: i32,
     policy_empty: bool,
@@ -321,9 +316,11 @@ pub struct DaemonConnectionRust {
     baseline_guarded: bool,
     paused_left_text: QString,
     can_pause: bool,
-    port_map: QString,
+    port_map: QVariant,
     ports_problem: QString,
-    port_layouts: QString,
+    port_layouts: QVariant,
+    /// How many layouts the session last said there are, to tell a rename of one that is gone.
+    layout_count: usize,
     rows: Vec<Row>,
 }
 
@@ -331,6 +328,7 @@ impl Default for DaemonConnectionRust {
     fn default() -> Self {
         Self {
             state: QString::from("connecting"),
+            connected: false,
             detail: QString::default(),
             device_count: 0,
             policy_empty: false,
@@ -340,9 +338,10 @@ impl Default for DaemonConnectionRust {
             baseline_guarded: true,
             paused_left_text: QString::default(),
             can_pause: false,
-            port_map: QString::from(Outline::default().to_json().as_str()),
+            port_map: Outline::default().to_variant(),
             ports_problem: QString::default(),
-            port_layouts: QString::from(Layouts::default().to_json().as_str()),
+            port_layouts: Layouts::default().to_variant(),
+            layout_count: 0,
             rows: Vec::new(),
         }
     }
@@ -354,14 +353,6 @@ fn text(value: &str) -> QVariant {
 
 fn handle_of(handle: DeviceHandle) -> i32 {
     i32::try_from(handle.0).unwrap_or(i32::MAX)
-}
-
-const fn wanted_key(wanted: Wanted) -> &'static str {
-    match wanted {
-        Wanted::Protected => "protected",
-        Wanted::Locked => "locked",
-        Wanted::Paused => "paused",
-    }
 }
 
 /// Whether this object shows `event`.
@@ -426,11 +417,11 @@ impl ffi::DaemonConnection {
         names
     }
 
-    fn describe(&self, handle: i32) -> QString {
+    fn describe(&self, handle: i32) -> QVariant {
         let row = u32::try_from(handle)
             .ok()
             .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
-        QString::from(row.map_or_else(|| "{}".to_owned(), described).as_str())
+        row.map_or_else(|| map([]), |row| describe_row(row).to_variant())
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -501,20 +492,29 @@ impl ffi::DaemonConnection {
         ));
     }
 
-    fn add_layout(&self, name: &QString, copy: bool) {
-        self.correct(PortCorrection::AddLayout {
-            name: name.to_string(),
-            copy,
-        });
+    fn add_layout(&self, name: &QString, copy: bool) -> bool {
+        let form = if copy {
+            LayoutForm::Duplicate
+        } else {
+            LayoutForm::New
+        };
+        self.save_layout(form, name)
     }
 
-    fn rename_layout(&self, index: i32, name: &QString) {
-        if let Ok(index) = usize::try_from(index) {
-            self.correct(PortCorrection::RenameLayout {
-                index,
-                name: name.to_string(),
-            });
-        }
+    fn rename_layout(&self, index: i32, name: &QString) -> bool {
+        // the session renames only a layout it has, as the page last heard; false for one that is gone, like a blank name
+        usize::try_from(index).is_ok_and(|index| {
+            index < self.rust().layout_count && self.save_layout(LayoutForm::Rename(index), name)
+        })
+    }
+
+    /// Asks the session for what the layout dialog's `form` makes of `name`; false for a blank name.
+    fn save_layout(&self, form: LayoutForm, name: &QString) -> bool {
+        let Some(correction) = PortCorrection::from_layout_form(form, &name.to_string()) else {
+            return false;
+        };
+        self.correct(correction);
+        true
     }
 
     fn remove_layout(&self, index: i32) {
@@ -534,14 +534,9 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn protect(&self, wanted: &QString, confirmed: bool, unattended: bool) {
-        let wanted = match wanted.to_string().as_str() {
-            "protected" => Wanted::Protected,
-            "locked" => Wanted::Locked,
-            "paused" => Wanted::Paused,
-            other => {
-                log::warn!("unknown protection state asked for: {other}");
-                return;
-            }
+        let Some(wanted) = Wanted::from_key(&wanted.to_string()) else {
+            log::warn!("unknown protection state asked for: {wanted}");
+            return;
         };
         session::with(|session| session.protect(wanted, confirmed, unattended));
     }
@@ -551,8 +546,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn pause(&self, minutes: i32) {
-        let minutes = u64::try_from(minutes).unwrap_or(PAUSE_DEFAULT);
-        session::with(|session| session.pause(minutes));
+        session::with(|session| session.pause(pause_minutes(i64::from(minutes))));
     }
 
     #[expect(
@@ -580,12 +574,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn choose(&self, handle: i32, action: &QString) {
-        let choice = match action.to_string().as_str() {
-            "allow" => DeviceChoice::Allow,
-            "block" => DeviceChoice::Block,
-            "always" => DeviceChoice::AllowAlways,
-            _ => DeviceChoice::Show,
-        };
+        let choice = DeviceChoice::from_key(&action.to_string());
         if let Ok(handle) = u32::try_from(handle) {
             session::with(|session| session.choose_device(DeviceHandle(handle), choice));
         }
@@ -605,8 +594,10 @@ impl ffi::DaemonConnection {
     fn hear(mut self: Pin<&mut Self>, event: Event) {
         match event {
             Event::Connection(state) => {
+                // `connected` first: a handler of `stateChanged` that reads it sees the new value
+                self.as_mut().set_connected(state.is_connected());
                 self.as_mut().set_state(QString::from(state.key()));
-                self.set_detail(QString::from(state.detail()));
+                self.set_detail(QString::from(state.detail().as_str()));
             }
             Event::PolicyEmpty(empty) => self.set_policy_empty(empty),
             Event::Devices { rows, changes } => self.replace(&rows, changes),
@@ -643,32 +634,22 @@ impl ffi::DaemonConnection {
     fn show_ports(mut self: Pin<&mut Self>, view: &PortsView) {
         let problem = view.problem.as_deref().unwrap_or_default();
         self.as_mut().set_ports_problem(QString::from(problem));
-        self.as_mut()
-            .set_port_layouts(QString::from(view.layouts.to_json().as_str()));
-        self.set_port_map(QString::from(view.outline.to_json().as_str()));
+        self.as_mut().set_port_layouts(view.layouts.to_variant());
+        self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
+        self.set_port_map(view.outline.to_variant());
     }
 
     fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
-        let (detail, names) = match outcome {
-            protection::Outcome::Failed(error) => (error.to_string(), String::new()),
-            protection::Outcome::NeedsConfirmation { names, .. } => {
-                (String::new(), names.join("\n"))
-            }
-            _ => (String::new(), String::new()),
-        };
         self.protect_finished(
-            &QString::from(wanted_key(wanted)),
+            &QString::from(wanted.key()),
             &QString::from(outcome.key()),
-            &QString::from(detail.as_str()),
-            &QString::from(names.as_str()),
+            &QString::from(outcome.detail().as_str()),
+            &QString::from(outcome.names().join("\n").as_str()),
         );
     }
 
     fn finished(self: Pin<&mut Self>, handle: DeviceHandle, outcome: &Outcome, row: Option<&Row>) {
-        let names = match outcome {
-            Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
-            _ => String::new(),
-        };
+        let names = outcome.names().join("\n");
         let text = outcome_text(row, outcome);
         self.action_finished(
             handle_of(handle),

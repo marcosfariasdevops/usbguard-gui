@@ -28,7 +28,9 @@
 mod config;
 mod idle;
 mod keep;
+mod polkit;
 mod presets;
+mod proxy;
 mod root_file;
 mod state;
 #[cfg(test)]
@@ -42,6 +44,7 @@ pub use keep::{
     end_paused, end_value, judge, lock_for_screen, pause, read_state as read_state_for,
     set_active_preset, settle, unlock_for_screen,
 };
+pub use polkit::Polkit;
 pub use presets::{
     Listed, apply_preset, delete_preset, delete_preset_through, list_presets, read_preset,
     rename_preset, rename_preset_through, save_preset, save_preset_through, saved_presets,
@@ -62,13 +65,12 @@ use std::future::Future;
 
 use zbus::message::{Flags, Header};
 use zbus::object_server::SignalEmitter;
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedVariant, fdo, interface};
 
 use crate::apply::{self, ApplyError, Left, Options, Outcome, Plan};
 use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, InsertedDevicePolicy, Parameter,
-    ParameterName, Result, call_on,
+    ParameterName, Result, wire,
 };
 use crate::devices::text::sanitize;
 use crate::guard::{Fate, fate};
@@ -558,10 +560,10 @@ fn to_fdo(error: Error) -> fdo::Error {
         Error::NotRunning | Error::NotReady => {
             fdo::Error::NoServer("the USBGuard daemon is not running".to_owned())
         }
-        Error::Refused(why)
-        | Error::Incompatible(why)
-        | Error::Unreadable(why)
-        | Error::Other(why) => fdo::Error::Failed(why),
+        Error::Refused(why) | Error::Incompatible(why) | Error::Other(why) => {
+            fdo::Error::Failed(why)
+        }
+        error @ (Error::Unreadable(_) | Error::Stopped) => fdo::Error::Failed(error.to_string()),
     }
 }
 
@@ -995,80 +997,6 @@ fn outcome_on_wire(o: &Outcome) -> (u32, u32, u32, Vec<u32>) {
     )
 }
 
-/// polkit on the system bus, asked without letting it prompt.
-pub struct Polkit {
-    conn: Connection,
-}
-
-impl Polkit {
-    #[must_use]
-    pub const fn new(conn: Connection) -> Self {
-        Self { conn }
-    }
-}
-
-impl Polkit {
-    /// `CheckAuthorization` of `action` for `sender`, with `details`; may prompt when `interactive`.
-    /// Returns whether the caller is authorized, and whether it could be after a prompt
-    /// (`is_challenge`).
-    async fn check(
-        &self,
-        sender: &str,
-        action: &str,
-        details: std::collections::HashMap<&str, String>,
-        interactive: bool,
-    ) -> Result<(bool, bool)> {
-        if sender.is_empty() {
-            return Ok((false, false));
-        }
-        let subject = (
-            "system-bus-name",
-            std::collections::HashMap::from([("name", zbus::Variant::from(sender))]),
-        );
-        // AllowUserInteraction is flag 1
-        let flags = u32::from(interactive);
-        let (allowed, challenge, _details): (
-            bool,
-            bool,
-            std::collections::HashMap<String, String>,
-        ) = call_on(
-            &self.conn,
-            "org.freedesktop.PolicyKit1",
-            "/org/freedesktop/PolicyKit1/Authority",
-            "org.freedesktop.PolicyKit1.Authority",
-            "CheckAuthorization",
-            MethodFlags::empty(),
-            &(subject, action, details, flags, ""),
-        )
-        .await?;
-        Ok((allowed, challenge))
-    }
-}
-
-impl Authority for Polkit {
-    async fn allows(&self, sender: &str) -> Result<bool> {
-        let (allowed, _) = self
-            .check(sender, ACTION, std::collections::HashMap::new(), false)
-            .await?;
-        Ok(allowed)
-    }
-
-    async fn may(&self, sender: &str, action: &'static str) -> Result<bool> {
-        let (allowed, challenge) = self
-            .check(sender, action, std::collections::HashMap::new(), false)
-            .await?;
-        Ok(allowed || challenge)
-    }
-
-    async fn authorizes(&self, sender: &str, details: &Details, interactive: bool) -> Result<bool> {
-        let pairs = details.pairs.iter().cloned().collect();
-        let (allowed, _) = self
-            .check(sender, details.action, pairs, interactive)
-            .await?;
-        Ok(allowed)
-    }
-}
-
 /// What the app changes protection through when nobody may be asked for a password: the helper.
 pub trait Tightener {
     /// Sets a protective value without a prompt and returns the value it had.
@@ -1174,31 +1102,13 @@ impl HelperClient {
 /// # Errors
 /// The bus's own errors.
 pub async fn installed(conn: &Connection) -> Result<bool> {
-    let (bus, path) = ("org.freedesktop.DBus", "/org/freedesktop/DBus");
-    let owned: bool = call_on(
-        conn,
-        bus,
-        path,
-        bus,
-        "NameHasOwner",
-        MethodFlags::empty(),
-        &(BUS_NAME,),
-    )
-    .await?;
-    if owned {
+    let bus = crate::daemon::bus(conn).await?;
+    let name = wire(zbus::names::BusName::try_from(BUS_NAME))?;
+    if wire(bus.name_has_owner(name).await)? {
         return Ok(true);
     }
-    let names: Vec<String> = call_on(
-        conn,
-        bus,
-        path,
-        bus,
-        "ListActivatableNames",
-        MethodFlags::empty(),
-        &(),
-    )
-    .await?;
-    Ok(names.iter().any(|n| n == BUS_NAME))
+    let names = wire(bus.list_activatable_names().await)?;
+    Ok(names.iter().any(|n| n.as_str() == BUS_NAME))
 }
 
 /// Asks the helper on `conn` to set `change`, starting it if needed, and returns the value the
@@ -1209,16 +1119,12 @@ pub async fn installed(conn: &Connection) -> Result<bool> {
 /// polkit does not allow this session; [`Error::NotRunning`] when the helper is not installed or
 /// the daemon is not running.
 pub async fn set(conn: &Connection, change: Parameter) -> Result<Parameter> {
-    let old: String = call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "SetParameter",
-        MethodFlags::empty(),
-        &(change.name().name(), change.value()),
-    )
-    .await?;
+    let old = wire(
+        proxy::helper(conn)
+            .await?
+            .set_parameter(change.name().name(), change.value())
+            .await,
+    )?;
     Parameter::parse(change.name(), &old)
         .ok_or_else(|| Error::Incompatible(format!("the helper returned {old:?}")))
 }
@@ -1230,16 +1136,7 @@ pub async fn set(conn: &Connection, change: Parameter) -> Result<Parameter> {
 /// [`Error::NotAuthorized`] when polkit does not allow this session; [`Error::NotRunning`] when the
 /// helper is not installed or the daemon is not running.
 pub async fn block_device(conn: &Connection, device: DeviceHandle) -> Result<()> {
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "BlockDevice",
-        MethodFlags::empty(),
-        &(device.0,),
-    )
-    .await
+    wire(proxy::helper(conn).await?.block_device(device.0).await)
 }
 
 /// Asks the helper on `conn` to move the rules from `expected` to `target`, starting it if needed.
@@ -1258,7 +1155,7 @@ pub async fn apply_rules_through(
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
-    apply_through_helper(conn, ("ApplyRules", label), expected, target, options).await
+    apply_through_helper(conn, (Apply::Rules, label), expected, target, options).await
 }
 
 /// Asks the helper on `conn` to move the rules from `expected` to the saved preset `id`, whose
@@ -1273,33 +1170,56 @@ pub async fn apply_preset_through(
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
-    apply_through_helper(conn, ("ApplyPreset", id), expected, target, options).await
+    apply_through_helper(conn, (Apply::Preset, id), expected, target, options).await
+}
+
+/// Which of the Helper's two ways to apply a change.
+#[derive(Clone, Copy)]
+enum Apply {
+    /// `ApplyRules`, whose first argument is the change's label.
+    Rules,
+    /// `ApplyPreset`, whose first argument is the saved preset's id.
+    Preset,
 }
 
 /// `ApplyRules` or `ApplyPreset`, which take the same arguments after the method's own first one.
 async fn apply_through_helper(
     conn: &Connection,
-    (method, first): (&str, &str),
+    (method, first): (Apply, &str),
     expected: &[Rule],
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
     let lines = |rules: &[Rule]| rules.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let answer: Result<(u32, u32, u32, Vec<u32>)> = call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        method,
-        MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        &(
-            first,
-            lines(expected),
-            lines(target),
-            u32::try_from(options.other_inputs).unwrap_or(u32::MAX),
-            options.allow_lockout,
-        ),
-    )
+    let (expected, target) = (lines(expected), lines(target));
+    let other_inputs = u32::try_from(options.other_inputs).unwrap_or(u32::MAX);
+    let answer = async {
+        let helper = proxy::helper(conn).await?;
+        wire(match method {
+            Apply::Rules => {
+                helper
+                    .apply_rules(
+                        first,
+                        &expected,
+                        &target,
+                        other_inputs,
+                        options.allow_lockout,
+                    )
+                    .await
+            }
+            Apply::Preset => {
+                helper
+                    .apply_preset(
+                        first,
+                        &expected,
+                        &target,
+                        other_inputs,
+                        options.allow_lockout,
+                    )
+                    .await
+            }
+        })
+    }
     .await;
     let count = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
     match answer {

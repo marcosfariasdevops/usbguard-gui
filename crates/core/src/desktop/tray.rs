@@ -12,18 +12,16 @@ use futures_util::future;
 use futures_util::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use zbus::object_server::SignalEmitter;
-use zbus::proxy::MethodFlags;
 use zbus::wire::StructureBuilder;
-use zbus::{Connection, OwnedObjectPath, OwnedVariant, Type, Variant, fdo, interface};
+use zbus::{Connection, OwnedObjectPath, Type, Variant, fdo, interface};
 
 use super::Event;
 use super::owner::{self, Guarded};
-use crate::daemon::call_on;
+use super::proxy::{WatcherPropertiesProxy, WatcherProxy};
 
 pub const ITEM_PATH: &str = "/StatusNotifierItem";
 pub const MENU_PATH: &str = "/MenuBar";
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
-const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 
 /// How the icon looks: a themed icon name (its shape tells the state, not its colour), the title,
 /// and the tooltip's text. `attention` asks the panel to show it even when it hides quiet items.
@@ -655,32 +653,24 @@ impl Tray {
         let Some(name) = &self.name else {
             return false;
         };
-        let registered: crate::daemon::Result<()> = call_on(
-            &self.conn,
-            WATCHER,
-            WATCHER_PATH,
-            WATCHER,
-            "RegisterStatusNotifierItem",
-            MethodFlags::NO_AUTO_START,
-            &(name.as_str(),),
-        )
-        .await;
-        registered.is_ok()
+        let Ok(watcher) = WatcherProxy::new(&self.conn).await else {
+            return false;
+        };
+        watcher
+            .register_status_notifier_item(name.as_str())
+            .await
+            .is_ok()
     }
 
     /// Whether a host draws the watcher's items. A watcher can run with none (outside its own
     /// desktop, or in a panel without a system tray); one that cannot say counts as having none.
     async fn hosted(&self) -> bool {
-        let hosted: crate::daemon::Result<OwnedVariant> = call_on(
-            &self.conn,
-            WATCHER,
-            WATCHER_PATH,
-            "org.freedesktop.DBus.Properties",
-            "Get",
-            MethodFlags::NO_AUTO_START,
-            &(WATCHER, "IsStatusNotifierHostRegistered"),
-        )
-        .await;
+        let Ok(properties) = WatcherPropertiesProxy::new(&self.conn).await else {
+            return false;
+        };
+        let hosted = properties
+            .get(WATCHER, "IsStatusNotifierHostRegistered")
+            .await;
         hosted.is_ok_and(|value| bool::try_from(value).unwrap_or(false))
     }
 

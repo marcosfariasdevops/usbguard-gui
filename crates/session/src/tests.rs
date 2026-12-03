@@ -4,6 +4,7 @@
 
 mod desktop;
 mod outside;
+mod raw_log;
 mod window;
 
 use std::path::PathBuf;
@@ -573,4 +574,50 @@ fn the_activity_can_be_cleared() {
         Event::Activity(view) if view.entries.is_empty() => Some(()),
         _ => None,
     });
+}
+
+/// A frontend's word for a device choice names it; any other word shows the device.
+#[test]
+fn a_device_choice_is_named_by_its_key() {
+    use crate::DeviceChoice;
+    assert_eq!(DeviceChoice::from_key("allow"), DeviceChoice::Allow);
+    assert_eq!(DeviceChoice::from_key("block"), DeviceChoice::Block);
+    assert_eq!(DeviceChoice::from_key("always"), DeviceChoice::AllowAlways);
+    assert_eq!(DeviceChoice::from_key(""), DeviceChoice::Show);
+    assert_eq!(DeviceChoice::from_key("other"), DeviceChoice::Show);
+}
+
+/// The layout dialog's answer: a blank name does nothing, a rename needs a layout to rename.
+#[test]
+fn the_layout_dialog_makes_a_correction_from_its_form() {
+    use crate::{LayoutForm, PortCorrection};
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::New, "  Dock "),
+        Some(PortCorrection::AddLayout {
+            name: "Dock".to_owned(),
+            copy: false
+        })
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::Duplicate, "Dock"),
+        Some(PortCorrection::AddLayout {
+            name: "Dock".to_owned(),
+            copy: true
+        })
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::Rename(2), "Desk"),
+        Some(PortCorrection::RenameLayout {
+            index: 2,
+            name: "Desk".to_owned()
+        })
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::New, "   "),
+        None
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::Rename(0), ""),
+        None
+    );
 }

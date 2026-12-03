@@ -276,7 +276,7 @@ fn a_rule_that_cannot_be_parsed_is_a_line_not_an_error() {
         assert!(
             matches!(
                 client.list_rules(None).await,
-                Err(Error::Unreadable(ref why)) if why.contains("allow frobnicate 3")
+                Err(Error::Unreadable(ref u)) if u.text.contains("allow frobnicate 3")
             ),
             "list_rules stays strict: it hands out rules, not text, and names the one it cannot read"
         );
@@ -312,7 +312,7 @@ async fn odd_device_behaviour<D: Daemon>(d: &D, [keyboard, lossy, odd]: [DeviceH
     assert_eq!(of(odd).rule.to_string(), "block if false");
     let refused = readable(all.clone()).unwrap_err();
     assert!(
-        matches!(&refused, Error::Unreadable(why) if why.contains("block id 1234:5679 frobnicate 3")),
+        matches!(&refused, Error::Unreadable(u) if u.text.contains("block id 1234:5679 frobnicate 3")),
         "{refused:?}"
     );
     assert_eq!(readable(vec![of(keyboard).clone()]).unwrap().len(), 1);
@@ -399,6 +399,62 @@ fn a_service_without_the_interfaces_is_incompatible() {
         let fake = FakeDaemon::new();
         let result = peer::connect_partial(&fake).await;
         assert!(matches!(result, Err(Error::Incompatible(_))), "{result:?}");
+    });
+}
+
+/// The client's own flags pass (every behaviour test above); these show that the served fake would
+/// catch a call that lacks `NO_AUTO_START`, a write that lacks `ALLOW_INTERACTIVE_AUTH` and a read
+/// that carries it.
+#[test]
+fn the_served_daemon_refuses_a_call_with_the_wrong_flags() {
+    use zbus::proxy::MethodFlags;
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let conn = peer::serve(&fake, true).await.unwrap();
+        let read = |flags| {
+            call_on::<_, String>(
+                &conn,
+                "org.usbguard1",
+                "/org/usbguard1",
+                "org.usbguard1",
+                "getParameter",
+                flags,
+                &("InsertedDevicePolicy",),
+            )
+        };
+        assert!(read(MethodFlags::NO_AUTO_START).await.is_ok());
+        assert!(matches!(
+            read(MethodFlags::empty()).await,
+            Err(Error::Refused(m)) if m.contains("NO_AUTO_START")
+        ));
+        assert!(matches!(
+            read(MethodFlags::NO_AUTO_START | MethodFlags::ALLOW_INTERACTIVE_AUTH).await,
+            Err(Error::Refused(m)) if m.contains("interactive")
+        ));
+        let write = |flags| {
+            call_on::<_, u32>(
+                &conn,
+                "org.usbguard1",
+                "/org/usbguard1/Policy",
+                "org.usbguard.Policy1",
+                "appendRule",
+                flags,
+                &("allow", u32::MAX - 2, true),
+            )
+        };
+        assert_eq!(
+            write(MethodFlags::NO_AUTO_START).await,
+            Err(Error::NotAuthorized)
+        );
+        assert!(matches!(
+            write(MethodFlags::ALLOW_INTERACTIVE_AUTH).await,
+            Err(Error::Refused(m)) if m.contains("NO_AUTO_START")
+        ));
+        assert!(
+            write(MethodFlags::NO_AUTO_START | MethodFlags::ALLOW_INTERACTIVE_AUTH)
+                .await
+                .is_ok()
+        );
     });
 }
 

@@ -3,19 +3,21 @@
 //!
 //! A match rule with `sender=<name>` makes the bus pick the owner's broadcasts, but any session
 //! process can send a signal straight to this app's unique name, which the bus delivers whatever
-//! the rule says, and `zbus` cannot compare a message's sender to a well-known name. So the
-//! owner's unique name is followed here (`GetNameOwner`, then `NameOwnerChanged`) and every
-//! signal is held against it. The bus writes the sender of each message it passes on, so a
-//! process cannot claim another's.
+//! the rule says, and a match rule kept by the connection cannot compare a message's sender to a
+//! well-known name. So the owner's unique name is followed here (`GetNameOwner`, then
+//! `NameOwnerChanged`) and every signal is held against it. The bus writes the sender of each
+//! message it passes on, so a process cannot claim another's.
+//!
+//! zbus's own signal stream for a well-known name (`Proxy::receive_signal`) filters by the owner
+//! too (`owner/bus_tests.rs`), but it gives no change of owner, which every user of [`follow`]
+//! acts on, in order with the signals; so this module stays (ADR 0028).
 
 use futures_util::StreamExt;
 use futures_util::future;
 use futures_util::stream::{self, BoxStream, PollNext, Stream};
 use zbus::message::Type as MessageType;
-use zbus::proxy::MethodFlags;
+use zbus::names::BusName;
 use zbus::{Connection, MatchRule, Message, MessageStream};
-
-use crate::daemon::call_on;
 
 const BUS: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";
@@ -122,6 +124,20 @@ pub async fn follow(
     name: &'static str,
     rule: MatchRule<'static>,
 ) -> zbus::Result<BoxStream<'static, Guarded>> {
+    follow_owned(conn, name, rule)
+        .await
+        .map(|(_owner, followed)| followed)
+}
+
+/// [`follow`], with the unique name that owned `name` when it began, if any.
+///
+/// # Errors
+/// The bus's own errors.
+pub async fn follow_owned(
+    conn: &Connection,
+    name: &'static str,
+    rule: MatchRule<'static>,
+) -> zbus::Result<(Option<String>, BoxStream<'static, Guarded>)> {
     let owners = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .sender(BUS)
@@ -133,21 +149,21 @@ pub async fn follow(
     // both are listened to before the owner is asked for, so no change after the answer is missed
     let signals = MessageStream::for_match_rule(rule, conn, None).await?;
     let changes = MessageStream::for_match_rule(owners, conn, None).await?;
-    let owner: crate::daemon::Result<String> = call_on(
-        conn,
-        BUS,
-        BUS_PATH,
-        BUS,
-        "GetNameOwner",
-        MethodFlags::empty(),
-        &(name,),
-    )
-    .await;
-    Ok(guard(
+    let owner = async {
+        let bus = crate::daemon::bus(conn).await.ok()?;
+        let owner = bus.get_name_owner(BusName::try_from(name).ok()?).await;
+        owner.ok().map(|owner| owner.to_string())
+    };
+    // a name nobody owns yet: its first owner comes as a change
+    let owner = owner.await;
+    let guarded = guard(
         name,
-        // a name nobody owns yet: its first owner comes as a change
-        owner.ok(),
+        owner.clone(),
         changes.filter_map(|message| future::ready(message.ok())),
         signals.filter_map(|message| future::ready(message.ok())),
-    ))
+    );
+    Ok((owner, guarded))
 }
+
+#[cfg(test)]
+mod bus_tests;

@@ -81,7 +81,7 @@ mod print;
 use std::fmt;
 use std::str::FromStr;
 
-pub use broad::{Broad, BroadRule, broad_json, broad_kinds, broad_rules};
+pub use broad::{Broad, BroadRule, broad_kinds, broad_rules};
 pub use condition::{Condition, ConditionError, ConditionName};
 pub use file::{DISABLED_MARKER, Document, Line};
 pub use parse::{ParseError, parse_rule};

@@ -1010,7 +1010,7 @@ mod text {
         let failure = apply_it(&presets).expect_err("rejected");
         assert_eq!(failure.key(), "rejected");
         assert_eq!(failure.rejected_rule(), refused_rule);
-        assert_eq!(failure.detail(), "Invalid rule");
+        assert_eq!(failure.detail(), "USBGuard refused it");
         assert!(!failure.unfinished());
         assert_eq!(store.read(), Ok(None));
         assert_eq!(block_on(fake.list_rules(None)).unwrap(), []);
@@ -1028,4 +1028,53 @@ mod text {
         assert!(failure.unfinished());
         assert!(store.read().expect("readable").is_some());
     }
+}
+
+#[test]
+fn a_text_problem_says_where_the_first_bad_line_is() {
+    assert_eq!(text_problem("allow\nblock\n"), None);
+    let problem = text_problem("allow\nnot a rule\n").expect("a problem");
+    assert!(
+        matches!(problem.error, EditError::Invalid(_)),
+        "{problem:?}"
+    );
+    assert_eq!(problem.line, 2);
+    assert!(problem.column >= 1);
+    // an error that is not a place in the text has none
+    let nul = text_problem("allow\0").expect("a problem");
+    assert_eq!((nul.error, nul.line, nul.column), (EditError::Nul, 0, 0));
+}
+
+#[test]
+fn a_typed_rule_has_a_problem_until_it_decides() {
+    assert_eq!(rule_problem("allow"), None);
+    assert_eq!(rule_problem("  "), Some(EditError::Empty));
+    assert_eq!(rule_problem("allow\nblock"), Some(EditError::NotOneRule));
+    assert_eq!(rule_problem("match"), Some(EditError::NotDeciding));
+}
+
+#[test]
+fn a_list_is_split_at_commas_without_empty_items() {
+    assert_eq!(split_list("1-1, 1-2,,  ,3"), ["1-1", "1-2", "3"]);
+    assert_eq!(split_list(""), Vec::<String>::new());
+}
+
+#[test]
+fn an_edit_is_made_from_a_keyword_and_a_direction() {
+    assert_eq!(
+        Edit::target_by_keyword(3, "block"),
+        Edit::SetTarget {
+            at: 3,
+            target: Target::Block
+        }
+    );
+    assert_eq!(
+        Edit::target_by_keyword(3, "nonsense"),
+        Edit::SetTarget {
+            at: 3,
+            target: Target::Match
+        }
+    );
+    assert_eq!(Edit::moved(1, true), Edit::MoveUp { at: 1 });
+    assert_eq!(Edit::moved(1, false), Edit::MoveDown { at: 1 });
 }

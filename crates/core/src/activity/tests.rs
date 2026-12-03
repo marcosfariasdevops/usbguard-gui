@@ -60,7 +60,7 @@ fn an_entry_never_holds_the_serial() {
     log.record(entry).unwrap();
     let text = fs::read_to_string(dir.file()).unwrap();
     assert!(!text.contains("SERIAL"), "{text}");
-    assert!(!log.to_json().contains("SERIAL"));
+    assert!(!format!("{:?}", log.entries()).contains("SERIAL"));
 }
 
 #[test]
@@ -125,17 +125,15 @@ fn clear_empties_the_log_and_the_file() {
 }
 
 #[test]
-fn the_page_gets_the_newest_entry_first() {
-    let dir = Dir::new("json");
+fn the_entries_come_oldest_first() {
+    let dir = Dir::new("order");
     let mut log = Log::open(Some(dir.file()));
     log.record(entry(1)).unwrap();
     log.record(entry(2)).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&log.to_json()).unwrap();
-    assert_eq!(json[0]["time"], 2);
-    assert_eq!(json[1]["time"], 1);
-    assert_eq!(json[0]["event"], "pluggedBlocked");
-    assert_eq!(json[0]["device"], "Stick 2");
-    assert_eq!(json[0]["port"], "1-2");
+    assert_eq!(log.entries(), [entry(1), entry(2)]);
+    assert_eq!(log.entries()[1].event, Event::PluggedBlocked);
+    assert_eq!(log.entries()[1].device, "Stick 2");
+    assert_eq!(log.entries()[1].port, "1-2");
 }
 
 #[test]
