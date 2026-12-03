@@ -19,7 +19,7 @@ use crate::daemon::call_on;
 mod fake;
 
 /// The app id the tests serve under.
-const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
+const APP_ID: &str = "dev.marcosfarias.UsbguardGui.Kde";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
@@ -996,13 +996,16 @@ fn a_key_that_left_the_menu_and_came_back_has_a_new_id() {
 
 #[test]
 fn the_autostart_entry_starts_the_app_with_the_flag() {
-    let entry = autostart::entry(APP_ID);
-    assert!(entry.contains("Exec=usbguard-gui --autostart\n"), "{entry}");
+    let entry = autostart::entry(APP_ID, "usbguard-gui-kde");
+    assert!(
+        entry.contains("Exec=usbguard-gui-kde --autostart\n"),
+        "{entry}"
+    );
     let path = autostart::entry_path(APP_ID, None, Some("/home/u".into()));
     assert_eq!(
         path,
         Some(std::path::PathBuf::from(
-            "/home/u/.config/autostart/dev.marcosfarias.UsbguardGui.desktop"
+            "/home/u/.config/autostart/dev.marcosfarias.UsbguardGui.Kde.desktop"
         ))
     );
 }
@@ -1011,15 +1014,15 @@ fn the_autostart_entry_starts_the_app_with_the_flag() {
 fn the_autostart_entry_is_written_and_removed() {
     let dir = std::env::temp_dir().join(format!("usbguard-gui-autostart-{}", std::process::id()));
     let path = dir.join("autostart").join("x.desktop");
-    autostart::set_entry(APP_ID, &path, true).unwrap();
+    autostart::set_entry(APP_ID, "app", &path, true).unwrap();
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        autostart::entry(APP_ID)
+        autostart::entry(APP_ID, "app")
     );
-    autostart::set_entry(APP_ID, &path, false).unwrap();
+    autostart::set_entry(APP_ID, "app", &path, false).unwrap();
     assert!(!path.exists());
     // removing it again is fine
-    autostart::set_entry(APP_ID, &path, false).unwrap();
+    autostart::set_entry(APP_ID, "app", &path, false).unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1027,10 +1030,6 @@ fn the_autostart_entry_is_written_and_removed() {
 fn the_object_path_follows_from_the_app_id() {
     assert_eq!(
         instance::object_path(APP_ID),
-        "/dev/marcosfarias/UsbguardGui"
-    );
-    assert_eq!(
-        instance::object_path("dev.marcosfarias.UsbguardGui.Kde"),
         "/dev/marcosfarias/UsbguardGui/Kde"
     );
     assert_eq!(

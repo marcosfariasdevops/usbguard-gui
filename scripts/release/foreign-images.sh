@@ -7,7 +7,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 matrix=$(sh scripts/release/foreign-matrix.sh "$@")
-printf '%s' "$matrix" | jq -r '.include[] | [.image, .source, .platform] | @tsv' | while IFS=$(printf '\t') read -r image source platform; do
+# why: the matrix has an entry per frontend; each image is pulled once
+printf '%s' "$matrix" | jq -r '.include[] | [.image, .source, .platform] | @tsv' | sort -u | while IFS=$(printf '\t') read -r image source platform; do
   arch=${platform#linux/}
   # why: a pinned source is <repo>:<tag>@sha256:<digest>; the per-architecture manifest is pulled by its own digest from <repo>
   repo=${source%%@*}

@@ -1,7 +1,8 @@
 name: ci
 
-# The gate of .forgejo/workflows/ci.yml's check job, on the public GitHub mirror, where contributors open pull requests
-# (ADR 0023). The steps run the same scripts in the same image (.forgejo/ci.Containerfile), built here with a layer cache.
+# The gate of .forgejo/workflows/ci.yml's check and frontend jobs, on the public GitHub mirror, where contributors open pull
+# requests (ADR 0023). The steps run the same scripts in the same images (the stages of .forgejo/ci.Containerfile: base for the shared
+# crates and the checks that need no toolkit, one per frontend for its crate, ADR 0024), built here with a layer cache.
 # The package build and try stay on Forgejo, whose runner holds their images.
 on:
   pull_request:
@@ -35,12 +36,14 @@ jobs:
         with:
           context: .forgejo
           file: .forgejo/ci.Containerfile
-          tags: usbguard-gui-ci
+          target: base
+          tags: usbguard-gui-ci-base
           load: true
-          cache-from: type=gha
+          cache-from: type=gha,scope=base
       - name: advisories
-        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" usbguard-gui-ci cargo deny --locked check advisories
+        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" usbguard-gui-ci-base cargo deny --locked check advisories
 
+  # why: the shared crates and every check that needs no toolkit, in the base image, which has no Qt and no GTK (ADR 0024)
   check:
     if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04
@@ -57,17 +60,18 @@ jobs:
         with:
           context: .forgejo
           file: .forgejo/ci.Containerfile
-          tags: usbguard-gui-ci
+          target: base
+          tags: usbguard-gui-ci-base
           load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=base
+          cache-to: type=gha,mode=max,scope=base
       # why: nothing is pushed (the image is only loaded), so there is no artifact for a poisoned cache to reach; zizmor reads
       # docker/build-push-action as a publisher
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
         with:
           path: ${{ runner.temp }}/ci-cache
-          key: cargo-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-${{ hashFiles('.forgejo/ci.Containerfile') }}-
+          key: cargo-base-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-base-${{ hashFiles('.forgejo/ci.Containerfile') }}-
       # why: one container for the job, as Forgejo's job container; each step runs in it with docker exec. The cargo registry and
       # build live outside the workspace, so no check walks into them; actions/cache keeps them
       - name: box
@@ -75,7 +79,7 @@ jobs:
           CACHE="$RUNNER_TEMP/ci-cache"
           mkdir -p "$CACHE"
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
-            -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci sleep infinity
+            -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-base sleep infinity
           # why: scripts/check/scripts.sh turns off the global git configuration, so a safe.directory entry would not reach it; the
           # workspace is owned by root as in Forgejo's job container instead, and handed back in the last step
           docker exec box chown -R 0:0 "$PWD"
@@ -98,7 +102,7 @@ jobs:
       - name: docs
         run: docker exec box sh scripts/check/docs.sh
       - name: rust
-        run: docker exec box sh scripts/check/rust.sh
+        run: docker exec box sh scripts/check/rust.sh shared
       - name: coverage
         run: docker exec box sh scripts/check/coverage.sh
       - name: boundary
@@ -113,6 +117,64 @@ jobs:
         run: docker exec box sh scripts/check/scripts.sh
       - name: deps
         run: docker exec box cargo deny --locked check
+      # why: the cache and checkout steps clean up after the job as the runner's user; the container owns the files as root
+      - name: own
+        if: ${{ always() }}
+        run: docker exec box chown -R "$(id -u):$(id -g)" /ci-cache "$PWD" || true
+
+  # why: one job per frontend, in its own image (the base with that toolkit): its crate's clippy, tests, rustdoc and QML checks. A
+  # pull request that changes only another frontend's crate skips the check (scripts/ci/changes.sh)
+  kde:
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # why: changes.sh reads the change from the base branch
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .forgejo
+          file: .forgejo/ci.Containerfile
+          target: kde
+          tags: usbguard-gui-ci-kde
+          load: true
+          cache-from: |
+            type=gha,scope=base
+            type=gha,scope=kde
+          cache-to: type=gha,mode=max,scope=kde
+      # why: nothing is pushed (the image is only loaded), so there is no artifact for a poisoned cache to reach; zizmor reads
+      # docker/build-push-action as a publisher
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
+        with:
+          path: ${{ runner.temp }}/ci-cache
+          key: cargo-kde-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-kde-${{ hashFiles('.forgejo/ci.Containerfile') }}-
+      - name: box
+        run: |
+          CACHE="$RUNNER_TEMP/ci-cache"
+          mkdir -p "$CACHE"
+          docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
+            -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-kde sleep infinity
+          docker exec box chown -R 0:0 "$PWD"
+      - name: changes
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if docker exec -e EVENT -e BASE_REF box sh -c 'sh scripts/ci/changes.sh check kde "$EVENT" "$BASE_REF"'; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
+      - name: rust
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        run: docker exec box sh scripts/check/rust.sh kde
       # why: the cache and checkout steps clean up after the job as the runner's user; the container owns the files as root
       - name: own
         if: ${{ always() }}

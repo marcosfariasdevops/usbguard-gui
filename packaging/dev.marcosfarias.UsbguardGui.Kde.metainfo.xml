@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The @...@ placeholders are filled in by scripts/package/metainfo.sh from packaging/package.env. -->
 <component type="desktop-application">
-  <id>dev.marcosfarias.UsbguardGui</id>
+  <id>dev.marcosfarias.UsbguardGui.Kde</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>USBGuard GUI</name>
@@ -23,7 +23,7 @@
   <url type="bugtracker">@BUGTRACKER_URL@</url>
   <url type="contact">@CONTACT_URL@</url>
   <url type="vcs-browser">@VCS_URL@</url>
-  <launchable type="desktop-id">dev.marcosfarias.UsbguardGui.desktop</launchable>
+  <launchable type="desktop-id">dev.marcosfarias.UsbguardGui.Kde.desktop</launchable>
   <branding>
     <color type="primary" scheme_preference="light">#a9cdf2</color>
     <color type="primary" scheme_preference="dark">#1d5fae</color>

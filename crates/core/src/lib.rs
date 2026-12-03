@@ -22,11 +22,11 @@ pub mod rules_view;
 pub mod store;
 pub mod text;
 
-/// The app's identity, shared by the window, the desktop file and the settings.
+/// What every frontend says about the app. Each frontend's app id and directory name are its own
+/// (ADR 0024), in the identity it starts the session with.
 pub mod about {
     pub const NAME: &str = "usbguard-gui";
     pub const TITLE: &str = "USBGuard GUI";
-    pub const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
     /// The release version packaging builds set (`APP_VERSION`, from `scripts/release/version.sh`); every other build is a dev one.
     pub const VERSION: &str = match option_env!("APP_VERSION") {
         Some(version) => version,
@@ -43,13 +43,56 @@ pub mod about {
 mod tests {
     use super::about;
 
-    /// The About page says what the packages say.
+    /// A value of `packaging/package.env`, unquoted.
+    fn value<'a>(env: &'a str, key: &str) -> &'a str {
+        let line = env
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='));
+        line.unwrap_or_else(|| panic!("packaging/package.env has no {key}"))
+            .trim_matches('"')
+    }
+
+    /// The About page says what the packages say: the maintainer of `packaging/package.env`, and
+    /// the author and the title in the metainfo of every frontend it lists, each with its own app
+    /// id and desktop file (ADR 0024).
     #[test]
     fn about_equals_the_packaging() {
         let env = include_str!("../../../packaging/package.env");
-        let metainfo = include_str!("../../../packaging/dev.marcosfarias.UsbguardGui.metainfo.xml");
         assert!(env.contains(&format!("<{}>", about::AUTHOR_EMAIL)));
-        assert!(metainfo.contains(&format!("<name>{}</name>", about::AUTHOR)));
-        assert!(metainfo.contains(&format!("<name>{}</name>", about::TITLE)));
+        let packaging = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+        let frontends: Vec<_> = value(env, "FRONTENDS").split_whitespace().collect();
+        assert_ne!(
+            frontends.len(),
+            0,
+            "packaging/package.env lists no frontend"
+        );
+        for frontend in frontends {
+            let app_id = value(env, &format!("{}_APP_ID", frontend.to_uppercase()));
+            let path = packaging.join(format!("{app_id}.metainfo.xml"));
+            let metainfo = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert!(
+                metainfo.contains(&format!("<id>{app_id}</id>")),
+                "{frontend}"
+            );
+            assert!(
+                metainfo.contains(&format!("<name>{}</name>", about::AUTHOR)),
+                "{frontend}"
+            );
+            assert!(
+                metainfo.contains(&format!("<name>{}</name>", about::TITLE)),
+                "{frontend}"
+            );
+            assert!(
+                metainfo.contains(&format!(
+                    "<launchable type=\"desktop-id\">{app_id}.desktop</launchable>"
+                )),
+                "{frontend}"
+            );
+            assert!(
+                packaging.join(format!("{app_id}.desktop")).is_file(),
+                "{frontend}"
+            );
+        }
     }
 }

@@ -1,13 +1,15 @@
 #!/bin/sh
 # Inside a container of the target distro (scripts/package/run.sh, or a release.yml job): installs the build
-# dependencies, builds and stages the app, and writes the native package to <outdir>.
-# sh scripts/package/build.sh <outdir>
+# dependencies, builds and stages a frontend (default kde) with the shared parts, and writes the native packages to <outdir>:
+# usbguard-gui-<frontend>, usbguard-gui-helper and usbguard-gui-common (ADR 0024).
+# sh scripts/package/build.sh <outdir> [frontend]
 set -eu
-out=$1
+out=$1 frontend=${2:-}
 cd "$(dirname "$0")/../.."
 . packaging/package.env
+. scripts/package/frontend.sh
 format=$(sh scripts/package/family.sh)
-build=$(sh scripts/package/deps.sh build "$format")
+build=$(sh scripts/package/deps.sh build "$format" "$FRONTEND")
 # why: CI's package-build image (scripts/package/ci-image.sh) holds the dependencies and records the list it was built with; an
 # image built from another list is stale, and installing here would hide it
 preinstalled=/usr/local/share/usbguard-gui/build-deps
@@ -34,5 +36,5 @@ if [ "$format" = deb ]; then rustup toolchain install "$RUST_TOOLCHAIN" --profil
 stage=$(mktemp -d)
 # why: mktemp makes it 0700, and the package would carry that as the mode of its root directory, / on the installed system
 chmod 755 "$stage"
-sh scripts/package/stage.sh "$stage"
+sh scripts/package/stage.sh "$stage" "$FRONTEND"
 sh scripts/package/native.sh "$stage" "$out"

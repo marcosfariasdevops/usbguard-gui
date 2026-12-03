@@ -12,7 +12,7 @@ Everything runs in a toolbox made from the CI image, so the host needs only podm
 
 ```sh
 sh scripts/dev/setup.sh                       # once: the image, its toolbox and the git hooks
-sh scripts/dev/box cargo run -p usbguard-gui  # run the app
+sh scripts/dev/box cargo run -p usbguard-gui-kde  # run the app
 sh scripts/dev/box cargo fmt --all            # format before committing
 sh scripts/dev/box sh scripts/check/rust.sh   # the checks CI runs
 ```
