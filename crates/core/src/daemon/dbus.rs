@@ -238,7 +238,8 @@ fn classify(name: &str, message: &str) -> Error {
     }
 }
 
-fn from_zbus(error: &zbus::Error) -> Error {
+/// The [`Error`] a failed zbus call comes to.
+pub(crate) fn from_zbus(error: &zbus::Error) -> Error {
     match error {
         zbus::Error::MethodError(name, message, _) => {
             classify(name.as_str(), message.as_deref().unwrap_or_default())
