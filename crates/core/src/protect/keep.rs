@@ -516,10 +516,16 @@ pub async fn pause<R: Reach, A: Authority>(
     };
     if let Err(error) = changed {
         keeping.store(found.hold.as_ref())?;
-        if let Some(until) = found.hold.as_ref().and_then(|h| h.paused_until) {
+        if let Some(old) = found.hold.filter(Hold::paused)
+            && let Some(until) = old.paused_until
+        {
             let left = until.saturating_sub(reach.now()).max(1);
             if let Err(timer) = reach.schedule(until, left).await {
-                log::warn!("the timer of the running Paused is not put back: {timer}");
+                // a Paused with no timer would last until someone looks: it ends now instead
+                log::warn!("the timer of the running Paused is not put back, so it ends: {timer}");
+                if let Err(end_error) = end(reach, keeping, Ok(&found.daemon), old).await {
+                    log::warn!("the running Paused could not be ended: {end_error}");
+                }
             }
         }
         return Err(error);

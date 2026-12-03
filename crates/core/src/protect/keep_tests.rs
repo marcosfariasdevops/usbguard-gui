@@ -22,6 +22,8 @@ struct Timed {
     /// The deadline and the length of the scheduled timer.
     timer: Arc<Mutex<Option<(u64, u64)>>>,
     systemd: bool,
+    /// Every schedule from now on fails, as when systemd refuses the timer.
+    refuse_timer: Arc<Mutex<bool>>,
 }
 
 impl Timed {
@@ -31,6 +33,7 @@ impl Timed {
             now: Arc::new(Mutex::new(1_000)),
             timer: Arc::default(),
             systemd: true,
+            refuse_timer: Arc::default(),
         }
     }
 
@@ -89,7 +92,13 @@ impl Reach for Timed {
     }
 
     fn schedule(&self, deadline: u64, length: u64) -> impl Future<Output = Result<()>> {
-        *self.timer.lock().unwrap() = Some((deadline, length));
+        // as systemd's: the old timer is stopped first
+        let mut timer = self.timer.lock().unwrap();
+        *timer = None;
+        if *self.refuse_timer.lock().unwrap() {
+            return std::future::ready(Err(Error::Other("no timer".to_owned())));
+        }
+        *timer = Some((deadline, length));
         std::future::ready(Ok(()))
     }
 
@@ -657,4 +666,33 @@ fn the_state_goes_over_the_bus_and_each_change_is_announced() {
     assert!(read.can_pause);
     assert_eq!(read.paused_until(), Some(1_900));
     drop(server);
+}
+
+#[test]
+fn a_running_paused_whose_timer_cannot_be_put_back_ends() {
+    let dirs = Dirs::new("no-timer");
+    let (reach, keeping) = (Timed::new(), dirs.keeping());
+    pause_for(&reach, &keeping, 15).unwrap();
+    *reach.refuse_timer.lock().unwrap() = true;
+    reach.at(1_100);
+    assert!(pause_for(&reach, &keeping, 60).is_err());
+    assert_eq!(reach.timer(), None);
+    assert_eq!(
+        reach.values(),
+        baseline(),
+        "no allow is left without a timer"
+    );
+    let hold = keeping.load().unwrap().unwrap();
+    assert_eq!(hold.paused_until, None);
+    assert_eq!(hold.ended, Some(1_100));
+}
+
+#[test]
+fn a_new_paused_whose_timer_cannot_be_made_does_not_start() {
+    let dirs = Dirs::new("no-first-timer");
+    let (reach, keeping) = (Timed::new(), dirs.keeping());
+    *reach.refuse_timer.lock().unwrap() = true;
+    assert!(pause_for(&reach, &keeping, 15).is_err());
+    assert_eq!(reach.values(), baseline());
+    assert_eq!(dirs.hold_text(), None);
 }

@@ -5,7 +5,6 @@
 //! back. A new deadline replaces the timer.
 
 use std::path::Path;
-use std::time::Duration;
 
 use zbus::proxy::MethodFlags;
 use zbus::{Connection, Variant};
@@ -21,9 +20,10 @@ const SYSTEMD: &str = "org.freedesktop.systemd1";
 const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 
-/// How often a timer that is still being taken down is waited for before the new one is started.
-const TRIES: u32 = 20;
-const WAIT: Duration = Duration::from_millis(50);
+/// How often systemd is asked whether a stopped timer is unloaded yet, at most.
+const LOOKS: u32 = 1000;
+/// How often a timer made again meanwhile is stopped before the new one is given up.
+const TRIES: u32 = 3;
 
 /// Whether systemd is the service manager (`sd_booted`): only then is there a timer to keep the
 /// deadline.
@@ -103,27 +103,66 @@ impl Systemd {
         Self { conn }
     }
 
-    /// Stops the timer; one that is not there is fine.
-    ///
-    /// # Errors
-    /// systemd's errors.
-    pub async fn unschedule(&self) -> Result<()> {
-        let stopped: Result<zbus::OwnedObjectPath> = call_on(
+    /// A call to systemd's manager.
+    async fn manager<B, R>(&self, method: &str, body: &B) -> Result<R>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+        R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+    {
+        call_on(
             &self.conn,
             SYSTEMD,
             SYSTEMD_PATH,
             MANAGER,
-            "StopUnit",
+            method,
             MethodFlags::empty(),
-            &(TIMER_UNIT, "replace"),
+            body,
         )
-        .await;
-        match stopped {
-            Ok(_) => Ok(()),
-            Err(error) if error.to_string().contains("not loaded") => Ok(()),
-            Err(error) if error.to_string().contains("NoSuchUnit") => Ok(()),
+        .await
+    }
+
+    /// Whether systemd has the timer loaded.
+    async fn loaded(&self) -> Result<bool> {
+        match self
+            .manager::<_, zbus::OwnedObjectPath>("GetUnit", &(TIMER_UNIT,))
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(error) if is_systemd_error(&error, "NoSuchUnit") => Ok(false),
             Err(error) => Err(error),
         }
+    }
+
+    /// Stops the timer and waits until systemd has unloaded it, so a new one of the same name can be
+    /// made; one that is not there is fine. Each look is a call to systemd, so the wait never
+    /// blocks the thread.
+    ///
+    /// # Errors
+    /// systemd's errors; [`Error::Other`] when the timer stays loaded.
+    pub async fn unschedule(&self) -> Result<()> {
+        match self
+            .manager::<_, zbus::OwnedObjectPath>("StopUnit", &(TIMER_UNIT, "replace"))
+            .await
+        {
+            Ok(_) => {}
+            Err(error) if is_systemd_error(&error, "NoSuchUnit") => return Ok(()),
+            Err(error) => return Err(error),
+        }
+        for look in 0..LOOKS {
+            if !self.loaded().await? {
+                return Ok(());
+            }
+            if look == LOOKS / 2 {
+                // a unit that failed stays loaded until its failure is reset
+                let reset: Result<()> = self.manager("ResetFailedUnit", &(TIMER_UNIT,)).await;
+                if let Err(error) = reset {
+                    log::warn!("{TIMER_UNIT}: {error}");
+                }
+            }
+        }
+        Err(Error::Other(format!(
+            "{TIMER_UNIT} stays loaded after it stopped"
+        )))
     }
 
     /// Replaces the timer with one for `deadline`, `length` seconds away.
@@ -131,36 +170,54 @@ impl Systemd {
     /// # Errors
     /// systemd's errors.
     pub async fn schedule(&self, deadline: u64, length: u64) -> Result<()> {
-        self.unschedule().await?;
         let aux: Vec<(&str, Vec<(&str, Variant<'_>)>)> = Vec::new();
         let mut tries = 0;
         loop {
-            let started: Result<zbus::OwnedObjectPath> = call_on(
-                &self.conn,
-                SYSTEMD,
-                SYSTEMD_PATH,
-                MANAGER,
-                "StartTransientUnit",
-                MethodFlags::empty(),
-                &(TIMER_UNIT, "replace", properties(deadline, length), &aux),
-            )
-            .await;
+            self.unschedule().await?;
+            let started: Result<zbus::OwnedObjectPath> = self
+                .manager(
+                    "StartTransientUnit",
+                    &(TIMER_UNIT, "replace", properties(deadline, length), &aux),
+                )
+                .await;
             match started {
                 Ok(_) => return Ok(()),
-                // the stopped timer is unloaded a moment after the stop job ends
-                Err(error) if tries < TRIES && error.to_string().contains("exists") => {
-                    tries += 1;
-                    std::thread::sleep(WAIT);
-                }
+                // made again meanwhile: stop it and wait once more
+                Err(error) if tries < TRIES && is_systemd_error(&error, "UnitExists") => tries += 1,
                 Err(error) => return Err(Error::Other(format!("{TIMER_UNIT}: {error}"))),
             }
         }
     }
 }
 
+/// Whether `error` is systemd's D-Bus error `org.freedesktop.systemd1.<name>`.
+fn is_systemd_error(error: &Error, name: &str) -> bool {
+    matches!(error, Error::Other(text) if text
+        .strip_prefix("org.freedesktop.systemd1.")
+        .and_then(|rest| rest.strip_prefix(name))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':')))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn systemds_errors_are_told_by_their_name() {
+        let exists = Error::Other(
+            "org.freedesktop.systemd1.UnitExists: Unit usbguard-gui-end-paused.timer was already loaded"
+                .to_owned(),
+        );
+        assert!(is_systemd_error(&exists, "UnitExists"));
+        assert!(!is_systemd_error(&exists, "NoSuchUnit"));
+        let none = Error::Other("org.freedesktop.systemd1.NoSuchUnit".to_owned());
+        assert!(is_systemd_error(&none, "NoSuchUnit"));
+        assert!(!is_systemd_error(&none, "NoSuch"));
+        assert!(!is_systemd_error(
+            &Error::Refused("UnitExists".to_owned()),
+            "UnitExists"
+        ));
+    }
 
     #[test]
     fn the_deadline_is_a_calendar_time_in_utc() {
