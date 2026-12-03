@@ -73,6 +73,14 @@ pub enum Status {
 }
 
 impl Status {
+    /// The status [`Status::key`] names.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::None, Self::Unknown, Self::Active, Self::Modified]
+            .into_iter()
+            .find(|status| status.key() == key)
+    }
+
     /// A stable name for the QML: no UI text.
     #[must_use]
     pub const fn key(self) -> &'static str {

@@ -4,13 +4,15 @@
 //!
 //! The words in the values (a port's status, a side's name) are the catalog's, shown by [`crate::text`].
 
+use std::collections::HashMap;
+
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
 use usbguard_gui_core::activity;
 use usbguard_gui_core::desktop::DeviceSummary;
 use usbguard_gui_core::ports::templates::{Applied, Kind};
-use usbguard_gui_core::ports::{Correction, Entry, Layouts, Line, Outline, Side};
+use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side, state_icon};
 use usbguard_gui_core::rule::BroadRule;
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, port_text};
 
 use crate::text as words;
 
@@ -59,32 +61,49 @@ fn say(message: &Message) -> QVariant {
     text(&words::show(message))
 }
 
-impl ToVariant for Entry {
-    /// `{id, viaPorts, usb3, external, dock, lid, status, statusText, name, hidden, side, firmwareSide,
-    /// firmwareSideText, corrected, devices: [{handle, label, state, stateText}]}`; a device's handle is -1
-    /// when the daemon does not list it, `side` is the corrected side or "" and `firmwareSide` the firmware's.
+impl ToVariant for Plugged {
+    /// `{handle, label, name, state, stateText, icon, accessibleName}`; `handle` is -1 when the daemon does not list it
+    /// and `name` is the label, or the word for none.
     fn to_variant(&self) -> QVariant {
-        let devices = self.devices.iter().map(|device| {
-            map([
-                (
-                    "handle",
-                    QVariant::from(&device.handle.map_or(-1, i64::from)),
-                ),
-                ("label", text(&device.label)),
-                ("state", text(device.state)),
-                ("stateText", say(&Message::device_state_key(device.state))),
-            ])
-        });
+        let state_text = words::show(&Message::device_state_key(self.state));
+        map([
+            ("handle", QVariant::from(&self.handle.map_or(-1, i64::from))),
+            ("label", text(&self.label)),
+            ("name", text(&port_text::device_name(&self.label))),
+            ("state", text(self.state)),
+            ("stateText", text(&state_text)),
+            ("icon", text(state_icon(self.state))),
+            (
+                "accessibleName",
+                say(&Message::port_device_accessible(&self.label, &state_text)),
+            ),
+        ])
+    }
+}
+
+impl ToVariant for Entry {
+    /// `{id, viaPorts, viaNames, usb3, external, dock, lid, status, statusText, icon, name, title, contents,
+    /// buttonText, accessibleName, tooltip, hidden, side, firmwareSide, firmwareSideText, drawnSide, corrected,
+    /// devices: [Plugged]}`. `name` is the user's, `title` the name the page shows; `side` is the corrected side or ""
+    /// and `firmwareSide` the firmware's; `drawnSide` the side it is drawn on, or "".
+    fn to_variant(&self) -> QVariant {
         map([
             ("id", text(self.port.id.as_str())),
             ("viaPorts", list(self.port.via_ports().map(text))),
+            ("viaNames", text(&self.via_names())),
             ("usb3", flag(self.usb3())),
             ("external", flag(self.port.is_external())),
             ("dock", flag(self.port.behind_removable_hub)),
             ("lid", flag(self.port.location.is_some_and(|l| l.lid))),
             ("status", text(self.status.key())),
             ("statusText", say(&Message::PortStatus(self.status))),
+            ("icon", text(state_icon(self.status.key()))),
             ("name", text(&self.correction.name)),
+            ("title", text(&port_text::port_title(self))),
+            ("contents", text(&port_text::port_contents(self))),
+            ("buttonText", text(&port_text::port_button(self))),
+            ("accessibleName", say(&Message::port_accessible(self))),
+            ("tooltip", say(&Message::port_tooltip(self))),
             ("hidden", flag(self.correction.hidden)),
             ("side", text(self.correction.side.map_or("", Side::key))),
             (
@@ -96,45 +115,67 @@ impl ToVariant for Entry {
                 self.firmware_side
                     .map_or_else(|| text(""), |side| say(&Message::PortSide(side))),
             ),
-            ("corrected", flag(self.correction != Correction::default())),
-            ("devices", list(devices)),
+            ("drawnSide", text(self.drawn_side().map_or("", Side::key))),
+            ("across", flag(self.drawn_side().is_some_and(Side::across))),
+            ("corrected", flag(self.corrected())),
+            ("devices", list_of(&self.devices)),
         ])
     }
 }
 
 impl ToVariant for Outline {
-    /// `{placed, hidden, sideNames: {left, ..}, sides: {left: [port], ..}, ports, dock, tree}`; a tree line is
-    /// `{depth: 0, controller}` for a controller and `{depth, port}` for a port.
+    /// `{placed, hidden, corrected, sideNames: {left, ..}, sides: {left: [port], ..}, ports, dock, tree, byId: {id: port}}`;
+    /// a tree line is `{depth: 0, controller, controllerName}` for a controller and `{depth, port}` for a port.
     fn to_variant(&self) -> QVariant {
         let side_names: QMap<QMapPair_QString_QVariant> = Side::ALL
             .into_iter()
             .map(|side| (QString::from(side.key()), say(&Message::PortSide(side))))
             .collect();
+        // every port is in the tree: its variant is made once and shared by the lists
+        let built: HashMap<&str, QVariant> = self
+            .entries()
+            .map(|entry| (entry.port.id.as_str(), entry.to_variant()))
+            .collect();
+        let of = |entry: &Entry| {
+            built
+                .get(entry.port.id.as_str())
+                .cloned()
+                .unwrap_or_default()
+        };
         let sides: QMap<QMapPair_QString_QVariant> = self
             .sides
             .iter()
-            .map(|(side, ports)| (QString::from(side.key()), list_of(ports)))
+            .map(|(side, ports)| (QString::from(side.key()), list(ports.iter().map(of))))
             .collect();
         let tree = self.tree.iter().map(|line| match line {
-            Line::Controller(name) => map([("depth", int(0)), ("controller", text(name))]),
-            Line::Port { depth, entry } => {
-                map([("depth", int(*depth)), ("port", entry.to_variant())])
-            }
+            Line::Controller(name) => map([
+                ("depth", int(0)),
+                ("controller", text(name)),
+                ("controllerName", say(&Message::port_controller(name))),
+            ]),
+            Line::Port { depth, entry } => map([("depth", int(*depth)), ("port", of(entry))]),
         });
+        let by_id: QMap<QMapPair_QString_QVariant> = built
+            .iter()
+            .map(|(id, port)| (QString::from(*id), port.clone()))
+            .collect();
         map([
             ("placed", flag(self.placed())),
+            ("corrected", flag(self.corrected())),
+            ("byId", QVariant::from(&by_id)),
             ("hidden", int(self.hidden)),
             ("sideNames", QVariant::from(&side_names)),
             ("sides", QVariant::from(&sides)),
-            ("ports", list_of(&self.unplaced)),
-            ("dock", list_of(&self.docked)),
+            ("ports", list(self.unplaced.iter().map(of))),
+            ("dock", list(self.docked.iter().map(of))),
             ("tree", list(tree)),
         ])
     }
 }
 
 impl ToVariant for Layouts {
-    /// `{active, names: [..]}`, `active` -1 while there is none.
+    /// `{active, names: [..], displayNames: [..], activeName}`, `active` -1 while there is none; a display name is
+    /// the word for a layout the user did not name when it has no name, and `activeName` is the active one's.
     fn to_variant(&self) -> QVariant {
         map([
             (
@@ -146,6 +187,18 @@ impl ToVariant for Layouts {
                 ),
             ),
             ("names", list(self.names().map(text))),
+            (
+                "displayNames",
+                list(self.names().map(|name| text(&port_text::layout_name(name)))),
+            ),
+            (
+                "activeName",
+                text(
+                    &self
+                        .current()
+                        .map_or_else(String::new, |layout| port_text::layout_name(&layout.name)),
+                ),
+            ),
         ])
     }
 }
@@ -194,9 +247,10 @@ impl ToVariant for DeviceSummary {
 }
 
 impl ToVariant for Applied {
-    /// `{template, kind, kindName, devices, stale}`.
+    /// `{template, kind, kindName, devices, stale, text}`; `text` says in a sentence what the template does.
     fn to_variant(&self) -> QVariant {
         map([
+            ("text", say(&Message::template_sentence(self))),
             ("template", text(self.template)),
             ("kind", text(self.kind.map_or("", Kind::key))),
             (
@@ -269,6 +323,8 @@ mod tests {
         assert_eq!(
             keys(&variant),
             [
+                "byId",
+                "corrected",
                 "dock",
                 "hidden",
                 "placed",
@@ -291,7 +347,119 @@ mod tests {
     #[test]
     fn layouts_without_an_active_one_say_minus_one() {
         let variant = Layouts::default().to_variant();
-        assert_eq!(keys(&variant), ["active", "names"]);
+        assert_eq!(
+            keys(&variant),
+            ["active", "activeName", "displayNames", "names"]
+        );
         assert_eq!(member(&variant, "active").value::<i32>(), Some(-1));
+    }
+
+    fn entry() -> Entry {
+        use usbguard_gui_core::ports::{ConnectType, Correction, Half, Port, PortId, Status};
+        Entry {
+            port: Port {
+                id: PortId::from_string("pci#1".to_owned()),
+                controller: "pci".to_owned(),
+                connect_type: ConnectType::Hotplug,
+                location: None,
+                halves: ["1-1", "2-1"]
+                    .map(|via| Half {
+                        via_port: via.to_owned(),
+                        super_speed: false,
+                        device: None,
+                    })
+                    .to_vec(),
+                parent: None,
+                behind_removable_hub: false,
+            },
+            status: Status::Allowed,
+            devices: vec![Plugged {
+                handle: None,
+                label: String::new(),
+                state: "allowed",
+            }],
+            correction: Correction {
+                side: Some(Side::Back),
+                ..Correction::default()
+            },
+            firmware_side: None,
+        }
+    }
+
+    fn string(value: &QVariant, key: &str) -> String {
+        member(value, key)
+            .value::<QString>()
+            .map(|text| text.to_string())
+            .expect("a string")
+    }
+
+    #[test]
+    fn a_port_has_the_keys_the_page_reads_and_their_values() {
+        let variant = entry().to_variant();
+        assert_eq!(
+            keys(&variant),
+            [
+                "accessibleName",
+                "across",
+                "buttonText",
+                "contents",
+                "corrected",
+                "devices",
+                "dock",
+                "drawnSide",
+                "external",
+                "firmwareSide",
+                "firmwareSideText",
+                "hidden",
+                "icon",
+                "id",
+                "lid",
+                "name",
+                "side",
+                "status",
+                "statusText",
+                "title",
+                "tooltip",
+                "usb3",
+                "viaNames",
+                "viaPorts"
+            ]
+        );
+        assert_eq!(string(&variant, "icon"), "emblem-success");
+        assert_eq!(string(&variant, "viaNames"), "1-1, 2-1");
+        assert_eq!(string(&variant, "drawnSide"), "back");
+        assert_eq!(member(&variant, "across").value::<bool>(), Some(true));
+        // the words are the catalog's, in the language of the test's environment
+        for key in [
+            "title",
+            "contents",
+            "buttonText",
+            "accessibleName",
+            "tooltip",
+        ] {
+            assert_ne!(string(&variant, key), "", "{key}");
+        }
+        assert_eq!(string(&variant, "buttonText"), string(&variant, "contents"));
+        assert!(string(&variant, "title").contains("1-1, 2-1"));
+    }
+
+    #[test]
+    fn a_device_in_a_port_has_the_keys_the_page_reads_and_their_values() {
+        let variant = entry().devices[0].to_variant();
+        assert_eq!(
+            keys(&variant),
+            [
+                "accessibleName",
+                "handle",
+                "icon",
+                "label",
+                "name",
+                "state",
+                "stateText"
+            ]
+        );
+        assert_ne!(string(&variant, "name"), "");
+        assert_eq!(string(&variant, "icon"), "emblem-success");
+        assert!(string(&variant, "accessibleName").contains(&string(&variant, "name")));
     }
 }

@@ -25,9 +25,9 @@ use cxx_qt_lib::{
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
-use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Wanted};
+use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
-    DeviceChoice, DeviceHandle, Event, PortCorrection, PortsView, ProtectionView,
+    DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
 };
 
 use crate::session;
@@ -244,12 +244,14 @@ mod ffi {
         #[qinvokable]
         fn reset_ports(self: &DaemonConnection, id: &QString);
 
-        /// Adds a layout named `name` and makes it active, a copy of the active one when `copy`.
+        /// Accepts the layout dialog: `form` is `new`, `duplicate` or `rename` (the active layout),
+        /// `name` as typed. False when there is nothing to do (a blank name), so the dialog stays.
         #[qinvokable]
-        fn add_layout(self: &DaemonConnection, name: &QString, copy: bool);
+        fn save_layout(self: &DaemonConnection, form: &QString, name: &QString) -> bool;
 
+        /// Whether a rule's ports, as the rules list gives them (`1-1, 1-2`), name the port `id`.
         #[qinvokable]
-        fn rename_layout(self: &DaemonConnection, index: i32, name: &QString);
+        fn rule_names_port(self: &DaemonConnection, rule_ports: &QString, id: &QString) -> bool;
 
         #[qinvokable]
         fn remove_layout(self: &DaemonConnection, index: i32);
@@ -314,6 +316,9 @@ pub struct DaemonConnectionRust {
     port_map: QVariant,
     ports_problem: QString,
     port_layouts: QVariant,
+    /// The ports and the active layout as the session last said, for what the Ports page asks.
+    outline: Outline,
+    active_layout: Option<usize>,
     rows: Vec<Row>,
 }
 
@@ -333,6 +338,8 @@ impl Default for DaemonConnectionRust {
             port_map: Outline::default().to_variant(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
+            outline: Outline::default(),
+            active_layout: None,
             rows: Vec::new(),
         }
     }
@@ -344,14 +351,6 @@ fn text(value: &str) -> QVariant {
 
 fn handle_of(handle: DeviceHandle) -> i32 {
     i32::try_from(handle.0).unwrap_or(i32::MAX)
-}
-
-const fn wanted_key(wanted: Wanted) -> &'static str {
-    match wanted {
-        Wanted::Protected => "protected",
-        Wanted::Locked => "locked",
-        Wanted::Paused => "paused",
-    }
 }
 
 /// Whether this object shows `event`.
@@ -491,20 +490,26 @@ impl ffi::DaemonConnection {
         ));
     }
 
-    fn add_layout(&self, name: &QString, copy: bool) {
-        self.correct(PortCorrection::AddLayout {
-            name: name.to_string(),
-            copy,
-        });
+    fn save_layout(&self, form: &QString, name: &QString) -> bool {
+        let (form, name) = (LayoutForm::from_key(&form.to_string()), name.to_string());
+        let Some(correction) =
+            PortCorrection::from_layout_form(form, &name, self.rust().active_layout)
+        else {
+            // a blank name keeps the dialog open; a rename with no layout is not offered by the page
+            if !name.trim().is_empty() {
+                log::warn!("the layout dialog asked for {form:?} with no layout to apply it to");
+            }
+            return false;
+        };
+        self.correct(correction);
+        true
     }
 
-    fn rename_layout(&self, index: i32, name: &QString) {
-        if let Ok(index) = usize::try_from(index) {
-            self.correct(PortCorrection::RenameLayout {
-                index,
-                name: name.to_string(),
-            });
-        }
+    fn rule_names_port(&self, rule_ports: &QString, id: &QString) -> bool {
+        self.rust()
+            .outline
+            .entry(&id.to_string())
+            .is_some_and(|entry| entry.named_by(&rule_ports.to_string()))
     }
 
     fn remove_layout(&self, index: i32) {
@@ -524,14 +529,9 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn protect(&self, wanted: &QString, confirmed: bool, unattended: bool) {
-        let wanted = match wanted.to_string().as_str() {
-            "protected" => Wanted::Protected,
-            "locked" => Wanted::Locked,
-            "paused" => Wanted::Paused,
-            other => {
-                log::warn!("unknown protection state asked for: {other}");
-                return;
-            }
+        let Some(wanted) = Wanted::from_key(&wanted.to_string()) else {
+            log::warn!("unknown protection state asked for: {wanted}");
+            return;
         };
         session::with(|session| session.protect(wanted, confirmed, unattended));
     }
@@ -541,8 +541,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn pause(&self, minutes: i32) {
-        let minutes = u64::try_from(minutes).unwrap_or(PAUSE_DEFAULT);
-        session::with(|session| session.pause(minutes));
+        session::with(|session| session.pause(pause_minutes(i64::from(minutes))));
     }
 
     #[expect(
@@ -570,12 +569,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn choose(&self, handle: i32, action: &QString) {
-        let choice = match action.to_string().as_str() {
-            "allow" => DeviceChoice::Allow,
-            "block" => DeviceChoice::Block,
-            "always" => DeviceChoice::AllowAlways,
-            _ => DeviceChoice::Show,
-        };
+        let choice = DeviceChoice::from_key(&action.to_string());
         if let Ok(handle) = u32::try_from(handle) {
             session::with(|session| session.choose_device(DeviceHandle(handle), choice));
         }
@@ -634,30 +628,22 @@ impl ffi::DaemonConnection {
         let problem = view.problem.as_deref().unwrap_or_default();
         self.as_mut().set_ports_problem(QString::from(problem));
         self.as_mut().set_port_layouts(view.layouts.to_variant());
+        self.as_mut().rust_mut().active_layout = view.layouts.active_index();
+        self.as_mut().rust_mut().outline = view.outline.clone();
         self.set_port_map(view.outline.to_variant());
     }
 
     fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
-        let (detail, names) = match outcome {
-            protection::Outcome::Failed(error) => (error.to_string(), String::new()),
-            protection::Outcome::NeedsConfirmation { names, .. } => {
-                (String::new(), names.join("\n"))
-            }
-            _ => (String::new(), String::new()),
-        };
         self.protect_finished(
-            &QString::from(wanted_key(wanted)),
+            &QString::from(wanted.key()),
             &QString::from(outcome.key()),
-            &QString::from(detail.as_str()),
-            &QString::from(names.as_str()),
+            &QString::from(outcome.detail().as_str()),
+            &QString::from(outcome.names().join("\n").as_str()),
         );
     }
 
     fn finished(self: Pin<&mut Self>, handle: DeviceHandle, outcome: &Outcome, row: Option<&Row>) {
-        let names = match outcome {
-            Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
-            _ => String::new(),
-        };
+        let names = outcome.names().join("\n");
         let text = outcome_text(row, outcome);
         self.action_finished(
             handle_of(handle),

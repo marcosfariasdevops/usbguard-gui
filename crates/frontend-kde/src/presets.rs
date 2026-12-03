@@ -12,7 +12,10 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
-use usbguard_gui_core::presets::{Error, Preset, Presets, export_file_name};
+use usbguard_gui_core::active::Status;
+use usbguard_gui_core::connection::State;
+use usbguard_gui_core::presets::{ApplyContext, Error, ListRow, Preset, Presets, export_file_name};
+use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
@@ -193,6 +196,36 @@ mod ffi {
         #[qinvokable]
         fn discard(self: Pin<&mut PresetLibrary>, id: &QString);
 
+        /// Whether Apply works for the preset `id` and why not, as `{enabled, tooltip}`. `state` is the
+        /// connection's key, `protection` the protection's, `active_id` and `active_status` the active
+        /// preset's, `active_busy` whether it is being read or applied; they are arguments so that the answer is
+        /// asked again when one changes. The saved presets' state is the library's own: a change of it resets the model.
+        #[qinvokable]
+        fn apply_offer(
+            self: &PresetLibrary,
+            id: &QString,
+            state: &QString,
+            protection: &QString,
+            active_busy: bool,
+            active_id: &QString,
+            active_status: &QString,
+        ) -> QVariant;
+
+        /// Whether a preset can be applied now, whichever it is: the connection is up, the protection is not
+        /// Paused and the active preset is not busy.
+        #[qinvokable]
+        fn can_apply(
+            self: &PresetLibrary,
+            state: &QString,
+            protection: &QString,
+            active_busy: bool,
+        ) -> bool;
+
+        /// Whether an answer's `key` (from `finished` or the active preset's `saved`) is a warning the user can put right
+        /// and not an error.
+        #[qinvokable]
+        fn is_warning(self: &PresetLibrary, key: &QString) -> bool;
+
         /// Why a name cannot be used, as `emptyName`, `invalidName` or `nameTaken`, or empty when it
         /// can. `except` is the preset being renamed, which may keep its own name.
         #[qinvokable]
@@ -205,21 +238,6 @@ mod ffi {
 
     impl cxx_qt::Threading for PresetLibrary {}
     impl cxx_qt::Initialize for PresetLibrary {}
-}
-
-/// One line of the list.
-struct Row {
-    id: String,
-    name: String,
-    rule_count: i32,
-    unreadable_lines: i32,
-    disabled_count: i32,
-    broad_count: i32,
-    damaged: bool,
-    /// Why a damaged file is not used, in words; empty for a preset that is.
-    reason: String,
-    saved: bool,
-    unsaved: bool,
 }
 
 #[derive(Default)]
@@ -236,7 +254,7 @@ pub struct PresetLibraryRust {
     store_text: QString,
     /// The presets as the session last gave them.
     view: Option<PresetsView>,
-    rows: Vec<Row>,
+    rows: Vec<ListRow>,
 }
 
 fn index_of(value: usize) -> i32 {
@@ -256,34 +274,6 @@ fn path_of(file: &QUrl) -> PathBuf {
     }
 }
 
-fn rows(presets: &Presets) -> Vec<Row> {
-    let used = presets.presets().iter().map(|p| Row {
-        id: p.id().to_owned(),
-        name: p.name().to_owned(),
-        rule_count: index_of(p.rule_count()),
-        unreadable_lines: index_of(p.unparsed_count()),
-        disabled_count: index_of(p.disabled_count()),
-        broad_count: index_of(p.broad_rules().len()),
-        damaged: false,
-        reason: String::new(),
-        saved: presets.is_saved(p.id()),
-        unsaved: presets.unsaved(p.id()),
-    });
-    let damaged = presets.damaged().iter().map(|d| Row {
-        id: d.id.clone(),
-        name: d.path.display().to_string(),
-        rule_count: 0,
-        unreadable_lines: 0,
-        disabled_count: 0,
-        broad_count: 0,
-        damaged: true,
-        reason: words::show(&Message::damaged_preset(&d.problem, d.saved)),
-        saved: d.saved,
-        unsaved: false,
-    });
-    used.chain(damaged).collect()
-}
-
 impl ffi::PresetLibrary {
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
         let Some(row) = usize::try_from(index.row())
@@ -295,12 +285,14 @@ impl ffi::PresetLibrary {
         match role - USER_ROLE {
             0 => text(&row.id),
             1 => text(&row.name),
-            2 => QVariant::from(&row.rule_count),
-            3 => QVariant::from(&row.unreadable_lines),
-            4 => QVariant::from(&row.damaged),
-            5 => text(&row.reason),
-            6 => QVariant::from(&row.disabled_count),
-            7 => QVariant::from(&row.broad_count),
+            2 => QVariant::from(&index_of(row.rule_count)),
+            3 => QVariant::from(&index_of(row.unreadable_lines)),
+            4 => QVariant::from(&row.damaged()),
+            5 => text(&row.damage.as_ref().map_or_else(String::new, |problem| {
+                words::show(&Message::damaged_preset(problem, row.saved))
+            })),
+            6 => QVariant::from(&index_of(row.disabled_count)),
+            7 => QVariant::from(&index_of(row.broad_count)),
             8 => QVariant::from(&row.saved),
             9 => QVariant::from(&row.unsaved),
             _ => QVariant::default(),
@@ -334,12 +326,7 @@ impl ffi::PresetLibrary {
             .presets
             .dir()
             .map_or_else(String::new, |p| p.display().to_string());
-        let new = rows(&view.presets);
-        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
-        unsafe { self.as_mut().begin_reset_model() };
-        self.as_mut().rust_mut().rows = new;
-        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
-        unsafe { self.as_mut().end_reset_model() };
+        let new = view.presets.list();
         let count = index_of(view.presets.presets().len());
         let (key, problem) = view.presets.problem().map_or_else(
             || (QString::default(), QString::default()),
@@ -356,20 +343,27 @@ impl ffi::PresetLibrary {
             }),
             StoreState::Loading | StoreState::Known => String::new(),
         };
-        let unsaved = self.rust().rows.iter().filter(|r| r.unsaved).count();
+        let unsaved = view.presets.unsaved_count();
+        let (store_key, has_store) = (view.store.key(), view.presets.has_store());
+        let (generating, waiting) = (view.generating, view.waiting);
+        // the view first: what a delegate asks of it (`applyOffer`) is read when the reset makes it again
+        self.as_mut().rust_mut().view = Some(view);
+        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().rows = new;
+        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
+        unsafe { self.as_mut().end_reset_model() };
         self.as_mut().set_path(QString::from(path.as_str()));
-        self.as_mut()
-            .set_store_problem(QString::from(view.store.key()));
+        self.as_mut().set_store_problem(QString::from(store_key));
         self.as_mut()
             .set_store_text(QString::from(store_text.as_str()));
         self.as_mut().set_count(count);
         self.as_mut().set_problem(key);
-        self.as_mut().set_store(view.presets.has_store());
+        self.as_mut().set_store(has_store);
         self.as_mut().set_unsaved_count(index_of(unsaved));
-        self.as_mut().set_busy(view.generating);
-        self.as_mut().set_waiting(view.waiting);
-        self.as_mut().set_problem_text(problem);
-        self.rust_mut().view = Some(view);
+        self.as_mut().set_busy(generating);
+        self.as_mut().set_waiting(waiting);
+        self.set_problem_text(problem);
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -513,23 +507,20 @@ impl ffi::PresetLibrary {
     }
 
     fn row_of(&self, id: &QString) -> i32 {
-        let id = id.to_string();
-        self.rust()
-            .rows
-            .iter()
-            .position(|row| !row.damaged && row.id == id)
+        self.presets()
+            .and_then(|presets| presets.row_of(&id.to_string()))
             .map_or(-1, index_of)
     }
 
     fn save_review(&self, id: &QString) -> QVariant {
-        let id = id.to_string();
         self.presets()
-            .and_then(|presets| Some((presets, presets.save_diff(&id)?)))
+            .and_then(|presets| presets.save_review(&id.to_string()))
             .map_or_else(
                 || map([]),
-                |(presets, d)| {
+                |review| {
+                    let d = &review.diff;
                     map([
-                        ("saved", flag(presets.is_saved(&id))),
+                        ("saved", flag(review.saved)),
                         ("added", text(&d.added.join("\n"))),
                         ("removed", text(&d.removed.join("\n"))),
                         ("moved", text(&d.moved.join("\n"))),
@@ -544,20 +535,72 @@ impl ffi::PresetLibrary {
     fn save_all_review(&self) -> QVariant {
         list(self.presets().map_or_default(|presets| {
             presets
-                .presets()
+                .save_all_review()
                 .iter()
-                .filter_map(|p| {
-                    let d = presets.save_diff(p.id())?;
-                    Some(map([
-                        ("name", text(p.name())),
-                        ("saved", flag(presets.is_saved(p.id()))),
-                        ("added", int(d.added.len())),
-                        ("removed", int(d.removed.len())),
-                        ("moved", int(d.moved.len())),
-                    ]))
+                .map(|review| {
+                    map([
+                        ("name", text(&review.name)),
+                        ("saved", flag(review.saved)),
+                        ("added", int(review.diff.added.len())),
+                        ("removed", int(review.diff.removed.len())),
+                        ("moved", int(review.diff.moved.len())),
+                    ])
                 })
                 .collect::<Vec<_>>()
         }))
+    }
+
+    // why: a QML invokable has to take self, though the key is judged the same for every list
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the key is judged the same for every list"
+    )]
+    fn is_warning(&self, key: &QString) -> bool {
+        Error::key_warns(&key.to_string())
+    }
+
+    // why: a QML invokable has to take self, though the facts it judges come with the call
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the facts it judges come with the call"
+    )]
+    fn can_apply(&self, state: &QString, protection: &QString, active_busy: bool) -> bool {
+        ApplyContext::open(
+            state.to_string() == State::CONNECTED_KEY,
+            Protection::from_key(&protection.to_string()),
+            active_busy,
+        )
+    }
+
+    fn apply_offer(
+        &self,
+        id: &QString,
+        state: &QString,
+        protection: &QString,
+        active_busy: bool,
+        active_id: &QString,
+        active_status: &QString,
+    ) -> QVariant {
+        let active_id = active_id.to_string();
+        let context = ApplyContext {
+            connected: state.to_string() == State::CONNECTED_KEY,
+            protection: Protection::from_key(&protection.to_string()),
+            busy: active_busy,
+            store_known: self
+                .rust()
+                .view
+                .as_ref()
+                .is_some_and(|view| view.store == StoreState::Known),
+            active_id: &active_id,
+            active_status: Status::from_key(&active_status.to_string()).unwrap_or(Status::Unknown),
+        };
+        let offer = self
+            .presets()
+            .map_or_default(|presets| presets.apply_offer(&id.to_string(), &context));
+        let hint = offer
+            .hint
+            .map_or_else(String::new, |hint| words::show(&Message::apply_hint(hint)));
+        map([("enabled", flag(offer.enabled)), ("tooltip", text(&hint))])
     }
 
     fn name_problem_text(&self, name: &QString, except: &QString) -> QString {

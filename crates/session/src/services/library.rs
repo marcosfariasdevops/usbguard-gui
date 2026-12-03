@@ -12,7 +12,8 @@ use std::sync::Arc;
 use usbguard_gui_core::daemon::Error as DaemonError;
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor;
-use usbguard_gui_core::presets::{Error, Presets, Saved, StoreError};
+use usbguard_gui_core::ports::{PortId, templates};
+use usbguard_gui_core::presets::{Error, Preset, Presets, Saved, StoreError};
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::store::{File, State};
 use usbguard_gui_core::text::Message;
@@ -131,6 +132,26 @@ impl PresetsView {
             rows: editor::rows(preset.document(), &self.ids),
             unreadable: preset.unparsed_count(),
         })
+    }
+}
+
+impl PresetsView {
+    /// The preset `id` as rule text, empty when no preset has that id.
+    #[must_use]
+    pub fn text_of(&self, id: &str) -> String {
+        self.presets.get(id).map_or_default(Preset::text)
+    }
+
+    /// The template of the port `port`, whose kernel names are `via`, in the preset `id`.
+    #[must_use]
+    pub fn port_template(
+        &self,
+        id: &str,
+        port: &PortId,
+        via: &[String],
+    ) -> Option<templates::Applied> {
+        let preset = self.presets.get(id)?;
+        templates::applied(preset.document(), port, via)
     }
 }
 

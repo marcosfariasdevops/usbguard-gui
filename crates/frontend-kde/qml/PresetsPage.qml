@@ -107,7 +107,7 @@ Kirigami.ScrollablePage {
     }
 
     // Applying is refused while Paused: the rules' outcome is judged against what Paused allows.
-    readonly property bool canApply: page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy
+    readonly property bool canApply: page.library.canApply(page.connection.state, page.connection.protection, page.active.busy)
 
     readonly property bool takesRules: page.mode === "new"
     readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
@@ -253,8 +253,7 @@ Kirigami.ScrollablePage {
     function finished(action, id, key, text) {
         page.importedBroad = [];
         if (key !== "") {
-            const warning = key === "notFound" || key === "emptyName" || key === "invalidName" || key === "nameTaken";
-            page.show(warning ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
+            page.show(page.library.isWarning(key) ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
             return;
         }
         if (action === "import") {
@@ -860,6 +859,8 @@ Kirigami.ScrollablePage {
             required property bool unsaved
 
             readonly property bool isActive: !damaged && presetId === page.active.activeId
+            // Whether Apply works and why not, decided by the shared code from the facts the window has.
+            readonly property var applyOffer: page.library.applyOffer(presetId, page.connection.state, page.connection.protection, page.active.busy, page.active.activeId, page.active.status)
             readonly property bool notReviewed: !damaged && page.active.unreviewed.split("\n").indexOf(presetId) >= 0
 
             readonly property string summary: damaged ? reason : PresetsText.summary(row.isActive ? page.active.status : "", row.unsaved, row.saved, row.notReviewed, ruleCount, broadCount, disabledCount, unreadableLines)
@@ -930,8 +931,8 @@ Kirigami.ScrollablePage {
                             icon.name: "dialog-ok-apply"
                             visible: !row.damaged
                             // with the store only the saved copy is applied: a draft never saved cannot be
-                            enabled: page.canApply && page.storeKnown && row.unreadableLines === 0 && !(page.library.store && !row.saved) && !(row.isActive && page.active.status === "active")
-                            tooltip: page.connection.protection === "paused" ? Words.presetsEndPausedFirst : row.unreadableLines > 0 ? Words.presetsNotUnderstood : !page.storeKnown ? Words.presetsStoreNotRead : page.library.store && !row.saved ? Words.presetsSaveFirst : row.unsaved ? Words.presetsAppliesSaved : ""
+                            enabled: row.applyOffer.enabled
+                            tooltip: row.applyOffer.tooltip
                             onTriggered: page.askApply(row.presetId, row.name)
                         },
                         Kirigami.Action {

@@ -54,6 +54,13 @@ impl Side {
         Self::ALL.into_iter().find(|s| s.key() == key)
     }
 
+    /// Whether the ports along this side run left to right (the back and the front) and not top to
+    /// bottom: a move along the side is then a move left or right.
+    #[must_use]
+    pub const fn across(self) -> bool {
+        matches!(self, Self::Back | Self::Front)
+    }
+
     /// A stable name for the QML: no UI text.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -92,6 +99,18 @@ impl Status {
     }
 }
 
+/// The icon for a state of a port (`empty`, `allowed`, `blocked`, `unknown`) or of a device in it
+/// (`allowed`, `blocked`, `rejected`, `unknown`): an icon name of the freedesktop theme.
+#[must_use]
+pub fn state_icon(state: &str) -> &'static str {
+    match state {
+        "allowed" => "emblem-success",
+        "blocked" | "rejected" => "emblem-locked",
+        "empty" => "drive-removable-media-usb",
+        _ => "dialog-question",
+    }
+}
+
 /// A device in a port.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plugged {
@@ -115,11 +134,86 @@ pub struct Entry {
     pub firmware_side: Option<Side>,
 }
 
+/// What is in a port, in a few words: the first device, and how many more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Contents<'a> {
+    Empty,
+    /// One device, by its label, empty when it has none.
+    One(&'a str),
+    /// The first device's label and how many more there are.
+    More {
+        first: &'a str,
+        others: usize,
+    },
+}
+
+/// How a port is called: by the user's name, else by the kernel's names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Title<'a> {
+    Named(&'a str),
+    /// The kernel's names, as a rule's via-port writes them (`1-1, 1-2`).
+    Kernel(String),
+}
+
 impl Entry {
     /// Whether it has a `SuperSpeed` (USB 3) half.
     #[must_use]
     pub fn usb3(&self) -> bool {
         self.port.halves.iter().any(|h| h.super_speed)
+    }
+
+    /// Whether the user changed anything about it.
+    #[must_use]
+    pub fn corrected(&self) -> bool {
+        self.correction != Correction::default()
+    }
+
+    /// The side it is drawn on: the user's, else the firmware's; none for a port without one and
+    /// for a hidden one.
+    #[must_use]
+    pub fn drawn_side(&self) -> Option<Side> {
+        if self.correction.hidden {
+            return None;
+        }
+        self.correction.side.or(self.firmware_side)
+    }
+
+    /// The kernel's names for the port, as a rule's via-port writes them.
+    #[must_use]
+    pub fn via_names(&self) -> String {
+        self.port.via_ports().collect::<Vec<_>>().join(", ")
+    }
+
+    /// What is in it, in a few words.
+    #[must_use]
+    pub fn contents(&self) -> Contents<'_> {
+        match self.devices.as_slice() {
+            [] => Contents::Empty,
+            [only] => Contents::One(&only.label),
+            [first, rest @ ..] => Contents::More {
+                first: &first.label,
+                others: rest.len(),
+            },
+        }
+    }
+
+    /// How it is called.
+    #[must_use]
+    pub fn title(&self) -> Title<'_> {
+        if self.correction.name.is_empty() {
+            Title::Kernel(self.via_names())
+        } else {
+            Title::Named(&self.correction.name)
+        }
+    }
+
+    /// Whether a rule's ports, as the rules list gives them (`1-1, 1-2`), name this port.
+    #[must_use]
+    pub fn named_by(&self, rule_ports: &str) -> bool {
+        !rule_ports.is_empty()
+            && rule_ports
+                .split(", ")
+                .any(|name| self.port.via_ports().any(|via| via == name))
     }
 }
 
@@ -242,6 +336,26 @@ fn branch(inputs: &Inputs<'_>, port: &Port, depth: usize, tree: &mut Vec<Line>) 
 }
 
 impl Outline {
+    /// Every port, in the order of the tree, the hidden ones and the internal ones too.
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.tree.iter().filter_map(|line| match line {
+            Line::Port { entry, .. } => Some(entry),
+            Line::Controller(_) => None,
+        })
+    }
+
+    /// The port with this id.
+    #[must_use]
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries().find(|entry| entry.port.id.as_str() == id)
+    }
+
+    /// Whether any port is corrected, so that going back to the firmware's has something to do.
+    #[must_use]
+    pub fn corrected(&self) -> bool {
+        self.entries().any(Entry::corrected)
+    }
+
     /// Groups `map`'s ports, with `layout`'s corrections, and puts `rows`, the daemon's devices, in
     /// them. A corrected side places any port, an internal one too; a hidden port is only in the tree.
     #[must_use]

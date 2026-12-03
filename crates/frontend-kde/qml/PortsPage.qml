@@ -26,7 +26,10 @@ Kirigami.ScrollablePage {
     property bool treeShown: false
     // The id of the port the dialog shows, and that port as the outline has it now.
     property string chosenId: ""
-    readonly property var chosen: page.find(page.chosenId)
+    readonly property var chosen: page.outline.byId[page.chosenId] ?? null
+    // The side the chosen port is drawn on, and whether its ports run left to right; "" and false for none.
+    readonly property string chosenSide: page.chosen === null ? "" : page.chosen.drawnSide
+    readonly property bool chosenAcross: page.chosen !== null && page.chosen.across
     // The layouts, see the Layouts conversion in the bridge's variant.rs; active is -1 while there is none.
     readonly property var layouts: page.connection.portLayouts
     readonly property bool hasLayout: page.layouts.active >= 0
@@ -34,7 +37,7 @@ Kirigami.ScrollablePage {
     property string layoutMode: "new"
 
     // Whether any port is corrected, so Reset All to Firmware has something to do.
-    readonly property bool corrected: page.outline.tree.some(line => line.depth > 0 && line.port.corrected)
+    readonly property bool corrected: page.outline.corrected
 
     // A device action asked for from the port dialog; Main runs it on the Devices page.
     signal deviceAction(int handle, string action)
@@ -55,7 +58,7 @@ Kirigami.ScrollablePage {
         if (page.chosen === null || page.active.activeId.length === 0) {
             return null;
         }
-        return templateRules.portTemplateOf(page.chosenId, page.chosen.viaPorts.join(",")) ?? null;
+        return templateRules.portTemplateOf(page.chosenId, page.chosen.viaNames) ?? null;
     }
 
     PresetRules {
@@ -144,51 +147,6 @@ Kirigami.ScrollablePage {
         templateRules.open(page.active.activeId);
     }
 
-    function statusIcon(status) {
-        switch (status) {
-        case "allowed":
-            return "emblem-success";
-        case "blocked":
-        case "rejected":
-            return "emblem-locked";
-        case "empty":
-            return "drive-removable-media-usb";
-        default:
-            return "dialog-question";
-        }
-    }
-
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.portsSettingsUnnamedDevice;
-    }
-
-    // What is in a port, in a few words: the first device, and how many more.
-    function contents(port) {
-        if (port.devices.length === 0) {
-            return Words.portsSettingsEmpty;
-        }
-        const first = page.nameOf(port.devices[0].label);
-        return port.devices.length === 1 ? first : PortsSettingsText.contents(first, port.devices.length - 1);
-    }
-
-    // The kernel's names for the port, as a rule's via-port writes them.
-    function names(port) {
-        return port.viaPorts.join(", ");
-    }
-
-    // The user's name for the port, else its kernel names.
-    function portName(port) {
-        return port.name.length > 0 ? port.name : PortsSettingsText.portNamed(page.names(port));
-    }
-
-    function layoutName(name) {
-        return name.length > 0 ? name : Words.portsSettingsUnnamedLayout;
-    }
-
-    function activeLayoutName() {
-        return page.hasLayout ? page.layoutName(page.layouts.names[page.layouts.active]) : "";
-    }
-
     function askLayoutName(mode) {
         page.layoutMode = mode;
         layoutNameField.text = mode === "rename" ? page.layouts.names[page.layouts.active] : "";
@@ -203,7 +161,7 @@ Kirigami.ScrollablePage {
     function layoutHint() {
         switch (page.layoutMode) {
         case "duplicate":
-            return PortsSettingsText.duplicateLayoutHint(page.activeLayoutName());
+            return PortsSettingsText.duplicateLayoutHint(page.layouts.activeName);
         case "new":
             return Words.portsSettingsNewLayoutHint;
         default:
@@ -212,23 +170,16 @@ Kirigami.ScrollablePage {
     }
 
     function saveLayoutName() {
-        const name = layoutNameField.text.trim();
-        if (name.length === 0) {
-            return;
+        if (page.connection.saveLayout(page.layoutMode, layoutNameField.text)) {
+            layoutDialog.close();
         }
-        if (page.layoutMode === "rename") {
-            page.connection.renameLayout(page.layouts.active, name);
-        } else {
-            page.connection.addLayout(name, page.layoutMode === "duplicate");
-        }
-        layoutDialog.close();
     }
 
     function writeTemplate(choice, handles, confirmed) {
         page.templateChoice = choice;
         page.templateHandles = handles;
         templateMessage.visible = false;
-        templateRules.portTemplate(page.chosenId, page.chosen.viaPorts.join(","), choice, handles, confirmed);
+        templateRules.portTemplate(page.chosenId, page.chosen.viaNames, choice, handles, confirmed);
     }
 
     function showTemplateMessage(type, text) {
@@ -237,62 +188,13 @@ Kirigami.ScrollablePage {
         templateMessage.visible = true;
     }
 
-    // What the port's template does, in a sentence.
-    function templateText() {
-        const t = page.template;
-        if (t === null) {
-            return Words.portsSettingsNoTemplate;
-        }
-        switch (t.template) {
-        case "block":
-            return Words.portsSettingsTemplateBlock;
-        case "devices":
-            return PortsSettingsText.templateDevices(t.devices);
-        case "kind":
-            return PortsSettingsText.templateKind(t.kindName);
-        default:
-            return Words.portsSettingsTemplateChanged;
-        }
-    }
-
-    // A controller's heading in the tree, by where it is in the computer.
-    function controllerName(line) {
-        return PortsSettingsText.controller(line.controller ?? "");
-    }
-
     function chosenName() {
         return page.chosen === null ? "" : page.chosen.name;
-    }
-
-    // The port with this id, from the tree, which holds every port; null when there is none.
-    function find(id) {
-        const line = page.outline.tree.find(l => l.depth > 0 && l.port.id === id);
-        return line === undefined ? null : line.port;
-    }
-
-    // The side the port is drawn on: the user's, else the firmware's; "" for none or hidden.
-    function sideOf(port) {
-        if (port === null || port.hidden) {
-            return "";
-        }
-        return port.side.length > 0 ? port.side : port.firmwareSide;
-    }
-
-    function accessibleName(port) {
-        return PortsSettingsText.portAccessible(page.portName(port), page.contents(port), port.statusText);
     }
 
     function open(port) {
         page.chosenId = port.id;
         portDialog.open();
-    }
-
-    // Whether a rule's ports, as the rules list gives them ("1-1, 1-2"), name the chosen port.
-    function namesChosen(rulePorts) {
-        if (page.chosen === null || rulePorts.length === 0) {
-            return false;
-        }
-        return rulePorts.split(", ").some(name => page.chosen.viaPorts.indexOf(name) >= 0);
     }
 
     // A port on the outline: what is in it and its state, as text and icon.
@@ -301,14 +203,14 @@ Kirigami.ScrollablePage {
 
         required property var modelData
 
-        icon.name: page.statusIcon(button.modelData.status)
-        text: button.modelData.name.length > 0 ? PortsSettingsText.portButton(button.modelData.name, page.contents(button.modelData)) : page.contents(button.modelData)
+        icon.name: button.modelData.icon
+        text: button.modelData.buttonText
         flat: false
         display: QQC2.AbstractButton.TextUnderIcon
         Layout.maximumWidth: Kirigami.Units.gridUnit * 9
-        Accessible.name: page.accessibleName(button.modelData)
+        Accessible.name: button.modelData.accessibleName
         Accessible.description: button.modelData.statusText
-        QQC2.ToolTip.text: PortsSettingsText.portTooltip(page.portName(button.modelData), button.modelData.statusText)
+        QQC2.ToolTip.text: button.modelData.tooltip
         QQC2.ToolTip.visible: button.hovered || button.visualFocus
         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         onClicked: page.open(button.modelData)
@@ -323,7 +225,7 @@ Kirigami.ScrollablePage {
 
         Layout.fillWidth: true
         leftPadding: Kirigami.Units.largeSpacing + row.depth * Kirigami.Units.gridUnit
-        Accessible.name: page.accessibleName(row.port)
+        Accessible.name: row.port.accessibleName
         onClicked: page.open(row.port)
 
         contentItem: RowLayout {
@@ -331,7 +233,7 @@ Kirigami.ScrollablePage {
 
             Kirigami.Icon {
                 Accessible.ignored: true
-                source: page.statusIcon(row.port.status)
+                source: row.port.icon
                 // why: an empty port is drawn faint; its state is also in the text next to the icon, so nothing hangs on the opacity
                 opacity: row.port.status === "empty" ? 0.4 : 1
                 Layout.preferredWidth: Kirigami.Units.iconSizes.medium
@@ -344,7 +246,7 @@ Kirigami.ScrollablePage {
 
                 QQC2.Label {
                     Layout.fillWidth: true
-                    text: page.contents(row.port)
+                    text: row.port.contents
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.bold: true
@@ -353,7 +255,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     text: {
-                        const parts = [page.portName(row.port), row.port.statusText];
+                        const parts = [row.port.title, row.port.statusText];
                         if (!row.port.external) {
                             parts.push(Words.portsSettingsInternal);
                         }
@@ -424,7 +326,7 @@ Kirigami.ScrollablePage {
 
                 Layout.minimumWidth: Kirigami.Units.gridUnit * 10
                 enabled: page.hasLayout
-                model: page.hasLayout ? page.layouts.names.map(name => page.layoutName(name)) : [Words.portsSettingsAsTheFirmwareSays]
+                model: page.hasLayout ? page.layouts.displayNames : [Words.portsSettingsAsTheFirmwareSays]
                 currentIndex: Math.max(0, page.layouts.active)
                 onActivated: index => page.connection.switchLayout(index)
                 Accessible.name: Words.portsSettingsPortLayout
@@ -613,7 +515,7 @@ Kirigami.ScrollablePage {
                 Kirigami.ListSectionHeader {
                     Layout.fillWidth: true
                     visible: line.modelData.depth === 0
-                    text: page.controllerName(line.modelData)
+                    text: line.modelData.controllerName ?? ""
                 }
 
                 Loader {
@@ -684,7 +586,7 @@ Kirigami.ScrollablePage {
                     required property string label
                     required property string port
 
-                    text: PortsSettingsText.deviceChoice(page.nameOf(choice.label), choice.port)
+                    text: PortsSettingsText.deviceChoice(choice.label, choice.port)
                     checked: page.chosen !== null && page.chosen.viaPorts.indexOf(choice.port) >= 0
                     // a device names itself, so its label is plain text
                     contentItem: QQC2.Label {
@@ -816,7 +718,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: deleteLayoutDialog
 
-        title: PortsSettingsText.deleteLayout(page.activeLayoutName())
+        title: PortsSettingsText.deleteLayout(page.layouts.activeName)
         subtitle: Words.portsSettingsDeleteLayoutExplained
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -835,7 +737,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: portDialog
 
-        title: page.chosen === null ? Words.portsSettingsPort : page.portName(page.chosen)
+        title: page.chosen === null ? Words.portsSettingsPort : page.chosen.title
         padding: Kirigami.Units.largeSpacing
         preferredWidth: Kirigami.Units.gridUnit * 38
         standardButtons: KirigamiDialogs.Dialog.Close
@@ -878,10 +780,10 @@ Kirigami.ScrollablePage {
 
                 RowLayout {
                     Kirigami.FormData.label: Words.portsSettingsPlaceAlong
-                    enabled: page.sideOf(page.chosen).length > 0
+                    enabled: page.chosenSide.length > 0
 
                     QQC2.Button {
-                        readonly property bool across: page.sideOf(page.chosen) === "back" || page.sideOf(page.chosen) === "front"
+                        readonly property bool across: page.chosenAcross
 
                         text: across ? Words.portsSettingsMoveLeft : Words.portsSettingsMoveUp
                         icon.name: across ? "go-previous" : "go-up"
@@ -889,7 +791,7 @@ Kirigami.ScrollablePage {
                     }
 
                     QQC2.Button {
-                        readonly property bool across: page.sideOf(page.chosen) === "back" || page.sideOf(page.chosen) === "front"
+                        readonly property bool across: page.chosenAcross
 
                         text: across ? Words.portsSettingsMoveRight : Words.portsSettingsMoveDown
                         icon.name: across ? "go-next" : "go-down"
@@ -941,7 +843,7 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 visible: page.active.activeId.length > 0
                 wrapMode: Text.Wrap
-                text: page.templateText()
+                text: page.template === null ? Words.portsSettingsNoTemplate : page.template.text
             }
 
             Kirigami.InlineMessage {
@@ -1022,11 +924,11 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     spacing: Kirigami.Units.largeSpacing
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: PortsSettingsText.deviceAccessible(page.nameOf(device.modelData.label), device.modelData.stateText)
+                    Accessible.name: device.modelData.accessibleName
 
                     Kirigami.Icon {
                         Accessible.ignored: true
-                        source: page.statusIcon(device.modelData.state)
+                        source: device.modelData.icon
                         Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                         Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                     }
@@ -1037,7 +939,7 @@ Kirigami.ScrollablePage {
 
                         QQC2.Label {
                             Layout.fillWidth: true
-                            text: page.nameOf(device.modelData.label)
+                            text: device.modelData.name
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             font.bold: true
@@ -1129,7 +1031,7 @@ Kirigami.ScrollablePage {
                     required property string ruleText
 
                     Layout.fillWidth: true
-                    visible: page.namesChosen(rule.port)
+                    visible: page.outline !== null && page.connection.ruleNamesPort(rule.port, page.chosenId)
                     onVisibleChanged: rulesForPort.recount()
                     text: PortsSettingsText.ruleLine(rule.targetText, rule.label.length > 0 ? rule.label : rule.ruleText)
                     textFormat: Text.PlainText

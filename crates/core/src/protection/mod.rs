@@ -11,7 +11,8 @@ mod hold;
 mod tests;
 
 pub use hold::{
-    Hold, PAUSE_CHOICES, PAUSE_DEFAULT, baseline_after_restart, held_values, hold_for, values_of,
+    Hold, PAUSE_CHOICES, PAUSE_DEFAULT, baseline_after_restart, held_values, hold_for,
+    pause_minutes, values_of,
 };
 
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, Parameter};
@@ -68,6 +69,14 @@ impl Protection {
         }
     }
 
+    /// The state [`Protection::key`] names.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Protected, Self::Locked, Self::Paused, Self::Custom]
+            .into_iter()
+            .find(|state| state.key() == key)
+    }
+
     /// Whether `baseline` blocks unknown devices, so that Protected can be reached: a baseline that
     /// allows them is Custom whatever the daemon runs, and asking for Protected changes nothing.
     #[must_use]
@@ -101,6 +110,24 @@ pub enum Wanted {
 }
 
 impl Wanted {
+    /// A stable name for the QML: no UI text.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Protected => "protected",
+            Self::Locked => "locked",
+            Self::Paused => "paused",
+        }
+    }
+
+    /// The state [`Wanted::key`] names.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Protected, Self::Locked, Self::Paused]
+            .into_iter()
+            .find(|wanted| wanted.key() == key)
+    }
+
     /// The values this state has over `baseline`.
     #[must_use]
     pub const fn values(self, baseline: Values) -> Values {
@@ -180,6 +207,24 @@ impl Outcome {
             Self::Failed(Error::NotRunning | Error::NotReady) => "notRunning",
             Self::Failed(_) => "error",
             Self::Busy => "busy",
+        }
+    }
+
+    /// The system's own words for what went wrong, for the outcomes that have any.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Failed(error) => error.to_string(),
+            _ => String::new(),
+        }
+    }
+
+    /// The input devices the guard names, for the outcome that asks first; none for the others.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        match self {
+            Self::NeedsConfirmation { names, .. } => names,
+            _ => &[],
         }
     }
 }

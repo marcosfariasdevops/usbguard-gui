@@ -626,3 +626,51 @@ fn a_job_that_stops_unexpectedly_is_a_failure() {
         "a write that stops may leave a journal to look for"
     );
 }
+
+#[test]
+fn only_a_journal_answer_has_a_journal_problem() {
+    let said = Some(usbguard_gui_core::text::Message::DeviceWithoutName);
+    assert!(
+        Answer::new("journal", said.clone())
+            .journal_problem()
+            .is_some()
+    );
+    assert!(Answer::new("journal", None).journal_problem().is_none());
+    assert!(Answer::new("ok", said).journal_problem().is_none());
+}
+
+#[test]
+fn an_edit_request_takes_a_tag_of_its_own() {
+    let make = || {
+        EditRequest::new(
+            "p".to_owned(),
+            EditChange::Add(String::new()),
+            String::new(),
+            false,
+        )
+    };
+    assert_ne!(make().tag, make().tag);
+}
+
+#[test]
+fn a_port_template_reads_its_lists_from_texts() {
+    let EditChange::PortTemplate {
+        port,
+        via,
+        choice,
+        handles,
+    } = EditChange::port_template("pci-1", "1-1, 1-2", "devices", "4,x,7")
+    else {
+        panic!("a port template");
+    };
+    assert_eq!(port.as_str(), "pci-1");
+    assert_eq!(via, ["1-1", "1-2"]);
+    assert_eq!(choice, "devices");
+    assert_eq!(
+        handles,
+        [
+            usbguard_gui_core::daemon::DeviceHandle(4),
+            usbguard_gui_core::daemon::DeviceHandle(7)
+        ]
+    );
+}

@@ -649,3 +649,18 @@ fn outcomes_and_rows_have_stable_keys() {
         ("blocked", "anyOfModel")
     );
 }
+
+/// Only the outcome that asks first names devices.
+#[test]
+fn an_outcome_names_the_devices_only_when_it_asks() {
+    let asks = Outcome::NeedsConfirmation {
+        lockout: crate::guard::Lockout {
+            certainty: Certainty::Certain,
+            when: crate::guard::When::Now,
+            devices: Vec::new(),
+        },
+        names: vec!["Keyboard".to_owned()],
+    };
+    assert_eq!(asks.names(), ["Keyboard"]);
+    assert_eq!(Outcome::Gone.names(), [] as [String; 0]);
+}

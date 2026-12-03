@@ -574,3 +574,53 @@ fn the_activity_can_be_cleared() {
         _ => None,
     });
 }
+
+/// A frontend's word for a device choice names it; any other word shows the device.
+#[test]
+fn a_device_choice_is_named_by_its_key() {
+    use crate::DeviceChoice;
+    assert_eq!(DeviceChoice::from_key("allow"), DeviceChoice::Allow);
+    assert_eq!(DeviceChoice::from_key("block"), DeviceChoice::Block);
+    assert_eq!(DeviceChoice::from_key("always"), DeviceChoice::AllowAlways);
+    assert_eq!(DeviceChoice::from_key(""), DeviceChoice::Show);
+    assert_eq!(DeviceChoice::from_key("other"), DeviceChoice::Show);
+}
+
+/// The layout dialog's answer: a blank name does nothing, a rename needs a layout to rename.
+#[test]
+fn the_layout_dialog_makes_a_correction_from_its_form() {
+    use crate::{LayoutForm, PortCorrection};
+    assert_eq!(LayoutForm::from_key("rename"), LayoutForm::Rename);
+    assert_eq!(LayoutForm::from_key("duplicate"), LayoutForm::Duplicate);
+    assert_eq!(LayoutForm::from_key("new"), LayoutForm::New);
+    assert_eq!(LayoutForm::from_key(""), LayoutForm::New);
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::New, "  Dock ", Some(0)),
+        Some(PortCorrection::AddLayout {
+            name: "Dock".to_owned(),
+            copy: false
+        })
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::Duplicate, "Dock", None),
+        Some(PortCorrection::AddLayout {
+            name: "Dock".to_owned(),
+            copy: true
+        })
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::Rename, "Desk", Some(2)),
+        Some(PortCorrection::RenameLayout {
+            index: 2,
+            name: "Desk".to_owned()
+        })
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::Rename, "Desk", None),
+        None
+    );
+    assert_eq!(
+        PortCorrection::from_layout_form(LayoutForm::New, "   ", Some(0)),
+        None
+    );
+}

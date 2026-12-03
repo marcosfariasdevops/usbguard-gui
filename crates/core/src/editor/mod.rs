@@ -294,6 +294,69 @@ pub fn parse_text(text: &str) -> Result<Document, EditError> {
     parse_strict(text).map_err(|e| from_import(&e))
 }
 
+/// What is wrong with the text of a whole preset, and where, as the Edit as Text page shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextProblem {
+    pub error: EditError,
+    /// 1-based; 0 unless the error is [`EditError::Invalid`], the first line that is not a rule.
+    pub line: usize,
+    /// 1-based, in characters; 0 as `line`.
+    pub column: usize,
+}
+
+/// Checks the text of a whole preset without saving it: `None` when [`parse_text`] reads it.
+#[must_use]
+pub fn text_problem(text: &str) -> Option<TextProblem> {
+    let error = parse_text(text).err()?;
+    let (line, column) = match &error {
+        EditError::Invalid(at) => (at.line, at.column),
+        _ => (0, 0),
+    };
+    Some(TextProblem {
+        error,
+        line,
+        column,
+    })
+}
+
+/// What is wrong with a rule typed by the user, `None` when [`parse_one`] reads it.
+#[must_use]
+pub fn rule_problem(text: &str) -> Option<EditError> {
+    parse_one(text).err()
+}
+
+/// A list a frontend sends as one text: the items between commas, trimmed, none empty.
+#[must_use]
+pub fn split_list(list: &str) -> Vec<String> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+impl Edit {
+    /// Gives the rule at `at` the target a keyword names (`allow`, `block`, `reject`, `match`, ...);
+    /// a word that names none gives `match`, which the editor then refuses as deciding nothing.
+    #[must_use]
+    pub fn target_by_keyword(at: usize, keyword: &str) -> Self {
+        Self::SetTarget {
+            at,
+            target: Target::from_keyword(keyword).unwrap_or(Target::Match),
+        }
+    }
+
+    /// Moves the rule at `at` up or down one place.
+    #[must_use]
+    pub const fn moved(at: usize, up: bool) -> Self {
+        if up {
+            Self::MoveUp { at }
+        } else {
+            Self::MoveDown { at }
+        }
+    }
+}
+
 /// The rule Allow always writes for a connected device (`crate::devices::actions`): it allows the
 /// device by its ID, name, serial and interfaces, in any port unless `only_port`.
 ///

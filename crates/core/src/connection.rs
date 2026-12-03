@@ -84,12 +84,15 @@ pub enum State {
 }
 
 impl State {
+    /// The key of [`State::Connected`].
+    pub const CONNECTED_KEY: &'static str = "connected";
+
     /// A stable name for the QML to switch on: no UI text, see ADR 0006.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
             Self::Connecting => "connecting",
-            Self::Connected { .. } => "connected",
+            Self::Connected { .. } => Self::CONNECTED_KEY,
             Self::NotRunning => "notRunning",
             Self::NotInstalled => "notInstalled",
             Self::Incompatible(_) => "incompatible",
