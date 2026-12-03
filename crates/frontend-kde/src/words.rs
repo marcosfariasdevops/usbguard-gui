@@ -73,16 +73,143 @@ mod ffi {
         #[qproperty(QString, app_broad_in_policy, cxx_name = "appBroadInPolicy", READ, CONSTANT)]
         // devices
         // presets
+        #[qproperty(QString, presets_title, cxx_name = "presetsTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_default_generated, cxx_name = "presetsDefaultGenerated", READ, CONSTANT)]
+        #[qproperty(QString, presets_default_current, cxx_name = "presetsDefaultCurrent", READ, CONSTANT)]
+        #[qproperty(QString, presets_new_preset, cxx_name = "presetsNewPreset", READ, CONSTANT)]
+        #[qproperty(QString, presets_import, cxx_name = "presetsImport", READ, CONSTANT)]
+        #[qproperty(QString, presets_import_hint, cxx_name = "presetsImportHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_from_devices, cxx_name = "presetsFromDevices", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_all, cxx_name = "presetsSaveAll", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_all_hint, cxx_name = "presetsSaveAllHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_reading_devices, cxx_name = "presetsReadingDevices", READ, CONSTANT)]
+        #[qproperty(QString, presets_working, cxx_name = "presetsWorking", READ, CONSTANT)]
+        #[qproperty(QString, presets_unprotected, cxx_name = "presetsUnprotected", READ, CONSTANT)]
+        #[qproperty(QString, presets_reading_saved, cxx_name = "presetsReadingSaved", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_into, cxx_name = "presetsSaveInto", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_into_hint, cxx_name = "presetsSaveIntoHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_reapply_preset, cxx_name = "presetsReapplyPreset", READ, CONSTANT)]
+        #[qproperty(QString, presets_reapply_hint, cxx_name = "presetsReapplyHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_none_active, cxx_name = "presetsNoneActive", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_as, cxx_name = "presetsSaveAs", READ, CONSTANT)]
+        #[qproperty(QString, presets_imported_broad, cxx_name = "presetsImportedBroad", READ, CONSTANT)]
+        #[qproperty(QString, presets_generate_title, cxx_name = "presetsGenerateTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_rename_title, cxx_name = "presetsRenameTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_duplicate_title, cxx_name = "presetsDuplicateTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_live_title, cxx_name = "presetsSaveLiveTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_new_title, cxx_name = "presetsNewTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_generate, cxx_name = "presetsGenerate", READ, CONSTANT)]
+        #[qproperty(QString, presets_rename, cxx_name = "presetsRename", READ, CONSTANT)]
+        #[qproperty(QString, presets_duplicate, cxx_name = "presetsDuplicate", READ, CONSTANT)]
+        #[qproperty(QString, presets_save, cxx_name = "presetsSave", READ, CONSTANT)]
+        #[qproperty(QString, presets_create, cxx_name = "presetsCreate", READ, CONSTANT)]
+        #[qproperty(QString, presets_generate_explained, cxx_name = "presetsGenerateExplained", READ, CONSTANT)]
+        #[qproperty(QString, presets_name, cxx_name = "presetsName", READ, CONSTANT)]
+        #[qproperty(QString, presets_name_accessible, cxx_name = "presetsNameAccessible", READ, CONSTANT)]
+        #[qproperty(QString, presets_rules_explained, cxx_name = "presetsRulesExplained", READ, CONSTANT)]
+        #[qproperty(QString, presets_rules_placeholder, cxx_name = "presetsRulesPlaceholder", READ, CONSTANT)]
+        #[qproperty(QString, presets_rules_accessible, cxx_name = "presetsRulesAccessible", READ, CONSTANT)]
+        #[qproperty(QString, presets_nothing_to_write, cxx_name = "presetsNothingToWrite", READ, CONSTANT)]
+        #[qproperty(QString, presets_apply, cxx_name = "presetsApply", READ, CONSTANT)]
+        #[qproperty(QString, presets_apply_anyway, cxx_name = "presetsApplyAnyway", READ, CONSTANT)]
+        #[qproperty(QString, presets_broad_before_apply, cxx_name = "presetsBroadBeforeApply", READ, CONSTANT)]
+        #[qproperty(QString, presets_removes_everything, cxx_name = "presetsRemovesEverything", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_new, cxx_name = "presetsSaveNew", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_changed, cxx_name = "presetsSaveChanged", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_all_title, cxx_name = "presetsSaveAllTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_import_title, cxx_name = "presetsImportTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_rule_files, cxx_name = "presetsRuleFiles", READ, CONSTANT)]
+        #[qproperty(QString, presets_all_files, cxx_name = "presetsAllFiles", READ, CONSTANT)]
+        #[qproperty(QString, presets_conf_files, cxx_name = "presetsConfFiles", READ, CONSTANT)]
+        #[qproperty(QString, presets_delete_title, cxx_name = "presetsDeleteTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_delete, cxx_name = "presetsDelete", READ, CONSTANT)]
+        #[qproperty(QString, presets_discard_title, cxx_name = "presetsDiscardTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_discard, cxx_name = "presetsDiscard", READ, CONSTANT)]
+        #[qproperty(QString, presets_empty, cxx_name = "presetsEmpty", READ, CONSTANT)]
+        #[qproperty(QString, presets_empty_explained, cxx_name = "presetsEmptyExplained", READ, CONSTANT)]
+        #[qproperty(QString, presets_active_modified, cxx_name = "presetsActiveModified", READ, CONSTANT)]
+        #[qproperty(QString, presets_active, cxx_name = "presetsActive", READ, CONSTANT)]
+        #[qproperty(QString, presets_unsaved, cxx_name = "presetsUnsaved", READ, CONSTANT)]
+        #[qproperty(QString, presets_not_saved, cxx_name = "presetsNotSaved", READ, CONSTANT)]
+        #[qproperty(QString, presets_not_reviewed, cxx_name = "presetsNotReviewed", READ, CONSTANT)]
+        #[qproperty(QString, presets_not_reviewed_hint, cxx_name = "presetsNotReviewedHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_hint, cxx_name = "presetsSaveHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_reapply, cxx_name = "presetsReapply", READ, CONSTANT)]
+        #[qproperty(QString, presets_apply_asks, cxx_name = "presetsApplyAsks", READ, CONSTANT)]
+        #[qproperty(QString, presets_end_paused_first, cxx_name = "presetsEndPausedFirst", READ, CONSTANT)]
+        #[qproperty(QString, presets_not_understood, cxx_name = "presetsNotUnderstood", READ, CONSTANT)]
+        #[qproperty(QString, presets_store_not_read, cxx_name = "presetsStoreNotRead", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_first, cxx_name = "presetsSaveFirst", READ, CONSTANT)]
+        #[qproperty(QString, presets_applies_saved, cxx_name = "presetsAppliesSaved", READ, CONSTANT)]
+        #[qproperty(QString, presets_discard_changes, cxx_name = "presetsDiscardChanges", READ, CONSTANT)]
+        #[qproperty(QString, presets_discard_hint, cxx_name = "presetsDiscardHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_edit_rules, cxx_name = "presetsEditRules", READ, CONSTANT)]
+        #[qproperty(QString, presets_edit_as_text, cxx_name = "presetsEditAsText", READ, CONSTANT)]
+        #[qproperty(QString, presets_rename_asks, cxx_name = "presetsRenameAsks", READ, CONSTANT)]
+        #[qproperty(QString, presets_export_asks, cxx_name = "presetsExportAsks", READ, CONSTANT)]
+        #[qproperty(QString, presets_export_hint, cxx_name = "presetsExportHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_duplicate_asks, cxx_name = "presetsDuplicateAsks", READ, CONSTANT)]
+        #[qproperty(QString, presets_delete_asks, cxx_name = "presetsDeleteAsks", READ, CONSTANT)]
+        #[qproperty(QString, presets_rules_title, cxx_name = "presetsRulesTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_this_rule, cxx_name = "presetsThisRule", READ, CONSTANT)]
+        #[qproperty(QString, presets_delete_anyway, cxx_name = "presetsDeleteAnyway", READ, CONSTANT)]
+        #[qproperty(QString, presets_enable_anyway, cxx_name = "presetsEnableAnyway", READ, CONSTANT)]
+        #[qproperty(QString, presets_disable_anyway, cxx_name = "presetsDisableAnyway", READ, CONSTANT)]
+        #[qproperty(QString, presets_move_anyway, cxx_name = "presetsMoveAnyway", READ, CONSTANT)]
+        #[qproperty(QString, presets_change_anyway, cxx_name = "presetsChangeAnyway", READ, CONSTANT)]
+        #[qproperty(QString, presets_add_rule, cxx_name = "presetsAddRule", READ, CONSTANT)]
+        #[qproperty(QString, presets_edit_as_text_hint, cxx_name = "presetsEditAsTextHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_apply_hint, cxx_name = "presetsApplyHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_preset_gone, cxx_name = "presetsPresetGone", READ, CONSTANT)]
+        #[qproperty(QString, presets_checking_devices, cxx_name = "presetsCheckingDevices", READ, CONSTANT)]
+        #[qproperty(QString, presets_order_explained, cxx_name = "presetsOrderExplained", READ, CONSTANT)]
+        #[qproperty(QString, presets_delete_rule_title, cxx_name = "presetsDeleteRuleTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_add_rule_title, cxx_name = "presetsAddRuleTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_add, cxx_name = "presetsAdd", READ, CONSTANT)]
+        #[qproperty(QString, presets_added_last, cxx_name = "presetsAddedLast", READ, CONSTANT)]
+        #[qproperty(QString, presets_from_device, cxx_name = "presetsFromDevice", READ, CONSTANT)]
+        #[qproperty(QString, presets_device, cxx_name = "presetsDevice", READ, CONSTANT)]
+        #[qproperty(QString, presets_device_accessible, cxx_name = "presetsDeviceAccessible", READ, CONSTANT)]
+        #[qproperty(QString, presets_only_port, cxx_name = "presetsOnlyPort", READ, CONSTANT)]
+        #[qproperty(QString, presets_type_rule, cxx_name = "presetsTypeRule", READ, CONSTANT)]
+        #[qproperty(QString, presets_rule_placeholder, cxx_name = "presetsRulePlaceholder", READ, CONSTANT)]
+        #[qproperty(QString, presets_rule_accessible, cxx_name = "presetsRuleAccessible", READ, CONSTANT)]
+        #[qproperty(QString, presets_no_rules, cxx_name = "presetsNoRules", READ, CONSTANT)]
+        #[qproperty(QString, presets_no_rules_explained, cxx_name = "presetsNoRulesExplained", READ, CONSTANT)]
+        #[qproperty(QString, presets_every_device, cxx_name = "presetsEveryDevice", READ, CONSTANT)]
+        #[qproperty(QString, presets_matching_devices, cxx_name = "presetsMatchingDevices", READ, CONSTANT)]
+        #[qproperty(QString, presets_disabled, cxx_name = "presetsDisabled", READ, CONSTANT)]
+        #[qproperty(QString, presets_conditional, cxx_name = "presetsConditional", READ, CONSTANT)]
+        #[qproperty(QString, presets_rule_text_accessible, cxx_name = "presetsRuleTextAccessible", READ, CONSTANT)]
+        #[qproperty(QString, presets_enabled_hint, cxx_name = "presetsEnabledHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_disabled_hint, cxx_name = "presetsDisabledHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_move_up, cxx_name = "presetsMoveUp", READ, CONSTANT)]
+        #[qproperty(QString, presets_move_up_hint, cxx_name = "presetsMoveUpHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_move_down, cxx_name = "presetsMoveDown", READ, CONSTANT)]
+        #[qproperty(QString, presets_move_down_hint, cxx_name = "presetsMoveDownHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_change_to, cxx_name = "presetsChangeTo", READ, CONSTANT)]
+        #[qproperty(QString, presets_allow, cxx_name = "presetsAllow", READ, CONSTANT)]
+        #[qproperty(QString, presets_block, cxx_name = "presetsBlock", READ, CONSTANT)]
+        #[qproperty(QString, presets_reject, cxx_name = "presetsReject", READ, CONSTANT)]
+        #[qproperty(QString, presets_hide_rule_text, cxx_name = "presetsHideRuleText", READ, CONSTANT)]
+        #[qproperty(QString, presets_show_rule_text, cxx_name = "presetsShowRuleText", READ, CONSTANT)]
+        #[qproperty(QString, presets_rule_text_title, cxx_name = "presetsRuleTextTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_saved_active, cxx_name = "presetsSavedActive", READ, CONSTANT)]
+        #[qproperty(QString, presets_saved_inactive, cxx_name = "presetsSavedInactive", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_text_hint, cxx_name = "presetsSaveTextHint", READ, CONSTANT)]
+        #[qproperty(QString, presets_discard_changes_now, cxx_name = "presetsDiscardChangesNow", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_or_discard_first, cxx_name = "presetsSaveOrDiscardFirst", READ, CONSTANT)]
+        #[qproperty(QString, presets_save_anyway, cxx_name = "presetsSaveAnyway", READ, CONSTANT)]
+        #[qproperty(QString, presets_discard_yours_title, cxx_name = "presetsDiscardYoursTitle", READ, CONSTANT)]
+        #[qproperty(QString, presets_discard_text, cxx_name = "presetsDiscardText", READ, CONSTANT)]
+        #[qproperty(QString, presets_text_explained, cxx_name = "presetsTextExplained", READ, CONSTANT)]
+        #[qproperty(QString, presets_go_to_error, cxx_name = "presetsGoToError", READ, CONSTANT)]
         // ports_settings
         // guide
         type Words = super::WordsRust;
     }
 }
 
-#[expect(
-    clippy::struct_field_names,
-    reason = "a field is named after its group, and one group has messages so far"
-)]
 pub struct WordsRust {
     // app
     app_title: QString,
@@ -137,11 +264,146 @@ pub struct WordsRust {
     app_broad_in_policy: QString,
     // devices
     // presets
+    presets_title: QString,
+    presets_default_generated: QString,
+    presets_default_current: QString,
+    presets_new_preset: QString,
+    presets_import: QString,
+    presets_import_hint: QString,
+    presets_from_devices: QString,
+    presets_save_all: QString,
+    presets_save_all_hint: QString,
+    presets_reading_devices: QString,
+    presets_working: QString,
+    presets_unprotected: QString,
+    presets_reading_saved: QString,
+    presets_save_into: QString,
+    presets_save_into_hint: QString,
+    presets_reapply_preset: QString,
+    presets_reapply_hint: QString,
+    presets_none_active: QString,
+    presets_save_as: QString,
+    presets_imported_broad: QString,
+    presets_generate_title: QString,
+    presets_rename_title: QString,
+    presets_duplicate_title: QString,
+    presets_save_live_title: QString,
+    presets_new_title: QString,
+    presets_generate: QString,
+    presets_rename: QString,
+    presets_duplicate: QString,
+    presets_save: QString,
+    presets_create: QString,
+    presets_generate_explained: QString,
+    presets_name: QString,
+    presets_name_accessible: QString,
+    presets_rules_explained: QString,
+    presets_rules_placeholder: QString,
+    presets_rules_accessible: QString,
+    presets_nothing_to_write: QString,
+    presets_apply: QString,
+    presets_apply_anyway: QString,
+    presets_broad_before_apply: QString,
+    presets_removes_everything: QString,
+    presets_save_new: QString,
+    presets_save_changed: QString,
+    presets_save_all_title: QString,
+    presets_import_title: QString,
+    presets_rule_files: QString,
+    presets_all_files: QString,
+    presets_conf_files: QString,
+    presets_delete_title: QString,
+    presets_delete: QString,
+    presets_discard_title: QString,
+    presets_discard: QString,
+    presets_empty: QString,
+    presets_empty_explained: QString,
+    presets_active_modified: QString,
+    presets_active: QString,
+    presets_unsaved: QString,
+    presets_not_saved: QString,
+    presets_not_reviewed: QString,
+    presets_not_reviewed_hint: QString,
+    presets_save_hint: QString,
+    presets_reapply: QString,
+    presets_apply_asks: QString,
+    presets_end_paused_first: QString,
+    presets_not_understood: QString,
+    presets_store_not_read: QString,
+    presets_save_first: QString,
+    presets_applies_saved: QString,
+    presets_discard_changes: QString,
+    presets_discard_hint: QString,
+    presets_edit_rules: QString,
+    presets_edit_as_text: QString,
+    presets_rename_asks: QString,
+    presets_export_asks: QString,
+    presets_export_hint: QString,
+    presets_duplicate_asks: QString,
+    presets_delete_asks: QString,
+    presets_rules_title: QString,
+    presets_this_rule: QString,
+    presets_delete_anyway: QString,
+    presets_enable_anyway: QString,
+    presets_disable_anyway: QString,
+    presets_move_anyway: QString,
+    presets_change_anyway: QString,
+    presets_add_rule: QString,
+    presets_edit_as_text_hint: QString,
+    presets_apply_hint: QString,
+    presets_preset_gone: QString,
+    presets_checking_devices: QString,
+    presets_order_explained: QString,
+    presets_delete_rule_title: QString,
+    presets_add_rule_title: QString,
+    presets_add: QString,
+    presets_added_last: QString,
+    presets_from_device: QString,
+    presets_device: QString,
+    presets_device_accessible: QString,
+    presets_only_port: QString,
+    presets_type_rule: QString,
+    presets_rule_placeholder: QString,
+    presets_rule_accessible: QString,
+    presets_no_rules: QString,
+    presets_no_rules_explained: QString,
+    presets_every_device: QString,
+    presets_matching_devices: QString,
+    presets_disabled: QString,
+    presets_conditional: QString,
+    presets_rule_text_accessible: QString,
+    presets_enabled_hint: QString,
+    presets_disabled_hint: QString,
+    presets_move_up: QString,
+    presets_move_up_hint: QString,
+    presets_move_down: QString,
+    presets_move_down_hint: QString,
+    presets_change_to: QString,
+    presets_allow: QString,
+    presets_block: QString,
+    presets_reject: QString,
+    presets_hide_rule_text: QString,
+    presets_show_rule_text: QString,
+    presets_rule_text_title: QString,
+    presets_saved_active: QString,
+    presets_saved_inactive: QString,
+    presets_save_text_hint: QString,
+    presets_discard_changes_now: QString,
+    presets_save_or_discard_first: QString,
+    presets_save_anyway: QString,
+    presets_discard_yours_title: QString,
+    presets_discard_text: QString,
+    presets_text_explained: QString,
+    presets_go_to_error: QString,
     // ports_settings
     // guide
 }
 
 impl Default for WordsRust {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a line per message, generated"
+    )]
     fn default() -> Self {
         Self {
             // app
@@ -197,6 +459,137 @@ impl Default for WordsRust {
             app_broad_in_policy: say(Fixed::App(pages::app::Fixed::BroadInPolicy)),
             // devices
             // presets
+            presets_title: say(Fixed::Presets(pages::presets::Fixed::Title)),
+            presets_default_generated: say(Fixed::Presets(pages::presets::Fixed::DefaultGenerated)),
+            presets_default_current: say(Fixed::Presets(pages::presets::Fixed::DefaultCurrent)),
+            presets_new_preset: say(Fixed::Presets(pages::presets::Fixed::NewPreset)),
+            presets_import: say(Fixed::Presets(pages::presets::Fixed::Import)),
+            presets_import_hint: say(Fixed::Presets(pages::presets::Fixed::ImportHint)),
+            presets_from_devices: say(Fixed::Presets(pages::presets::Fixed::FromDevices)),
+            presets_save_all: say(Fixed::Presets(pages::presets::Fixed::SaveAll)),
+            presets_save_all_hint: say(Fixed::Presets(pages::presets::Fixed::SaveAllHint)),
+            presets_reading_devices: say(Fixed::Presets(pages::presets::Fixed::ReadingDevices)),
+            presets_working: say(Fixed::Presets(pages::presets::Fixed::Working)),
+            presets_unprotected: say(Fixed::Presets(pages::presets::Fixed::Unprotected)),
+            presets_reading_saved: say(Fixed::Presets(pages::presets::Fixed::ReadingSaved)),
+            presets_save_into: say(Fixed::Presets(pages::presets::Fixed::SaveInto)),
+            presets_save_into_hint: say(Fixed::Presets(pages::presets::Fixed::SaveIntoHint)),
+            presets_reapply_preset: say(Fixed::Presets(pages::presets::Fixed::ReapplyPreset)),
+            presets_reapply_hint: say(Fixed::Presets(pages::presets::Fixed::ReapplyHint)),
+            presets_none_active: say(Fixed::Presets(pages::presets::Fixed::NoneActive)),
+            presets_save_as: say(Fixed::Presets(pages::presets::Fixed::SaveAs)),
+            presets_imported_broad: say(Fixed::Presets(pages::presets::Fixed::ImportedBroad)),
+            presets_generate_title: say(Fixed::Presets(pages::presets::Fixed::GenerateTitle)),
+            presets_rename_title: say(Fixed::Presets(pages::presets::Fixed::RenameTitle)),
+            presets_duplicate_title: say(Fixed::Presets(pages::presets::Fixed::DuplicateTitle)),
+            presets_save_live_title: say(Fixed::Presets(pages::presets::Fixed::SaveLiveTitle)),
+            presets_new_title: say(Fixed::Presets(pages::presets::Fixed::NewTitle)),
+            presets_generate: say(Fixed::Presets(pages::presets::Fixed::Generate)),
+            presets_rename: say(Fixed::Presets(pages::presets::Fixed::Rename)),
+            presets_duplicate: say(Fixed::Presets(pages::presets::Fixed::Duplicate)),
+            presets_save: say(Fixed::Presets(pages::presets::Fixed::Save)),
+            presets_create: say(Fixed::Presets(pages::presets::Fixed::Create)),
+            presets_generate_explained: say(Fixed::Presets(pages::presets::Fixed::GenerateExplained)),
+            presets_name: say(Fixed::Presets(pages::presets::Fixed::Name)),
+            presets_name_accessible: say(Fixed::Presets(pages::presets::Fixed::NameAccessible)),
+            presets_rules_explained: say(Fixed::Presets(pages::presets::Fixed::RulesExplained)),
+            presets_rules_placeholder: say(Fixed::Presets(pages::presets::Fixed::RulesPlaceholder)),
+            presets_rules_accessible: say(Fixed::Presets(pages::presets::Fixed::RulesAccessible)),
+            presets_nothing_to_write: say(Fixed::Presets(pages::presets::Fixed::NothingToWrite)),
+            presets_apply: say(Fixed::Presets(pages::presets::Fixed::Apply)),
+            presets_apply_anyway: say(Fixed::Presets(pages::presets::Fixed::ApplyAnyway)),
+            presets_broad_before_apply: say(Fixed::Presets(pages::presets::Fixed::BroadBeforeApply)),
+            presets_removes_everything: say(Fixed::Presets(pages::presets::Fixed::RemovesEverything)),
+            presets_save_new: say(Fixed::Presets(pages::presets::Fixed::SaveNew)),
+            presets_save_changed: say(Fixed::Presets(pages::presets::Fixed::SaveChanged)),
+            presets_save_all_title: say(Fixed::Presets(pages::presets::Fixed::SaveAllTitle)),
+            presets_import_title: say(Fixed::Presets(pages::presets::Fixed::ImportTitle)),
+            presets_rule_files: say(Fixed::Presets(pages::presets::Fixed::RuleFiles)),
+            presets_all_files: say(Fixed::Presets(pages::presets::Fixed::AllFiles)),
+            presets_conf_files: say(Fixed::Presets(pages::presets::Fixed::ConfFiles)),
+            presets_delete_title: say(Fixed::Presets(pages::presets::Fixed::DeleteTitle)),
+            presets_delete: say(Fixed::Presets(pages::presets::Fixed::Delete)),
+            presets_discard_title: say(Fixed::Presets(pages::presets::Fixed::DiscardTitle)),
+            presets_discard: say(Fixed::Presets(pages::presets::Fixed::Discard)),
+            presets_empty: say(Fixed::Presets(pages::presets::Fixed::Empty)),
+            presets_empty_explained: say(Fixed::Presets(pages::presets::Fixed::EmptyExplained)),
+            presets_active_modified: say(Fixed::Presets(pages::presets::Fixed::ActiveModified)),
+            presets_active: say(Fixed::Presets(pages::presets::Fixed::Active)),
+            presets_unsaved: say(Fixed::Presets(pages::presets::Fixed::Unsaved)),
+            presets_not_saved: say(Fixed::Presets(pages::presets::Fixed::NotSaved)),
+            presets_not_reviewed: say(Fixed::Presets(pages::presets::Fixed::NotReviewed)),
+            presets_not_reviewed_hint: say(Fixed::Presets(pages::presets::Fixed::NotReviewedHint)),
+            presets_save_hint: say(Fixed::Presets(pages::presets::Fixed::SaveHint)),
+            presets_reapply: say(Fixed::Presets(pages::presets::Fixed::Reapply)),
+            presets_apply_asks: say(Fixed::Presets(pages::presets::Fixed::ApplyAsks)),
+            presets_end_paused_first: say(Fixed::Presets(pages::presets::Fixed::EndPausedFirst)),
+            presets_not_understood: say(Fixed::Presets(pages::presets::Fixed::NotUnderstood)),
+            presets_store_not_read: say(Fixed::Presets(pages::presets::Fixed::StoreNotRead)),
+            presets_save_first: say(Fixed::Presets(pages::presets::Fixed::SaveFirst)),
+            presets_applies_saved: say(Fixed::Presets(pages::presets::Fixed::AppliesSaved)),
+            presets_discard_changes: say(Fixed::Presets(pages::presets::Fixed::DiscardChanges)),
+            presets_discard_hint: say(Fixed::Presets(pages::presets::Fixed::DiscardHint)),
+            presets_edit_rules: say(Fixed::Presets(pages::presets::Fixed::EditRules)),
+            presets_edit_as_text: say(Fixed::Presets(pages::presets::Fixed::EditAsText)),
+            presets_rename_asks: say(Fixed::Presets(pages::presets::Fixed::RenameAsks)),
+            presets_export_asks: say(Fixed::Presets(pages::presets::Fixed::ExportAsks)),
+            presets_export_hint: say(Fixed::Presets(pages::presets::Fixed::ExportHint)),
+            presets_duplicate_asks: say(Fixed::Presets(pages::presets::Fixed::DuplicateAsks)),
+            presets_delete_asks: say(Fixed::Presets(pages::presets::Fixed::DeleteAsks)),
+            presets_rules_title: say(Fixed::Presets(pages::presets::Fixed::RulesTitle)),
+            presets_this_rule: say(Fixed::Presets(pages::presets::Fixed::ThisRule)),
+            presets_delete_anyway: say(Fixed::Presets(pages::presets::Fixed::DeleteAnyway)),
+            presets_enable_anyway: say(Fixed::Presets(pages::presets::Fixed::EnableAnyway)),
+            presets_disable_anyway: say(Fixed::Presets(pages::presets::Fixed::DisableAnyway)),
+            presets_move_anyway: say(Fixed::Presets(pages::presets::Fixed::MoveAnyway)),
+            presets_change_anyway: say(Fixed::Presets(pages::presets::Fixed::ChangeAnyway)),
+            presets_add_rule: say(Fixed::Presets(pages::presets::Fixed::AddRule)),
+            presets_edit_as_text_hint: say(Fixed::Presets(pages::presets::Fixed::EditAsTextHint)),
+            presets_apply_hint: say(Fixed::Presets(pages::presets::Fixed::ApplyHint)),
+            presets_preset_gone: say(Fixed::Presets(pages::presets::Fixed::PresetGone)),
+            presets_checking_devices: say(Fixed::Presets(pages::presets::Fixed::CheckingDevices)),
+            presets_order_explained: say(Fixed::Presets(pages::presets::Fixed::OrderExplained)),
+            presets_delete_rule_title: say(Fixed::Presets(pages::presets::Fixed::DeleteRuleTitle)),
+            presets_add_rule_title: say(Fixed::Presets(pages::presets::Fixed::AddRuleTitle)),
+            presets_add: say(Fixed::Presets(pages::presets::Fixed::Add)),
+            presets_added_last: say(Fixed::Presets(pages::presets::Fixed::AddedLast)),
+            presets_from_device: say(Fixed::Presets(pages::presets::Fixed::FromDevice)),
+            presets_device: say(Fixed::Presets(pages::presets::Fixed::Device)),
+            presets_device_accessible: say(Fixed::Presets(pages::presets::Fixed::DeviceAccessible)),
+            presets_only_port: say(Fixed::Presets(pages::presets::Fixed::OnlyPort)),
+            presets_type_rule: say(Fixed::Presets(pages::presets::Fixed::TypeRule)),
+            presets_rule_placeholder: say(Fixed::Presets(pages::presets::Fixed::RulePlaceholder)),
+            presets_rule_accessible: say(Fixed::Presets(pages::presets::Fixed::RuleAccessible)),
+            presets_no_rules: say(Fixed::Presets(pages::presets::Fixed::NoRules)),
+            presets_no_rules_explained: say(Fixed::Presets(pages::presets::Fixed::NoRulesExplained)),
+            presets_every_device: say(Fixed::Presets(pages::presets::Fixed::EveryDevice)),
+            presets_matching_devices: say(Fixed::Presets(pages::presets::Fixed::MatchingDevices)),
+            presets_disabled: say(Fixed::Presets(pages::presets::Fixed::Disabled)),
+            presets_conditional: say(Fixed::Presets(pages::presets::Fixed::Conditional)),
+            presets_rule_text_accessible: say(Fixed::Presets(pages::presets::Fixed::RuleTextAccessible)),
+            presets_enabled_hint: say(Fixed::Presets(pages::presets::Fixed::EnabledHint)),
+            presets_disabled_hint: say(Fixed::Presets(pages::presets::Fixed::DisabledHint)),
+            presets_move_up: say(Fixed::Presets(pages::presets::Fixed::MoveUp)),
+            presets_move_up_hint: say(Fixed::Presets(pages::presets::Fixed::MoveUpHint)),
+            presets_move_down: say(Fixed::Presets(pages::presets::Fixed::MoveDown)),
+            presets_move_down_hint: say(Fixed::Presets(pages::presets::Fixed::MoveDownHint)),
+            presets_change_to: say(Fixed::Presets(pages::presets::Fixed::ChangeTo)),
+            presets_allow: say(Fixed::Presets(pages::presets::Fixed::Allow)),
+            presets_block: say(Fixed::Presets(pages::presets::Fixed::Block)),
+            presets_reject: say(Fixed::Presets(pages::presets::Fixed::Reject)),
+            presets_hide_rule_text: say(Fixed::Presets(pages::presets::Fixed::HideRuleText)),
+            presets_show_rule_text: say(Fixed::Presets(pages::presets::Fixed::ShowRuleText)),
+            presets_rule_text_title: say(Fixed::Presets(pages::presets::Fixed::RuleTextTitle)),
+            presets_saved_active: say(Fixed::Presets(pages::presets::Fixed::SavedActive)),
+            presets_saved_inactive: say(Fixed::Presets(pages::presets::Fixed::SavedInactive)),
+            presets_save_text_hint: say(Fixed::Presets(pages::presets::Fixed::SaveTextHint)),
+            presets_discard_changes_now: say(Fixed::Presets(pages::presets::Fixed::DiscardChangesNow)),
+            presets_save_or_discard_first: say(Fixed::Presets(pages::presets::Fixed::SaveOrDiscardFirst)),
+            presets_save_anyway: say(Fixed::Presets(pages::presets::Fixed::SaveAnyway)),
+            presets_discard_yours_title: say(Fixed::Presets(pages::presets::Fixed::DiscardYoursTitle)),
+            presets_discard_text: say(Fixed::Presets(pages::presets::Fixed::DiscardText)),
+            presets_text_explained: say(Fixed::Presets(pages::presets::Fixed::TextExplained)),
+            presets_go_to_error: say(Fixed::Presets(pages::presets::Fixed::GoToError)),
             // ports_settings
             // guide
         }
