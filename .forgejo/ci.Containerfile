@@ -55,8 +55,8 @@ RUN dnf install -y --setopt=install_weak_deps=False flatpak-builder appstream de
       https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py \
  && echo '0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380  /usr/local/bin/flatpak-cargo-generator' | sha256sum -c - \
  && chmod +x /usr/local/bin/flatpak-cargo-generator && dnf clean all
-# why: a private bus for core's tests of the background name (crates/core/src/desktop/background/tests.rs) and for
-# scripts/package/screenshots.sh
+# why: a private bus for core's tests of the background name (crates/core/src/desktop/background/tests.rs) and of a
+# daemon that must not be activated (crates/core/src/daemon/dbus/bus_tests.rs), and for scripts/package/screenshots.sh
 RUN dnf install -y --setopt=install_weak_deps=False dbus-daemon && dnf clean all
 
 FROM base AS kde

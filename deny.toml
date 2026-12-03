@@ -8,9 +8,6 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "riscv64gc-u
 # why: a yanked or unmaintained crate in a root helper's tree is a finding too
 yanked = "deny"
 unmaintained = "all"
-# why: zbus_names, zvariant and zvariant_derive moved into zbus 6 and have no release of their own; zbus_xml 5.2.1 pulls zvariant 5 and
-# zbus_names 4 in beside the zbus 6.6.0 the lock holds, and leaving them needs zbus_xml on zbus 6. Drop these three when that lands
-ignore = ["RUSTSEC-2026-0370", "RUSTSEC-2026-0371", "RUSTSEC-2026-0372"]
 
 [licenses]
 # why: what the dependency tree holds today, all permissive; a new licence needs a decision, so it fails until listed here
