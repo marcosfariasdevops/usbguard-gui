@@ -5,7 +5,8 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
+// why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
+// pragma ComponentBehavior: Bound
 // qmllint disable unqualified
 
 // The rules of the policy, live from USBGuard, in the order it decides in, each with its raw text on demand and a Delete.
@@ -28,7 +29,7 @@ Kirigami.ScrollablePage {
 
     readonly property bool windowActive: Window.window !== null && Window.window.active
 
-    title: i18nc("@title", "Rules")
+    title: Words.devicesRulesTitle
 
     function targetIcon(key) {
         switch (key) {
@@ -46,7 +47,7 @@ Kirigami.ScrollablePage {
     }
 
     function nameOf(label) {
-        return label.length > 0 ? label : i18nc("@item a rule that names no device", "this rule");
+        return label.length > 0 ? label : Words.devicesThisRule;
     }
 
     function begin(ruleId, label) {
@@ -119,7 +120,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.rules.busy
             type: Kirigami.MessageType.Information
-            text: i18nc("@info", "Waiting for the password prompt…")
+            text: Words.devicesWaitingForPrompt
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -133,7 +134,7 @@ Kirigami.ScrollablePage {
             Accessible.name: text
             actions: [
                 Kirigami.Action {
-                    text: i18nc("@action:button", "Retry")
+                    text: Words.appRetry
                     icon.name: "view-refresh"
                     onTriggered: page.rules.refresh()
                 }
@@ -158,7 +159,7 @@ Kirigami.ScrollablePage {
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Delete Anyway")
+                text: Words.devicesDeleteAnyway
                 icon.name: "edit-delete"
                 onTriggered: {
                     lockoutDialog.close();
@@ -180,7 +181,7 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: page.connection.state !== "connected"
             icon.name: "view-list-details"
-            text: i18nc("@info", "The rules are shown while USBGuard is connected")
+            text: Words.devicesRulesNotConnected
         }
 
         Kirigami.PlaceholderMessage {
@@ -188,7 +189,7 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: page.connection.state === "connected" && !page.rules.loaded && page.rules.problem.length === 0
             icon.name: "view-list-details"
-            text: i18nc("@info", "Loading the rules…")
+            text: Words.devicesLoadingRules
         }
 
         Kirigami.PlaceholderMessage {
@@ -196,8 +197,8 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: page.connection.state === "connected" && page.rules.loaded && list.count === 0
             icon.name: "view-list-details"
-            text: i18nc("@info", "There are no rules")
-            explanation: i18nc("@info", "A rule is added when you use Allow Always or Block on a device.")
+            text: Words.devicesNoRules
+            explanation: Words.devicesNoRulesExplained
         }
 
         delegate: QQC2.ItemDelegate {
@@ -227,24 +228,24 @@ Kirigami.ScrollablePage {
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property string title: {
                 if (!readable) {
-                    return i18nc("@title a rule this app cannot read", "Rule not understood");
+                    return Words.devicesRuleNotUnderstood;
                 }
                 if (reach === "everyDevice") {
-                    return i18nc("@title a rule that matches every device", "Every device");
+                    return Words.devicesEveryDevice;
                 }
-                return label.length > 0 ? label : i18nc("@title a rule that names no device", "Devices that match this rule");
+                return label.length > 0 ? label : Words.devicesMatchingDevices;
             }
-            readonly property string decision: readable ? i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", targetText, reachText) : reason
+            readonly property string decision: readable ? DevicesText.ruleDecision(targetText, reachText) : reason
             readonly property string details: {
                 const parts = [];
                 if (port.length > 0) {
-                    parts.push(i18nc("@info %1 is a port name", "Port %1", port));
+                    parts.push(DevicesText.port(port));
                 }
                 if (kindsText.length > 0) {
                     parts.push(kindsText);
                 }
                 if (conditional) {
-                    parts.push(i18nc("@info the rule has an if clause", "Only under a condition"));
+                    parts.push(Words.devicesUnderCondition);
                 }
                 if (comment.length > 0) {
                     parts.push(comment);
@@ -257,7 +258,7 @@ Kirigami.ScrollablePage {
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: i18nc("@info accessible name of a rule: %1 position, %2 device, %3 what it does", "Rule %1, %2, %3", index + 1, title, decision)
+            Accessible.name: DevicesText.ruleAccessible(index + 1, title, decision)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -294,7 +295,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: row.maker.length > 0 || row.deviceId.length > 0
-                        text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
+                        text: row.maker.length > 0 ? DevicesText.makerAndId(row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -319,7 +320,7 @@ Kirigami.ScrollablePage {
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                         font: Kirigami.Theme.fixedWidthFont
-                        Accessible.name: i18nc("@label accessible name of the rule's text", "Rule text")
+                        Accessible.name: Words.devicesRuleText
                     }
                 }
 
@@ -328,13 +329,13 @@ Kirigami.ScrollablePage {
                     alignment: Qt.AlignRight
                     actions: [
                         Kirigami.Action {
-                            text: row.expanded ? i18nc("@action:button", "Hide Rule Text") : i18nc("@action:button", "Show Rule Text")
+                            text: row.expanded ? Words.devicesHideRuleText : Words.devicesShowRuleText
                             icon.name: "code-context"
                             visible: row.readable
                             onTriggered: row.expanded = !row.expanded
                         },
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Delete")
+                            text: Words.devicesDelete
                             icon.name: "edit-delete"
                             enabled: !page.rules.busy && !page.connection.busy
                             onTriggered: {

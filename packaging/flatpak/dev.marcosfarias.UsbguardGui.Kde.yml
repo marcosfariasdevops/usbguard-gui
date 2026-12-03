@@ -1,5 +1,5 @@
 # Built by scripts/package/flatpak.sh, which first writes build/flatpak-input (the metainfo with its releases, the version).
-id: dev.marcosfarias.UsbguardGui
+id: dev.marcosfarias.UsbguardGui.Kde
 runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
@@ -18,9 +18,8 @@ finish-args:
   - --system-talk-name=dev.marcosfarias.UsbguardGui.Helper1
   # the tray (StatusNotifierItem); notifications, autostart and screen lock use portals (ADR 0005)
   - --talk-name=org.kde.StatusNotifierWatcher
-  # The background name dev.marcosfarias.UsbguardGui.Background (ADR 0024) sits under this app id, so the sandbox lets the
-  # app own it with no permission (flatpak-builder-lint refuses --own-name for it as granted by default). An app id that
-  # does not prefix it needs --own-name=dev.marcosfarias.UsbguardGui.Background.
+  # the background name (ADR 0024), shared by every frontend and so outside this app id
+  - --own-name=dev.marcosfarias.UsbguardGui.Background
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
 modules:
@@ -36,9 +35,9 @@ modules:
       - install -Dm755 target/release/usbguard-gui-kde /app/bin/usbguard-gui-kde
       # the Flatpak's own copy of the catalog (ADR 0024), where core's reader looks in a sandbox
       - sh scripts/package/catalog.sh /app/share/locale
-      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.desktop /app/share/applications/dev.marcosfarias.UsbguardGui.desktop
-      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.svg /app/share/icons/hicolor/scalable/apps/dev.marcosfarias.UsbguardGui.svg
-      - install -Dm644 input/dev.marcosfarias.UsbguardGui.metainfo.xml /app/share/metainfo/dev.marcosfarias.UsbguardGui.metainfo.xml
+      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.Kde.desktop /app/share/applications/dev.marcosfarias.UsbguardGui.Kde.desktop
+      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.Kde.svg /app/share/icons/hicolor/scalable/apps/dev.marcosfarias.UsbguardGui.Kde.svg
+      - install -Dm644 input/dev.marcosfarias.UsbguardGui.Kde.metainfo.xml /app/share/metainfo/dev.marcosfarias.UsbguardGui.Kde.metainfo.xml
     sources:
       - type: dir
         path: ../..

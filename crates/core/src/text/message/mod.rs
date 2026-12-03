@@ -5,6 +5,7 @@ mod desktop;
 mod lockout;
 mod names;
 mod outcomes;
+pub mod pages;
 mod presets;
 
 use super::{Entry, Value, tr};
@@ -27,6 +28,13 @@ pub enum Message {
     ListSeparator,
     /// A form label with the colon after it, which an adapter adds where its guidelines put one.
     LabelColon { label: String },
+    /// An action that asks for more before it acts, with the ellipsis after it, which an adapter adds where its
+    /// guidelines put one.
+    Ellipsis { label: String },
+    /// The words of a page without values, by page group ([`pages`]).
+    Fixed(pages::Fixed),
+    /// The words of a page made from values, by page group ([`pages`]).
+    Page(pages::Page),
     /// The kind of a device, as the lists and the notifications name it.
     DeviceKind(Kind),
     /// A device's main kind and the other kinds it also is.
@@ -406,6 +414,13 @@ impl Message {
                 "{label}:",
             )
             .with("label", label.as_str()),
+            Self::Ellipsis { label } => tr(
+                "@action {label} is the label of an action that asks for more before it acts, followed by its ellipsis",
+                "{label}…",
+            )
+            .with("label", label.as_str()),
+            Self::Fixed(fixed) => fixed.entry(),
+            Self::Page(page) => page.entry(),
             Self::DeviceKind(kind) => kind_name(*kind),
             Self::DeviceKinds { kind, also } if also.is_empty() => kind_name(*kind),
             Self::DeviceKinds { kind, also } => tr(
@@ -661,6 +676,9 @@ pub fn samples() -> Vec<Message> {
         Message::LabelColon {
             label: "Name".into(),
         },
+        Message::Ellipsis {
+            label: "Pause".into(),
+        },
         Message::DeviceKinds {
             kind: Kind::Keyboard,
             also: vec![Kind::Storage, Kind::Audio],
@@ -672,6 +690,7 @@ pub fn samples() -> Vec<Message> {
     all.extend(presets::samples());
     all.extend(outcomes::samples());
     all.extend(desktop::samples());
+    all.extend(pages::samples());
     all
 }
 

@@ -12,16 +12,15 @@
 use std::cell::RefCell;
 
 use cxx_qt::{CxxQtThread, Threading};
-use usbguard_gui_core::about;
 use usbguard_gui_session::desktop::Desktop;
 use usbguard_gui_session::{Event, Identity, Launch, Parts, PresetsEvent, Rules, Session, Started};
 
-/// The KDE frontend: today's app id and directory, until it gets its own (#243).
+/// The KDE frontend's app id and the name of its XDG directories (ADR 0024).
 pub const IDENTITY: Identity = Identity {
-    app_id: about::APP_ID,
+    app_id: "dev.marcosfarias.UsbguardGui.Kde",
     // why: the binary is named like the package (ADR 0024)
     binary: env!("CARGO_PKG_NAME"),
-    dir_name: "usbguard-gui",
+    dir_name: "usbguard-gui-kde",
 };
 
 /// A bridge that takes the session's events.

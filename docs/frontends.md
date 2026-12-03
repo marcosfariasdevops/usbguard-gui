@@ -32,7 +32,14 @@ What a frontend needs and the session lacks is a gap in the shared code: add it 
 ## The text a frontend may own
 Only text specific to its toolkit or its layout, each string on the allowlist below with its reason, declared in the frontend's Rust with the text module's constructors and extracted into the same template ([ADR 0026](adr/0026-user-facing-text-in-core.md)). Text the toolkit brings itself (standard buttons, its About page's own labels) is the toolkit's.
 
-The allowlist is a table here, one row per message: the frontend, the message, and why it is the frontend's. It is empty: the KDE pages' own words are still QML `i18n*` calls translated with ki18n, until they move into the catalog (#242).
+The allowlist is a table here, one row per message: the frontend, the message, and why it is the frontend's. It is empty: the KDE pages that have not moved into the catalog yet still have QML `i18n*` calls translated with ki18n (#242).
+
+## The pages' words
+The words of the pages, the window and its dialogs are messages of `crates/core/src/text/message/pages`, one file per page group, so work on one group's pages touches no other group's files: `app` (the window in `Main.qml`, the banners, `CommandBox.qml`, `BroadRules.qml`, and words more than one group uses), `devices` (Devices, Rules, Activity), `presets` (Presets and a preset's rules and text), `ports_settings` (Ports, Settings) and `guide` (the first-run and setup pages, an interrupted change). Every group is registered already.
+- A message without values is a line of the group's `fixed!` block. The KDE frontend shows it as a constant property of the QML singleton `Words`, named after the group and the variant (`app::Fixed::Quit` is `Words.appQuit`), so `qmllint` fails on a name that does not exist. `crates/frontend-kde/src/words.rs` is generated from the enum: a test in `crates/frontend-kde/src/words_bridge.rs` fails while it is out of date, and `sh scripts/i18n/extract.sh` writes it again (through `scripts/i18n/words.sh`).
+- A message with values is a variant of the group's `Page` enum, its values as fields. The KDE frontend makes it through a typed call on the group's singleton (`AppText`, `DevicesText`, `PresetsText`, `PortsSettingsText`, `GuideText`, in `crates/frontend-kde/src/page_<group>.rs`).
+- An action that asks for more before it acts is marked with `Entry::asks` and carries no ellipsis in its words; the adapter adds the language's.
+- After a change, `sh scripts/i18n/extract.sh`.
 
 ## The headless frontend
 `crates/frontend-headless` is the smallest thing that does what a frontend must: a channel for the UI thread, a window that is shown or hidden as the session orders, and what happens to it reported back. `crates/frontend-headless/tests/scenario.rs` drives the session from start-up to Quit against the fake daemon, the fake Helper, a Helper store in memory and the fake desktop (the session's `fake` feature): connecting, a device plugged in and blocked with its notification, Allow, a preset applied, Paused, the window closed while a status icon is shown, and Quit. It runs in `cargo test --workspace`. A new frontend copies it first.

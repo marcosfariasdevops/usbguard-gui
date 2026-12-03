@@ -22,11 +22,11 @@ pub mod rules_view;
 pub mod store;
 pub mod text;
 
-/// The app's identity, shared by the window, the desktop file and the settings.
+/// What every frontend says about the app. Each frontend's app id and directory name are its own
+/// (ADR 0024), in the identity it starts the session with.
 pub mod about {
     pub const NAME: &str = "usbguard-gui";
     pub const TITLE: &str = "USBGuard GUI";
-    pub const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
     /// The release version packaging builds set (`APP_VERSION`, from `scripts/release/version.sh`); every other build is a dev one.
     pub const VERSION: &str = match option_env!("APP_VERSION") {
         Some(version) => version,

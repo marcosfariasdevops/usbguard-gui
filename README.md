@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="packaging/dev.marcosfarias.UsbguardGui.svg" alt="" width="96" height="96">
+<img src="packaging/dev.marcosfarias.UsbguardGui.Kde.svg" alt="" width="96" height="96">
 
 # USBGuard GUI
 

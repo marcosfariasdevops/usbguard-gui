@@ -68,10 +68,6 @@ mod ffi {
         #[qinvokable]
         fn pause_explained(self: &DesktopShell) -> QString;
 
-        /// Why protection could not be turned back on when the helper is missing, as a clause.
-        #[qinvokable]
-        fn helper_missing(self: &DesktopShell) -> QString;
-
         /// Whether the window is on screen now.
         #[qinvokable]
         fn window_shown(self: &DesktopShell, shown: bool);
@@ -104,15 +100,6 @@ impl ffi::DesktopShell {
     )]
     fn pause_explained(&self) -> QString {
         QString::from(words::show(&Message::PauseExplained).as_str())
-    }
-
-    // why: a QML invokable has to take self, though the words are the same for every shell
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self, though the words are the same for every shell"
-    )]
-    fn helper_missing(&self) -> QString {
-        QString::from(words::show(&Message::HelperMissing).as_str())
     }
 
     // why: a QML invokable has to take self; the session it forwards to is the frontend's one

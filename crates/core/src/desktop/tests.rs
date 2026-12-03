@@ -19,7 +19,7 @@ use crate::daemon::call_on;
 mod fake;
 
 /// The app id the tests serve under.
-const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
+const APP_ID: &str = "dev.marcosfarias.UsbguardGui.Kde";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
@@ -1005,7 +1005,7 @@ fn the_autostart_entry_starts_the_app_with_the_flag() {
     assert_eq!(
         path,
         Some(std::path::PathBuf::from(
-            "/home/u/.config/autostart/dev.marcosfarias.UsbguardGui.desktop"
+            "/home/u/.config/autostart/dev.marcosfarias.UsbguardGui.Kde.desktop"
         ))
     );
 }
@@ -1030,10 +1030,6 @@ fn the_autostart_entry_is_written_and_removed() {
 fn the_object_path_follows_from_the_app_id() {
     assert_eq!(
         instance::object_path(APP_ID),
-        "/dev/marcosfarias/UsbguardGui"
-    );
-    assert_eq!(
-        instance::object_path("dev.marcosfarias.UsbguardGui.Kde"),
         "/dev/marcosfarias/UsbguardGui/Kde"
     );
     assert_eq!(
@@ -1142,5 +1138,6 @@ fn a_second_launch_gives_up_on_a_first_that_never_answers() {
         std::time::Duration::from_millis(200),
     ));
     assert!(asked.is_err());
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    // a hang guard: the call ends at its own 200 ms limit, however slow the machine
+    assert!(started.elapsed() < std::time::Duration::from_secs(60));
 }

@@ -29,13 +29,12 @@ fn wait_for<T>(
     what: &str,
     wanted: impl Fn(&Shown) -> Option<T>,
 ) -> T {
-    for _ in 0..500 {
-        if let Some(found) = desktop.shown().iter().skip(from).find_map(&wanted) {
-            return found;
-        }
-        ui.run_for(Duration::from_millis(10));
-    }
-    panic!("no {what}; the desktop has {:#?}", desktop.shown());
+    let mut found = None;
+    ui.settle(what, || {
+        found = desktop.shown().iter().skip(from).find_map(&wanted);
+        found.is_some()
+    });
+    found.unwrap_or_else(|| unreachable!("settled without {what}"))
 }
 
 /// The first status icon shown after `from` that `wanted` takes.
@@ -1012,8 +1011,9 @@ fn a_paused_that_ended_while_no_frontend_ran_is_reconciled_once_at_the_next_star
     let from = desktop.shown().len();
     ui.set_now(START + 20 * 60 + 61);
     note(&mut ui, &desktop, from, "let-in-blocked");
-    ui.run_for(Duration::from_millis(100));
-    assert_eq!(bus.held.lock().unwrap().state.hold, None, "settled");
+    ui.settle("the hold settled", || {
+        bus.held.lock().unwrap().state.hold.is_none()
+    });
     drop(ui);
 
     // once

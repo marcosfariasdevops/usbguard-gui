@@ -58,13 +58,7 @@ fn autostart(shown: &[Shown]) -> Vec<bool> {
 
 /// Runs the UI thread until the fake desktop shows what `wanted` takes.
 fn shown(ui: &mut Frontend, desktop: &FakeDesktop, wanted: impl Fn(&[Shown]) -> bool) {
-    for _ in 0..500 {
-        if wanted(&desktop.shown()) {
-            return;
-        }
-        ui.run_for(std::time::Duration::from_millis(10));
-    }
-    panic!("not shown; the desktop has {:#?}", desktop.shown());
+    ui.settle("the wanted state shown", || wanted(&desktop.shown()));
 }
 
 #[test]

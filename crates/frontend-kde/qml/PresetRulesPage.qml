@@ -5,7 +5,8 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
+// why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
+// pragma ComponentBehavior: Bound, and applicationWindow() is Kirigami's, which qmllint cannot resolve
 // qmllint disable unqualified
 
 // The rules of one preset, in the order USBGuard decides in: the first rule that matches a device decides it. Rules are
@@ -37,7 +38,7 @@ Kirigami.ScrollablePage {
     readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
     readonly property bool canEdit: page.rules.found && !page.rules.busy
 
-    title: page.rules.found ? i18nc("@title %1 is the name of a preset", "Rules of “%1”", page.rules.presetName) : i18nc("@title", "Rules")
+    title: page.rules.found ? PresetsText.rulesOf(page.rules.presetName) : Words.presetsRulesTitle
 
     function targetIcon(key) {
         switch (key) {
@@ -53,7 +54,7 @@ Kirigami.ScrollablePage {
     }
 
     function nameOf(label) {
-        return label.length > 0 ? label : i18nc("@item a rule that names no device", "this rule");
+        return label.length > 0 ? label : Words.presetsThisRule;
     }
 
     function show(type, text) {
@@ -117,14 +118,14 @@ Kirigami.ScrollablePage {
     function confirmText() {
         switch (page.pendingAction) {
         case "delete":
-            return i18nc("@action:button", "Delete Anyway");
+            return Words.presetsDeleteAnyway;
         case "enabled":
-            return page.pendingTarget === "on" ? i18nc("@action:button", "Enable Anyway") : i18nc("@action:button", "Disable Anyway");
+            return page.pendingTarget === "on" ? Words.presetsEnableAnyway : Words.presetsDisableAnyway;
         case "moveUp":
         case "moveDown":
-            return i18nc("@action:button", "Move Anyway");
+            return Words.presetsMoveAnyway;
         default:
-            return i18nc("@action:button", "Change Anyway");
+            return Words.presetsChangeAnyway;
         }
     }
 
@@ -153,24 +154,24 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            text: i18nc("@action:button", "Add Rule…")
+            text: Words.presetsAddRule
             icon.name: "list-add"
             enabled: page.canEdit
             onTriggered: page.openAdd()
         },
         Kirigami.Action {
-            text: i18nc("@action:button", "Edit as Text")
+            text: Words.presetsEditAsText
             icon.name: "text-plain"
             enabled: page.rules.found
-            tooltip: i18nc("@info:tooltip", "Edit the whole preset in USBGuard's rule language, comments included")
+            tooltip: Words.presetsEditAsTextHint
             onTriggered: page.textRequested()
         },
         Kirigami.Action {
-            text: i18nc("@action:button", "Apply…")
+            text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
             visible: page.isActive && page.active.status === "modified"
             enabled: page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
-            tooltip: i18nc("@info:tooltip", "Make the rules USBGuard has this preset's")
+            tooltip: Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
     ]
@@ -182,7 +183,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: !page.rules.found
             type: Kirigami.MessageType.Warning
-            text: i18nc("@info", "That preset no longer exists.")
+            text: Words.presetsPresetGone
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -191,7 +192,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.rules.busy
             type: Kirigami.MessageType.Information
-            text: i18nc("@info", "Checking the connected devices…")
+            text: Words.presetsCheckingDevices
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -200,7 +201,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.isActive && page.active.status === "modified"
             type: Kirigami.MessageType.Information
-            text: i18nc("@info %1 is the name of a preset", "“%1” is the active preset and has changed: the rules USBGuard has are not these until you apply it.", page.rules.presetName)
+            text: PresetsText.changedActive(page.rules.presetName)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -209,12 +210,12 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.rules.unreadableLines > 0
             type: Kirigami.MessageType.Warning
-            text: i18ncp("@info", "%1 line of this preset is not understood. It is kept as written and not listed here, and the preset cannot be applied until it is fixed or removed.", "%1 lines of this preset are not understood. They are kept as written and not listed here, and the preset cannot be applied until they are fixed or removed.", page.rules.unreadableLines)
+            text: PresetsText.unreadable(page.rules.unreadableLines)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
             actions: [
                 Kirigami.Action {
-                    text: i18nc("@action:button", "Edit as Text")
+                    text: Words.presetsEditAsText
                     icon.name: "text-plain"
                     onTriggered: page.textRequested()
                 }
@@ -235,7 +236,7 @@ Kirigami.ScrollablePage {
             visible: page.rules.found
             wrapMode: Text.Wrap
             color: Kirigami.Theme.disabledTextColor
-            text: i18nc("@info", "USBGuard checks these rules from the top: the first rule that matches a device decides it, and a device no rule matches gets the default for unknown devices. Changes are saved in the preset; USBGuard's rules change only when the preset is applied.")
+            text: Words.presetsOrderExplained
         }
     }
 
@@ -261,13 +262,13 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: deleteDialog
 
-        title: i18nc("@title:window", "Delete This Rule?")
-        plainSubtitle: i18nc("@info %1 is a device name", "The rule for “%1” is removed from the preset. The rules USBGuard has now do not change until the preset is applied.", page.pendingLabel)
+        title: Words.presetsDeleteRuleTitle
+        plainSubtitle: PresetsText.deleteRuleText(page.pendingLabel)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Delete")
+                text: Words.presetsDelete
                 icon.name: "edit-delete"
                 onTriggered: {
                     deleteDialog.close();
@@ -284,12 +285,12 @@ Kirigami.ScrollablePage {
         readonly property string problemText: typed.checked ? page.rules.ruleProblemText(ruleField.text) : ""
         readonly property bool canAdd: typed.checked ? addDialog.problemKey.length === 0 : deviceBox.currentIndex >= 0
 
-        title: i18nc("@title:window", "Add Rule")
+        title: Words.presetsAddRuleTitle
         padding: Kirigami.Units.largeSpacing
         standardButtons: KirigamiDialogs.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Add")
+                text: Words.presetsAdd
                 icon.name: "list-add"
                 enabled: addDialog.canAdd && page.canEdit
                 onTriggered: page.add()
@@ -303,13 +304,13 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 28
                 wrapMode: Text.Wrap
-                text: i18nc("@info", "The rule is added last. Move it up if an earlier rule would decide the device first.")
+                text: Words.presetsAddedLast
             }
 
             QQC2.RadioButton {
                 id: fromDevice
 
-                text: i18nc("@option:radio", "Allow a connected device")
+                text: Words.presetsFromDevice
                 enabled: page.connection.state === "connected"
             }
 
@@ -320,25 +321,25 @@ Kirigami.ScrollablePage {
                 QQC2.ComboBox {
                     id: deviceBox
 
-                    Kirigami.FormData.label: i18nc("@label:listbox", "Device:")
+                    Kirigami.FormData.label: Words.presetsDevice
                     Layout.fillWidth: true
                     model: page.connection
                     textRole: "label"
                     valueRole: "handle"
-                    Accessible.name: i18nc("@label:listbox", "Device")
+                    Accessible.name: Words.presetsDeviceAccessible
                 }
 
                 QQC2.CheckBox {
                     id: onlyPort
 
-                    text: i18nc("@option:check", "Only in this port")
+                    text: Words.presetsOnlyPort
                 }
             }
 
             QQC2.RadioButton {
                 id: typed
 
-                text: i18nc("@option:radio", "Type a rule")
+                text: Words.presetsTypeRule
             }
 
             QQC2.TextField {
@@ -347,8 +348,8 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 enabled: typed.checked
                 font: Kirigami.Theme.fixedWidthFont
-                placeholderText: i18nc("@info:placeholder", "block id 1234:5678 name \"Example\"")
-                Accessible.name: i18nc("@label:textbox", "Rule")
+                placeholderText: Words.presetsRulePlaceholder
+                Accessible.name: Words.presetsRuleAccessible
                 onAccepted: {
                     if (addDialog.canAdd && page.canEdit) {
                         page.add();
@@ -379,10 +380,10 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: page.rules.found && list.count === 0
             icon.name: "view-list-details"
-            text: i18nc("@info", "This preset has no rules")
-            explanation: i18nc("@info", "Every device then gets the default for unknown devices. Add a rule for a connected device, or type one.")
+            text: Words.presetsNoRules
+            explanation: Words.presetsNoRulesExplained
             helpfulAction: Kirigami.Action {
-                text: i18nc("@action:button", "Add Rule…")
+                text: Words.presetsAddRule
                 icon.name: "list-add"
                 enabled: page.canEdit
                 onTriggered: page.openAdd()
@@ -415,30 +416,12 @@ Kirigami.ScrollablePage {
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property string title: {
                 if (reach === "everyDevice") {
-                    return i18nc("@title a rule that matches every device", "Every device");
+                    return Words.presetsEveryDevice;
                 }
-                return label.length > 0 ? label : i18nc("@title a rule that names no device", "Devices that match this rule");
+                return label.length > 0 ? label : Words.presetsMatchingDevices;
             }
-            readonly property string decision: i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", targetText, reachText)
-            readonly property string details: {
-                const parts = [];
-                if (disabled) {
-                    parts.push(i18nc("@info the rule is disabled: kept in the preset, not applied", "Disabled, not applied"));
-                }
-                if (port.length > 0) {
-                    parts.push(i18nc("@info %1 is a port name", "Port %1", port));
-                }
-                if (kindsText.length > 0) {
-                    parts.push(kindsText);
-                }
-                if (conditional) {
-                    parts.push(i18nc("@info the rule has an if clause", "Only under a condition"));
-                }
-                if (comment.length > 0) {
-                    parts.push(comment);
-                }
-                return parts.join(" · ");
-            }
+            readonly property string decision: PresetsText.decision(targetText, reachText)
+            readonly property string details: PresetsText.details(disabled, port, kindsText, conditional, comment)
 
             width: ListView.view.width
             hoverEnabled: false
@@ -446,7 +429,7 @@ Kirigami.ScrollablePage {
             highlighted: ListView.isCurrentItem
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: i18nc("@info accessible name of a rule: %1 position, %2 device, %3 what it does", "Rule %1, %2, %3", index + 1, title, disabled ? i18nc("@info %1 is what the rule does, the rule is disabled", "%1, disabled", decision) : decision)
+            Accessible.name: PresetsText.ruleAccessible(index + 1, title, decision, disabled)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -456,7 +439,7 @@ Kirigami.ScrollablePage {
                     Layout.alignment: Qt.AlignTop
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 1.5
                     horizontalAlignment: Text.AlignRight
-                    text: i18nc("@info the place of a rule in the order, %1 a number", "%1.", row.index + 1)
+                    text: PresetsText.position(row.index + 1)
                     color: Kirigami.Theme.disabledTextColor
                     Accessible.ignored: true
                 }
@@ -494,7 +477,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: row.maker.length > 0 || row.deviceId.length > 0
-                        text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
+                        text: row.maker.length > 0 ? PresetsText.maker(row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -519,7 +502,7 @@ Kirigami.ScrollablePage {
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                         font: Kirigami.Theme.fixedWidthFont
-                        Accessible.name: i18nc("@label accessible name of the rule's text", "Rule text")
+                        Accessible.name: Words.presetsRuleTextAccessible
                     }
                 }
 
@@ -527,9 +510,9 @@ Kirigami.ScrollablePage {
                     Layout.alignment: Qt.AlignVCenter
                     checked: !row.disabled
                     enabled: page.canEdit
-                    Accessible.name: i18nc("@option:check accessible name, %1 is a device name", "Rule enabled: %1", page.nameOf(row.label))
+                    Accessible.name: PresetsText.ruleEnabled(page.nameOf(row.label))
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: checked ? i18nc("@info:tooltip", "Enabled: USBGuard gets this rule when the preset is applied. Disable it to keep it in the preset without applying it.") : i18nc("@info:tooltip", "Disabled: kept in the preset, not applied. Enable it to apply it.")
+                    QQC2.ToolTip.text: checked ? Words.presetsEnabledHint : Words.presetsDisabledHint
                     onToggled: page.begin("enabled", row.index, row.rawText, checked ? "on" : "off", row.label)
                     // every edit, a refused one too, rebuilds the list, so the switch shows what is stored
                 }
@@ -539,28 +522,28 @@ Kirigami.ScrollablePage {
                     alignment: Qt.AlignRight
                     actions: [
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Move Up")
+                            text: Words.presetsMoveUp
                             icon.name: "go-up"
                             displayHint: Kirigami.DisplayHint.IconOnly
-                            tooltip: i18nc("@info:tooltip", "Check this rule one place earlier")
+                            tooltip: Words.presetsMoveUpHint
                             enabled: page.canEdit && row.index > 0
                             onTriggered: page.begin("moveUp", row.index, row.rawText, "", row.label)
                         },
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Move Down")
+                            text: Words.presetsMoveDown
                             icon.name: "go-down"
                             displayHint: Kirigami.DisplayHint.IconOnly
-                            tooltip: i18nc("@info:tooltip", "Check this rule one place later")
+                            tooltip: Words.presetsMoveDownHint
                             enabled: page.canEdit && row.index < list.count - 1
                             onTriggered: page.begin("moveDown", row.index, row.rawText, "", row.label)
                         },
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Change To")
+                            text: Words.presetsChangeTo
                             icon.name: "document-edit"
                             enabled: page.canEdit
 
                             Kirigami.Action {
-                                text: i18nc("@action:inmenu what a rule does", "Allow")
+                                text: Words.presetsAllow
                                 icon.name: "emblem-success"
                                 checkable: true
                                 checked: row.target === "allow"
@@ -568,7 +551,7 @@ Kirigami.ScrollablePage {
                             }
 
                             Kirigami.Action {
-                                text: i18nc("@action:inmenu what a rule does", "Block")
+                                text: Words.presetsBlock
                                 icon.name: "emblem-locked"
                                 checkable: true
                                 checked: row.target === "block"
@@ -576,7 +559,7 @@ Kirigami.ScrollablePage {
                             }
 
                             Kirigami.Action {
-                                text: i18nc("@action:inmenu what a rule does", "Reject")
+                                text: Words.presetsReject
                                 icon.name: "emblem-error"
                                 checkable: true
                                 checked: row.target === "reject"
@@ -584,13 +567,13 @@ Kirigami.ScrollablePage {
                             }
                         },
                         Kirigami.Action {
-                            text: row.expanded ? i18nc("@action:button", "Hide Rule Text") : i18nc("@action:button", "Show Rule Text")
+                            text: row.expanded ? Words.presetsHideRuleText : Words.presetsShowRuleText
                             icon.name: "code-context"
                             displayHint: Kirigami.DisplayHint.AlwaysHide
                             onTriggered: row.expanded = !row.expanded
                         },
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Delete…")
+                            text: Words.presetsDeleteAsks
                             icon.name: "edit-delete"
                             displayHint: Kirigami.DisplayHint.AlwaysHide
                             enabled: page.canEdit
