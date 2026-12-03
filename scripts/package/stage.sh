@@ -13,12 +13,28 @@ cd "$(dirname "$0")/../.."
 . packaging/package.env
 . scripts/package/frontend.sh
 app=$dest/$PACKAGE helper=$dest/$NAME-helper common=$dest/$NAME-common
-# why: a build names its packages (ADR 0024), so a distro build of one frontend never needs another toolkit. One cargo invocation
-# also unifies the features of what it builds, so the helper built beside the app would get core's catalog reader, which it
-# leaves out (crates/helper/Cargo.toml); scripts/check/boundary.sh holds it out
-cargo build --release --locked -p "$PACKAGE"
-cargo build --release --locked -p "$NAME-helper"
-target=${CARGO_TARGET_DIR:-target}/release
+# why: the build runs from a fixed directory, a copy of the tracked and new files: the cc crate names the objects of the bridge's C++ by a
+# hash of the source's path, and their order in the library, so in the binary, follows from the names; a build from another directory
+# (a checkout is wherever the job puts it) would link in another order
+build=/usr/src/$NAME
+rm -rf "$build" && mkdir -p "$build"
+git -c safe.directory='*' ls-files -z --cached --others --exclude-standard | tar --null -T - --ignore-failed-read --exclude=third_party -cf - | tar -xf - -C "$build"
+: "${CARGO_TARGET_DIR:=$build/target}"
+# why: rustc and the C compiler cc runs for a crate keep the paths they read from (panic messages, debug info, __FILE__), and the cargo and
+# rustup homes and the target directory (where the bridge writes its headers, which the C++ keeps in its assertions) are wherever the job puts them: a fixed prefix in their place keeps the binaries the same
+RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/usr/src/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/usr/src/rustup --remap-path-prefix=$CARGO_TARGET_DIR=/usr/src/target"
+CFLAGS="${CFLAGS:-} -ffile-prefix-map=${CARGO_HOME:-$HOME/.cargo}=/usr/src/cargo -ffile-prefix-map=$CARGO_TARGET_DIR=/usr/src/target"
+CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=${CARGO_HOME:-$HOME/.cargo}=/usr/src/cargo -ffile-prefix-map=$CARGO_TARGET_DIR=/usr/src/target"
+export RUSTFLAGS CFLAGS CXXFLAGS CARGO_TARGET_DIR
+(
+  cd "$build"
+  # why: a build names its packages (ADR 0024), so a distro build of one frontend never needs another toolkit. One cargo invocation
+  # also unifies the features of what it builds, so the helper built beside the app would get core's catalog reader, which it
+  # leaves out (crates/helper/Cargo.toml); scripts/check/boundary.sh holds it out
+  cargo build --release --locked -p "$PACKAGE"
+  cargo build --release --locked -p "$NAME-helper"
+)
+target=$CARGO_TARGET_DIR/release
 mkdir -p "$app" "$helper" "$common/usr/share/locale"
 install -Dm755 "$target/$PACKAGE" "$app/usr/bin/$PACKAGE"
 install -Dm644 "packaging/$APP_ID.desktop" "$app/usr/share/applications/$APP_ID.desktop"

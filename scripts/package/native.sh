@@ -13,6 +13,9 @@ out=$(cd "$2" && pwd)
 cd "$(dirname "$0")/../.."
 . packaging/package.env
 version=${APP_VERSION:-0.0.0}
+# why: the time every file and header of a package gets (scripts/package/epoch.sh); dpkg-deb, rpmbuild (below) and makepkg clamp to it
+SOURCE_DATE_EPOCH=$(sh scripts/package/epoch.sh)
+export SOURCE_DATE_EPOCH
 format=$(sh scripts/package/family.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -30,6 +33,8 @@ package() {
     common) summary=$COMMON_SUMMARY ;;
     *) frontend=$part; . scripts/package/frontend.sh; summary=$SUMMARY ;;
   esac
+  # why: the staged files carry the time the build ran; the archive of each format keeps them
+  find "$root" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
   runtime=$(sh scripts/package/deps.sh runtime "$format" "$part")
   # why: 0.1.0-alpha.1 shipped one package, plain $NAME, which owned the Helper's files that $NAME-helper owns now. There is no upgrade
   # path from it (ADR 0024), so the Helper's package conflicts with it: the package manager offers to remove it instead of clashing on files
@@ -115,7 +120,11 @@ rpm_() {
     printf '\n%%description\n%s\n\n%%install\ncp -a %s/. %%{buildroot}/\n\n%%files\n' "$summary" "$1"
     (cd "$1" && find . -type f -o -type l | sed 's|^\.||' | sort)
   } > "$work/$name.spec"
-  rpmbuild -bb --define "_topdir $work/top" --define "_rpmdir $work/rpms" "$work/$name.spec"
+  # why: rpm stamps the build time, the build host and the files' mtimes unless told to take them from SOURCE_DATE_EPOCH (the two policy
+  # macros are rpm 4.20's, the older ones rpm 4.14's to 4.19's), and the payload is compressed the same way whatever the host's default
+  rpmbuild -bb --define "_topdir $work/top" --define "_rpmdir $work/rpms" --define "_buildhost reproducible" \
+    --define "use_source_date_epoch_as_buildtime 1" --define "clamp_mtime_to_source_date_epoch 1" \
+    --define "build_mtime_policy clamp_to_source_date_epoch" --define "source_date_epoch_from_changelog 0" "$work/$name.spec"
   find "$work/rpms" -name '*.rpm' -exec cp {} "$out/" \;
 }
 
@@ -131,10 +140,14 @@ arch_() {
   [ "$any" = false ] || arch=any
   # why: makepkg refuses to run as root, and a CI job or container runs as root
   id builder >/dev/null 2>&1 || useradd -m builder
-  chmod -R a+rX "$1"
-  rm -rf "$work/pkgbuild"
-  mkdir -p "$work/pkgbuild/out"
-  cat > "$work/pkgbuild/PKGBUILD" <<EOF
+  # why: .BUILDINFO records the directory makepkg ran in and the checksum of the PKGBUILD, which names the root it copies from: both are
+  # fixed paths here, not mktemp's
+  pk=/var/tmp/$NAME-makepkg-$name
+  rm -rf "$pk" && mkdir -p "$pk/out" "$pk/root"
+  cp -a "$1/." "$pk/root/"
+  chmod -R a+rX "$pk/root"
+  chmod 755 "$pk"
+  cat > "$pk/PKGBUILD" <<EOF
 pkgname=$name
 pkgver=$pkgver
 pkgrel=1
@@ -145,14 +158,14 @@ depends=($({ printf '%s\n' "$libs"; printf '%s\n' "$runtime"; } | sed "/^$/d; s/
 optdepends=($(printf '%s' "$recommends" | tr '\n' ' '))
 conflicts=($conflicts)
 options=(!debug)
-package() { cp -a "$1/." "\$pkgdir/"; }
+package() { cp -a "$pk/root/." "\$pkgdir/"; }
 EOF
-  # why: PKGDEST must not be the pkg directory beside the PKGBUILD, which makepkg uses (and wipes) as its own pkgdir base. mktemp made
-  # the work directory 0700, and makepkg runs as builder
-  chmod 755 "$work"
-  chown -R builder "$work/pkgbuild"
-  (cd "$work/pkgbuild" && su builder -c "PKGDEST='$work/pkgbuild/out' makepkg --nodeps --force")
-  cp "$work"/pkgbuild/out/*.pkg.tar.* "$out/"
+  # why: PKGDEST must not be the pkg directory beside the PKGBUILD, which makepkg uses (and wipes) as its own pkgdir base, and makepkg runs
+  # as builder
+  chown -R builder "$pk"
+  (cd "$pk" && su builder -c "SOURCE_DATE_EPOCH='$SOURCE_DATE_EPOCH' PKGDEST='$pk/out' makepkg --nodeps --force")
+  cp "$pk"/out/*.pkg.tar.* "$out/"
+  rm -rf "$pk"
 }
 
 found=0

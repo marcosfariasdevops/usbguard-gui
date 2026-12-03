@@ -45,6 +45,15 @@ for v in 0.9.0 0.10.0 0.2.0~alpha.1; do : > "$tmp/dist/usbguard-gui_${v}_debian1
 expect 'newest: 0.10.0 after 0.9.0' ok 'usbguard-gui_0.10.0_debian13_amd64.deb' sh scripts/package/newest.sh "$tmp"/dist/usbguard-gui_*_debian13_amd64.deb
 expect 'newest: no file' fail 'no package file' sh scripts/package/newest.sh "$tmp"/dist/nothing-*.deb
 
+# compare.sh: the same bytes pass, one changed byte fails, the build record is left out of the comparison
+mkdir "$tmp/a" "$tmp/b"
+for d in a b; do printf pkg > "$tmp/$d/x.deb"; done
+printf one > "$tmp/a/x.buildinfo"
+printf two > "$tmp/b/x.buildinfo"
+expect 'compare: same packages' ok reproducible sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
+printf other > "$tmp/b/x.deb"
+expect 'compare: changed package' fail 'the two builds differ' sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
+
 # tag.sh, in a throwaway repository with its own origin
 repo=$tmp/repo
 mkdir -p "$repo/scripts/release"
