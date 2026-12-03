@@ -2852,6 +2852,28 @@ msgid "Locked while the screen is locked"
 msgstr "Trancado enquanto a tela estiver bloqueada"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info why the option about the lock screen cannot be used"
+msgid ""
+"This desktop does not tell the app when the screen is locked, so Locked "
+"while the screen is locked cannot follow it. A lock the app already holds "
+"stays until the screen locker is back or you turn this off."
+msgstr ""
+"Esta área de trabalho não avisa o aplicativo quando a tela é bloqueada, "
+"então \"Trancado enquanto a tela estiver bloqueada\" não tem o que "
+"acompanhar. Um bloqueio que o aplicativo já mantém continua até o bloqueador "
+"de tela voltar ou você desativar esta opção."
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info why the option about the lock screen cannot be used"
+msgid ""
+"The USBGuard GUI helper installed on this computer is too old to keep the "
+"lock for the screen. Update it to use Locked while the screen is locked."
+msgstr ""
+"O auxiliar do USBGuard GUI instalado neste computador é antigo demais para "
+"manter o bloqueio da tela. Atualize-o para usar \"Trancado enquanto a tela "
+"estiver bloqueada\"."
+
+#: crates/core/src/text/message/pages/ports_settings.rs
 msgctxt "@info"
 msgid ""
 "Every USB device plugged in while the screen is locked is blocked, and "
