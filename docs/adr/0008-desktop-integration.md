@@ -20,6 +20,6 @@ The tray icon (#12), the notification for a blocked device (#14), autostart and 
 - A Locked or Paused found at start is judged against the stored hold, as [ADR 0010](0010-paused-ends-on-its-own.md) says; with no hold, those values are the baseline and read as Custom when they let unknown devices in, as Protected otherwise.
 
 ## Alternatives
-- `ksni`: a second `zbus` major version and tokio for one feature.
+- `ksni`: a second `zbus` major version and tokio for one feature. Measured again in #215 with its `async-io` feature (no tokio): still a second `zbus` major and the three advisories that come with it, and it opens its own bus connection, so it was kept out; [ADR 0028](0028-standard-libraries-and-own-integrations.md) has the measurement and "switch when ksni is on zbus 6".
 - A C++ shim around `KStatusNotifierItem` and `KNotification`: KDE's look and its notification settings for free, but widgets, more C++ in a Rust project, two more frameworks in every package, and no portal path in the Flatpak.
 - Building the menu text in Rust: puts translated text where ADR 0006 says there is none.
