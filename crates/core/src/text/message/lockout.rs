@@ -33,7 +33,7 @@ impl RuleChange {
 }
 
 impl super::Message {
-    /// The title for a change to a preset's rule: see [`RuleChange::of_action`].
+    /// The title for a change to a preset's rule: by the rule editor's action and, for `enabled`, whether it turns the rule on.
     #[must_use]
     pub fn lockout_change_title(action: &str, enabling: bool) -> Self {
         Self::LockoutChangeTitle(RuleChange::of_action(action, enabling))

@@ -31,6 +31,8 @@ Kirigami.ScrollablePage {
     property string pendingTarget: ""
     property string pendingLabel: ""
     property string lockoutNames: ""
+    // The pending change turns a rule on, rather than off.
+    readonly property bool enabling: page.pendingTarget === "on"
 
     readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
     readonly property bool canEdit: page.rules.found && !page.rules.busy
@@ -311,7 +313,7 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: LockoutText.changeTitle(page.pendingAction, page.pendingTarget === "on")
+        title: LockoutText.changeTitle(page.pendingAction, page.enabling)
         plainSubtitle: LockoutText.changeText(page.pendingLabel, page.lockoutNames)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
