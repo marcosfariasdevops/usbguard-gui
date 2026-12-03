@@ -15,13 +15,11 @@ mod tests;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use crate::daemon::DeviceTarget;
 use crate::devices::text::{LIMIT as TEXT_LIMIT, sanitize};
 use crate::devices::{Action, Outcome, Row};
 use crate::store::{Dirs, Document, File, Problem};
-use crate::text::{self, Message};
 
 /// How many entries are kept: the oldest go first.
 pub const LIMIT: usize = 500;
@@ -207,29 +205,4 @@ impl Log {
     pub fn path(&self) -> Option<&std::path::Path> {
         self.file.path()
     }
-
-    /// The entries for the QML, newest first: `[{time, device, port, event}]`.
-    #[must_use]
-    pub fn to_json(&self) -> String {
-        to_json(self.entries())
-    }
-}
-
-/// `entries` (oldest first) for the QML, newest first: `[{time, device, port, event, eventText}]`.
-#[must_use]
-pub fn to_json(entries: &[Entry]) -> String {
-    let entries: Vec<_> = entries
-        .iter()
-        .rev()
-        .map(|e| {
-            json!({
-                "time": e.time,
-                "device": e.device,
-                "port": e.port,
-                "event": e.event.key(),
-                "eventText": text::show(&Message::ActivityEvent(e.event)).text,
-            })
-        })
-        .collect();
-    serde_json::Value::Array(entries).to_string()
 }

@@ -177,7 +177,8 @@ fn corrections_are_saved_and_read_back() {
 fn layouts_are_made_renamed_copied_switched_and_removed() {
     let map = map_of("laptop");
     let mut layouts = Layouts::default();
-    assert_eq!(layouts.to_json(), r#"{"active":-1,"names":[]}"#);
+    assert_eq!(layouts.active_index(), None);
+    assert_eq!(layouts.names().count(), 0);
     assert_eq!(layouts.add("Laptop alone", false), 0);
     layouts
         .current_mut()
@@ -205,10 +206,7 @@ fn layouts_are_made_renamed_copied_switched_and_removed() {
         layouts.names().collect::<Vec<_>>(),
         ["Laptop alone", "Laptop + dock", "Desk"]
     );
-    assert_eq!(
-        layouts.to_json(),
-        r#"{"active":2,"names":["Laptop alone","Laptop + dock","Desk"]}"#
-    );
+    assert_eq!(layouts.active_index(), Some(2));
 }
 
 #[test]
