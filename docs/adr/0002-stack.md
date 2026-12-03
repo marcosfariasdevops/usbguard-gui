@@ -1,6 +1,6 @@
 # 0002: Rust, CXX-Qt and Kirigami
 
-Status: accepted, 2026-12-01; amended by [ADR 0018](0018-qapplication-for-the-desktop-style.md), which links Qt Widgets; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): the workspace gains a session crate and one crate per frontend, and this stack is the KDE frontend's.
+Status: accepted, 2026-12-01; amended by [ADR 0018](0018-qapplication-for-the-desktop-style.md), which links Qt Widgets; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): the workspace gains a session crate and one crate per frontend, and this stack is the KDE frontend's; amended by [ADR 0030](0030-gnome-frontend-stack.md): the GNOME frontend's stack is gtk4-rs, libadwaita-rs and Blueprint.
 
 ## Context
 USBGuard is a KDE desktop app. KDE apps use Qt Quick with Kirigami for their UI; the logic needs a language that is safe around parsing untrusted input and running other programs.

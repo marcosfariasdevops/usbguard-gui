@@ -1,6 +1,6 @@
 # Glossary
 
-The words the interface uses, each for one thing, with the meaning USBGuard gives it. A string, an issue or a doc that names one of these things uses the word in the first column and not one under "Avoid". A new word for a new concept goes here before it goes into a string. On a button or a menu item the KDE HIG's title case applies (Allow Always); inside a sentence the term is written as below.
+The words the interface uses, each for one thing, with the meaning USBGuard gives it. A string, an issue or a doc that names one of these things uses the word in the first column and not one under "Avoid". A new word for a new concept goes here before it goes into a string. On a button or a menu item the KDE and GNOME HIGs' title case applies (Allow Always); inside a sentence the term is written as below.
 
 ## What the user does to a device
 
