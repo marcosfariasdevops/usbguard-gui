@@ -3,6 +3,7 @@
 
 use super::mo::build;
 use super::{Entry, Role, Shown, Text, placeholders, render, title_case, tr, trn};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -302,7 +303,7 @@ fn reports_the_mnemonic_and_keeps_a_translation_only_with_one() {
     );
     assert_eq!(
         render("_Name {x}", &[("x", "_y".into(), true)], false),
-        ("_Name _y".into(), None, vec![6..8])
+        ("_Name _y".into(), None, vec![Range { start: 6, end: 8 }])
     );
     assert_eq!(
         render("{{literal}} {missing} }}", &[], false),
@@ -487,7 +488,7 @@ fn title_case_leaves_the_filled_values_alone() {
             super::Message::DeviceKind(crate::devices::Kind::Keyboard),
         ),
     );
-    assert_eq!(shown.filled, vec![10..19]);
+    assert_eq!(shown.filled, vec![Range { start: 10, end: 19 }]);
     assert_eq!(shown.title_case(), "Rules of “home dock” for Keyboard");
     let shown = english.finish(&tr("@title", "{name} and the rest").with("name", "a b"));
     assert_eq!(shown.title_case(), "a b and the Rest");

@@ -92,6 +92,7 @@ fn adapt(
 #[cfg(test)]
 mod tests {
     use super::adapt;
+    use std::ops::Range;
     use usbguard_gui_core::text::{Role, Shown};
 
     fn shown(text: &str, role: Role, mnemonic: Option<usize>, translated: bool) -> Shown {
@@ -180,7 +181,7 @@ mod tests {
     #[test]
     fn title_case_leaves_a_filled_name_as_it_is() {
         let title = Shown {
-            filled: vec![10..19],
+            filled: vec![Range { start: 10, end: 19 }],
             ..shown("rules of “home dock”", Role::Title, None, false)
         };
         assert_eq!(adapt(&title, colon, ellipsis), "Rules of “home dock”");
