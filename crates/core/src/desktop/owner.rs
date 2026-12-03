@@ -151,3 +151,6 @@ pub async fn follow(
         signals.filter_map(|message| future::ready(message.ok())),
     ))
 }
+
+#[cfg(test)]
+mod bus_tests;
