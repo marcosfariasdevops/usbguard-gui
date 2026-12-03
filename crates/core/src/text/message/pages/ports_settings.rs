@@ -249,7 +249,7 @@ impl Page {
             )
             .with("place", place.as_str()),
             Self::DeleteLayout { layout } => tr(
-                "@info:heading the title of a question, {layout} is a layout's name",
+                "@title:window {layout} is a layout's name",
                 "Delete “{layout}”?",
             )
             .with("layout", layout.as_str()),

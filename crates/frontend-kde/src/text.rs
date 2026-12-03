@@ -41,7 +41,7 @@ pub fn list(items: &[Message]) -> String {
 }
 
 /// KDE's form of a shown message: title capitalization on the untranslated English of a title, a heading, a button or
-/// a menu item; the ellipsis after an action that asks for more before it acts (`ellipsis` finishes it); the colon
+/// a menu item, its own words only (a name filled in keeps its capitals); the ellipsis after an action that asks for more before it acts (`ellipsis` finishes it); the colon
 /// after a form label (`colon` finishes it, so the language decides its spacing); the mnemonic as `&` before its
 /// letter, with a literal `&` doubled, in a role that takes one.
 fn adapt(
@@ -54,7 +54,7 @@ fn adapt(
         Role::Title | Role::Heading | Role::Button | Role::MenuItem
     ) && !shown.translated;
     let mut words = if titled {
-        text::title_case(&shown.text)
+        shown.title_case()
     } else {
         shown.text.clone()
     };
@@ -101,6 +101,7 @@ mod tests {
             mnemonic,
             translated,
             asks: false,
+            filled: vec![],
         }
     }
 
@@ -174,6 +175,15 @@ mod tests {
             ),
             "only in this port"
         );
+    }
+
+    #[test]
+    fn title_case_leaves_a_filled_name_as_it_is() {
+        let title = Shown {
+            filled: vec![10..19],
+            ..shown("rules of “home dock”", Role::Title, None, false)
+        };
+        assert_eq!(adapt(&title, colon, ellipsis), "Rules of “home dock”");
     }
 
     #[test]

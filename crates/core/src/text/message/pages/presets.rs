@@ -1,8 +1,5 @@
 //! The Presets page and the pages of a preset's rules and text (`PresetsPage.qml`, `PresetRulesPage.qml`, `PresetTextPage.qml`), with
 //! their dialogs. See [`super`] for how a group declares its words.
-//!
-//! A title that holds a preset's name is a sentence (`@info:title`), written as the title reads: the adapter's title
-//! capitalization would change the words of the name too.
 
 use crate::text::{Entry, Message, Value, tr, trn};
 
@@ -571,7 +568,7 @@ fn apply_intro(prompts: u64) -> Entry {
 fn apply_title(preset: &str) -> Entry {
     named(
         tr(
-            "@info:title the title of a dialog, {preset} is the name of a preset",
+            "@title:window {preset} is the name of a preset",
             "Apply “{preset}”?",
         ),
         preset,
@@ -613,7 +610,7 @@ fn held_unapplicable(count: u64, names: &str) -> Entry {
 fn save_title(preset: &str) -> Entry {
     named(
         tr(
-            "@info:title the title of a dialog, {preset} is the name of a preset",
+            "@title:window {preset} is the name of a preset",
             "Save “{preset}”?",
         ),
         preset,
@@ -664,7 +661,7 @@ fn copy_name(preset: &str) -> Entry {
 fn export_title(preset: &str) -> Entry {
     named(
         tr(
-            "@info:title the title of a file dialog, {preset} is the name of a preset",
+            "@title:window the title of a file dialog, {preset} is the name of a preset",
             "Export “{preset}”",
         ),
         preset,
@@ -763,7 +760,7 @@ fn preset_accessible(preset: &str, summary: &str) -> Entry {
 fn rules_of(preset: &str) -> Entry {
     named(
         tr(
-            "@info:title the title of a page, {preset} is the name of a preset",
+            "@title {preset} is the name of a preset",
             "Rules of “{preset}”",
         ),
         preset,
@@ -773,7 +770,7 @@ fn rules_of(preset: &str) -> Entry {
 fn rule_text_of(preset: &str) -> Entry {
     named(
         tr(
-            "@info:title the title of a page, {preset} is the name of a preset",
+            "@title {preset} is the name of a preset",
             "Rule text of “{preset}”",
         ),
         preset,
