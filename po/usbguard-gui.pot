@@ -3620,124 +3620,124 @@ msgctxt "@info:tooltip %1 is why, in words"
 msgid "Protection could not be turned back on: %1"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@info what separates the items of a list in running text"
 msgid ", "
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 #, rust-format
 msgctxt "@label:textbox {label} is the label of a field, followed by its colon"
 msgid "{label}:"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 #, rust-format
 msgctxt "@info {kind} is the kind of device, {also} a list of more kinds"
 msgid "{kind}, also {also}"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Keyboard"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Mouse"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Input device"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Storage"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Hub"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Bluetooth adapter"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Audio"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Camera"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Printer"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Network or modem"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Smart card reader"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Other device"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Keyboards, mice and other input devices"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Storage"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Audio"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Cameras"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Printers"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Network adapters and modems"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Smart card readers"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Hubs and docks"
 msgstr ""
 
-#: crates/core/src/text/message.rs
+#: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Bluetooth adapters"
 msgstr ""

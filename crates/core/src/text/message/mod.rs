@@ -1,6 +1,11 @@
 //! Every message of the shared code: its context, its English and the values it is filled with. The words are the
 //! glossary's (`docs/glossary.md`); `scripts/i18n/extract.sh` reads them from the calls of [`tr`] and [`trn`] here.
 
+mod lockout;
+mod names;
+mod outcomes;
+mod presets;
+
 use super::{Entry, Value, tr};
 use crate::devices::Kind;
 use crate::ports::templates::Kind as PortKind;
@@ -18,6 +23,17 @@ pub enum Message {
     DeviceKinds { kind: Kind, also: Vec<Kind> },
     /// A kind of device a port can be kept for, in the list a port template picks from.
     PortKind(PortKind),
+    // Names of things: device and protection states, how a device is connected, rule targets and reach, port sides and status, activity events.
+    // (names: variants above this line)
+
+    // The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
+    // (lockout: variants above this line)
+
+    // Errors and outcomes of the presets: applying, saving, importing, exporting, the store, damaged files, the rule editor.
+    // (presets: variants above this line)
+
+    // Errors and outcomes of the devices, the rules, the first run and the settings, state and activity files.
+    // (outcomes: variants above this line)
 }
 
 impl Message {
@@ -46,6 +62,17 @@ impl Message {
                 Value::List(also.iter().copied().map(Self::DeviceKind).collect()),
             ),
             Self::PortKind(kind) => port_kind_name(*kind),
+            // names
+            // (names: arms above this line)
+
+            // lockout
+            // (lockout: arms above this line)
+
+            // presets
+            // (presets: arms above this line)
+
+            // outcomes
+            // (outcomes: arms above this line)
         }
     }
 }
@@ -53,7 +80,7 @@ impl Message {
 /// One message of each variant, with values, for the tests that hold every message to the rules.
 #[cfg(test)]
 pub fn samples() -> Vec<Message> {
-    [
+    let mut all: Vec<Message> = [
         Kind::Keyboard,
         Kind::Mouse,
         Kind::Input,
@@ -80,7 +107,12 @@ pub fn samples() -> Vec<Message> {
             also: vec![Kind::Storage, Kind::Audio],
         },
     ])
-    .collect()
+    .collect();
+    all.extend(names::samples());
+    all.extend(lockout::samples());
+    all.extend(presets::samples());
+    all.extend(outcomes::samples());
+    all
 }
 
 fn kind_name(kind: Kind) -> Entry {
