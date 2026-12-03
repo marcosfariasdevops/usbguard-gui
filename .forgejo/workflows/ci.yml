@@ -105,14 +105,16 @@ jobs:
         # why: the runner's runner.envs sets CARGO_TARGET_DIR and wins over a job's env:, so the command sets it. The build dir is this
         # pull request's, shared with its other runs: the lock waits for a cancelled run that still compiles, and the tracked files take
         # the current time once it is held, or cargo would judge them by mtime against that run's newer dep-info (scripts/ci/target.sh).
+        # flock -o: the sccache server the first compile starts outlives the step and would otherwise inherit the lock's descriptor and
+        # hold it until its idle timeout (10 min), stalling the next cargo step.
         # The tests run once, in the tests step
-        run: flock "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && NO_TESTS=1 CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh shared'
+        run: flock -o "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && NO_TESTS=1 CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh shared'
       # standard:end rust-steps
       # why: the shared crates' tests, once, under coverage: pass or fail, and the line coverage of crates/core with its floor
       # (docs/testing.md); then their doctests, which cargo-llvm-cov does not run. The same lock and touch as the rust step
       - name: tests
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: flock "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target sh scripts/check/coverage.sh'
+        run: flock -o "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target sh scripts/check/coverage.sh'
       # why: the frontend boundary of ADR 0024 in both directions: no toolkit in the shared crates and the Helper, no D-Bus, thread,
       # executor or user file in a frontend (docs/frontends.md)
       - name: boundary
@@ -185,7 +187,7 @@ jobs:
       # why: CARGO_TARGET_DIR in the command, the lock and the touch, as in the check job's rust step
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: flock "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh kde'
+        run: flock -o "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh kde'
       - name: cache
         if: ${{ always() && steps.target.outcome == 'success' }}
         run: sccache --show-stats

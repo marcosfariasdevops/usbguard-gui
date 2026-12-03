@@ -3,7 +3,7 @@
 # with CARGO_TARGET_DIR=/ci-target. Every job sees the same path, so sccache's keys, which include CARGO_TARGET_DIR and the paths
 # under it, match across pull requests; each directory is one job's of one pull request (or branch), so two pull requests never
 # build in the same one, and the generated QML module (cxxqt/qml_modules) of one cannot reach another. Runs of the same pull
-# request do share it: each cargo step holds <dir>.lock (flock) and touches the tracked files first, so a cancelled run still
+# request do share it: each cargo step holds <dir>.lock (flock -o, so the sccache server it starts does not keep it) and touches the tracked files first, so a cancelled run still
 # compiling cannot leave dep-info newer than the next run's checkout. The directory's time is set on every use, and directories
 # beside it unused for two days are removed (also on the schedule, with --prune), each under its lock taken without waiting and
 # after a second look at its age, so a directory a job holds or has just taken is never removed.
