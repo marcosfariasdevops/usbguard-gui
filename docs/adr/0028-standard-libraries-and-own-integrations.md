@@ -78,7 +78,7 @@ Measured by #216 on 2026-12-03 with ashpd 0.14.3 (`default-features = false`, `a
   - The session's handle is private and its token random (`session_handle_token` is always sent, so the `CreateMonitor` crash of xdg-desktop-portal 1.22.1 cannot happen), so the monitor's state can no longer be matched to the handle we derive and pin (`session_handle`).
 - **Sender check ([ADR 0008](0008-desktop-integration.md)):** ashpd reads signals through zbus's own `Proxy::receive_signal`, which filters by the owner of the portal's name as measured for `owner.rs` in #283: a stranger's signal is dropped, but a change of owner is not reported. Kept only if `owner.rs` stays beside it.
 - **Hosts:** GNOME (`xdg-desktop-portal-gnome`) and COSMIC (`xdg-desktop-portal-cosmic`) were read in the source, not run: the portal's frontend is the same, and ashpd's calls are the ones in the table.
-- **Outcome:** 11/13 against 13/13 for our own, ours scores higher, so it is kept. No code changed; ADR 0008 and ADR 0009 stand.
+- **Outcome:** 11/13 against 13/13 for our own: ours scores higher, so it is kept. No code changed; ADR 0008 and ADR 0009 stand.
 
 The screen-lock row is not scored yet: it is scored when #219 measures it. The typed calls to the Helper and the desktop were switched (13/12, #283), and `owner.rs` kept. Per criterion: Maintenance, Neutrality, Flatpak, Parity and Weight are scored `standard/own`. The daemon client was switched (13/11, #236). The other decision that leans from the totals, the status icon, was kept by #215 (7/12 against 12/12 for our own). The Helper's two calls were kept by #237: the polkit check (12/14) and `sd_notify` (12/14), against 14 for our own. The portal calls were kept by #216: ashpd scores 11/13 against 13/13 for our own.
 
