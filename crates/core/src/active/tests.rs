@@ -37,6 +37,13 @@ impl TempDir {
         File::open(Some(self.0.join("state.toml")))
     }
 
+    /// A tracker with a Helper that keeps the active preset, which has none yet.
+    fn tracker(&self) -> Tracker {
+        let mut tracker = Tracker::new(self.state());
+        tracker.set_active(None, true);
+        tracker
+    }
+
     fn journal(&self) -> Store {
         Store::at(self.0.join("journal"))
     }
@@ -240,7 +247,7 @@ mod equality {
             )
             .unwrap();
         let preset = presets.get(&id).unwrap();
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         let done = apply_plain(&fake, &dir, preset);
         assert!(done.is_ok(), "{done:?}");
         tracker.applied(&id, &done).unwrap();
@@ -478,7 +485,7 @@ mod protection_states {
         assert_eq!(live(&fake), strings(&OLD));
         assert_eq!(fake.save_count(), saves);
         assert_eq!(dir.journal().read(), Ok(None));
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker
             .applied(&id, &apply_plain(&fake, &dir, preset))
             .unwrap();
@@ -554,7 +561,7 @@ mod applying {
         let dir = TempDir::new();
         let (presets, id) = library(&dir);
         let preset = presets.get(&id).unwrap();
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
 
         fake.fail_next(Call::AppendRule, Fault::PolkitDenied);
         let refused = apply_plain(&fake, &dir, preset);
@@ -566,8 +573,8 @@ mod applying {
         assert!(done.is_ok());
         tracker.applied(&id, &done).unwrap();
         assert_eq!(tracker.active(), Some(id.as_str()));
-        // kept in the state file
-        assert_eq!(Tracker::new(dir.state()).active(), Some(id.as_str()));
+        // never in the user's state file: the Helper keeps it
+        assert_eq!(dir.tracker().active(), None);
         tracker.listed(Some(live_lines(&fake)), &mut presets.clone());
         assert_eq!(tracker.status(&presets), Status::Active);
     }
@@ -806,7 +813,7 @@ mod interruptions {
                 "write {at}: {now:?} has fewer allow rules than either set"
             );
         }
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&id, &result).unwrap();
         let Err(failure) = result else {
             assert_eq!(tracker.active(), Some(id.as_str()));
@@ -863,7 +870,7 @@ mod interruptions {
             .unwrap()
             .id()
             .to_owned();
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&old, &Ok::<(), Failure>(())).unwrap();
         tracker.applying(&new).unwrap();
         let flaky = Flaky::new(&fake, 2);
@@ -882,8 +889,10 @@ mod interruptions {
         tracker.applied(&new, &result).unwrap();
         assert_eq!(tracker.active(), Some(old.as_str()));
         fake.start();
-        // a restart of the app in between: the note is in the state file
-        let mut tracker = Tracker::new(dir.state());
+        // a restart of the app in between: the note is in the state file, the active preset the
+        // Helper's
+        let mut tracker = dir.tracker();
+        tracker.set_active(Some(old.clone()), true);
         let settled = block_on(first_run::settle(
             &fake,
             &dir.journal(),
@@ -894,9 +903,14 @@ mod interruptions {
             false,
         ));
         assert!(settled.is_ok(), "{settled:?}");
-        tracker.settled(resolution, settled.is_ok()).unwrap();
+        let named = tracker.settled(resolution, settled.is_ok()).unwrap();
+        assert_eq!(
+            named,
+            (resolution == Resolution::FinishTarget).then(|| new.clone()),
+            "the preset to name to the Helper"
+        );
         assert_eq!(dir.state().value().applying_preset, None);
-        (Tracker::new(dir.state()), old, new)
+        (tracker, old, new)
     }
 
     #[test]
@@ -956,7 +970,7 @@ mod tracking {
             std::slice::from_ref(&id)
         );
 
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         assert_eq!(tracker.unreviewed(), std::slice::from_ref(&id));
         // deleting another preset leaves the mark; deleting this one drops it at once
         presets.delete_unmarking(&old, &mut state).unwrap();
@@ -966,7 +980,7 @@ mod tracking {
         );
         presets.delete_unmarking(&id, &mut state).unwrap();
         assert_eq!(dir.state().value().unreviewed_presets, Vec::<String>::new());
-        assert_eq!(tracker.check(&presets), Ok(false));
+        assert_eq!(tracker.check(&presets), Ok(()));
         assert_eq!(tracker.unreviewed(), &[] as &[String]);
     }
 
@@ -974,7 +988,7 @@ mod tracking {
     fn no_active_preset_is_none_and_unknown_live_rules_are_unknown() {
         let dir = TempDir::new();
         let (presets, id) = library(&dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         assert_eq!(tracker.status(&presets), Status::None);
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
         assert_eq!(tracker.status(&presets), Status::Unknown);
@@ -984,7 +998,7 @@ mod tracking {
     fn drift_shows_modified_and_save_into_preset_takes_the_live_rules() {
         let dir = TempDir::new();
         let (mut presets, id) = library(&dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
         tracker.listed(Some(lines(&NEW)), &mut presets);
         assert_eq!(tracker.status(&presets), Status::Active);
@@ -1006,7 +1020,7 @@ mod tracking {
     fn an_imported_preset_is_not_reviewed_until_its_first_apply() {
         let dir = TempDir::new();
         let (_, id) = library(&dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         assert_eq!(tracker.unreviewed(), &[] as &[String]);
         mark(&dir, &mut tracker, &id);
         mark(&dir, &mut tracker, &id);
@@ -1036,7 +1050,7 @@ mod tracking {
             (Resolution::FinishTarget, false),
             (Resolution::RestoreOld, true),
         ] {
-            let mut tracker = Tracker::new(dir.state());
+            let mut tracker = dir.tracker();
             mark(&dir, &mut tracker, &id);
             tracker.applying(&id).unwrap();
             tracker.settled(resolution, true).unwrap();
@@ -1048,16 +1062,16 @@ mod tracking {
     fn the_mark_goes_with_a_deleted_preset_and_moves_with_an_id() {
         let dir = TempDir::new();
         let (mut presets, id) = library(&dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         mark(&dir, &mut tracker, &id);
         tracker.moved(&id, "other").unwrap();
         assert_eq!(tracker.unreviewed(), ["other".to_owned()]);
         tracker.moved("other", &id).unwrap();
         assert_eq!(tracker.unreviewed(), std::slice::from_ref(&id));
-        assert_eq!(tracker.check(&presets), Ok(false));
+        assert_eq!(tracker.check(&presets), Ok(()));
         assert_eq!(tracker.unreviewed(), std::slice::from_ref(&id));
         presets.delete(&id).unwrap();
-        assert_eq!(tracker.check(&presets), Ok(false));
+        assert_eq!(tracker.check(&presets), Ok(()));
         assert_eq!(tracker.unreviewed(), &[] as &[String]);
     }
 
@@ -1065,46 +1079,79 @@ mod tracking {
     fn a_damaged_preset_keeps_its_mark() {
         let dir = TempDir::new();
         let (_, id) = library(&dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         mark(&dir, &mut tracker, &id);
         std::fs::write(
             dir.0.join("presets").join(format!("{id}.toml")),
             "not toml [",
         )
         .unwrap();
-        assert_eq!(tracker.check(&dir.presets()), Ok(false));
+        assert_eq!(tracker.check(&dir.presets()), Ok(()));
         assert_eq!(tracker.unreviewed(), [id]);
     }
 
     #[test]
-    fn a_deleted_or_damaged_active_preset_clears_it() {
+    fn a_deleted_or_damaged_active_preset_shows_as_none_and_its_key_is_left_alone() {
         let dir = TempDir::new();
         let (mut presets, id) = library(&dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
-        assert_eq!(tracker.check(&presets), Ok(false));
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        assert_eq!(tracker.status(&presets), Status::Active);
         std::fs::write(
             dir.0.join("presets").join(format!("{id}.toml")),
             "not toml [",
         )
         .unwrap();
         let reread = dir.presets();
-        assert_eq!(tracker.check(&reread), Ok(true));
-        assert_eq!(tracker.active(), None);
-        assert_eq!(dir.state().value().active_preset, None);
+        assert_eq!(tracker.check(&reread), Ok(()));
+        assert_eq!(tracker.status(&reread), Status::None);
+        assert_eq!(tracker.shown(&reread), None);
+        assert_eq!(tracker.active(), Some(id.as_str()), "the Helper's key");
 
         let old = presets.presets()[0].id().to_owned();
-        tracker.applied(&old, &Ok::<(), Failure>(())).unwrap();
+        tracker.set_active(Some(old.clone()), true);
         presets.delete(&old).unwrap();
-        assert_eq!(tracker.check(&presets), Ok(true));
+        assert_eq!(tracker.check(&presets), Ok(()));
+        assert_eq!(tracker.status(&presets), Status::None);
+    }
+
+    #[test]
+    fn without_the_helper_there_is_no_active_preset() {
+        let dir = TempDir::new();
+        let (mut presets, id) = library(&dir);
+        let mut tracker = Tracker::new(dir.state());
+        tracker.listed(Some(lines(&NEW)), &mut presets);
+        tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
         assert_eq!(tracker.active(), None);
+        assert_eq!(tracker.status(&presets), Status::None);
+        assert!(!tracker.adopt(&presets, &id), "nobody keeps it");
+        tracker.set_active(Some(id.clone()), false);
+        assert_eq!(tracker.active(), None);
+        assert_eq!(tracker.status(&presets), Status::None);
+        assert_eq!(
+            tracker.save_into(&mut presets),
+            Err(crate::presets::Error::NotFound)
+        );
+        tracker.applying(&id).unwrap();
+        assert_eq!(tracker.settled(Resolution::FinishTarget, true), Ok(None));
+        assert_eq!(tracker.active(), None);
+        // an Allow always has no preset to go into
+        tracker.allow_always_started(&presets);
+        tracker.allow_always_ended(true);
+        let mut added = NEW.to_vec();
+        added.push("allow id 1111:2222");
+        assert_eq!(
+            tracker.listed(Some(lines(&added)), &mut presets),
+            Heard::Nothing
+        );
     }
 
     #[test]
     fn saving_the_live_policy_as_a_preset_is_offered_until_one_equals_it() {
         let dir = TempDir::new();
         let (mut presets, _) = library(&dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         assert!(
             !tracker.offers_save(&presets),
             "the live rules are not known"
@@ -1115,7 +1162,7 @@ mod tracking {
         let id = presets
             .create("Now", &tracker.live_text().unwrap())
             .unwrap();
-        assert_eq!(tracker.adopt(&presets, &id), Ok(true));
+        assert!(tracker.adopt(&presets, &id));
         assert_eq!(tracker.status(&presets), Status::Active);
         assert!(!tracker.offers_save(&presets));
         let other = presets
@@ -1125,7 +1172,7 @@ mod tracking {
             .unwrap()
             .id()
             .to_owned();
-        assert_eq!(tracker.adopt(&presets, &other), Ok(false));
+        assert!(!tracker.adopt(&presets, &other));
         assert_eq!(tracker.active(), Some(id.as_str()));
     }
 }
@@ -1137,7 +1184,7 @@ mod allow_always {
 
     fn active(dir: &TempDir) -> (Presets, String, Tracker) {
         let (mut presets, id) = library(dir);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
         tracker.listed(Some(lines(&NEW)), &mut presets);
         (presets, id, tracker)
@@ -1199,7 +1246,7 @@ mod allow_always {
                 "block id 9999:9999 hash \"abc\"\nallow id 0001:0001\n",
             )
             .unwrap();
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
         let before = presets
             .get(&id)
@@ -1231,7 +1278,7 @@ mod allow_always {
         let mut presets = dir.presets();
         let id = presets.create("Desk", WRITTEN).unwrap();
         assert_eq!(presets.get(&id).unwrap().text(), WRITTEN);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
         tracker.listed(Some(lines(&LISTED)), &mut presets);
         assert_eq!(tracker.status(&presets), Status::Active);
@@ -1372,7 +1419,7 @@ mod with_store {
     fn the_active_preset_is_compared_with_its_saved_copy_not_its_draft() {
         let dir = TempDir::new();
         let mut presets = stored(&dir, &NEW);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
         tracker.listed(Some(lines(&NEW)), &mut presets);
         assert_eq!(tracker.status(&presets), Status::Active);
@@ -1391,7 +1438,7 @@ mod with_store {
     fn save_into_preset_writes_the_draft_only() {
         let dir = TempDir::new();
         let mut presets = stored(&dir, &NEW);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
         tracker.listed(Some(lines(&["allow id 1111:2222"])), &mut presets);
         tracker.save_into(&mut presets).unwrap();
@@ -1416,30 +1463,28 @@ mod with_store {
             Some(Saved::default()),
             Some(dir.0.join("state.toml")),
         );
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied(&id, &Ok::<(), Failure>(())).unwrap();
-        assert_eq!(
-            tracker.check(&presets),
-            Ok(false),
-            "a draft is still a preset"
-        );
+        assert_eq!(tracker.check(&presets), Ok(()), "a draft is still a preset");
         tracker.listed(Some(lines(&NEW)), &mut presets);
         assert_eq!(tracker.status(&presets), Status::Active);
+        tracker.applying(&id).unwrap();
         tracker.moved(&id, "home-2").unwrap();
-        assert_eq!(tracker.active(), Some("home-2"));
-        assert_eq!(dir.state().value().active_preset.as_deref(), Some("home-2"));
-        tracker.moved("other", "home-3").unwrap();
+        assert_eq!(
+            dir.state().value().applying_preset.as_deref(),
+            Some("home-2")
+        );
         assert_eq!(
             tracker.active(),
-            Some("home-2"),
-            "only the preset that moved"
+            Some(id.as_str()),
+            "the active preset is the Helper's, which names it again"
         );
     }
 
     #[test]
     fn an_unfinished_apply_follows_a_moved_preset_too() {
         let dir = TempDir::new();
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applying("home").unwrap();
         tracker.moved("home", "home-2").unwrap();
         assert_eq!(
@@ -1452,7 +1497,7 @@ mod with_store {
     fn allow_always_leaves_a_draft_that_differs_from_the_saved_copy_alone() {
         let dir = TempDir::new();
         let mut presets = stored(&dir, &NEW);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
         tracker.listed(Some(lines(&NEW)), &mut presets);
         // the draft has another order: a place found in the saved copy would be wrong in it
@@ -1480,7 +1525,7 @@ mod with_store {
     fn allow_always_goes_into_a_draft_with_the_saved_rules_and_shows_modified_until_save() {
         let dir = TempDir::new();
         let mut presets = stored(&dir, &NEW);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
         tracker.listed(Some(lines(&NEW)), &mut presets);
         tracker.allow_always_started(&presets);
@@ -1495,12 +1540,11 @@ mod with_store {
     }
 
     #[test]
-    fn a_moved_active_preset_whose_rules_differ_from_the_live_ones_is_modified() {
+    fn the_helpers_active_preset_whose_rules_differ_from_the_live_ones_is_modified() {
         let dir = TempDir::new();
         let mut presets = stored(&dir, &NEW);
-        let mut tracker = Tracker::new(dir.state());
-        tracker.applied("draft", &Ok::<(), Failure>(())).unwrap();
-        tracker.moved("draft", "home").unwrap();
+        let mut tracker = dir.tracker();
+        tracker.set_active(Some("home".to_owned()), true);
         tracker.listed(Some(lines(&["allow id 1111:2222"])), &mut presets);
         assert_eq!(tracker.active(), Some("home"));
         assert_eq!(tracker.status(&presets), Status::Modified);
@@ -1533,14 +1577,14 @@ mod with_store {
     fn an_active_saved_preset_and_its_mark_survive_while_the_store_is_not_known() {
         let dir = TempDir::new();
         let presets = stored(&dir, &NEW);
-        let mut tracker = Tracker::new(dir.state());
+        let mut tracker = dir.tracker();
         tracker.applied("home", &Ok::<(), Failure>(())).unwrap();
         dir.state().update(|s| s.mark_unreviewed("home")).unwrap();
-        assert_eq!(tracker.check(&presets), Ok(false));
+        assert_eq!(tracker.check(&presets), Ok(()));
         let unknown =
             Presets::open_unknown(Some(dir.0.join("presets")), Some(dir.0.join("state.toml")));
         assert!(!unknown.store_known());
-        assert_eq!(tracker.check(&unknown), Ok(false));
+        assert_eq!(tracker.check(&unknown), Ok(()));
         assert_eq!(tracker.active(), Some("home"));
         assert_eq!(tracker.unreviewed(), ["home"]);
         // once known and gone, it goes
@@ -1549,7 +1593,8 @@ mod with_store {
             Some(Saved::default()),
             Some(dir.0.join("state.toml")),
         );
-        assert_eq!(tracker.check(&gone), Ok(true));
+        assert_eq!(tracker.check(&gone), Ok(()));
         assert_eq!(tracker.unreviewed().len(), 0);
+        assert_eq!(tracker.status(&gone), Status::None);
     }
 }

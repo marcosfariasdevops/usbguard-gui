@@ -258,7 +258,7 @@ mod editing {
         let fake =
             FakeDaemon::new().with_rule_file(presets.get(&id).unwrap().rules().cloned().collect());
         let mut tracker = Tracker::new(File::<State>::open(Some(dir.0.join("state.toml"))));
-        tracker.applied::<()>(&id, &Ok(())).expect("noted");
+        tracker.set_active(Some(id.clone()), true);
         let live = block_on(fake.list_rule_lines(None)).expect("running");
         tracker.listed(Some(live.clone()), &mut presets);
         assert_eq!(tracker.status(&presets), Status::Active);
@@ -960,7 +960,7 @@ mod text {
         let fake =
             FakeDaemon::new().with_rule_file(presets.get(&id).unwrap().rules().cloned().collect());
         let mut tracker = Tracker::new(File::<State>::open(Some(dir.0.join("state.toml"))));
-        tracker.applied::<()>(&id, &Ok(())).expect("noted");
+        tracker.set_active(Some(id.clone()), true);
         let live = block_on(fake.list_rule_lines(None)).expect("running");
         tracker.listed(Some(live.clone()), &mut presets);
         assert_eq!(tracker.status(&presets), Status::Active);

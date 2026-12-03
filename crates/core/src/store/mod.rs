@@ -111,19 +111,15 @@ impl Document for Settings {
     const VERSION: i64 = 1;
 }
 
-pub use crate::protection::Hold;
-
-/// The app's state between runs.
+/// The app's state between runs: what is one user's. The Paused hold and the active preset are the
+/// Helper's (ADR 0025); a file from before that keeps its `hold` and `active-preset` keys, which
+/// are read past and dropped at the next write.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct State {
     pub version: i64,
-    pub hold: Option<Hold>,
-    /// The id of the preset last applied (#23), or none. A key older files lack, so they stay at
-    /// version 1.
-    pub active_preset: Option<String>,
-    /// The id of the preset an apply was moving to when it was left unfinished: it becomes the
-    /// active preset if the change is finished, and is dropped if it is undone.
+    /// The id of the preset an apply was moving to when it was left unfinished: finishing the
+    /// change makes it the active preset, undoing it drops the note.
     pub applying_preset: Option<String>,
     /// The ids of the presets imported (#72) and not applied since: shown as "not reviewed". Kept
     /// here, not in the preset file, and dropped with the preset.
@@ -137,8 +133,6 @@ impl Default for State {
     fn default() -> Self {
         Self {
             version: Self::VERSION,
-            hold: None,
-            active_preset: None,
             applying_preset: None,
             unreviewed_presets: Vec::new(),
             saved_drafts: Vec::new(),
@@ -164,13 +158,11 @@ impl State {
     }
 
     /// The preset `old` is now `new`, because Save gave a draft another id in the store (ADR
-    /// 0020): the active preset, the one an unfinished apply was moving to and the "not reviewed"
-    /// mark (#72) follow it.
+    /// 0020): the one an unfinished apply was moving to and the "not reviewed" mark (#72) follow
+    /// it.
     pub fn moved(&mut self, old: &str, new: &str) {
-        for id in [&mut self.active_preset, &mut self.applying_preset] {
-            if id.as_deref() == Some(old) {
-                *id = Some(new.to_owned());
-            }
+        if self.applying_preset.as_deref() == Some(old) {
+            self.applying_preset = Some(new.to_owned());
         }
         for id in &mut self.unreviewed_presets {
             if id == old {
@@ -342,7 +334,7 @@ impl<T: Document> File<T> {
 
 impl<T: Document> File<T> {
     /// Changes one part of the document and writes it, starting from the file as it is on disk now:
-    /// two holders of the same file (the hold and the active preset each keep one) then never
+    /// two holders of the same file (the presets and the active preset each keep one) then never
     /// write back each other's old values. A file that went missing starts from what this holder
     /// has; one that became unreadable is reported and left as it is.
     ///

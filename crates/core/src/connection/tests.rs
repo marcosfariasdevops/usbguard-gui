@@ -12,7 +12,7 @@ use futures_executor::LocalPool;
 use futures_util::task::LocalSpawnExt;
 
 use super::*;
-use crate::daemon::{DeviceHandle, FakeDaemon, PluggedDevice};
+use crate::daemon::{DeviceHandle, FakeDaemon, InsertedDevicePolicy, PluggedDevice};
 
 #[derive(PartialEq)]
 enum Fault {
@@ -44,6 +44,8 @@ pub(crate) struct Bus {
 pub(crate) struct TestBus {
     pub(crate) fake: FakeDaemon,
     bus: Arc<Mutex<Bus>>,
+    /// What the Helper keeps; it can keep a deadline.
+    pub(crate) held: Arc<Mutex<Held>>,
 }
 
 impl TestBus {
@@ -66,6 +68,22 @@ impl TestBus {
                 sleepers: Vec::new(),
                 subscribers: Vec::new(),
             })),
+            held: Arc::new(Mutex::new(Held {
+                state: crate::protect::HelperState {
+                    can_pause: true,
+                    ..crate::protect::HelperState::default()
+                },
+                now: 0,
+            })),
+        }
+    }
+
+    /// The Helper as root sees it, as its timer reaches it.
+    pub(crate) fn root_helper(&self) -> FakeHelper {
+        FakeHelper {
+            fake: self.fake.clone(),
+            allowed: true,
+            held: Arc::clone(&self.held),
         }
     }
 
@@ -102,17 +120,88 @@ impl TestBus {
     }
 }
 
-/// The helper, in front of the fake daemon: it sets only protective values, as ADR 0007 says.
+/// What the fake Helper keeps (ADR 0025), and the time it goes by.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Held {
+    pub(crate) state: crate::protect::HelperState,
+    pub(crate) now: u64,
+}
+
+impl Held {
+    /// A running Paused is over: the hold notes when, as the Helper's does.
+    fn ended(&mut self) {
+        let now = self.now;
+        if let Some(hold) = self.state.hold.as_mut().filter(|h| h.paused()) {
+            hold.paused_until = None;
+            hold.ended = Some(now);
+            hold.end_failed = false;
+        }
+    }
+
+    /// Forgets an ended hold, as `Settle` does.
+    pub(crate) fn settle(&mut self) {
+        if let Some(hold) = self.state.hold.as_mut()
+            && hold.ended.is_some()
+        {
+            hold.ended = None;
+            hold.present.clear();
+            hold.end_failed = false;
+        }
+        self.drop_empty();
+    }
+
+    /// A hold that holds nothing any more goes.
+    fn drop_empty(&mut self) {
+        if self
+            .state
+            .hold
+            .as_ref()
+            .is_some_and(|h| !h.paused() && !h.screen_lock && h.ended.is_none())
+        {
+            self.state.hold = None;
+        }
+    }
+}
+
+/// The helper, in front of the fake daemon: it sets only protective values, as ADR 0007 says, and
+/// keeps the hold as ADR 0025 says.
 pub(crate) struct FakeHelper {
     pub(crate) fake: FakeDaemon,
     pub(crate) allowed: bool,
+    pub(crate) held: Arc<Mutex<Held>>,
+}
+
+impl FakeHelper {
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held.lock().unwrap()
+    }
+
+    /// Ends a running Paused as the Helper does: back to the baseline, the hold ended.
+    pub(crate) async fn end(&self) -> Result<(), Error> {
+        let hold = self.held().state.hold.clone();
+        let Some(hold) = hold.filter(Hold::paused) else {
+            return Ok(());
+        };
+        let baseline = values_of(&hold).expect("a hold the fake made");
+        self.fake
+            .set_parameter(Parameter::ImplicitPolicyTarget(baseline.implicit))
+            .await?;
+        self.held().ended();
+        Ok(())
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        if self.allowed {
+            Ok(())
+        } else {
+            Err(Error::NotAuthorized)
+        }
+    }
 }
 
 impl crate::protect::Tightener for FakeHelper {
     async fn set(&self, change: Parameter) -> Result<Parameter, Error> {
-        if !self.allowed {
-            return Err(Error::NotAuthorized);
-        }
+        self.check()?;
         let Parameter::ImplicitPolicyTarget(implicit) = self
             .fake
             .get_parameter(ParameterName::ImplicitPolicyTarget)
@@ -123,13 +212,15 @@ impl crate::protect::Tightener for FakeHelper {
         if !crate::protect::protective(change, implicit) {
             return Err(Error::Refused("would loosen protection".to_owned()));
         }
-        self.fake.set_parameter(change).await
+        let old = self.fake.set_parameter(change).await?;
+        if matches!(change, Parameter::ImplicitPolicyTarget(_)) {
+            self.held().ended();
+        }
+        Ok(old)
     }
 
     async fn block(&self, device: crate::daemon::DeviceHandle) -> Result<(), Error> {
-        if !self.allowed {
-            return Err(Error::NotAuthorized);
-        }
+        self.check()?;
         let rules: Vec<crate::rule::Rule> = self
             .fake
             .list_rules(None)
@@ -159,6 +250,92 @@ impl crate::protect::Tightener for FakeHelper {
             .await
             .map(|_| ())
     }
+
+    async fn pause(&self, minutes: u64) -> Result<u64, Error> {
+        if !crate::protection::PAUSE_CHOICES.contains(&minutes) {
+            return Err(Error::Refused("not a length on offer".to_owned()));
+        }
+        if !self.held().state.can_pause {
+            return Err(Error::Refused("no timer".to_owned()));
+        }
+        self.check()?;
+        let values = read_values(&self.fake).await?;
+        let (running, until) = {
+            let held = self.held();
+            (held.state.hold.clone(), held.now + minutes * 60)
+        };
+        if values.implicit == DeviceTarget::Allow && !running.as_ref().is_some_and(Hold::paused) {
+            return Err(Error::Refused(
+                "the baseline lets them in already".to_owned(),
+            ));
+        }
+        let mut hold = running.unwrap_or_else(|| crate::protection::hold_for(values, None, false));
+        if !hold.paused() && hold.ended.is_none() {
+            hold.present = self
+                .fake
+                .list_devices(&crate::rule::Rule::new(crate::rule::Target::Match))
+                .await?
+                .iter()
+                .map(|d| d.handle.0)
+                .collect();
+        }
+        hold.paused_until = Some(until);
+        hold.ended = None;
+        hold.end_failed = false;
+        self.held().state.hold = Some(hold);
+        self.fake
+            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow))
+            .await?;
+        Ok(until)
+    }
+
+    async fn end_paused(&self) -> Result<(), Error> {
+        self.check()?;
+        self.end().await
+    }
+
+    async fn lock_for_screen(&self) -> Result<(), Error> {
+        self.check()?;
+        self.end().await?;
+        let values = read_values(&self.fake).await?;
+        let by_screen = self
+            .held()
+            .state
+            .hold
+            .as_ref()
+            .is_some_and(|h| h.screen_lock);
+        if values.inserted == InsertedDevicePolicy::Block && !by_screen {
+            // a Locked the user chose
+            return Ok(());
+        }
+        self.fake
+            .set_parameter(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block))
+            .await?;
+        let mut kept = self.held();
+        match kept.state.hold.as_mut() {
+            Some(hold) => hold.screen_lock = true,
+            None => kept.state.hold = Some(crate::protection::hold_for(values, None, true)),
+        }
+        Ok(())
+    }
+
+    async fn unlock_for_screen(&self) -> Result<(), Error> {
+        self.check()?;
+        let hold = self.held().state.hold.clone();
+        let Some(hold) = hold.filter(|h| h.screen_lock) else {
+            return Ok(());
+        };
+        let baseline = values_of(&hold).expect("a hold the fake made");
+        self.fake
+            .set_parameter(Parameter::InsertedDevicePolicy(baseline.inserted))
+            .await?;
+        let mut kept = self.held();
+        if let Some(screen) = kept.state.hold.as_mut() {
+            screen.screen_lock = false;
+        }
+        kept.drop_empty();
+        Ok(())
+    }
 }
 
 impl Connector for TestBus {
@@ -169,6 +346,7 @@ impl Connector for TestBus {
         ready(self.bus().helper.map(|allowed| FakeHelper {
             fake: self.fake.clone(),
             allowed,
+            held: Arc::clone(&self.held),
         }))
     }
 
@@ -1445,6 +1623,7 @@ mod active {
         let mut presets = Presets::open(Some(dir.0.join("presets")));
         let id = presets.create("Desk", &RULES.join("\n")).unwrap();
         let mut tracker = Tracker::new(File::<Stored>::open(Some(dir.0.join("state.toml"))));
+        tracker.set_active(None, true);
         tracker
             .applied(&id, &Ok::<(), crate::active::Failure>(()))
             .unwrap();
@@ -1554,7 +1733,7 @@ mod active {
 mod protection {
     use super::*;
     use crate::daemon::{DeviceTarget, InsertedDevicePolicy};
-    use crate::protection::{Outcome, Protection, Request, Values, Wanted};
+    use crate::protection::{HelperCall, Outcome, Protection, Request, Values, Wanted};
 
     struct Watch {
         pool: LocalPool,
@@ -1610,6 +1789,27 @@ mod protection {
 
         fn set(&self, change: Parameter) {
             futures_executor::block_on(self.bus.fake.set_parameter(change)).unwrap();
+        }
+
+        /// Asks the Helper for `call`, as the keeper does.
+        fn helper(&mut self, ticket: u64, call: HelperCall, unattended: bool) -> Vec<Update> {
+            let request = Request {
+                ticket,
+                wanted: if call == HelperCall::LockForScreen {
+                    Wanted::Locked
+                } else if matches!(call, HelperCall::Pause(_)) {
+                    Wanted::Paused
+                } else {
+                    Wanted::Protected
+                },
+                confirmed: true,
+                unattended,
+                check_only: false,
+            };
+            self.commands
+                .unbounded_send(Command::Helper { request, call })
+                .unwrap();
+            self.updates()
         }
     }
 
@@ -1878,6 +2078,146 @@ mod protection {
         assert_eq!(outcome(&ended), Outcome::Done);
         assert_eq!(states(&ended).last(), Some(&Protection::Protected));
         assert_eq!(values(&watch.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn paused_goes_through_the_helper_only_and_leaves_locked_first() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        watch.set(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block));
+        watch.updates();
+        let saves = watch.bus.fake.save_count();
+        let paused = watch.helper(1, HelperCall::Pause(15), false);
+        assert_eq!(outcome(&paused), Outcome::Done);
+        assert_eq!(states(&paused).last(), Some(&Protection::Paused));
+        assert!(watch.bus.held.lock().unwrap().state.hold.is_some());
+        assert_eq!(watch.bus.fake.save_count(), saves);
+    }
+
+    #[test]
+    fn paused_is_never_unattended_nor_without_the_helper() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        assert_eq!(
+            outcome(&watch.helper(1, HelperCall::Pause(5), true)),
+            Outcome::NoHelper
+        );
+        let mut without = Watch::new(&bus(None));
+        without.updates();
+        assert_eq!(
+            outcome(&without.helper(1, HelperCall::Pause(5), false)),
+            Outcome::NoHelper
+        );
+        assert_eq!(values(&watch.bus), Values::DEFAULT);
+        assert_eq!(values(&without.bus), Values::DEFAULT);
+    }
+
+    #[test]
+    fn a_helper_call_waits_its_turn() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        let stick = keyboard(&watch.bus);
+        watch.updates();
+        watch
+            .commands
+            .unbounded_send(Command::Act(crate::devices::Request {
+                ticket: 9,
+                device: stick,
+                action: crate::devices::Action::Allow,
+                confirmed: false,
+            }))
+            .unwrap();
+        // the device request is still running when the Helper's call comes
+        watch
+            .commands
+            .unbounded_send(Command::Helper {
+                request: Request {
+                    ticket: 1,
+                    wanted: Wanted::Protected,
+                    confirmed: true,
+                    unattended: true,
+                    check_only: false,
+                },
+                call: HelperCall::EndPaused,
+            })
+            .unwrap();
+        assert!(watch.updates().iter().any(|u| matches!(
+            u,
+            Update::Protected {
+                outcome: Outcome::Busy,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn what_paused_let_in_is_found_from_the_ids_present_when_it_began() {
+        let mut watch = Watch::new(&bus(Some(true)));
+        watch.updates();
+        let before = keyboard(&watch.bus);
+        let blocked = watch
+            .bus
+            .fake
+            .plug(PluggedDevice::new(0x1111, 0x0001, "Blocked"));
+        watch.set(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
+        let after = watch
+            .bus
+            .fake
+            .plug(PluggedDevice::new(0x2222, 0x0002, "After"));
+        futures_executor::block_on(watch.bus.fake.apply_device_policy(
+            before,
+            DeviceTarget::Allow,
+            false,
+        ))
+        .unwrap();
+        watch.updates();
+        watch
+            .commands
+            .unbounded_send(Command::FindLetIn(vec![before.0, blocked.0]))
+            .unwrap();
+        let found: Vec<_> = watch
+            .updates()
+            .into_iter()
+            .filter_map(|u| match u {
+                Update::FoundLetIn(found) => Some(found),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(found, [vec![after]]);
+    }
+
+    #[test]
+    fn a_hold_named_after_connecting_judges_the_state_by_its_baseline() {
+        let bus = bus(Some(true));
+        futures_executor::block_on(crate::protect::Tightener::pause(&bus.root_helper(), 5))
+            .unwrap();
+        let hold = bus.held.lock().unwrap().state.hold.clone();
+        let mut watch = Watch::new(&bus);
+        assert_eq!(
+            states(&watch.updates()),
+            [Protection::Custom],
+            "an allowing baseline, until the hold is known"
+        );
+        watch.commands.unbounded_send(Command::Hold(hold)).unwrap();
+        assert_eq!(states(&watch.updates()), [Protection::Paused]);
+        // the hold ends and goes: the baseline stays
+        futures_executor::block_on(bus.root_helper().end()).unwrap();
+        watch.commands.unbounded_send(Command::Hold(None)).unwrap();
+        assert_eq!(states(&watch.updates()), [Protection::Protected]);
+        // a hold that did not make the values found changes nothing
+        let other = crate::protection::hold_for(
+            Values {
+                inserted: InsertedDevicePolicy::Reject,
+                ..Values::DEFAULT
+            },
+            Some(1),
+            false,
+        );
+        watch
+            .commands
+            .unbounded_send(Command::Hold(Some(other)))
+            .unwrap();
+        assert_eq!(states(&watch.updates()), []);
     }
 
     #[test]
