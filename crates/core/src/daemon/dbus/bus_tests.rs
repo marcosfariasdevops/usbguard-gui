@@ -27,6 +27,8 @@ impl Bus {
     fn start() -> Self {
         let dir =
             std::env::temp_dir().join(format!("usbguard-gui-activation-{}", std::process::id()));
+        // why: a directory left by a run that was killed may hold a stale mark; there may be none
+        let _ = std::fs::remove_dir_all(&dir);
         let services = dir.join("services");
         std::fs::create_dir_all(&services).unwrap();
         let mark = dir.join("activated");
