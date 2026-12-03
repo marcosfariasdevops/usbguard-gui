@@ -67,8 +67,7 @@ fn dispatch(event: &Event) {
     HUB.with(|hub| {
         if let Some(snapshot) = snapshot(event) {
             let mut hub = hub.borrow_mut();
-            hub.snapshots
-                .retain(|kept| std::mem::discriminant(kept) != std::mem::discriminant(&snapshot));
+            hub.snapshots.retain(|kept| !replaces(&snapshot, kept));
             hub.snapshots.push(snapshot);
         }
         let hub = hub.borrow();
@@ -78,10 +77,23 @@ fn dispatch(event: &Event) {
     });
 }
 
+/// Whether the snapshot `new` makes `kept` stale. A listing or a clear replaces every rules
+/// snapshot; a failed listing only the failure before it, so a listener that comes later gets the
+/// last rows and then why they were not listed again.
+fn replaces(new: &Event, kept: &Event) -> bool {
+    match (new, kept) {
+        (Event::Rules(Rules::Failed(_)), Event::Rules(kept)) => matches!(kept, Rules::Failed(_)),
+        _ => std::mem::discriminant(new) == std::mem::discriminant(kept),
+    }
+}
+
 /// The event as a listener that comes later takes it, for the events that say what is.
 fn snapshot(event: &Event) -> Option<Event> {
     match event {
-        Event::Activity(_) | Event::Helper(_) | Event::Rules(Rules::Cleared) => Some(event.clone()),
+        // a failed listing keeps the rows of the last one and says why they may be stale
+        Event::Activity(_) | Event::Helper(_) | Event::Rules(Rules::Cleared | Rules::Failed(_)) => {
+            Some(event.clone())
+        }
         // a listing that comes later replaces the rows it has, which may be none
         Event::Rules(Rules::Listed { lines, rows, .. }) => Some(Event::Rules(Rules::Listed {
             lines: lines.clone(),
