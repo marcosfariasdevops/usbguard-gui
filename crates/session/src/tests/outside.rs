@@ -387,7 +387,7 @@ fn a_failed_change_of_state_keeps_the_error_until_one_succeeds() {
         Look {
             icon: "dialog-error".to_owned(),
             title: "USBGuard GUI: Protection could not be turned back on".to_owned(),
-            tooltip: "Protection could not be turned back on: the call failed".to_owned(),
+            tooltip: "Protection could not be turned back on: the system reported an error".to_owned(),
             attention: true,
         }
     );

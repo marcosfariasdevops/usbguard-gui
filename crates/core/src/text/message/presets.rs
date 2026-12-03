@@ -5,6 +5,7 @@
 
 use super::super::{Entry, tr, trn};
 use super::Message;
+use super::outcomes::DaemonFault;
 use crate::active::Failure as ApplyFailure;
 use crate::daemon::Error as DaemonError;
 use crate::editor::EditError;
@@ -104,9 +105,9 @@ impl Message {
         Some(match change {
             ChangeFailure::Lockout(_) => return None,
             ChangeFailure::Pending => Self::ApplyPending,
-            ChangeFailure::Rejected { rule, reason, .. } => Self::ApplyRejected {
+            ChangeFailure::Rejected { rule, .. } => Self::ApplyRejected {
                 rule: rule.clone(),
-                detail: reason.clone(),
+                detail: Self::explain_fault(DaemonFault::Refused),
             },
             _ => match change.key() {
                 "denied" => Self::PasswordRefused,
@@ -781,14 +782,14 @@ mod tests {
             Message::apply_failure(&failure),
             Some(Message::ApplyRejectedHalfWay {
                 rule: "block".into(),
-                detail: "no".into()
+                detail: "USBGuard refused it".into()
             })
         );
         assert_eq!(
             Message::review_failure(&failure),
             Some(Message::ApplyRejected {
                 rule: "block".into(),
-                detail: "no".into()
+                detail: "USBGuard refused it".into()
             })
         );
     }

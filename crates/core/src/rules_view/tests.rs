@@ -336,7 +336,7 @@ mod removing {
         let outcome = remove(&daemon, 0, false);
         assert_eq!(outcome, RemoveOutcome::Failed(Error::NotAuthorized));
         assert_eq!(outcome.key(), "denied");
-        assert_eq!(outcome.detail(), "not authorized");
+        assert_eq!(outcome.detail(), "the system did not allow it");
         assert_eq!(lines(&daemon).len(), 2);
     }
 

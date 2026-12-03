@@ -17,7 +17,54 @@ pub enum AppFile {
     Activity,
 }
 
+/// What went wrong with a call to the daemon, as far as the user is told: the kind of it, never the daemon's own text,
+/// which only goes to the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DaemonFault {
+    /// The password prompt was refused or cancelled, or the session may not do it at all.
+    NotAuthorized,
+    /// The service is not running.
+    NotRunning,
+    /// The D-Bus service is not connected to the daemon.
+    NotReady,
+    /// The service does not answer as the app expects.
+    Incompatible,
+    /// The daemon understood the call and refused it.
+    Refused,
+    /// The daemon holds something this app cannot read.
+    Unreadable,
+    /// Any other failure.
+    Other,
+}
+
+impl From<&Error> for DaemonFault {
+    fn from(error: &Error) -> Self {
+        match error {
+            Error::NotAuthorized => Self::NotAuthorized,
+            Error::NotRunning => Self::NotRunning,
+            Error::NotReady => Self::NotReady,
+            Error::Incompatible(_) => Self::Incompatible,
+            Error::Refused(_) => Self::Refused,
+            Error::Unreadable(_) => Self::Unreadable,
+            Error::Other(_) => Self::Other,
+        }
+    }
+}
+
 impl Message {
+    /// The words for why a call to the daemon failed, to fill the `detail` of an outcome: a fragment, in the
+    /// language of the catalog, with no capital and no full stop. The daemon's own text is not in it.
+    #[must_use]
+    pub fn explain(error: &Error) -> String {
+        Self::explain_fault(DaemonFault::from(error))
+    }
+
+    /// As [`Message::explain`], for a kind of failure.
+    #[must_use]
+    pub fn explain_fault(fault: DaemonFault) -> String {
+        super::super::show(&Self::Daemon(fault)).text
+    }
+
     /// What happened to a device, for the outcomes that say anything; `device` is how it is named in a sentence.
     /// `None` for a change that went through, one that waits for the user's answer and one that never started.
     #[must_use]
@@ -41,7 +88,7 @@ impl Message {
             } => Some(Self::DeviceNotRunning { device }),
             Outcome::Failed { error, .. } => Some(Self::DeviceFailed {
                 device,
-                detail: error.to_string(),
+                detail: Self::explain(error),
             }),
         }
     }
@@ -62,7 +109,7 @@ impl Message {
             }
             RemoveOutcome::Failed(error) => Some(Self::RuleFailed {
                 rule,
-                detail: error.to_string(),
+                detail: Self::explain(error),
             }),
         }
     }
@@ -73,7 +120,7 @@ impl Message {
         match error {
             Error::NotAuthorized => Self::RulesNotListedDenied,
             _ => Self::RulesNotListed {
-                detail: error.to_string(),
+                detail: Self::explain(error),
             },
         }
     }
@@ -272,6 +319,39 @@ pub(super) fn rules_not_listed_denied() -> Entry {
     )
 }
 
+pub(super) fn daemon_fault(fault: DaemonFault) -> Entry {
+    match fault {
+        DaemonFault::NotAuthorized => tr(
+            "@info a reason, in the middle of a sentence",
+            "the system did not allow it",
+        ),
+        DaemonFault::NotRunning => tr(
+            "@info a reason, in the middle of a sentence",
+            "the USBGuard service is not running",
+        ),
+        DaemonFault::NotReady => tr(
+            "@info a reason, in the middle of a sentence",
+            "the USBGuard service is not connected to its daemon yet",
+        ),
+        DaemonFault::Incompatible => tr(
+            "@info a reason, in the middle of a sentence",
+            "the USBGuard service does not answer as this app expects",
+        ),
+        DaemonFault::Refused => tr(
+            "@info a reason, in the middle of a sentence",
+            "USBGuard refused it",
+        ),
+        DaemonFault::Unreadable => tr(
+            "@info a reason, in the middle of a sentence",
+            "USBGuard holds a rule or a device this app cannot read",
+        ),
+        DaemonFault::Other => tr(
+            "@info a reason, in the middle of a sentence",
+            "the system reported an error",
+        ),
+    }
+}
+
 pub(super) fn rules_not_listed(detail: &str) -> Entry {
     tr(
         "@info {detail} is the system's error message",
@@ -431,6 +511,13 @@ pub fn samples() -> Vec<Message> {
         Message::WriteFailed { detail: detail() },
         Message::SettleDenied,
         Message::SettleFailed { detail: detail() },
+        Message::Daemon(DaemonFault::NotAuthorized),
+        Message::Daemon(DaemonFault::NotRunning),
+        Message::Daemon(DaemonFault::NotReady),
+        Message::Daemon(DaemonFault::Incompatible),
+        Message::Daemon(DaemonFault::Refused),
+        Message::Daemon(DaemonFault::Unreadable),
+        Message::Daemon(DaemonFault::Other),
         Message::JournalUnreadable { detail: detail() },
     ];
     for file in [AppFile::Settings, AppFile::Activity] {
@@ -541,5 +628,43 @@ mod tests {
             shown(AppFile::Activity, Problem::Unreadable("bad".into())),
             "The activity in /a/b cannot be read (bad). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again."
         );
+    }
+
+    #[test]
+    fn the_daemons_own_text_is_not_in_what_the_user_reads() {
+        let raw = "value of InsertedDevicePolicy: 0xdead";
+        for error in [
+            Error::Incompatible(raw.to_owned()),
+            Error::Refused(raw.to_owned()),
+            Error::Unreadable(raw.to_owned()),
+            Error::Other(raw.to_owned()),
+        ] {
+            let said = Message::explain(&error);
+            assert!(!said.contains("InsertedDevicePolicy"), "{said}");
+            let outcome = Outcome::Failed {
+                error,
+                policy_changed: false,
+            };
+            let shown = Message::device_outcome("Keyboard", &outcome).expect("a message");
+            assert!(!crate::text::show(&shown).text.contains("0xdead"));
+            assert!(outcome.detail().eq(&said));
+        }
+    }
+
+    #[test]
+    fn every_kind_of_failure_has_its_own_words() {
+        let all = [
+            Error::NotAuthorized,
+            Error::NotRunning,
+            Error::NotReady,
+            Error::Incompatible(String::new()),
+            Error::Refused(String::new()),
+            Error::Unreadable(String::new()),
+            Error::Other(String::new()),
+        ];
+        let mut said: Vec<_> = all.iter().map(Message::explain).collect();
+        said.sort();
+        said.dedup();
+        assert_eq!(said.len(), all.len());
     }
 }

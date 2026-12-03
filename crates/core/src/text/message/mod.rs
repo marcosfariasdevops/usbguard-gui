@@ -21,6 +21,7 @@ use crate::rules_view::Reach;
 use crate::store::Problem;
 pub use desktop::DeviceButton;
 use outcomes::AppFile;
+pub use outcomes::DaemonFault;
 
 /// What a frontend shows, by a typed id: a variant per message, its values as fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -291,6 +292,9 @@ pub enum Message {
     RuleChanged { rule: String },
     /// A rule was not deleted, for the reason the system gives.
     RuleFailed { rule: String, detail: String },
+    /// Why a call to the daemon failed, as a fragment for the detail of another message; the daemon's own text is
+    /// only logged.
+    Daemon(DaemonFault),
     /// The system refused to list the rules.
     RulesNotListedDenied,
     /// The rules could not be listed, for the reason the system gives.
@@ -588,6 +592,7 @@ impl Message {
             Self::RuleNotRunning { rule } => outcomes::rule_not_running(rule),
             Self::RuleChanged { rule } => outcomes::rule_changed(rule),
             Self::RuleFailed { rule, detail } => outcomes::rule_failed(rule, detail),
+            Self::Daemon(fault) => outcomes::daemon_fault(*fault),
             Self::RulesNotListedDenied => outcomes::rules_not_listed_denied(),
             Self::RulesNotListed { detail } => outcomes::rules_not_listed(detail),
             Self::DevicesNotListedDenied => outcomes::devices_not_listed_denied(),

@@ -313,7 +313,7 @@ impl Inner {
                         title: self.say(&Message::NoteNotBlockedTitle),
                         body: self.say(&Message::NoteNotBlocked {
                             device: Box::new(device),
-                            detail: error.to_string(),
+                            detail: Message::explain(error),
                         }),
                         icon: "dialog-error".to_owned(),
                         actions: self.buttons(&[DeviceButton::Block, DeviceButton::AllowAlways]),

@@ -239,8 +239,20 @@ fn classify(name: &str, message: &str) -> Error {
     }
 }
 
-/// The [`Error`] a failed zbus call comes to.
+/// The [`Error`] a failed zbus call comes to. The daemon's own text is kept in the error for the log, which is the
+/// only place it is shown: the UI says it from the catalog.
 pub(crate) fn from_zbus(error: &zbus::Error) -> Error {
+    let typed = typed_zbus(error);
+    match &typed {
+        Error::Incompatible(_) | Error::Refused(_) | Error::Other(_) => {
+            log::warn!("the daemon call failed: {typed}");
+        }
+        _ => log::debug!("the daemon call failed: {typed}"),
+    }
+    typed
+}
+
+fn typed_zbus(error: &zbus::Error) -> Error {
     match error {
         zbus::Error::MethodError(name, message, _) => {
             classify(name.as_str(), message.as_deref().unwrap_or_default())

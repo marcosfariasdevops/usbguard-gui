@@ -1020,6 +1020,41 @@ msgid "The rules cannot be listed: the system refused to show them."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
+msgctxt "@info a reason, in the middle of a sentence"
+msgid "the system did not allow it"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt "@info a reason, in the middle of a sentence"
+msgid "the USBGuard service is not running"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt "@info a reason, in the middle of a sentence"
+msgid "the USBGuard service is not connected to its daemon yet"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt "@info a reason, in the middle of a sentence"
+msgid "the USBGuard service does not answer as this app expects"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt "@info a reason, in the middle of a sentence"
+msgid "USBGuard refused it"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt "@info a reason, in the middle of a sentence"
+msgid "USBGuard holds a rule or a device this app cannot read"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt "@info a reason, in the middle of a sentence"
+msgid "the system reported an error"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
 #, rust-format
 msgctxt "@info {detail} is the system's error message"
 msgid "The rules cannot be listed: {detail}"

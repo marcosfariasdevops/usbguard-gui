@@ -590,7 +590,7 @@ impl ffi::DaemonConnection {
         match event {
             Event::Connection(state) => {
                 self.as_mut().set_state(QString::from(state.key()));
-                self.set_detail(QString::from(state.detail()));
+                self.set_detail(QString::from(state.detail().as_str()));
             }
             Event::PolicyEmpty(empty) => self.set_policy_empty(empty),
             Event::Devices { rows, changes } => self.replace(&rows, changes),

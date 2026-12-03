@@ -627,7 +627,7 @@ fn outcomes_and_rows_have_stable_keys() {
         policy_changed: false,
     };
     assert_eq!(denied.key(), "denied");
-    assert_eq!(denied.detail(), "not authorized");
+    assert_eq!(denied.detail(), "the system did not allow it");
     assert_eq!(Outcome::Done.detail(), "");
     let keys = [
         Outcome::Done,

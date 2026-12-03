@@ -61,6 +61,7 @@ use crate::protect::Tightener;
 use crate::protection::{self, HelperCall, Hold, Values, baseline_after_restart, values_of};
 use crate::rule::{Rule, Target};
 use crate::rules_view::{Removal, RemoveOutcome, perform_removal};
+use crate::text::{DaemonFault, Message};
 
 /// Where the app stands with the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,12 +102,13 @@ impl State {
         }
     }
 
-    /// The system's own words for what went wrong, for the states that have any.
+    /// The catalog's words for what went wrong, for the states that have any; the system's own text is only logged.
     #[must_use]
-    pub fn detail(&self) -> &str {
+    pub fn detail(&self) -> String {
         match self {
-            Self::Incompatible(why) | Self::Error(why) => why,
-            _ => "",
+            Self::Incompatible(_) => Message::explain_fault(DaemonFault::Incompatible),
+            Self::Error(_) => Message::explain_fault(DaemonFault::Other),
+            _ => String::new(),
         }
     }
 
