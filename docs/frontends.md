@@ -1,0 +1,45 @@
+# Frontends
+
+A frontend is the toolkit's side of the app: windows, pages, dialogs, bindings and its toolkit's style. Everything else is in the shared crates ([ADR 0024](adr/0024-frontend-boundary-and-identity.md)): `crates/core` (what the Helper also links) and `crates/session` (what only a frontend needs). This is the contract between them; `scripts/check/boundary.sh` holds it in CI.
+
+| Crate | Package | What |
+|---|---|---|
+| `crates/frontend-kde` | `usbguard-gui` | The KDE app: CXX-Qt bridges, the Kirigami QML in `qml/`, `main` |
+| `crates/frontend-headless` | `usbguard-gui-headless` | A frontend with no toolkit for the tests; never packaged |
+
+## What a frontend provides
+- **Its identity**: a `usbguard_gui_session::Identity`, its app id and the name of its XDG directories. Each frontend is its own desktop application with its own app id, desktop file, metainfo, icon, binary, Flatpak manifest and directories ([ADR 0024](adr/0024-frontend-boundary-and-identity.md)).
+- **Start-up**: its `main` calls `start_up` with the identity and the desktop's parts before it creates its application, and exits with the code it answers when it does not say run.
+- **A way to run a closure on its UI thread**: the `ui` argument of `Session::start` (Qt's queued call in the KDE frontend, a channel in the headless one). Every event reaches the frontend's handler through it.
+- **The desktop's parts** it has, behind the seam (`usbguard_gui_session::desktop`): status icon, notifications, screen lock, autostart, single instance, background name. `desktop::system` is the default one, the zbus code the KDE frontend uses; a part left `None` is not there. `Desktop::words` is its adapter, which writes a message the way its guidelines want each role ([ADR 0026](adr/0026-user-facing-text-in-core.md)).
+- **What happens to its window**, reported to the session: shown or hidden (`window_shown`), closed (`window_closed`), focused (`window_active`), Quit chosen and confirmed (`quit`, `quit_confirmed`).
+- **The user's commands**, as calls on `Session`: allow, block, allow always, protect, lock, pause, apply a preset, save a draft, correct a port, change a setting. A chosen file reaches the session as a path.
+
+## What a frontend gets
+- Typed `Event`s on its UI thread: the connection state, device and rule rows with their changes, the protection state with the time Paused has left, the ports, the activity, the presets and the active preset, the first-run page, the settings, the outcome of each request, and `Event::Window` with an `Order` that says what to do with the window or the app (show, hide, raise with a token, ask to confirm Quit, quit with a code, show a device, say something in passing). The frontend obeys the order; the rules behind it are the session's.
+- Messages finished, from the one catalog, for every result. A time is a value; how a date or a clock time reads is the frontend's.
+- The daemon's names it needs (`DeviceHandle`, `RuleId`, `RuleLine`, `Error`) re-exported by `usbguard_gui_session`. Plain data types and text from `usbguard_gui_core` (rows, outlines, rules, `text`) are fine to use.
+
+## What a frontend does not do
+It parses nothing, decides nothing about the policy, makes no D-Bus call, starts no thread, runs no executor and reads or writes no file of the user's: those are the session's. `scripts/check/boundary.sh` fails when:
+- a frontend crate (`crates/frontend-*`) lists `zbus`, `zvariant`, a `futures` crate, `tokio` or an `async-` crate among its dependencies;
+- its sources (`src/`, Rust and C++) name zbus or `QDBus`, `usbguard_gui_core::daemon`, a thread (`thread::`, `QThread`, `QtConcurrent`), an executor (`futures_executor`, `block_on`) or a user file (`std::fs`, `File::open`, the `XDG_*_HOME` variables, `Dirs::`, `QStandardPaths`, `QFile`, `QSettings`);
+- core, the session, the Helper or the headless frontend have a toolkit crate (`cxx-qt*`, `qt*`, `gtk*`, `gdk*`, `libadwaita*`, `relm4*`) anywhere in their dependency tree;
+- the Helper depends on a workspace crate other than core, or its tree holds core's `catalog` feature or a gettext crate.
+
+What a frontend needs and the session lacks is a gap in the shared code: add it there, and to the headless scenario.
+
+## The text a frontend may own
+Only text specific to its toolkit or its layout, each string on the allowlist below with its reason, declared in the frontend's Rust with the text module's constructors and extracted into the same template ([ADR 0026](adr/0026-user-facing-text-in-core.md)). Text the toolkit brings itself (standard buttons, its About page's own labels) is the toolkit's.
+
+The allowlist is a table here, one row per message: the frontend, the message, and why it is the frontend's. It is empty: the KDE pages' own words are still QML `i18n*` calls translated with ki18n, until they move into the catalog (#242).
+
+## The headless frontend
+`crates/frontend-headless` is the smallest thing that does what a frontend must: a channel for the UI thread, a window that is shown or hidden as the session orders, and what happens to it reported back. `crates/frontend-headless/tests/scenario.rs` drives the session from start-up to Quit against the fake daemon, the fake Helper, a Helper store in memory and the fake desktop (the session's `fake` feature): connecting, a device plugged in and blocked with its notification, Allow, a preset applied, Paused, the window closed while a status icon is shown, and Quit. It runs in `cargo test --workspace`. A new frontend copies it first.
+
+## Adding a frontend
+1. A crate `crates/frontend-<name>` (the workspace takes every crate under `crates`), depending on `usbguard-gui-session`, `usbguard-gui-core` and its toolkit; its own identity and adapter.
+2. What the session lacks goes into the session, with a step in the headless scenario.
+3. Its sources are under `src/`, where `scripts/check/boundary.sh`, `scripts/check/i18n.sh` and `scripts/i18n/extract.sh` find them (`crates/frontend-*/src`); QML anywhere under `crates` is formatted and linted by `scripts/check/rust.sh`.
+4. CI: the gate runs on the whole workspace in the dev box's image. A path filter of the package jobs in `.forgejo/workflows/ci.yml` names the files a package is made of; a gate step goes in both `.forgejo/workflows/ci.yml` and `.github/workflows/ci.yml`.
+5. Packaging: the build names its package (`cargo build -p <package>`, never `--workspace`), as `scripts/package/stage.sh` and the Flatpak manifest in `packaging/flatpak/` do; its SBOM is in `scripts/release/sbom.sh`.

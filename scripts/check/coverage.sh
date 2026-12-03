@@ -1,5 +1,5 @@
 #!/bin/sh
-# Line coverage of crates/core (the logic and its tests; app is bridges and helper is thin), failing below a floor. The report
+# Line coverage of crates/core (the logic and its tests; the frontends are bridges and helper is thin), failing below a floor. The report
 # goes to stdout. Run it in the dev box: sh scripts/dev/box sh scripts/check/coverage.sh
 set -eu
 cd "$(dirname "$0")/../.."

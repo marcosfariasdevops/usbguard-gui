@@ -1,0 +1,19 @@
+[package]
+name = "usbguard-gui-headless"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A frontend with no toolkit, for the tests: the proof that the session's contract is complete (ADR 0024)"
+
+[dependencies]
+usbguard-gui-core = { path = "../core" }
+usbguard-gui-session = { path = "../session" }
+
+[dev-dependencies]
+# why: the scenario drives the session against the fake daemon, Helper and desktop; no release build enables the feature
+usbguard-gui-core = { path = "../core", features = ["fake"] }
+usbguard-gui-session = { path = "../session", features = ["fake"] }
+
+[lints]
+workspace = true

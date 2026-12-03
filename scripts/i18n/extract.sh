@@ -3,7 +3,8 @@
 # module and of the frontends' Rust (xgettext --language=Rust, the constructors tr and trn), then, while the KDE pages still
 # translate with ki18n, the QML (xgettext with the KDE keywords). Merges the new template into every po/<lang>.po that exists. The template has no creation date, so it only changes with the strings.
 # Run it in the dev box after adding or changing a string: sh scripts/dev/box sh scripts/i18n/extract.sh [outfile]
-# With an outfile, writes the template there and merges nothing (scripts/check/i18n.sh uses it).
+# With an outfile, writes the template there and merges nothing (scripts/check/i18n.sh uses it). Without one, it also writes
+# the KDE frontend's Words bridge again (scripts/i18n/words.sh).
 set -eu
 cd "$(dirname "$0")/../.."
 name=$(sed -n 's/^name *= *"\(.*\)"$/\1/p' .standard.toml)
@@ -30,7 +31,7 @@ if [ -s "$err" ]; then
 fi
 # why: the constructors of crates/core/src/text: tr(context, id) and trn(context, singular, plural, count)
 # a test's own messages (tests.rs) are not the app's
-find crates/core/src/text crates/app/src -name '*.rs' -not -name 'tests.rs' -not -path '*/tests/*' | LC_ALL=C sort | xargs xgettext \
+find crates/core/src/text crates/frontend-*/src -name '*.rs' -not -name 'tests.rs' -not -path '*/tests/*' | LC_ALL=C sort | xargs xgettext \
     --language=Rust --from-code=UTF-8 --add-location=file --sort-by-file \
     --no-git --package-name="$name" --msgid-bugs-address=none --copyright-holder= \
     -ktr:1c,2 -ktrn:1c,2,3 \
@@ -49,6 +50,7 @@ mv "$out" "$rust.qml"
 msgcat --use-first --add-location=file --output-file="$out" "$rust.qml" "$rust"
 
 [ $# -eq 0 ] || exit 0
+sh scripts/i18n/words.sh
 for po in po/*.po; do
     [ -e "$po" ] || continue
     msgmerge --quiet --update --backup=none "$po" "$out"

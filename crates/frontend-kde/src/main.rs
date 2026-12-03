@@ -32,7 +32,6 @@ mod text;
 mod words;
 #[cfg(test)]
 mod words_bridge;
-
 const MAIN_QML: &str = "qrc:/qt/qml/dev/marcosfarias/usbguardgui/qml/Main.qml";
 
 fn main() {

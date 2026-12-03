@@ -90,6 +90,10 @@ jobs:
       - name: coverage
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         run: flock "$CARGO_TARGET_DIR.lock" sh scripts/check/coverage.sh
+      # why: the frontend boundary of ADR 0024 in both directions: no toolkit in the shared crates and the Helper, no D-Bus, thread,
+      # executor or user file in a frontend (docs/frontends.md)
+      - name: boundary
+        run: sh scripts/check/boundary.sh
       # why: the packaging files that need no build: the desktop file, the helper's unit, polkit policy and D-Bus configuration
       - name: packaging
         run: sh scripts/check/packaging.sh
@@ -197,7 +201,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT" != pull_request ] || git diff --name-only "origin/$BASE_REF...HEAD" |
-            grep -Eq '^(scripts/package/|packaging/|Cargo\.lock$|crates/app/qml/|crates/helper/|\.forgejo/workflows/)'; then
+            grep -Eq '^(scripts/package/|packaging/|Cargo\.lock$|crates/frontend-kde/qml/|crates/helper/|\.forgejo/workflows/)'; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"

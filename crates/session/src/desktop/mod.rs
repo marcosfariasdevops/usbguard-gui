@@ -9,8 +9,8 @@
 //! A part tells the session what happened through the [`Report`] it is started with, from any
 //! thread; the session calls the parts from its own thread, so no call may block.
 
-#[cfg(test)]
-pub(crate) mod fake;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
 mod system;
 
 use std::sync::Arc;

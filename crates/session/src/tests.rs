@@ -6,80 +6,27 @@ mod desktop;
 mod outside;
 mod window;
 
-use std::future::{Future, ready};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::desktop::Desktop;
-use crate::{
-    Changes, Clock, Event, HelperLink, Job, Launch, Parts, ProtectionView, Rules, Session,
-};
-use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use crate::fake::{FakeClock, FakeLink};
+use crate::{Event, Job, Launch, Parts, ProtectionView, Rules, Session};
+use futures_channel::mpsc::UnboundedSender;
 use usbguard_gui_core::connection::State;
-use usbguard_gui_core::connection::fake::{FakeBus, Held};
+use usbguard_gui_core::connection::fake::FakeBus;
 use usbguard_gui_core::daemon::{
-    Daemon, DeviceHandle, DeviceTarget, Error, Parameter, ParameterName, PluggedDevice,
+    Daemon, DeviceHandle, DeviceTarget, Parameter, ParameterName, PluggedDevice,
 };
 use usbguard_gui_core::devices::{Action, Outcome, UsbIds};
 use usbguard_gui_core::keeper::LetIn;
-use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 
 const START: u64 = 1_800_000_000;
 const WAIT: Duration = Duration::from_secs(5);
 /// The wait for a status icon in the tests: long enough for a fake to show one first.
 const ICON_WAIT: Duration = Duration::from_millis(300);
-
-fn held(bus: &FakeBus) -> MutexGuard<'_, Held> {
-    bus.held.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// The Helper's clock, which the session reads too.
-struct FakeClock(FakeBus);
-
-impl Clock for FakeClock {
-    fn now(&self) -> u64 {
-        held(&self.0).now
-    }
-}
-
-/// `ReadState` and the rest over the fake Helper's hold; `StateChanged` when the test says so.
-struct FakeLink {
-    bus: FakeBus,
-    changes: Mutex<Option<UnboundedReceiver<()>>>,
-}
-
-impl HelperLink for FakeLink {
-    fn read(&self) -> impl Future<Output = Result<HelperState, Error>> {
-        ready(if self.bus.bus().helper.is_none() {
-            Err(Error::Other("no helper".to_owned()))
-        } else {
-            Ok(held(&self.bus).state.clone())
-        })
-    }
-
-    fn settle(&self) -> impl Future<Output = Result<(), Error>> {
-        held(&self.bus).settle();
-        ready(Ok(()))
-    }
-
-    fn set_active_preset(&self, id: &str) -> impl Future<Output = Result<(), Error>> {
-        held(&self.bus).state.active_preset = Some(id.to_owned());
-        ready(Ok(()))
-    }
-
-    fn changes(&self) -> impl Future<Output = Result<Changes, Error>> {
-        let changes = self
-            .changes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .ok_or_else(|| Error::Other("followed twice".to_owned()));
-        ready(changes.map(|changes| -> Changes { Box::pin(changes) }))
-    }
-}
 
 /// A frontend with no toolkit: it runs what the session hands its UI thread and keeps the events.
 struct Frontend {
@@ -112,15 +59,12 @@ impl Frontend {
         settings_file: Option<PathBuf>,
         launch: Launch,
     ) -> Self {
-        let (state_changed, changes) = unbounded();
+        let (helper, state_changed) = FakeLink::new(bus);
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
         let parts = Parts {
             connector: bus.clone(),
-            helper: FakeLink {
-                bus: bus.clone(),
-                changes: Mutex::new(Some(changes)),
-            },
+            helper,
             clock: Box::new(FakeClock(bus.clone())),
             usb_ids: UsbIds::default,
             sys: "/nonexistent".into(),
@@ -132,7 +76,7 @@ impl Frontend {
             icon_wait: ICON_WAIT,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
-            services: crate::services::tests::without_files(bus),
+            services: crate::fake::without_files(bus),
         };
         let session = Session::start(
             parts,

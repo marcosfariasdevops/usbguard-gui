@@ -1060,6 +1060,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "usbguard-gui-headless"
+version = "0.0.0"
+dependencies = [
+ "usbguard-gui-core",
+ "usbguard-gui-session",
+]
+
+[[package]]
 name = "usbguard-gui-helper"
 version = "0.0.0"
 dependencies = [

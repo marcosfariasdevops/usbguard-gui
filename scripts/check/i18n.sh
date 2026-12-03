@@ -58,7 +58,7 @@ done > "$misses"
 # line or the line before. Tests are skipped (tests.rs, *_tests.rs, tests/, everything after #[cfg(test)] or mod tests),
 # and the fakes the tests drive (crates/core/src/daemon/fake.rs, crates/core/src/connection/fake.rs), whose errors are
 # the daemon's and the bus's own.
-find crates/core/src crates/session/src crates/app/src -name '*.rs' -not -path 'crates/core/src/text/*' \
+find crates/core/src crates/session/src crates/frontend-*/src -name '*.rs' -not -path 'crates/core/src/text/*' \
     -not -name 'tests.rs' -not -name '*_tests.rs' -not -path '*/tests/*' -not -path 'crates/core/src/daemon/fake.rs' \
     -not -path 'crates/core/src/connection/fake.rs' | LC_ALL=C sort |
     while IFS= read -r file; do
@@ -151,7 +151,7 @@ import pathlib
 # A message's context and words are literals, or xgettext leaves the message out of the template.
 literal = r'"(?:[^"\\]|\\.)*"'
 calls = re.compile(r"(?<![\w])(?<!fn )(tr|trn)\(\s*+(" + literal + r"\s*+,\s*+)?(?!\))(?!" + literal + r")")
-for root in ("crates/core/src/text", "crates/app/src"):
+for root in ["crates/core/src/text", *sorted(map(str, pathlib.Path("crates").glob("frontend-*/src")))]:
     for path in sorted(pathlib.Path(root).rglob("*.rs")):
         if path.name == "tests.rs":
             continue

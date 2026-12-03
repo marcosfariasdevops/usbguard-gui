@@ -7,11 +7,11 @@
 //!   the variant (`Words.appQuit` for `app::Fixed::Quit`), generated from [`Fixed::all`].
 //! - its messages made from values (a count, a name, a detail) as the variants of its `Page` enum, their values as
 //!   fields, with their words in `Page::entry` and one of each in `samples`. A frontend makes them with a typed call
-//!   (the KDE one through its group's bridge, `crates/app/src/pages/<group>.rs`).
+//!   (the KDE one through its group's bridge, `crates/frontend-kde/src/page_<group>.rs`).
 //!
 //! Adding a message is a line in its group's file (and, for one with values, a call in the group's bridge), then
-//! `sh scripts/i18n/extract.sh`; for the KDE frontend also `sh scripts/dev/box env UPDATE_WORDS=1 cargo test -p usbguard-gui words`, which
-//! writes its `Words` bridge again. Every group is registered below; a new group is a `mod` line and a variant in
+//! `sh scripts/i18n/extract.sh`, which also writes the KDE frontend's `Words` bridge again
+//! (`scripts/i18n/words.sh`). Every group is registered below; a new group is a `mod` line and a variant in
 //! [`Fixed`] and [`Page`].
 //!
 //! The groups, by the QML pages they hold: `app` the window (`Main.qml`: the drawer, the global actions, its

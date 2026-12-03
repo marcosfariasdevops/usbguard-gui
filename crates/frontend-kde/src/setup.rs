@@ -14,10 +14,9 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::first_run::{Candidate, Interrupted, commands};
 use usbguard_gui_core::text::Message;
-use usbguard_gui_session::{Answer, Event, FirstRunEvent, Session};
+use usbguard_gui_session::{Answer, DeviceHandle, Event, FirstRunEvent, Session};
 
 use crate::session;
 
