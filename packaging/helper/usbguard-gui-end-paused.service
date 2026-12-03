@@ -1,0 +1,39 @@
+# Ends Paused at its deadline (ADR 0025): the transient timer usbguard-gui-end-paused.timer, which the helper
+# (crates/helper) schedules when Paused starts, starts this unit. It makes one call, EndPaused, to the helper on the
+# system bus and exits with its result; the helper, the only writer of the hold, does the work. polkit allows the call
+# because the caller is root.
+[Unit]
+Description=USBGuard GUI: end Paused at its deadline
+Documentation=https://github.com/USBGuard/usbguard
+Requires=dbus.service
+After=dbus.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/usbguard-gui-helper end-paused
+# why: an end that fails (the daemon's bridge is away) is tried again for as long as the hold stands; with no Paused
+# left the call succeeds and changes nothing
+Restart=on-failure
+RestartSec=30
+# why: it needs only the system bus; everything else is taken away, as for the helper
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 usbguard-gui-core = { path = "../core" }
 futures-executor.workspace = true
+log.workspace = true
 zbus.workspace = true
 
 [lints]
