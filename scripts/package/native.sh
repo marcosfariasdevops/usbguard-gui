@@ -31,6 +31,10 @@ package() {
     *) frontend=$part; . scripts/package/frontend.sh; summary=$SUMMARY ;;
   esac
   runtime=$(sh scripts/package/deps.sh runtime "$format" "$part")
+  # why: 0.1.0-alpha.1 shipped one package, plain $NAME, which owned the Helper's files that $NAME-helper owns now. There is no upgrade
+  # path from it (ADR 0024), so the Helper's package conflicts with it: the package manager offers to remove it instead of clashing on files
+  conflicts=
+  [ "$part" != helper ] || conflicts=$NAME
   recommends=$(sh scripts/package/deps.sh recommends "$format" "$part")
   # why: the frontends share one Helper and one catalog, installed once (ADR 0024): the catalog at the very version the frontend's text
   # was written for, the Helper at least as new as the calls it answers
@@ -83,6 +87,7 @@ deb() {
     depends=$(comma "$(printf '%s\n%s\n' "$libs" "$runtime")")
     [ -z "$depends" ] || echo "Depends: $depends"
     [ -z "$recommends" ] || echo "Recommends: $(comma "$recommends")"
+    [ -z "$conflicts" ] || printf 'Conflicts: %s\nReplaces: %s\n' "$conflicts" "$conflicts"
     echo "Section: admin"
     echo "Priority: optional"
     echo "Description: $summary"
@@ -106,6 +111,7 @@ rpm_() {
     [ "$any" = false ] || echo "BuildArch: noarch"
     printf '%s\n' "$runtime" | sed '/^$/d' | while read -r p; do echo "Requires: $p"; done
     for p in $recommends; do echo "Recommends: $p"; done
+    [ -z "$conflicts" ] || echo "Conflicts: $conflicts"
     printf '\n%%description\n%s\n\n%%install\ncp -a %s/. %%{buildroot}/\n\n%%files\n' "$summary" "$1"
     (cd "$1" && find . -type f -o -type l | sed 's|^\.||' | sort)
   } > "$work/$name.spec"
@@ -137,6 +143,7 @@ arch=($arch)
 license=('$LICENSE')
 depends=($({ printf '%s\n' "$libs"; printf '%s\n' "$runtime"; } | sed "/^$/d; s/.*/'&'/" | tr '\n' ' '))
 optdepends=($(printf '%s' "$recommends" | tr '\n' ' '))
+conflicts=($conflicts)
 options=(!debug)
 package() { cp -a "$1/." "\$pkgdir/"; }
 EOF
