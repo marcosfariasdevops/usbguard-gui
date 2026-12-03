@@ -996,8 +996,11 @@ fn a_key_that_left_the_menu_and_came_back_has_a_new_id() {
 
 #[test]
 fn the_autostart_entry_starts_the_app_with_the_flag() {
-    let entry = autostart::entry(APP_ID);
-    assert!(entry.contains("Exec=usbguard-gui --autostart\n"), "{entry}");
+    let entry = autostart::entry(APP_ID, "usbguard-gui-kde");
+    assert!(
+        entry.contains("Exec=usbguard-gui-kde --autostart\n"),
+        "{entry}"
+    );
     let path = autostart::entry_path(APP_ID, None, Some("/home/u".into()));
     assert_eq!(
         path,
@@ -1011,15 +1014,15 @@ fn the_autostart_entry_starts_the_app_with_the_flag() {
 fn the_autostart_entry_is_written_and_removed() {
     let dir = std::env::temp_dir().join(format!("usbguard-gui-autostart-{}", std::process::id()));
     let path = dir.join("autostart").join("x.desktop");
-    autostart::set_entry(APP_ID, &path, true).unwrap();
+    autostart::set_entry(APP_ID, "app", &path, true).unwrap();
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        autostart::entry(APP_ID)
+        autostart::entry(APP_ID, "app")
     );
-    autostart::set_entry(APP_ID, &path, false).unwrap();
+    autostart::set_entry(APP_ID, "app", &path, false).unwrap();
     assert!(!path.exists());
     // removing it again is fine
-    autostart::set_entry(APP_ID, &path, false).unwrap();
+    autostart::set_entry(APP_ID, "app", &path, false).unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }
 

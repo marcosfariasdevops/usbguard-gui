@@ -3,11 +3,13 @@
 
 use usbguard_gui_core::store::Dirs;
 
-/// A frontend's identity: its app id, which names the single instance and the desktop entry, and
-/// the name of its directories under the XDG base directories, which picks its files.
+/// A frontend's identity: its app id, which names the single instance and the desktop entry, its
+/// program (the binary its package installs, which autostart starts), and the name of its
+/// directories under the XDG base directories, which picks its files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub app_id: &'static str,
+    pub binary: &'static str,
     pub dir_name: &'static str,
 }
 

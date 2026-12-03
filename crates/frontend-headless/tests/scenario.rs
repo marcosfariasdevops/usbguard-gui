@@ -29,6 +29,7 @@ const WAIT: Duration = Duration::from_secs(5);
 
 const IDENTITY: Identity = Identity {
     app_id: "dev.marcosfarias.UsbguardGui.Headless",
+    binary: "usbguard-gui-headless",
     dir_name: "usbguard-gui-headless",
 };
 

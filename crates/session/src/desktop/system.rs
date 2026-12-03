@@ -261,11 +261,12 @@ impl Background for SystemBackground {
 /// The XDG autostart entry, or the Background portal in the Flatpak.
 struct SystemAutostart {
     app_id: &'static str,
+    binary: &'static str,
 }
 
 impl Autostart for SystemAutostart {
     fn set(&self, on: bool) -> Result<(), String> {
-        autostart::apply(self.app_id, on)
+        autostart::apply(self.app_id, self.binary, on)
     }
 }
 
@@ -294,6 +295,7 @@ pub fn system(identity: &Identity) -> Desktop {
         screen_lock: Some(Box::new(part(Kind::ScreenLock))),
         autostart: Some(Arc::new(SystemAutostart {
             app_id: identity.app_id,
+            binary: identity.binary,
         })),
         instance: Some(Box::new(part(Kind::Instance))),
         background: Some(Box::<SystemBackground>::default()),

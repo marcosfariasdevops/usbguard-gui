@@ -21,7 +21,7 @@ body:
     id: version
     attributes:
       label: USBGuard GUI version
-      description: From About USBGuard GUI, or the package (`rpm -q usbguard-gui`, `dpkg -s usbguard-gui`, `pacman -Q usbguard-gui`).
+      description: From About USBGuard GUI, or the package (`rpm -q usbguard-gui-kde`, `dpkg -s usbguard-gui-kde`, `pacman -Q usbguard-gui-kde`).
       placeholder: 0.1.0-alpha.1
     validations:
       required: true
