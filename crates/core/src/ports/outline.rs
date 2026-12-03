@@ -206,15 +206,6 @@ impl Entry {
             Title::Named(&self.correction.name)
         }
     }
-
-    /// Whether a rule's ports, as the rules list gives them (`1-1, 1-2`), name this port.
-    #[must_use]
-    pub fn named_by(&self, rule_ports: &str) -> bool {
-        !rule_ports.is_empty()
-            && rule_ports
-                .split(", ")
-                .any(|name| self.port.via_ports().any(|via| via == name))
-    }
 }
 
 /// One line of the tree: a controller, or a port at a depth below it (1 for the computer's own).

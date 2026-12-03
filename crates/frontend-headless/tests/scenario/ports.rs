@@ -187,7 +187,7 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     // layouts: a copy, a name for it, back to the first, and gone
     let view = correct(
         &mut app,
-        PortCorrection::from_layout_form(LayoutForm::Duplicate, " Desk ", None)
+        PortCorrection::from_layout_form(LayoutForm::Duplicate, " Desk ")
             .expect("a copy named Desk"),
         |view| view.layouts.layouts.len() == 2,
     );
@@ -197,7 +197,7 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     );
     let view = correct(
         &mut app,
-        PortCorrection::from_layout_form(LayoutForm::Rename, "Dock", Some(view.layouts.active))
+        PortCorrection::from_layout_form(LayoutForm::Rename(view.layouts.active), "Dock")
             .expect("a rename of the active layout"),
         |view| view.layouts.names().any(|name| name == "Dock"),
     );

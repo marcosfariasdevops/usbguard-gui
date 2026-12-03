@@ -394,39 +394,25 @@ pub enum LayoutForm {
     New,
     /// A copy of the active layout.
     Duplicate,
-    /// A new name for the active layout.
-    Rename,
-}
-
-impl LayoutForm {
-    /// The form a frontend's word names (`new`, `duplicate`, `rename`); any other is `New`.
-    #[must_use]
-    pub fn from_key(key: &str) -> Self {
-        match key {
-            "duplicate" => Self::Duplicate,
-            "rename" => Self::Rename,
-            _ => Self::New,
-        }
-    }
+    /// A new name for the layout at this index: there is always one to rename.
+    Rename(usize),
 }
 
 impl PortCorrection {
     /// What the layout dialog asks for once the user accepts it: the correction for `form` with
-    /// `name` as typed (blanks around it do not count) and `active`, the index of the active
-    /// layout. `None` when there is nothing to do: the name is blank, or there is no layout to
-    /// rename.
+    /// `name` as typed (blanks around it do not count). `None` when the name is blank.
     #[must_use]
-    pub fn from_layout_form(form: LayoutForm, name: &str, active: Option<usize>) -> Option<Self> {
+    pub fn from_layout_form(form: LayoutForm, name: &str) -> Option<Self> {
         let name = name.trim();
         if name.is_empty() {
             return None;
         }
         let name = name.to_owned();
-        match form {
-            LayoutForm::Rename => active.map(|index| Self::RenameLayout { index, name }),
-            LayoutForm::New => Some(Self::AddLayout { name, copy: false }),
-            LayoutForm::Duplicate => Some(Self::AddLayout { name, copy: true }),
-        }
+        Some(match form {
+            LayoutForm::Rename(index) => Self::RenameLayout { index, name },
+            LayoutForm::New => Self::AddLayout { name, copy: false },
+            LayoutForm::Duplicate => Self::AddLayout { name, copy: true },
+        })
     }
 }
 

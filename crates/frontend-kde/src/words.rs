@@ -256,9 +256,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_delete_layout, cxx_name = "portsSettingsDeleteLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_reset_all, cxx_name = "portsSettingsResetAll", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_refresh, cxx_name = "portsSettingsRefresh", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_unnamed_device, cxx_name = "portsSettingsUnnamedDevice", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_empty, cxx_name = "portsSettingsEmpty", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_unnamed_layout, cxx_name = "portsSettingsUnnamedLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_rename, cxx_name = "portsSettingsRename", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_create, cxx_name = "portsSettingsCreate", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_new_layout_hint, cxx_name = "portsSettingsNewLayoutHint", READ, CONSTANT)]
@@ -623,9 +620,6 @@ pub struct WordsRust {
     ports_settings_delete_layout: QString,
     ports_settings_reset_all: QString,
     ports_settings_refresh: QString,
-    ports_settings_unnamed_device: QString,
-    ports_settings_empty: QString,
-    ports_settings_unnamed_layout: QString,
     ports_settings_rename: QString,
     ports_settings_create: QString,
     ports_settings_new_layout_hint: QString,
@@ -994,9 +988,6 @@ impl Default for WordsRust {
             ports_settings_delete_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DeleteLayout)),
             ports_settings_reset_all: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ResetAll)),
             ports_settings_refresh: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Refresh)),
-            ports_settings_unnamed_device: say(Fixed::PortsSettings(pages::ports_settings::Fixed::UnnamedDevice)),
-            ports_settings_empty: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Empty)),
-            ports_settings_unnamed_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::UnnamedLayout)),
             ports_settings_rename: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Rename)),
             ports_settings_create: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Create)),
             ports_settings_new_layout_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutHint)),

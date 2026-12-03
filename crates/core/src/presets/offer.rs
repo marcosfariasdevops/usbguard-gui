@@ -23,6 +23,73 @@ pub struct ApplyContext<'a> {
     pub active_status: Status,
 }
 
+/// What the window last said of the connection and the active preset, as a frontend hands it over in
+/// words and keys; with the library's own state it makes an [`ApplyContext`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApplyFacts {
+    pub connected: bool,
+    pub protection: Option<Protection>,
+    pub busy: bool,
+    pub active_id: String,
+    pub active_status: Status,
+}
+
+impl Default for ApplyFacts {
+    fn default() -> Self {
+        Self {
+            connected: false,
+            protection: None,
+            busy: false,
+            active_id: String::new(),
+            active_status: Status::Unknown,
+        }
+    }
+}
+
+impl ApplyFacts {
+    /// The facts from a frontend's keys: `protection` and `active_status` as their `key`s name them (any
+    /// other is not known).
+    #[must_use]
+    pub fn from_keys(
+        connected: bool,
+        protection: &str,
+        busy: bool,
+        active_id: &str,
+        active_status: &str,
+    ) -> Self {
+        Self {
+            connected,
+            protection: Protection::from_key(protection),
+            busy,
+            active_id: active_id.to_owned(),
+            active_status: Status::from_key(active_status).unwrap_or(Status::Unknown),
+        }
+    }
+
+    /// Whether any preset can be applied now, see [`ApplyContext::open`].
+    #[must_use]
+    pub fn open(&self) -> bool {
+        ApplyContext::open(self.connected, self.protection, self.busy)
+    }
+
+    /// What the page offers for the preset `id` of `presets`; `store_known` is whether the saved presets
+    /// have been read.
+    #[must_use]
+    pub fn offer(&self, presets: &Presets, id: &str, store_known: bool) -> ApplyOffer {
+        presets.apply_offer(
+            id,
+            &ApplyContext {
+                connected: self.connected,
+                protection: self.protection,
+                busy: self.busy,
+                store_known,
+                active_id: &self.active_id,
+                active_status: self.active_status,
+            },
+        )
+    }
+}
+
 /// Why Apply is off or comes with a catch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApplyHint {

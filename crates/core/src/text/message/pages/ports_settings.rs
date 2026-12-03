@@ -15,10 +15,6 @@ fixed! {
     DeleteLayout => tr("@action:button", "Delete layout").asks(),
     ResetAll => tr("@action:button", "Reset all to firmware"),
     Refresh => tr("@action:button", "Refresh"),
-    UnnamedDevice => tr("@item device without a name", "Unnamed device"),
-    /// What is in a port with nothing in it.
-    Empty => tr("@label port state", "Empty"),
-    UnnamedLayout => tr("@item a port layout the user did not name", "Unnamed layout"),
     Rename => tr("@action:button", "Rename"),
     Create => tr("@action:button", "Create"),
     NewLayoutHint => tr("@info", "The new layout starts with the ports where the firmware puts them."),
@@ -150,6 +146,12 @@ pub enum Page {
     TemplateDevices { count: u64 },
     /// A port template that allows one `kind` of device, as the list of kinds names it.
     TemplateKind { kind: String },
+    /// A device that has no name.
+    UnnamedDevice,
+    /// What is in a port with nothing in it.
+    Empty,
+    /// A port layout the user did not name.
+    UnnamedLayout,
     /// A port's accessible name: its `name`, what is in it (`contents`) and its `state`.
     PortAccessible {
         name: String,
@@ -197,6 +199,12 @@ impl Page {
                 "The template was not written: {reason}",
             )
             .with("reason", reason.as_str()),
+            Self::UnnamedDevice => tr("@item device without a name", "Unnamed device"),
+            Self::Empty => tr("@label port state", "Empty"),
+            Self::UnnamedLayout => tr(
+                "@item a port layout the user did not name",
+                "Unnamed layout",
+            ),
             Self::Contents { first, count } => trn(
                 "@label {first} is a device name, {count} how many more devices",
                 "{first} and {count} more",
@@ -401,6 +409,9 @@ pub(super) fn samples() -> Vec<Message> {
         Page::LockOut {
             names: text("Keyboard\nMouse"),
         },
+        Page::UnnamedDevice,
+        Page::Empty,
+        Page::UnnamedLayout,
     ]
     .into_iter()
     .map(|page| Message::Page(super::Page::PortsSettings(page)))

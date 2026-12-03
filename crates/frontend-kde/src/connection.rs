@@ -95,7 +95,7 @@ mod ffi {
         /// Whether USBGuard can be reached, and the devices it lists. `state` is one of `connecting`,
         /// `connected`, `notRunning`, `notInstalled`, `incompatible`, `readsDenied` and `error`; `detail`
         /// is the system's text for `incompatible` and `error`; `policyEmpty` is true while the daemon holds
-        /// no rules; `busy` is true while a device action waits for its password prompt. `protection` is
+        /// no rules; `connected` is true while `state` is `connected`; `busy` is true while a device action waits for its password prompt. `protection` is
         /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
         /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
         /// `baselineGuarded` is false when the baseline allows unknown devices: Protected cannot be reached then;
@@ -114,6 +114,7 @@ mod ffi {
         #[qml_element]
         #[base = QAbstractListModel]
         #[qproperty(QString, state)]
+        #[qproperty(bool, connected)]
         #[qproperty(QString, detail)]
         #[qproperty(i32, device_count)]
         #[qproperty(bool, policy_empty)]
@@ -244,14 +245,15 @@ mod ffi {
         #[qinvokable]
         fn reset_ports(self: &DaemonConnection, id: &QString);
 
-        /// Accepts the layout dialog: `form` is `new`, `duplicate` or `rename` (the active layout),
-        /// `name` as typed. False when there is nothing to do (a blank name), so the dialog stays.
+        /// Accepts the layout dialog for a new layout named `name` as typed, a copy of the active one when
+        /// `copy`. False when there is nothing to do (a blank name), so the dialog stays.
         #[qinvokable]
-        fn save_layout(self: &DaemonConnection, form: &QString, name: &QString) -> bool;
+        fn add_layout(self: &DaemonConnection, name: &QString, copy: bool) -> bool;
 
-        /// Whether a rule's ports, as the rules list gives them (`1-1, 1-2`), name the port `id`.
+        /// Accepts the layout dialog for the layout at `index` getting the name `name` as typed. False when
+        /// there is nothing to do (a blank name or no such layout), so the dialog stays.
         #[qinvokable]
-        fn rule_names_port(self: &DaemonConnection, rule_ports: &QString, id: &QString) -> bool;
+        fn rename_layout(self: &DaemonConnection, index: i32, name: &QString) -> bool;
 
         #[qinvokable]
         fn remove_layout(self: &DaemonConnection, index: i32);
@@ -304,6 +306,7 @@ mod ffi {
 )]
 pub struct DaemonConnectionRust {
     state: QString,
+    connected: bool,
     detail: QString,
     device_count: i32,
     policy_empty: bool,
@@ -316,9 +319,8 @@ pub struct DaemonConnectionRust {
     port_map: QVariant,
     ports_problem: QString,
     port_layouts: QVariant,
-    /// The ports and the active layout as the session last said, for what the Ports page asks.
-    outline: Outline,
-    active_layout: Option<usize>,
+    /// How many layouts the session last said there are, to tell a rename of one that is gone.
+    layout_count: usize,
     rows: Vec<Row>,
 }
 
@@ -326,6 +328,7 @@ impl Default for DaemonConnectionRust {
     fn default() -> Self {
         Self {
             state: QString::from("connecting"),
+            connected: false,
             detail: QString::default(),
             device_count: 0,
             policy_empty: false,
@@ -338,8 +341,7 @@ impl Default for DaemonConnectionRust {
             port_map: Outline::default().to_variant(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
-            outline: Outline::default(),
-            active_layout: None,
+            layout_count: 0,
             rows: Vec::new(),
         }
     }
@@ -490,26 +492,29 @@ impl ffi::DaemonConnection {
         ));
     }
 
-    fn save_layout(&self, form: &QString, name: &QString) -> bool {
-        let (form, name) = (LayoutForm::from_key(&form.to_string()), name.to_string());
-        let Some(correction) =
-            PortCorrection::from_layout_form(form, &name, self.rust().active_layout)
-        else {
-            // a blank name keeps the dialog open; a rename with no layout is not offered by the page
-            if !name.trim().is_empty() {
-                log::warn!("the layout dialog asked for {form:?} with no layout to apply it to");
-            }
+    fn add_layout(&self, name: &QString, copy: bool) -> bool {
+        let form = if copy {
+            LayoutForm::Duplicate
+        } else {
+            LayoutForm::New
+        };
+        self.save_layout(form, name)
+    }
+
+    fn rename_layout(&self, index: i32, name: &QString) -> bool {
+        // the session renames only a layout it has, as the page last heard; false for one that is gone, like a blank name
+        usize::try_from(index).is_ok_and(|index| {
+            index < self.rust().layout_count && self.save_layout(LayoutForm::Rename(index), name)
+        })
+    }
+
+    /// Asks the session for what the layout dialog's `form` makes of `name`; false for a blank name.
+    fn save_layout(&self, form: LayoutForm, name: &QString) -> bool {
+        let Some(correction) = PortCorrection::from_layout_form(form, &name.to_string()) else {
             return false;
         };
         self.correct(correction);
         true
-    }
-
-    fn rule_names_port(&self, rule_ports: &QString, id: &QString) -> bool {
-        self.rust()
-            .outline
-            .entry(&id.to_string())
-            .is_some_and(|entry| entry.named_by(&rule_ports.to_string()))
     }
 
     fn remove_layout(&self, index: i32) {
@@ -589,6 +594,8 @@ impl ffi::DaemonConnection {
     fn hear(mut self: Pin<&mut Self>, event: Event) {
         match event {
             Event::Connection(state) => {
+                // `connected` first: a handler of `stateChanged` that reads it sees the new value
+                self.as_mut().set_connected(state.is_connected());
                 self.as_mut().set_state(QString::from(state.key()));
                 self.set_detail(QString::from(state.detail()));
             }
@@ -628,8 +635,7 @@ impl ffi::DaemonConnection {
         let problem = view.problem.as_deref().unwrap_or_default();
         self.as_mut().set_ports_problem(QString::from(problem));
         self.as_mut().set_port_layouts(view.layouts.to_variant());
-        self.as_mut().rust_mut().active_layout = view.layouts.active_index();
-        self.as_mut().rust_mut().outline = view.outline.clone();
+        self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
         self.set_port_map(view.outline.to_variant());
     }
 

@@ -109,7 +109,7 @@ Kirigami.ScrollablePage {
     Timer {
         interval: 10000
         repeat: true
-        running: page.visible && page.windowActive && page.connection.state === "connected"
+        running: page.visible && page.windowActive && page.connection.connected
         onTriggered: page.rules.refresh()
     }
 
@@ -179,7 +179,7 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.state !== "connected"
+            visible: !page.connection.connected
             icon.name: "view-list-details"
             text: Words.devicesRulesNotConnected
         }
@@ -187,7 +187,7 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.state === "connected" && !page.rules.loaded && page.rules.problem.length === 0
+            visible: page.connection.connected && !page.rules.loaded && page.rules.problem.length === 0
             icon.name: "view-list-details"
             text: Words.devicesLoadingRules
         }
@@ -195,7 +195,7 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.state === "connected" && page.rules.loaded && list.count === 0
+            visible: page.connection.connected && page.rules.loaded && list.count === 0
             icon.name: "view-list-details"
             text: Words.devicesNoRules
             explanation: Words.devicesNoRulesExplained

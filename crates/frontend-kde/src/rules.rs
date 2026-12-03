@@ -24,12 +24,13 @@ use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
 
 use crate::session;
+use crate::variant::changed_span;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 17] = [
+const ROLES: [&str; 19] = [
     "ruleId",
     "ruleText",
     "target",
@@ -47,7 +48,12 @@ const ROLES: [&str; 17] = [
     "readable",
     "targetText",
     "reachText",
+    "lineLabel",
+    "namesPort",
 ];
+
+/// The role that depends on the port the page asked about, see `set_port`.
+const PORT_ROLE: i32 = USER_ROLE + 18;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -153,6 +159,11 @@ mod ffi {
         /// Delete the rule with this id. `confirmed`: the user has seen the lock-out warning.
         #[qinvokable]
         fn remove_rule(self: &RulesModel, rule_id: i32, confirmed: bool);
+
+        /// Asks about the port whose kernel names are `names` (`viaNames` of a port, `1-1, 2-1`; empty
+        /// for none): each rule's `namesPort` says whether the rule's ports include one of them.
+        #[qinvokable]
+        fn set_port(self: Pin<&mut RulesModel>, names: &QString);
     }
 
     impl cxx_qt::Threading for RulesModel {}
@@ -166,6 +177,8 @@ pub struct RulesModelRust {
     problem_text: QString,
     rule_count: i32,
     busy: bool,
+    /// The kernel names of the port the page asks about, `1-1, 2-1`; empty for none.
+    port: String,
     rows: Vec<Row>,
 }
 
@@ -209,6 +222,8 @@ impl ffi::RulesModel {
             14 => QVariant::from(&row.readable()),
             15 => text(&words::show(&Message::rule_target(row.target))),
             16 => text(&Message::reach_text(row.reach)),
+            17 => text(row.line_label()),
+            18 => QVariant::from(&row.names_port(&self.rust().port)),
             _ => QVariant::default(),
         }
     }
@@ -247,6 +262,22 @@ impl ffi::RulesModel {
     fn remove_rule(&self, rule_id: i32, confirmed: bool) {
         if let Ok(id) = u32::try_from(rule_id) {
             session::with(|session| session.remove_rule(RuleId(id), confirmed));
+        }
+    }
+
+    fn set_port(mut self: Pin<&mut Self>, names: &QString) {
+        let names = names.to_string();
+        if self.rust().port == names {
+            return;
+        }
+        self.as_mut().rust_mut().port = names;
+        if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &[PORT_ROLE]) {
+            let no_parent = QModelIndex::default();
+            let (first, last) = (
+                self.index(first, 0, &no_parent),
+                self.index(last, 0, &no_parent),
+            );
+            self.as_mut().data_changed(&first, &last, &roles);
         }
     }
 

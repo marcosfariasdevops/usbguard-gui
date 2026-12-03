@@ -131,7 +131,7 @@ Kirigami.Page {
             text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
             visible: page.isActive && page.active.status === "modified"
-            enabled: !page.changed && page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
+            enabled: !page.changed && page.connection.connected && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
             tooltip: page.changed ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
