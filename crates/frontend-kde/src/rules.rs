@@ -18,11 +18,10 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::daemon::{Error, RuleId};
 use usbguard_gui_core::devices::Change;
 use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, error_key};
 use usbguard_gui_core::text::Message;
-use usbguard_gui_session::{Event, Rules, Session};
+use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
 
 use crate::session;
 
