@@ -19,6 +19,7 @@ pub mod desktop;
 mod helper;
 mod identity;
 mod run;
+mod services;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -46,6 +47,11 @@ use desktop::{Desktop, Heard, Report};
 pub use helper::{Changes, HelperLink, SystemHelper};
 pub use identity::Identity;
 use run::{Inner, Input};
+pub use services::{
+    ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, PresetAction,
+    PresetRules, PresetsEvent, PresetsView, Reach, SavedStore, ServiceParts, StoreState,
+    SystemStore,
+};
 pub use settings::{Setting, SettingsView};
 
 /// A closure for the frontend's UI thread.
@@ -90,6 +96,8 @@ pub struct Parts<C, L> {
     pub tick: Duration,
     /// How often the rules are listed while connected: the daemon has no signal for them.
     pub listing_every: Duration,
+    /// What the preset services and the first run run on (#233).
+    pub services: ServiceParts<C>,
 }
 
 /// The tick of a real session: the time left changes once a second.
@@ -115,6 +123,7 @@ impl Parts<SystemBus, SystemHelper> {
             desktop,
             tick: TICK,
             listing_every: LISTING_EVERY,
+            services: ServiceParts::system(&dirs),
         }
     }
 }
@@ -259,6 +268,12 @@ pub enum Event {
     /// An Allow always ended, before the listing that follows it; `changed`: it may have written
     /// to the policy.
     AllowAlwaysEnded { changed: bool },
+    /// The presets, the active preset and the rule editor (#233).
+    Presets(PresetsEvent),
+    /// The first-run assistant (#233).
+    FirstRun(FirstRunEvent),
+    /// The first-run page the state calls for, whenever it changes.
+    Guide(Guide),
     /// The settings, after each change and once at the start.
     Settings(SettingsView),
     /// Whether a status icon is shown; never sent without a status icon part.
@@ -318,7 +333,44 @@ pub enum PortCorrection {
 #[derive(Clone)]
 pub struct Session {
     inbox: Sender<Input>,
+    services: Sender<services::Input>,
     settings: Arc<Mutex<SettingsView>>,
+}
+
+/// Starts the thread of the preset services and the first run, which answers `me`'s inbox and
+/// reaches the session thread through `session`.
+fn start_services<C>(
+    parts: ServiceParts<C>,
+    out: run::Out,
+    (session, me, inbox): (
+        Sender<Input>,
+        Sender<services::Input>,
+        std::sync::mpsc::Receiver<services::Input>,
+    ),
+    usb_ids: fn() -> UsbIds,
+) where
+    C: Connector + Send + 'static,
+    C::Helper: usbguard_gui_core::apply::Helper,
+{
+    let setup = services::Setup {
+        out,
+        session,
+        me,
+        jobs: Arc::new(services::Reach::new(parts.bus)),
+        store: parts.store,
+        ids: UsbIds::default(),
+        presets_dir: parts.presets_dir,
+        state_file: parts.state_file,
+        journal: parts.journal,
+    };
+    spawn("usbguard-services", move || {
+        // read here, off the UI thread, for the names in the editor and the first run
+        let setup = services::Setup {
+            ids: usb_ids(),
+            ..setup
+        };
+        services::run(setup, &inbox);
+    });
 }
 
 impl Session {
@@ -331,6 +383,7 @@ impl Session {
     ) -> Self
     where
         C: Connector + Send + 'static,
+        C::Helper: usbguard_gui_core::apply::Helper,
         L: HelperLink,
     {
         let (inbox, receiver) = channel();
@@ -348,7 +401,9 @@ impl Session {
             mut desktop,
             tick,
             listing_every,
+            services: service_parts,
         } = parts;
+        let (services, services_inbox) = channel();
         let settings_file = File::open(settings_file);
         let settings = Arc::new(Mutex::new(SettingsView::of(
             &settings_file,
@@ -385,12 +440,27 @@ impl Session {
         });
         let ui: Arc<dyn Fn(Job) + Send + Sync> = Arc::new(ui);
         let handler: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(handler);
+        start_services(
+            service_parts,
+            run::Out {
+                ui: Arc::clone(&ui),
+                handler: Arc::clone(&handler),
+                tap: None,
+            },
+            (inbox.clone(), services.clone(), services_inbox),
+            usb_ids,
+        );
+        let tap = services.clone();
         let settings_view = Arc::clone(&settings);
         spawn("usbguard-session", move || {
             // the names arrive before the first update, which is sent after them
             let ids = ids_in.recv().unwrap_or_default();
             let inner = Inner::new(
-                run::Out { ui, handler },
+                run::Out {
+                    ui,
+                    handler,
+                    tap: Some(tap),
+                },
                 run::Setup {
                     commands,
                     asks,
@@ -406,7 +476,11 @@ impl Session {
             );
             run::run(inner, &receiver);
         });
-        Self { inbox, settings }
+        Self {
+            inbox,
+            services,
+            settings,
+        }
     }
 
     fn send(&self, input: Input) {
@@ -417,6 +491,8 @@ impl Session {
     /// Ends the session's threads. A session the frontend keeps until it quits needs no call.
     pub fn stop(&self) {
         self.send(Input::Stop);
+        // why: as above
+        self.services.send(services::Input::Stop).ok();
     }
 
     /// Connects again now.

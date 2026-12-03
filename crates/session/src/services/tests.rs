@@ -1,0 +1,637 @@
+//! The services through the session with no toolkit, against the fake daemon, a fake Helper and a
+//! store kept in memory (#233): a job of each service, and the session without the Helper.
+
+use std::future::{Future, ready};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use usbguard_gui_core::active::Status;
+use usbguard_gui_core::apply::{Journal, Store};
+use usbguard_gui_core::connection::fake::FakeBus;
+use usbguard_gui_core::daemon::{Daemon, Error, FakeDaemon, PluggedDevice};
+use usbguard_gui_core::devices::UsbIds;
+use usbguard_gui_core::editor::Edit;
+use usbguard_gui_core::presets::{Preset, Saved};
+use usbguard_gui_core::protect::HelperState;
+use usbguard_gui_core::rule::{Rule, Target, parse_rule};
+use usbguard_gui_core::store::{File, State};
+use usbguard_gui_core::text::Message;
+
+use super::{
+    ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, PresetAction, PresetsEvent,
+    PresetsView, SavedStore, ServiceParts, StoreState,
+};
+use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Session};
+
+const WAIT: Duration = Duration::from_secs(5);
+
+/// The services of a test that does not look at them: no files, no store, no journal.
+pub fn without_files(bus: &FakeBus) -> ServiceParts<FakeBus> {
+    let bus = bus.clone();
+    ServiceParts {
+        bus: Box::new(move || bus.clone()),
+        store: Arc::new(FakeStore::default()),
+        presets_dir: None,
+        state_file: None,
+        journal: None,
+    }
+}
+
+fn rule(text: &str) -> Rule {
+    parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+/// The Helper's store, kept in memory: `None` is no store at all.
+#[derive(Default)]
+struct FakeStore {
+    /// Each saved preset's id, name and text.
+    saved: Mutex<Option<Vec<(String, String, String)>>>,
+    next: AtomicU32,
+}
+
+impl FakeStore {
+    fn with(presets: &[(&str, &str, &str)]) -> Self {
+        let saved = presets
+            .iter()
+            .map(|(id, name, text)| ((*id).to_owned(), (*name).to_owned(), (*text).to_owned()))
+            .collect();
+        Self {
+            saved: Mutex::new(Some(saved)),
+            next: AtomicU32::new(0),
+        }
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .flatten()
+            .map(|(_, name, _)| name.clone())
+            .collect()
+    }
+}
+
+impl SavedStore for FakeStore {
+    fn read(&self) -> Result<Option<Saved>, Error> {
+        let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(saved.as_ref().map(|list| {
+            let mut presets: Vec<Preset> = list
+                .iter()
+                .map(|(id, name, text)| Preset::from_text(id, name, text))
+                .collect();
+            presets.sort_by(|a, b| a.name().cmp(b.name()));
+            Saved {
+                presets,
+                damaged: Vec::new(),
+            }
+        }))
+    }
+
+    fn save(&self, id: &str, name: &str, text: &str) -> Result<String, Error> {
+        let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
+        let list = saved.as_mut().ok_or(Error::NotRunning)?;
+        let id = if id.is_empty() {
+            format!("saved-{}", self.next.fetch_add(1, Ordering::Relaxed) + 1)
+        } else {
+            id.to_owned()
+        };
+        list.retain(|(kept, _, _)| *kept != id);
+        list.push((id.clone(), name.to_owned(), text.to_owned()));
+        Ok(id)
+    }
+
+    fn rename(&self, id: &str, name: &str) -> Result<(), Error> {
+        let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
+        let list = saved.as_mut().ok_or(Error::NotRunning)?;
+        for entry in list.iter_mut().filter(|(kept, _, _)| kept == id) {
+            name.clone_into(&mut entry.1);
+        }
+        Ok(())
+    }
+
+    fn delete(&self, id: &str) -> Result<(), Error> {
+        let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
+        let list = saved.as_mut().ok_or(Error::NotRunning)?;
+        list.retain(|(kept, _, _)| kept != id);
+        Ok(())
+    }
+}
+
+/// `ReadState` over the fake Helper's hold; no `StateChanged`: the session reads it when it asks.
+/// The ids `SetActivePreset` named are kept, in order.
+struct FakeLink(FakeBus, Arc<Mutex<Vec<String>>>);
+
+impl HelperLink for FakeLink {
+    fn read(&self) -> impl Future<Output = Result<HelperState, Error>> {
+        ready(if self.0.bus().helper.is_none() {
+            Err(Error::Other("no helper".to_owned()))
+        } else {
+            Ok(self
+                .0
+                .held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .state
+                .clone())
+        })
+    }
+
+    fn settle(&self) -> impl Future<Output = Result<(), Error>> {
+        ready(Ok(()))
+    }
+
+    fn set_active_preset(&self, id: &str) -> impl Future<Output = Result<(), Error>> {
+        let mut held = self.0.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.state.active_preset = Some(id.to_owned());
+        self.1
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(id.to_owned());
+        ready(Ok(()))
+    }
+
+    fn changes(&self) -> impl Future<Output = Result<Changes, Error>> {
+        ready(Ok::<Changes, Error>(Box::pin(
+            futures_util::stream::pending(),
+        )))
+    }
+}
+
+struct Fixed;
+
+impl Clock for Fixed {
+    fn now(&self) -> u64 {
+        1_800_000_000
+    }
+}
+
+/// A directory of its own for each test, removed at the end.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "usbguard-gui-services-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn journal(&self) -> Store {
+        Store::at(self.0.join("state"))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A frontend with no toolkit: it runs what the session hands its UI thread and keeps the events.
+struct Frontend {
+    bus: FakeBus,
+    session: Session,
+    jobs: Receiver<Job>,
+    events: Receiver<Event>,
+    seen: Vec<Event>,
+    since: usize,
+    /// The ids the session named to the Helper with `SetActivePreset`.
+    named: Arc<Mutex<Vec<String>>>,
+    _dir: TempDir,
+}
+
+impl Frontend {
+    fn start(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir) -> Self {
+        let (jobs_in, jobs) = channel::<Job>();
+        let (events_in, events) = channel();
+        let jobs_bus = bus.clone();
+        let named = Arc::new(Mutex::new(Vec::new()));
+        let parts = Parts {
+            connector: bus.clone(),
+            helper: FakeLink(bus.clone(), Arc::clone(&named)),
+            clock: Box::new(Fixed),
+            usb_ids: UsbIds::default,
+            sys: "/nonexistent".into(),
+            ports_file: None,
+            activity_file: None,
+            settings_file: None,
+            desktop: crate::desktop::Desktop::default(),
+            tick: Duration::from_millis(10),
+            listing_every: Duration::from_secs(3600),
+            services: ServiceParts {
+                bus: Box::new(move || jobs_bus.clone()),
+                store,
+                presets_dir: Some(dir.0.join("presets")),
+                state_file: Some(dir.0.join("state.toml")),
+                journal: Some(dir.journal()),
+            },
+        };
+        let session = Session::start(
+            parts,
+            move |job| jobs_in.send(job).unwrap(),
+            move |event| events_in.send(event).unwrap(),
+        );
+        Self {
+            bus: bus.clone(),
+            session,
+            jobs,
+            events,
+            seen: Vec::new(),
+            since: 0,
+            named,
+            _dir: dir,
+        }
+    }
+
+    fn mark(&mut self) {
+        self.since = self.seen.len();
+    }
+
+    /// The first event since the last [`Self::mark`] that `wanted` takes, running the UI thread
+    /// until one arrives.
+    fn until<T>(&mut self, what: &str, wanted: impl Fn(&Event) -> Option<T>) -> T {
+        if let Some(found) = self.seen[self.since..].iter().find_map(&wanted) {
+            return found;
+        }
+        let end = Instant::now() + WAIT;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            let Ok(job) = self.jobs.recv_timeout(left) else {
+                panic!("no {what} within {WAIT:?}; seen: {:#?}", self.seen);
+            };
+            job();
+            while let Ok(event) = self.events.try_recv() {
+                let found = wanted(&event);
+                self.seen.push(event);
+                if let Some(found) = found {
+                    return found;
+                }
+            }
+        }
+    }
+
+    /// Runs the UI thread for `time`.
+    fn run_for(&mut self, time: Duration) {
+        let end = Instant::now() + time;
+        while let Ok(job) = self
+            .jobs
+            .recv_timeout(end.saturating_duration_since(Instant::now()))
+        {
+            job();
+            while let Ok(event) = self.events.try_recv() {
+                self.seen.push(event);
+            }
+        }
+    }
+
+    fn library(&mut self, what: &str, wanted: impl Fn(&PresetsView) -> bool) -> PresetsView {
+        self.until(what, |event| match event {
+            Event::Presets(PresetsEvent::Library(view)) if wanted(view) => Some(view.clone()),
+            _ => None,
+        })
+    }
+
+    fn active(&mut self, what: &str, wanted: impl Fn(&ActiveView) -> bool) -> ActiveView {
+        self.until(what, |event| match event {
+            Event::Presets(PresetsEvent::Active(view)) if wanted(view) => Some(view.clone()),
+            _ => None,
+        })
+    }
+
+    fn done(&mut self, action: PresetAction) -> (String, Answer) {
+        self.until(action.key(), |event| match event {
+            Event::Presets(PresetsEvent::Done {
+                action: done,
+                id,
+                answer,
+            }) if *done == action => Some((id.clone(), answer.clone())),
+            _ => None,
+        })
+    }
+
+    fn applied(&mut self) -> (Answer, Vec<String>) {
+        self.until("the apply's end", |event| match event {
+            Event::Presets(PresetsEvent::Applied { answer, names, .. }) => {
+                Some((answer.clone(), names.clone()))
+            }
+            _ => None,
+        })
+    }
+
+    fn edited(&mut self, tag: u64) -> (Answer, Vec<String>) {
+        self.until("the edit's end", |event| match event {
+            Event::Presets(PresetsEvent::Edited {
+                tag: done,
+                answer,
+                names,
+                ..
+            }) if *done == tag => Some((answer.clone(), names.clone())),
+            _ => None,
+        })
+    }
+
+    fn guide(&mut self, guide: Guide) {
+        self.until(guide.key(), |event| {
+            (*event == Event::Guide(guide)).then_some(())
+        });
+    }
+
+    fn live_rules(&self) -> Vec<String> {
+        futures_executor::block_on(self.bus.fake.list_rules(None))
+            .unwrap()
+            .iter()
+            .map(|line| line.rule.to_string())
+            .collect()
+    }
+}
+
+impl Drop for Frontend {
+    fn drop(&mut self) {
+        self.session.stop();
+    }
+}
+
+/// A bus whose daemon allows the one keyboard by a rule, with the Helper when `helper`.
+fn bus_with_keyboard(helper: bool) -> FakeBus {
+    let daemon = FakeDaemon::new().with_rule_file(vec![rule("allow id 046d:c31c")]);
+    let bus = FakeBus::new(true, true).with_fake(daemon);
+    bus.bus().helper = helper.then_some(true);
+    let _keyboard = bus
+        .fake
+        .plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+    bus
+}
+
+#[test]
+fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-stick",
+        "Stick only",
+        "allow id 0781:5567\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved presets", |view| {
+        view.store == StoreState::Known && view.presets.is_saved("saved-stick")
+    });
+
+    ui.mark();
+    ui.session.apply_preset("saved-stick".to_owned(), false);
+    let (answer, names) = ui.applied();
+    assert_eq!(answer.key, "lockout");
+    assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
+    assert_eq!(
+        ui.live_rules(),
+        ["allow id 046d:c31c"],
+        "nothing was written"
+    );
+
+    ui.mark();
+    ui.session.apply_preset("saved-stick".to_owned(), true);
+    let (answer, _) = ui.applied();
+    assert_eq!(answer.key, "done");
+    assert_eq!(
+        answer.message,
+        Some(Message::Applied {
+            preset: "Stick only".to_owned()
+        })
+    );
+    assert_eq!(ui.live_rules(), ["allow id 0781:5567"]);
+    // the Helper made it the active preset, and the session read that back
+    let active = ui.active("the preset active", |view| {
+        view.id.as_deref() == Some("saved-stick") && view.status == Status::Active
+    });
+    assert_eq!(active.name, "Stick only");
+}
+
+#[test]
+fn a_draft_is_saved_through_the_helper() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[]));
+    let mut ui = Frontend::start(&bus, Arc::clone(&store), TempDir::new());
+    ui.library("the store read", |view| view.store == StoreState::Known);
+
+    ui.mark();
+    ui.session
+        .create_preset("Office".to_owned(), "allow id 1234:5678\n".to_owned());
+    let (draft, answer) = ui.done(PresetAction::Create);
+    assert_eq!(answer.key, "");
+    let view = ui.library("the draft", |view| view.presets.get(&draft).is_some());
+    assert!(view.presets.unsaved(&draft) && !view.presets.is_saved(&draft));
+
+    ui.mark();
+    ui.session.save_preset(draft);
+    let (saved, answer) = ui.done(PresetAction::Save);
+    assert_eq!(answer.key, "", "{answer:?}");
+    assert_eq!(
+        answer.message,
+        Some(Message::PresetSaved {
+            preset: "Office".to_owned()
+        })
+    );
+    assert_eq!(store.names(), ["Office"]);
+    let view = ui.library("the saved preset", |view| view.presets.is_saved(&saved));
+    assert!(
+        !view.presets.unsaved(&saved),
+        "the draft went into the store"
+    );
+}
+
+#[test]
+fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
+    let bus = bus_with_keyboard(false);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    ui.library("the presets", |view| view.store == StoreState::Known);
+    ui.mark();
+    ui.session
+        .create_preset("Desk".to_owned(), "allow id 046d:c31c\n".to_owned());
+    let (id, _) = ui.done(PresetAction::Create);
+    let view = ui.library("the preset", |view| view.presets.get(&id).is_some());
+    let rules = view.rules(&id).expect("the preset is listed");
+    let expected = rules.rows[0].0.raw.clone();
+
+    let block = |tag, confirmed| EditRequest {
+        tag,
+        preset: id.clone(),
+        change: EditChange::Rule(Edit::SetTarget {
+            at: 0,
+            target: Target::Block,
+        }),
+        expected: expected.clone(),
+        confirmed,
+    };
+    ui.mark();
+    ui.session.edit_preset(block(1, false));
+    let (answer, names) = ui.edited(1);
+    assert_eq!(answer.key, "lockout");
+    assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
+    let view = ui.library("the preset again", |_| true);
+    assert_eq!(
+        view.rules(&id).unwrap().rows[0].0.raw,
+        expected,
+        "the rule was not changed"
+    );
+
+    ui.mark();
+    ui.session.edit_preset(block(2, true));
+    let (answer, _) = ui.edited(2);
+    assert_eq!(answer.key, "");
+    let view = ui.library("the edited preset", |_| true);
+    assert_eq!(
+        view.rules(&id).unwrap().rows[0].0.target,
+        Some(Target::Block)
+    );
+}
+
+#[test]
+fn an_interrupted_change_is_found_on_connecting_and_settled() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let dir = TempDir::new();
+    // a change from no rules to one was cut off before it wrote anything
+    dir.journal()
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), dir);
+    ui.guide(Guide::Checking);
+    ui.guide(Guide::Interrupted);
+    let found = ui.until("the interrupted change", |event| match event {
+        Event::FirstRun(FirstRunEvent::Checked { interrupted, .. }) => Some(interrupted.clone()),
+        _ => None,
+    });
+    let found = found.expect("an interrupted change");
+    assert_eq!((found.old, found.target), (0, 1));
+
+    ui.mark();
+    ui.session
+        .settle_interrupted(true, false, "the old rules".to_owned());
+    let answer = ui.until("the change settled", |event| match event {
+        Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.key, "done");
+    ui.session.check_interrupted();
+    // nothing is left to settle, and the policy is still empty
+    ui.guide(Guide::Generate);
+}
+
+#[test]
+fn finishing_an_interrupted_apply_of_a_saved_preset_applies_that_preset() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let dir = TempDir::new();
+    // an apply of the saved preset "office" was cut off before it wrote anything
+    dir.journal()
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+    File::<State>::open(Some(dir.0.join("state.toml")))
+        .update(|state| state.applying_preset = Some("office".to_owned()))
+        .unwrap();
+    let store = Arc::new(FakeStore::with(&[(
+        "office",
+        "Office",
+        "allow id 1234:5678\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, dir);
+    ui.library("the saved preset", |view| view.presets.is_saved("office"));
+    ui.guide(Guide::Interrupted);
+
+    ui.mark();
+    ui.session
+        .settle_interrupted(false, false, "the new rules".to_owned());
+    let answer = ui.until("the change settled", |event| match event {
+        Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.key, "done", "{answer:?}");
+    assert_eq!(ui.live_rules(), ["allow id 1234:5678"]);
+    // the Helper made it active as the preset's apply: nothing was named to it afterwards
+    assert_eq!(
+        bus.held.lock().unwrap().state.active_preset.as_deref(),
+        Some("office")
+    );
+    ui.run_for(Duration::from_millis(200));
+    assert!(
+        ui.named.lock().unwrap().is_empty(),
+        "SetActivePreset was not called"
+    );
+}
+
+#[test]
+fn without_the_helper_there_is_no_active_preset() {
+    let bus = bus_with_keyboard(false);
+    // what a Helper would say if one answered
+    bus.held.lock().unwrap().state.active_preset = Some("desk".to_owned());
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    ui.until("no Helper", |event| {
+        (*event == Event::Helper(None)).then_some(())
+    });
+    ui.until("the rules", |event| {
+        matches!(event, Event::Rules(crate::Rules::Listed { .. })).then_some(())
+    });
+
+    // the live rules saved as a preset: made, and still not active
+    ui.mark();
+    ui.session.save_live_as("Live".to_owned());
+    let answer = ui.until("the save", |event| match event {
+        Event::Presets(PresetsEvent::ActiveSaved { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.key, "", "{answer:?}");
+    ui.run_for(Duration::from_millis(200));
+    let views: Vec<&ActiveView> = ui
+        .seen
+        .iter()
+        .filter_map(|event| match event {
+            Event::Presets(PresetsEvent::Active(view)) => Some(view),
+            _ => None,
+        })
+        .collect();
+    assert_ne!(views.len(), 0, "the active preset was shown");
+    for view in views {
+        assert_eq!((view.id.as_deref(), view.status), (None, Status::None));
+    }
+    assert_eq!(
+        bus.held.lock().unwrap().state.active_preset.as_deref(),
+        Some("desk"),
+        "nothing was named to a Helper"
+    );
+}
+
+#[test]
+fn a_panic_on_the_services_thread_leaves_the_services_running() {
+    let bus = bus_with_keyboard(false);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    ui.library("the presets", |view| view.store == StoreState::Known);
+    ui.session.service(|_| panic!("a bug in a service"));
+    ui.mark();
+    ui.session
+        .create_preset("Desk".to_owned(), "allow id 046d:c31c\n".to_owned());
+    let (_, answer) = ui.done(PresetAction::Create);
+    assert_eq!(answer.key, "", "{answer:?}");
+}
+
+#[test]
+fn a_job_that_stops_unexpectedly_is_a_failure() {
+    let failure = super::first_run::stopped(true);
+    assert_eq!(failure.key(), "error");
+    assert_eq!(failure.detail(), "the job stopped unexpectedly");
+    assert!(
+        failure.unfinished(),
+        "a write that stops may leave a journal to look for"
+    );
+}

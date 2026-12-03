@@ -24,9 +24,6 @@ Kirigami.ApplicationWindow {
     // The page of the drawer that is current, as a component.
     property Component shown: devicesPage
 
-    // Whether the user chose to carry on without making a policy.
-    property bool setupSkipped: false
-
     // True once the user confirmed Quit, so closing the window then ends the app.
     property bool quitting: false
 
@@ -128,32 +125,10 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // False from connecting until the look for an unfinished change has answered, and the system's text
-    // when the record of one cannot be read.
-    property bool journalKnown: false
-    property string journalError: ""
-
-    // The first-run page the state calls for, or "" when the pages of the drawer apply. The pages of
-    // the drawer only make sense while connected with a policy; the About page always does.
-    readonly property string guide: {
-        switch (appConnection.state) {
-        case "notInstalled":
-        case "notRunning":
-        case "incompatible":
-        case "readsDenied":
-            return appConnection.state;
-        case "connected":
-            if (!root.journalKnown) {
-                return "checking";
-            }
-            if (appSetup.pending.length > 0 || root.journalError.length > 0) {
-                return "interrupted";
-            }
-            return appConnection.policyEmpty && !root.setupSkipped ? "generate" : "";
-        default:
-            return "";
-        }
-    }
+    // The first-run page the state calls for, as the session says, or "" when the pages of the drawer
+    // apply. The pages of the drawer only make sense while connected with a policy; the About page
+    // always does.
+    readonly property string guide: appSetup.guide
 
     function show(page, component) {
         if (root.current === page && pageStack.depth > 0) {
@@ -191,71 +166,22 @@ Kirigami.ApplicationWindow {
         id: appSetup
     }
 
-    Connections {
-        target: appConnection
-
-        function onStateChanged() {
-            root.journalKnown = false;
-            root.journalError = "";
-            if (appConnection.state !== "connected") {
-                root.setupSkipped = false;
-            } else {
-                appSetup.checkPending();
-            }
-        }
-    }
-
-    Connections {
-        target: appSetup
-
-        function onPendingChecked(result, text) {
-            root.journalError = result === "journal" ? text : "";
-            root.journalKnown = true;
-        }
-    }
-
     RulesModel {
         id: appRules
     }
 
+    // The session keeps the presets, the active preset and the editor in step: a change one makes
+    // reaches the others without a call from here.
     PresetLibrary {
         id: presetLibrary
-
-        onFinished: {
-            activePreset.reload();
-            appPresetRules.reload();
-        }
-        onSavedRead: {
-            activePreset.reload();
-            appPresetRules.reload();
-        }
     }
 
     PresetRules {
         id: appPresetRules
-
-        onEdited: (action, key, names, position) => {
-            if (key === "") {
-                presetLibrary.reload();
-                activePreset.reload();
-            }
-        }
     }
 
     ActivePreset {
         id: activePreset
-
-        onPresetsChanged: {
-            presetLibrary.reload();
-            appPresetRules.reload();
-        }
-        onApplyDone: (id, key, names, unfinished) => {
-            if (unfinished) {
-                appSetup.checkPending();
-            }
-            // the daemon says nothing when its rules change
-            appRules.refresh();
-        }
     }
 
     // USBGuard says nothing when its rules change: the session lists them on connecting, when the
@@ -592,10 +518,6 @@ Kirigami.ApplicationWindow {
             active: activePreset
             onDeviceAction: (handle, action) => root.deviceAction(handle, action)
             onShowPresets: root.show("presets", presetsPage)
-            onPresetEdited: {
-                presetLibrary.reload();
-                activePreset.reload();
-            }
         }
     }
 
@@ -682,8 +604,7 @@ Kirigami.ApplicationWindow {
         InterruptedChangePage {
             connection: appConnection
             setup: appSetup
-            unreadable: root.journalError
-            onChangeSettled: restored => activePreset.settled(!restored)
+            unreadable: appSetup.journalError
         }
     }
 
@@ -693,7 +614,7 @@ Kirigami.ApplicationWindow {
         GeneratePolicyPage {
             connection: appConnection
             setup: appSetup
-            onSkipped: root.setupSkipped = true
+            onSkipped: appSetup.skip()
         }
     }
 

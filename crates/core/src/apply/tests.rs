@@ -1488,7 +1488,7 @@ mod one_prompt {
             &dir.store(),
             &found.journal,
             Resolution::FinishTarget,
-            "Office",
+            ("Office", None),
             Options::default(),
         ))
         .expect("resolves");
@@ -1518,7 +1518,7 @@ mod one_prompt {
             &dir.store(),
             &journal,
             Resolution::RestoreOld,
-            "Office",
+            ("Office", None),
             Options::default(),
         ))
         .expect("resolves");
@@ -1545,7 +1545,7 @@ mod one_prompt {
             &dir.store(),
             &journal,
             Resolution::FinishTarget,
-            "Office",
+            ("Office", None),
             Options::default(),
         ));
         assert!(
