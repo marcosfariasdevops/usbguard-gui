@@ -48,7 +48,7 @@ for n in ${DELETE_ASSETS:-}; do
 done
 for f; do
   name=$(basename "$f")
-  # why: GitHub stores an asset under its name with each character outside [A-Za-z0-9._+-] made a dot (a .deb's ~ too), so
+  # why: GitHub stores an asset under its name with each character outside [A-Za-z0-9._+-] made a dot (a .deb's and .rpm's ~ too), so
   # the earlier asset is looked up under that name
   stored=$(printf %s "$name" | sed 's/[^A-Za-z0-9._+-]/./g')
   # why: a rerun, or the foreign architectures' dispatch, replaces its earlier assets rather than failing on the name

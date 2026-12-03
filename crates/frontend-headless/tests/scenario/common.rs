@@ -112,6 +112,20 @@ impl Frontend {
         frontend
     }
 
+    /// Waits until the Helper is known, as it is to a user who has the window open.
+    pub fn helper_known(&mut self) {
+        if !self
+            .ui
+            .seen()
+            .iter()
+            .any(|event| matches!(event, Event::Helper(Some(_))))
+        {
+            self.until("the Helper", |event| {
+                matches!(event, Event::Helper(Some(_))).then_some(())
+            });
+        }
+    }
+
     /// The first event since the last mark that `wanted` takes; fails the step after [`WAIT`].
     pub fn until<T>(&mut self, what: &str, wanted: impl Fn(&Event) -> Option<T>) -> T {
         self.ui
