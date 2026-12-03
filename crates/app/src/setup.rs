@@ -8,10 +8,12 @@
 //! runs one. A change goes through the helper, one password prompt, whenever it is installed, and
 //! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
 
+use crate::text as words;
 use core::future::Future;
 use core::pin::Pin;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::thread;
+use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
@@ -28,7 +30,7 @@ const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
 const ROLES: [&str; 13] = [
-    "handle", "label", "vendor", "product", "deviceId", "kind", "kindIcon", "port", "external",
+    "handle", "label", "vendor", "product", "deviceId", "kindName", "kindIcon", "port", "external",
     "storage", "always", "chosen", "rule",
 ];
 
@@ -102,39 +104,41 @@ mod ffi {
         );
 
         /// The devices were listed. `result` is `ok`, or `notEmpty` (the daemon has rules now),
-        /// `denied`, `notRunning` or `error` (`detail` is the system's text).
+        /// `denied`, `notRunning` or `error`; `text` says in words what went wrong, empty when nothing did.
         #[qsignal]
-        fn load_done(self: Pin<&mut PolicySetup>, result: &QString, detail: &QString);
+        fn load_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
 
-        /// The rules for the choice were reviewed; `result` as for `loadDone`.
+        /// The rules for the choice were reviewed; `result` and `text` as for `loadDone`.
         #[qsignal]
-        fn review_done(self: Pin<&mut PolicySetup>, result: &QString, detail: &QString);
+        fn review_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
 
-        /// Generating ended. `result` is `done`, `lockout` (nothing was written; `names` are the
-        /// devices that would stop working, one per line), `nothingChosen`, `notEmpty`, `pending`,
-        /// `journal`, `denied`, `notRunning` or `error`. `unfinished`: some writes went through and a
-        /// journal is kept. `prompts`: the password prompts it took.
+        /// Generating ended. `result` is `done`, `lockout` (nothing was written), `nothingChosen`,
+        /// `notEmpty`, `pending`, `journal`, `denied`, `notRunning` or `error`. `text` says in
+        /// words what the page tells the user, empty when it tells nothing. `unfinished`: some writes went
+        /// through and a journal is kept. `prompts`: the password prompts it took.
         #[qsignal]
         fn generate_done(
             self: Pin<&mut PolicySetup>,
             result: &QString,
-            detail: &QString,
-            names: &QString,
+            text: &QString,
             unfinished: bool,
             prompts: i32,
         );
 
         /// Looking for an interrupted change ended: `result` is `ok` (see `pending`), `journal`,
-        /// `denied`, `notRunning` or `error`.
+        /// `denied`, `notRunning` or `error`. `text` says in words why the record of an unfinished
+        /// change cannot be read, for `journal`; else empty.
         #[qsignal]
-        fn pending_checked(self: Pin<&mut PolicySetup>, result: &QString, detail: &QString);
+        fn pending_checked(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
 
-        /// Settling an interrupted change ended; `result` and `names` as for `generateDone`.
+        /// Settling an interrupted change ended; `result` is as for `generateDone`, `names` are the
+        /// devices that would stop working for `lockout`, one per line, and `text` says in words what the
+        /// page tells the user, empty when it tells nothing.
         #[qsignal]
         fn settle_done(
             self: Pin<&mut PolicySetup>,
             result: &QString,
-            detail: &QString,
+            text: &QString,
             names: &QString,
         );
 
@@ -208,6 +212,11 @@ fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
 }
 
+/// A message in words, or nothing for no message.
+fn said(message: Option<Message>) -> String {
+    message.map_or_else(String::new, |message| words::show(&message))
+}
+
 fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
@@ -261,7 +270,7 @@ impl ffi::PolicySetup {
             2 => text(&c.row.vendor),
             3 => text(&c.row.product),
             4 => text(&c.row.id),
-            5 => text(c.row.kinds[0].key()),
+            5 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
             6 => text(c.row.kinds[0].icon()),
             7 => text(&c.row.port),
             8 => QVariant::from(&c.external),
@@ -324,7 +333,7 @@ impl ffi::PolicySetup {
         // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
         let ok = result.is_ok();
-        let (key, detail) = match result {
+        let (key, text) = match result {
             Ok(found) => {
                 log::info!("first run: {} devices to choose from", found.len());
                 self.as_mut().rust_mut().entries = found
@@ -339,13 +348,16 @@ impl ffi::PolicySetup {
             Err(failure) => {
                 log::warn!("first run: listing failed: {}", failure.key());
                 self.as_mut().rust_mut().entries.clear();
-                (failure.key(), failure.detail())
+                (
+                    failure.key(),
+                    said(Message::devices_not_listed_because(&failure)),
+                )
             }
         };
         // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
         self.as_mut()
-            .load_done(&QString::from(key), &QString::from(detail.as_str()));
+            .load_done(&QString::from(key), &QString::from(text.as_str()));
         if ok {
             self.review();
         }
@@ -418,7 +430,7 @@ impl ffi::PolicySetup {
             self.review();
             return;
         }
-        let (key, detail) = match result {
+        let (key, text) = match result {
             Ok(review) => {
                 self.as_mut()
                     .set_rules(QString::from(review.rules.join("\n").as_str()));
@@ -434,10 +446,13 @@ impl ffi::PolicySetup {
                 self.as_mut().set_rule_count(0);
                 self.as_mut().set_prompts(0);
                 self.as_mut().set_lockout(QString::default());
-                (failure.key(), failure.detail())
+                (
+                    failure.key(),
+                    said(Message::devices_not_listed_because(&failure)),
+                )
             }
         };
-        self.review_done(&QString::from(key), &QString::from(detail.as_str()));
+        self.review_done(&QString::from(key), &QString::from(text.as_str()));
     }
 
     fn generate(mut self: Pin<&mut Self>, label: &QString) {
@@ -477,25 +492,20 @@ impl ffi::PolicySetup {
         result: Result<usbguard_gui_core::apply::Outcome, Failure>,
     ) {
         self.as_mut().finish_job();
-        let (key, detail, names, unfinished, prompts) = match result {
+        let (key, text, unfinished, prompts) = match result {
             Ok(outcome) => {
                 log::info!(
                     "first run: wrote {} rules, {} devices allowed",
                     outcome.appended,
                     outcome.devices_updated
                 );
-                ("done", String::new(), String::new(), false, outcome.prompts)
+                ("done", String::new(), false, outcome.prompts)
             }
             Err(failure) => {
                 log::warn!("first run: generating failed: {}", failure.key());
-                let names = match &failure {
-                    Failure::Lockout(names) => names.join("\n"),
-                    _ => String::new(),
-                };
                 (
                     failure.key(),
-                    failure.detail(),
-                    names,
+                    said(Message::write_failed_because(&failure)),
                     failure.unfinished(),
                     0,
                 )
@@ -503,8 +513,7 @@ impl ffi::PolicySetup {
         };
         self.generate_done(
             &QString::from(key),
-            &QString::from(detail.as_str()),
-            &QString::from(names.as_str()),
+            &QString::from(text.as_str()),
             unfinished,
             count(prompts),
         );
@@ -536,7 +545,7 @@ impl ffi::PolicySetup {
 
     fn got_pending(mut self: Pin<&mut Self>, result: Result<Option<Interrupted>, Failure>) {
         self.as_mut().finish_job();
-        let (key, detail) = match result {
+        let (key, text) = match result {
             Ok(left) => {
                 self.as_mut().show_pending(left.as_ref());
                 ("ok", String::new())
@@ -544,10 +553,13 @@ impl ffi::PolicySetup {
             Err(failure) => {
                 log::warn!("first run: looking for a journal failed: {}", failure.key());
                 self.as_mut().show_pending(None);
-                (failure.key(), failure.detail())
+                (
+                    failure.key(),
+                    said(Message::journal_unreadable_because(&failure)),
+                )
             }
         };
-        self.pending_checked(&QString::from(key), &QString::from(detail.as_str()));
+        self.pending_checked(&QString::from(key), &QString::from(text.as_str()));
     }
 
     fn show_pending(mut self: Pin<&mut Self>, left: Option<&Interrupted>) {
@@ -611,7 +623,7 @@ impl ffi::PolicySetup {
         result: Result<usbguard_gui_core::apply::Outcome, Failure>,
     ) {
         self.as_mut().finish_job();
-        let (key, detail, names) = match result {
+        let (key, text, names) = match result {
             Ok(_) => {
                 log::info!("the interrupted rule change was settled");
                 ("done", String::new(), String::new())
@@ -622,12 +634,16 @@ impl ffi::PolicySetup {
                     Failure::Lockout(names) => names.join("\n"),
                     _ => String::new(),
                 };
-                (failure.key(), failure.detail(), names)
+                (
+                    failure.key(),
+                    said(Message::settle_failed_because(&failure)),
+                    names,
+                )
             }
         };
         self.settle_done(
             &QString::from(key),
-            &QString::from(detail.as_str()),
+            &QString::from(text.as_str()),
             &QString::from(names.as_str()),
         );
     }

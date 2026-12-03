@@ -13,9 +13,11 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::activity;
+use usbguard_gui_core::text::Message as Words;
 use usbguard_gui_session::{ActivityView, Event, Session};
 
 use crate::session;
+use crate::text as words;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -29,14 +31,13 @@ mod ffi {
         /// The recent activity, newest first, as JSON `[{time, device, port, event}]`
         /// (`usbguard_gui_core::activity::to_json`); `count` is how many there are.
         /// `problem` is empty, or `unreadable`, `newer` or `unwritable` when the file is not used
-        /// (`problemDetail` says why, `path` where).
+        /// (`problemText` says why, in words).
         #[qobject]
         #[qml_element]
         #[qproperty(QString, entries, READ, NOTIFY)]
         #[qproperty(i32, count, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
-        #[qproperty(QString, problem_detail, READ, NOTIFY)]
-        #[qproperty(QString, path, READ, NOTIFY)]
+        #[qproperty(QString, problem_text, READ, NOTIFY)]
         type ActivityLog = super::ActivityLogRust;
 
         /// Forgets every entry.
@@ -52,8 +53,7 @@ pub struct ActivityLogRust {
     entries: QString,
     count: i32,
     problem: QString,
-    problem_detail: QString,
-    path: QString,
+    problem_text: QString,
 }
 
 impl Default for ActivityLogRust {
@@ -62,8 +62,7 @@ impl Default for ActivityLogRust {
             entries: QString::from("[]"),
             count: 0,
             problem: QString::default(),
-            problem_detail: QString::default(),
-            path: QString::default(),
+            problem_text: QString::default(),
         }
     }
 }
@@ -80,25 +79,25 @@ impl ffi::ActivityLog {
 
     /// Shows the log as the session has it.
     fn show(mut self: Pin<&mut Self>, view: &ActivityView) {
-        let (problem, problem_detail) = view
-            .problem
-            .as_ref()
-            .map_or_else(Default::default, |p| (p.key().to_owned(), p.detail()));
         let path = view
             .path
             .as_ref()
             .map_or_else(String::new, |p| p.display().to_string());
+        let (problem, problem_text) = view.problem.as_ref().map_or_else(Default::default, |p| {
+            (
+                p.key().to_owned(),
+                words::show(&Words::activity_problem(p, &path)),
+            )
+        });
         let mut rust = self.as_mut().rust_mut();
         rust.entries = QString::from(activity::to_json(&view.entries).as_str());
         rust.count = i32::try_from(view.entries.len()).unwrap_or(i32::MAX);
         rust.problem = QString::from(problem.as_str());
-        rust.problem_detail = QString::from(problem_detail.as_str());
-        rust.path = QString::from(path.as_str());
+        rust.problem_text = QString::from(problem_text.as_str());
         self.as_mut().entries_changed();
         self.as_mut().count_changed();
         self.as_mut().problem_changed();
-        self.as_mut().problem_detail_changed();
-        self.path_changed();
+        self.problem_text_changed();
     }
 }
 

@@ -17,6 +17,28 @@ use cxx_qt_lib::QString;
 use usbguard_gui_core::desktop::{self, Desktop, Event, autostart, instance::Owner};
 
 use crate::platform;
+use crate::text as words;
+use usbguard_gui_core::protection::Protection;
+use usbguard_gui_core::text::Message;
+
+/// What the tray shows: a protection state, or why it cannot.
+enum Shown {
+    Protection(Protection),
+    Failed,
+    NotConnected,
+}
+
+/// The state the tray's QML names by key; any other key is not connected.
+fn shown_state(key: &str) -> Shown {
+    match key {
+        "protected" => Shown::Protection(Protection::Protected),
+        "locked" => Shown::Protection(Protection::Locked),
+        "paused" => Shown::Protection(Protection::Paused),
+        "custom" => Shown::Protection(Protection::Custom),
+        "failed" => Shown::Failed,
+        _ => Shown::NotConnected,
+    }
+}
 
 /// The session bus connection that owns the app id, from `main` to the object that serves on it.
 static INSTANCE: Mutex<Option<Owner>> = Mutex::new(None);
@@ -74,6 +96,27 @@ mod ffi {
         #[qinvokable]
         fn notify(self: &DesktopShell, key: &QString, note: &QString);
 
+        /// The protection state `state` (`protected`, `locked`, `paused`, `custom`, `failed` or
+        /// `notConnected`) in words, with how long Paused has left (`left`, or empty).
+        #[qinvokable]
+        fn protection_name(self: &DesktopShell, state: &QString, left: &QString) -> QString;
+
+        /// What the protection state `state` means, for a tooltip; for `failed`, that the Helper tries again.
+        #[qinvokable]
+        fn protection_hint(self: &DesktopShell, state: &QString, left: &QString) -> QString;
+
+        /// What Paused does, before it is turned on.
+        #[qinvokable]
+        fn pause_explained(self: &DesktopShell) -> QString;
+
+        /// What quitting while Paused means, with the `minutes` it has left.
+        #[qinvokable]
+        fn quit_while_paused(self: &DesktopShell, minutes: i32) -> QString;
+
+        /// That Paused has ended; `late` when it ended while the app was not running.
+        #[qinvokable]
+        fn paused_ended(self: &DesktopShell, late: bool) -> QString;
+
         /// Withdraws the notification `key`.
         #[qinvokable]
         fn close_notification(self: &DesktopShell, key: &QString);
@@ -121,6 +164,64 @@ impl ffi::DesktopShell {
             Ok(note) => desktop.notify(&key.to_string(), note),
             Err(error) => log::error!("notification: {error}"),
         }
+    }
+
+    // why: a QML invokable has to take self, though the words are the same for every shell
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the words are the same for every shell"
+    )]
+    fn protection_name(&self, state: &QString, left: &QString) -> QString {
+        let left = left.to_string();
+        let message = match shown_state(&state.to_string()) {
+            Shown::Protection(protection) => Message::ProtectionName { protection, left },
+            Shown::Failed => Message::ProtectionFailed,
+            Shown::NotConnected => Message::ProtectionNotConnected,
+        };
+        QString::from(words::show(&message).as_str())
+    }
+
+    // why: a QML invokable has to take self, though the words are the same for every shell
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the words are the same for every shell"
+    )]
+    fn protection_hint(&self, state: &QString, left: &QString) -> QString {
+        let left = left.to_string();
+        let message = match shown_state(&state.to_string()) {
+            Shown::Protection(protection) => Message::ProtectionHint { protection, left },
+            Shown::Failed => Message::ProtectionEndFailedHint,
+            Shown::NotConnected => Message::ProtectionNotConnectedHint,
+        };
+        QString::from(words::show(&message).as_str())
+    }
+
+    // why: a QML invokable has to take self, though the words are the same for every shell
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the words are the same for every shell"
+    )]
+    fn pause_explained(&self) -> QString {
+        QString::from(words::show(&Message::PauseExplained).as_str())
+    }
+
+    // why: a QML invokable has to take self, though the words are the same for every shell
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the words are the same for every shell"
+    )]
+    fn quit_while_paused(&self, minutes: i32) -> QString {
+        let minutes = u64::try_from(minutes).unwrap_or_default();
+        QString::from(words::show(&Message::QuitWhilePaused { minutes }).as_str())
+    }
+
+    // why: a QML invokable has to take self, though the words are the same for every shell
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the words are the same for every shell"
+    )]
+    fn paused_ended(&self, late: bool) -> QString {
+        QString::from(words::show(&Message::PausedEnded { late }).as_str())
     }
 
     fn close_notification(&self, key: &QString) {

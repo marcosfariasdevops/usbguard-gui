@@ -182,11 +182,14 @@ pub enum Event {
     },
     /// A device request waits for its password prompt: one at a time.
     Busy(bool),
-    /// A device request ended.
+    /// A device request ended. `row` is the device as it was when it was asked for, so a sentence
+    /// can name a device that has gone since; `None` when it was not in the rows or the request was
+    /// refused while another one ran.
     DeviceFinished {
         handle: DeviceHandle,
         action: Action,
         outcome: Outcome,
+        row: Option<Row>,
     },
     /// A device was plugged in and blocked; it is in the rows by now. `second_keyboard`: it is a
     /// keyboard and another keyboard is connected.

@@ -22,7 +22,10 @@ use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_core::store::{File, State, state_path};
 use usbguard_gui_session::{Event, Rules};
 
+use usbguard_gui_core::text::Message;
+
 use crate::helper::{self, Ask};
+use crate::text as words;
 use crate::{saved, session};
 
 #[cxx_qt::bridge]
@@ -49,8 +52,6 @@ mod ffi {
         /// `broad` is the broad rules the last review found among those the apply adds or moves,
         /// as JSON `[{rule, kinds}]`. `unreviewed` is the ids of the imported presets not applied
         /// since, one per line.
-        ///
-        /// The last apply: `rejectedRule` is the rule USBGuard refused, empty when none.
         #[qobject]
         #[qml_element]
         #[qproperty(QString, active_id)]
@@ -72,35 +73,33 @@ mod ffi {
         #[qproperty(i32, held_condition_count)]
         #[qproperty(QString, held_unapplicable)]
         #[qproperty(i32, held_unapplicable_count)]
-        #[qproperty(QString, rejected_rule)]
         #[qproperty(QString, broad)]
         #[qproperty(QString, unreviewed)]
         type ActivePreset = super::ActivePresetRust;
 
         /// A review ended: `key` is `ok`, `notFound`, `notSaved` (with the helper's store, a draft
-        /// never saved: only a saved preset is applied, ADR 0020), `unparsed` (`detail`: how many lines),
-        /// `paused`, `denied`, `notRunning` or `error`.
+        /// never saved: only a saved preset is applied, ADR 0020), `unparsed`, `paused`, `denied`,
+        /// `notRunning` or `error`. `text` says what went wrong, empty for `ok`.
         #[qsignal]
-        fn review_done(self: Pin<&mut ActivePreset>, id: &QString, key: &QString, detail: &QString);
+        fn review_done(self: Pin<&mut ActivePreset>, id: &QString, key: &QString, text: &QString);
 
         /// An apply ended: `key` is `done`, as `reviewDone`, `lockout` (`names`, one per line),
-        /// `pending`, `journal` or `rejected` (USBGuard refused the rule `rejectedRule`; `detail` is
-        /// its reason). `unfinished`: some writes went through and the change is left to settle on
-        /// the interrupted-change page.
+        /// `pending`, `journal` or `rejected`. `unfinished`: some writes went through and the change is left to settle
+        /// on the interrupted-change page. `text` says what happened, empty for `lockout`.
         #[qsignal]
         fn apply_done(
             self: Pin<&mut ActivePreset>,
             id: &QString,
             key: &QString,
-            detail: &QString,
             names: &QString,
             unfinished: bool,
+            text: &QString,
         );
 
         /// A save ended: `action` is `saveInto` or `saveAs`; `key` is empty when it was made, else
-        /// `notFound`, `emptyName`, `invalidName`, `nameTaken` or `unwritable` (`detail` says why).
+        /// `notFound`, `emptyName`, `invalidName`, `nameTaken` or `unwritable`. `text` says what happened.
         #[qsignal]
-        fn saved(self: Pin<&mut ActivePreset>, action: &QString, key: &QString, detail: &QString);
+        fn saved(self: Pin<&mut ActivePreset>, action: &QString, key: &QString, text: &QString);
 
         /// A preset file was changed here: the preset list reads them again.
         #[qsignal]
@@ -158,7 +157,6 @@ pub struct ActivePresetRust {
     held_condition_count: i32,
     held_unapplicable: QString,
     held_unapplicable_count: i32,
-    rejected_rule: QString,
     broad: QString,
     unreviewed: QString,
     tracker: Tracker,
@@ -191,13 +189,17 @@ impl Default for ActivePresetRust {
             held_condition_count: 0,
             held_unapplicable: QString::default(),
             held_unapplicable_count: 0,
-            rejected_rule: QString::default(),
             broad: QString::from("[]"),
             unreviewed: QString::default(),
             tracker,
             presets: saved::open(),
         }
     }
+}
+
+/// The words of a failure, empty when it has none (a lock-out has a warning of its own).
+fn shown(message: Option<Message>) -> String {
+    message.map_or_else(String::new, |m| words::show(&m))
 }
 
 fn count(value: usize) -> i32 {
@@ -230,16 +232,16 @@ fn spawn(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
 }
 
 /// The copy of the preset `id` that is reviewed and applied: with the helper's store the saved
-/// one, so a draft is never applied (ADR 0020); else the file. The key for the QML when there is
-/// none.
-fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, &'static str> {
+/// one, so a draft is never applied (ADR 0020); else the file. The key for the QML and what to tell when there
+/// is none.
+fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (&'static str, Message)> {
     if let Some(preset) = presets.saved_copy(id) {
         return Ok(preset.clone());
     }
     Err(if presets.get(id).is_some() {
-        "notSaved"
+        ("notSaved", Message::ApplyNotSaved)
     } else {
-        "notFound"
+        ("notFound", Message::PresetGone)
     })
 }
 
@@ -318,11 +320,11 @@ impl ffi::ActivePreset {
         let id = id.to_string();
         let preset = match applied_copy(&self.rust().presets, &id) {
             Ok(preset) => preset,
-            Err(key) => {
+            Err((key, message)) => {
                 self.review_done(
                     &QString::from(id.as_str()),
                     &QString::from(key),
-                    &QString::default(),
+                    &QString::from(words::show(&message).as_str()),
                 );
                 return;
             }
@@ -345,7 +347,7 @@ impl ffi::ActivePreset {
 
     fn got_review(mut self: Pin<&mut Self>, id: &str, result: Result<Review, Failure>) {
         self.as_mut().set_busy(false);
-        let (key, detail) = match result {
+        let (key, text) = match result {
             Ok(review) => {
                 let diff = &review.diff;
                 self.as_mut().set_added(lines(&diff.added));
@@ -373,13 +375,13 @@ impl ffi::ActivePreset {
             }
             Err(failure) => {
                 log::warn!("presets: review failed: {}", failure.key());
-                (failure.key(), failure.detail())
+                (failure.key(), shown(Message::review_failure(&failure)))
             }
         };
         self.review_done(
             &QString::from(id),
             &QString::from(key),
-            &QString::from(detail.as_str()),
+            &QString::from(text.as_str()),
         );
     }
 
@@ -390,13 +392,13 @@ impl ffi::ActivePreset {
         let id = id.to_string();
         let preset = match applied_copy(&self.rust().presets, &id) {
             Ok(preset) => preset,
-            Err(key) => {
+            Err((key, message)) => {
                 self.apply_done(
                     &QString::from(id.as_str()),
                     &QString::from(key),
                     &QString::default(),
-                    &QString::default(),
                     false,
+                    &QString::from(words::show(&message).as_str()),
                 );
                 return;
             }
@@ -440,7 +442,7 @@ impl ffi::ActivePreset {
             // the Helper made the preset active when the apply went through it
             helper::ask(Ask::Read);
         }
-        let (key, detail, names, rule, unfinished) = match result {
+        let (key, text, names, unfinished) = match result {
             Ok(outcome) => {
                 log::info!(
                     "preset applied: {} rules added, {} removed, {} devices changed",
@@ -448,28 +450,35 @@ impl ffi::ActivePreset {
                     outcome.removed,
                     outcome.devices_updated
                 );
-                ("done", String::new(), String::new(), String::new(), false)
+                let preset = self
+                    .rust()
+                    .presets
+                    .get(id)
+                    .map_or_else(String::new, |p| p.name().to_owned());
+                (
+                    "done",
+                    words::show(&Message::Applied { preset }),
+                    String::new(),
+                    false,
+                )
             }
             Err(failure) => {
                 log::warn!("applying a preset failed: {}", failure.key());
                 (
                     failure.key(),
-                    failure.detail(),
+                    shown(Message::apply_failure(failure)),
                     failure.names().join("\n"),
-                    failure.rejected_rule(),
                     failure.unfinished(),
                 )
             }
         };
         self.as_mut().show();
-        self.as_mut()
-            .set_rejected_rule(QString::from(rule.as_str()));
         self.apply_done(
             &QString::from(id),
             &QString::from(key),
-            &QString::from(detail.as_str()),
             &QString::from(names.as_str()),
             unfinished,
+            &QString::from(text.as_str()),
         );
     }
 
@@ -488,9 +497,10 @@ impl ffi::ActivePreset {
     }
 
     fn save_into_preset(mut self: Pin<&mut Self>) {
+        let name = self.active_name().to_string();
         let rust = self.as_mut().rust_mut();
         let rust = rust.get_mut();
-        let result = rust.tracker.save_into(&mut rust.presets);
+        let result = rust.tracker.save_into(&mut rust.presets).map(|()| name);
         self.as_mut().finish_save("saveInto", &result);
     }
 
@@ -505,22 +515,34 @@ impl ffi::ActivePreset {
             if rust.tracker.adopt(&rust.presets, &id) {
                 // with the Helper's store the new preset is a draft until it is saved
                 helper::adopt_when_saved(id.clone());
-                helper::ask(Ask::SetActivePreset(id));
+                helper::ask(Ask::SetActivePreset(id.clone()));
             }
+            rust.presets
+                .get(&id)
+                .map_or_else(String::new, |p| p.name().to_owned())
         });
         self.finish_save("saveAs", &result);
     }
 
+    /// Tells the page how a save ended; `result` holds the name of the preset that now holds the rules.
     fn finish_save(
         mut self: Pin<&mut Self>,
         action: &str,
-        result: &Result<(), usbguard_gui_core::presets::Error>,
+        result: &Result<String, usbguard_gui_core::presets::Error>,
     ) {
-        let (key, detail) = match result {
-            Ok(()) => ("", String::new()),
+        let (key, text) = match result {
+            Ok(preset) => {
+                let preset = preset.clone();
+                let message = if action == "saveInto" {
+                    Message::PresetSavedInto { preset }
+                } else {
+                    Message::PresetSavedAsActive { preset }
+                };
+                ("", words::show(&message))
+            }
             Err(error) => {
                 log::warn!("presets: {action}: {}", error.key());
-                (error.key(), error.detail())
+                (error.key(), words::show(&Message::library_error(error)))
             }
         };
         if result.is_ok() {
@@ -530,7 +552,7 @@ impl ffi::ActivePreset {
         self.saved(
             &QString::from(action),
             &QString::from(key),
-            &QString::from(detail.as_str()),
+            &QString::from(text.as_str()),
         );
     }
 }

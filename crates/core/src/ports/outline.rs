@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
 use crate::devices::Row;
+use crate::text::{self, Message};
 
 /// A side of the computer the outline draws ports on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,6 +347,7 @@ impl Outline {
             .collect();
         json!({
             "placed": self.placed(),
+            "sideNames": Side::ALL.map(|s| (s.key().to_owned(), Value::from(text::show(&Message::PortSide(s)).text))).into_iter().collect::<serde_json::Map<_, _>>(),
             "hidden": self.hidden,
             "sides": sides,
             "ports": self.unplaced.iter().map(entry_json).collect::<Vec<_>>(),
@@ -365,15 +367,18 @@ fn entry_json(entry: &Entry) -> Value {
         "dock": entry.port.behind_removable_hub,
         "lid": entry.port.location.is_some_and(|l| l.lid),
         "status": entry.status.key(),
+        "statusText": text::show(&Message::PortStatus(entry.status)).text,
         "name": entry.correction.name,
         "hidden": entry.correction.hidden,
         "side": entry.correction.side.map_or("", Side::key),
         "firmwareSide": entry.firmware_side.map_or("", Side::key),
+        "firmwareSideText": entry.firmware_side.map_or_else(String::new, |s| text::show(&Message::PortSide(s)).text),
         "corrected": entry.correction != Correction::default(),
         "devices": entry.devices.iter().map(|d| json!({
             "handle": d.handle.map_or(-1, i64::from),
             "label": d.label,
             "state": d.state,
+            "stateText": text::show(&Message::device_state_key(d.state)).text,
         })).collect::<Vec<_>>(),
     })
 }

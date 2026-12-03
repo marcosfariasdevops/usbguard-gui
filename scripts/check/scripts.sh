@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests of the release and packaging scripts that need no build: the version check, the choice of the newest package file, tag.sh
 # in a throwaway repository (promotion, the origin/master check), metainfo.sh failing on a git error, the pinned images and the
-# i18n extraction failing on a malformed call. Run it in the dev box: sh scripts/dev/box sh scripts/check/scripts.sh
+# i18n extraction failing on a malformed call, and the pseudo-translation. Run it in the dev box: sh scripts/dev/box sh scripts/check/scripts.sh
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
@@ -229,6 +229,17 @@ if command -v xgettext >/dev/null; then
   cp "$bad" "$root/crates/zz-extract-test/bad.qml"
   expect 'extract: malformed call' fail 'xgettext warned' sh scripts/i18n/extract.sh "$tmp/out.pot"
   rm -rf "$root/crates/zz-extract-test"
+fi
+
+# pseudo.sh: the pseudo-translation covers the shared code's messages, placeholders kept
+if command -v msgen >/dev/null && command -v perl >/dev/null; then
+  expect 'pseudo: builds' ok 'pseudo-translation' sh scripts/i18n/pseudo.sh "$tmp/pseudo"
+  pseudo=$(msgunfmt --no-wrap "$tmp/pseudo/qps/LC_MESSAGES/usbguard-gui.mo" 2>&1 || true)
+  # a device kind, an error, a lock-out warning, and a message whose placeholders are kept
+  for want in 'msgstr "⟦Kéyböárd⟧"' 'msgstr "⟦Nöt ápplíéd: thé ÜSBGüárd sérvícé ís nöt rünníng.⟧"' \
+    'msgstr "⟦Blöckíng “{device}” léávés nö kéyböárd ör möüsé' 'msgstr "⟦{kind}, álsö {also}⟧"'; do
+    case $pseudo in *"$want"*) ;; *) fail "pseudo: wanted $want" ;; esac
+  done
 fi
 
 [ "$fails" = 0 ] || { echo "$fails script checks failed" >&2; exit 1; }

@@ -75,6 +75,7 @@ fn main() {
         .file("src/setup.rs")
         .file("src/identity.rs")
         .file("src/localization.rs")
+        .file("src/lockout.rs")
         .file("src/platform.rs")
         .file("src/presets.rs")
         .file("src/rules.rs")

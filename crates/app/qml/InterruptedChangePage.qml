@@ -16,7 +16,7 @@ Kirigami.ScrollablePage {
     required property DaemonConnection connection
     required property PolicySetup setup
 
-    // The system's text when the record itself cannot be read; empty otherwise.
+    // What is said when the record itself cannot be read; empty otherwise.
     property string unreadable: ""
     // The way the user chose, to carry on after the lock-out question.
     property bool restoring: false
@@ -48,7 +48,7 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function settled(result, detail, names) {
+    function settled(result, text, names) {
         switch (result) {
         case "done":
             message.visible = false;
@@ -62,22 +62,20 @@ Kirigami.ScrollablePage {
             lockoutDialog.open();
             break;
         case "denied":
-            page.show(Kirigami.MessageType.Error, i18nc("@info", "Nothing more was changed: the password prompt was refused or cancelled. The change is still unfinished."));
+            page.show(Kirigami.MessageType.Error, text);
             page.setup.checkPending();
             break;
-        case "notRunning":
-            page.show(Kirigami.MessageType.Error, i18nc("@info", "The USBGuard service is not running."));
-            break;
         default:
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is the system's error message", "The change is still unfinished: %1", detail));
+            // notRunning and any other failure
+            page.show(Kirigami.MessageType.Error, text);
         }
     }
 
     Connections {
         target: page.setup
 
-        function onSettleDone(result, detail, names) {
-            page.settled(result, detail, names);
+        function onSettleDone(result, text, names) {
+            page.settled(result, text, names);
         }
     }
 
@@ -117,9 +115,9 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.restoring ? i18nc("@title:window", "Restore the Old Rules?") : i18nc("@title:window", "Finish the Change?")
+        title: LockoutText.settleTitle(page.restoring)
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the next restart. These would stop working:\n%1", page.lockoutNames)
+        plainSubtitle: LockoutText.settleText(page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -141,7 +139,7 @@ Kirigami.ScrollablePage {
             visible: page.unreadable.length > 0
             icon.name: "dialog-error"
             text: i18nc("@info", "The record of an unfinished change cannot be read")
-            explanation: i18nc("@info %1 is the system's error message, naming the file", "USBGuard's rules were not touched. Move or delete the file this message names, then press Retry. %1", page.unreadable)
+            explanation: page.unreadable
         }
 
         Kirigami.PlaceholderMessage {
@@ -184,7 +182,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.restoreLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: i18nc("@info", "No keyboard or mouse would work after the next restart.")
+                    text: LockoutText.nextRestart()
                 }
 
                 QQC2.Button {
@@ -219,7 +217,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.finishLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: i18nc("@info", "No keyboard or mouse would work after the next restart.")
+                    text: LockoutText.nextRestart()
                 }
 
                 QQC2.Button {

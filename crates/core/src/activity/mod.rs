@@ -21,6 +21,7 @@ use crate::daemon::DeviceTarget;
 use crate::devices::text::{LIMIT as TEXT_LIMIT, sanitize};
 use crate::devices::{Action, Outcome, Row};
 use crate::store::{Document, File, Problem, state_path};
+use crate::text::{self, Message};
 
 /// How many entries are kept: the oldest go first.
 pub const LIMIT: usize = 500;
@@ -214,7 +215,7 @@ impl Log {
     }
 }
 
-/// `entries` (oldest first) for the QML, newest first: `[{time, device, port, event}]`.
+/// `entries` (oldest first) for the QML, newest first: `[{time, device, port, event, eventText}]`.
 #[must_use]
 pub fn to_json(entries: &[Entry]) -> String {
     let entries: Vec<_> = entries
@@ -226,6 +227,7 @@ pub fn to_json(entries: &[Entry]) -> String {
                 "device": e.device,
                 "port": e.port,
                 "event": e.event.key(),
+                "eventText": text::show(&Message::ActivityEvent(e.event)).text,
             })
         })
         .collect();

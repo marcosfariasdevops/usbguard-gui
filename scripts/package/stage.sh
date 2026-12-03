@@ -7,7 +7,10 @@ set -eu
 dest=$1
 cd "$(dirname "$0")/../.."
 . packaging/package.env
-cargo build --release --locked -p "$NAME" -p "$NAME-helper"
+# why: one cargo invocation unifies the features of what it builds, so the helper built beside the app would get core's
+# catalog reader, which it leaves out (crates/helper/Cargo.toml); scripts/check/packaging.sh holds it out
+cargo build --release --locked -p "$NAME"
+cargo build --release --locked -p "$NAME-helper"
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/$NAME" "$dest/usr/bin/$NAME"
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/$NAME-helper" "$dest/usr/libexec/$NAME-helper"
 install -Dm644 "packaging/helper/$APP_ID.Helper1.service" "$dest/usr/share/dbus-1/system-services/$APP_ID.Helper1.service"

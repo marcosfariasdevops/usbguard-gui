@@ -20,6 +20,7 @@ pub mod protection;
 pub mod rule;
 pub mod rules_view;
 pub mod store;
+pub mod text;
 
 /// The app's identity, shared by the window, the desktop file and the settings.
 pub mod about {

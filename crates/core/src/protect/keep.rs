@@ -479,6 +479,7 @@ pub async fn pause<R: Reach, A: Authority>(
 ) -> Result<u64> {
     if !PAUSE_CHOICES.contains(&u64::from(minutes)) {
         return Err(Error::Refused(format!(
+            // i18n: not shown, the app only asks for 5, 15 or 60; this answers another caller of the Helper
             "Paused lasts 5, 15 or 60 minutes, not {minutes}"
         )));
     }

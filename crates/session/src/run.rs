@@ -435,6 +435,7 @@ impl Inner {
                 handle,
                 action,
                 outcome: Outcome::Busy,
+                row: None,
             });
             return;
         }
@@ -468,16 +469,18 @@ impl Inner {
                 ),
             });
         }
-        if let Some(row) = self.asked.remove(&request.ticket)
+        let row = self.asked.remove(&request.ticket);
+        if let Some(row) = &row
             && let Some(event) = activity::Event::for_outcome(request.action, &outcome)
         {
-            self.note(&row, event);
+            self.note(row, event);
         }
         self.set_busy(false);
         self.emit(Event::DeviceFinished {
             handle: request.device,
             action: request.action,
             outcome,
+            row,
         });
     }
 

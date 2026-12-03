@@ -30,23 +30,6 @@ Kirigami.ScrollablePage {
 
     title: i18nc("@title", "Rules")
 
-    function targetLabel(key) {
-        switch (key) {
-        case "allow":
-            return i18nc("@label what a rule does", "Allow");
-        case "block":
-            return i18nc("@label what a rule does", "Block");
-        case "reject":
-            return i18nc("@label what a rule does", "Reject");
-        case "match":
-            return i18nc("@label a rule that decides nothing", "Match only");
-        case "device":
-            return i18nc("@label a rule that decides nothing", "Device only");
-        default:
-            return i18nc("@label a rule this app cannot read", "Unreadable rule");
-        }
-    }
-
     function targetIcon(key) {
         switch (key) {
         case "allow":
@@ -62,65 +45,8 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function reachLabel(key) {
-        switch (key) {
-        case "everyDevice":
-            return i18nc("@info the rule matches every device", "every device");
-        case "thisUnit":
-            return i18nc("@info the rule matches one device by its serial number", "this device only");
-        case "anyOfModel":
-            return i18nc("@info the rule names a model and no serial number", "any device of this model");
-        case "narrowed":
-            return i18nc("@info the rule matches devices by something other than a model", "devices that match");
-        case "noDevice":
-            return i18nc("@info the rule matches nothing: its ID has capital letters, and USBGuard only matches an ID written in lower case", "no device (its ID is not in lower case)");
-        default:
-            return "";
-        }
-    }
-
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "input":
-            return i18nc("@label kind of USB device", "Input device");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        case "hub":
-            return i18nc("@label kind of USB device", "Hub");
-        case "bluetooth":
-            return i18nc("@label kind of USB device", "Bluetooth adapter");
-        case "audio":
-            return i18nc("@label kind of USB device", "Audio");
-        case "camera":
-            return i18nc("@label kind of USB device", "Camera");
-        case "printer":
-            return i18nc("@label kind of USB device", "Printer");
-        case "network":
-            return i18nc("@label kind of USB device", "Network or modem");
-        case "smartCard":
-            return i18nc("@label kind of USB device", "Smart card reader");
-        default:
-            return i18nc("@label kind of USB device", "Other device");
-        }
-    }
-
-    function kindsLabel(keys) {
-        return keys.split(",").filter(key => key.length > 0).map(key => page.kindLabel(key)).join(", ");
-    }
-
     function nameOf(label) {
         return label.length > 0 ? label : i18nc("@item a rule that names no device", "this rule");
-    }
-
-    function problemText() {
-        if (page.rules.problem === "denied") {
-            return i18nc("@info", "The rules cannot be listed: the system refused to show them.");
-        }
-        return i18nc("@info %1 is the system's error message", "The rules cannot be listed: %1", page.rules.problemDetail);
     }
 
     function begin(ruleId, label) {
@@ -135,13 +61,7 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Deleting the rule for “%1” leaves no keyboard or mouse that is known to keep working after it is plugged in again. You may not be able to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Deleting the rule for “%1” may leave no keyboard or mouse working after it is plugged in again, depending on conditions in the rules. You may not be able to allow anything again from this computer.", page.actingLabel);
-        return i18nc("@info %1 is why deleting is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
-    }
-
-    function finished(ruleId, result, detail, names) {
-        const rule = page.actingLabel;
+    function finished(ruleId, result, detail, names, text) {
         switch (result) {
         case "done":
             message.visible = false;
@@ -152,19 +72,14 @@ Kirigami.ScrollablePage {
             page.lockoutNames = names;
             lockoutDialog.open();
             break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name", "The rule for “%1” was not deleted: the password prompt was refused or cancelled.", rule));
-            break;
-        case "notRunning":
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name", "The rule for “%1” was not deleted: the USBGuard service is not running.", rule));
-            break;
         case "changed":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info %1 is a device name", "The rules changed while the list was open, so the rule for “%1” was not deleted. The list is up to date now; delete it again if you still want to.", rule));
+            page.show(Kirigami.MessageType.Warning, text);
             break;
         case "busy":
             break;
         default:
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name, %2 the system's error message", "The rule for “%1” was not deleted: %2", rule, detail));
+            // denied, notRunning and any other failure
+            page.show(Kirigami.MessageType.Error, text);
         }
     }
 
@@ -173,8 +88,8 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.rules
 
-        function onRemovalFinished(ruleId, result, detail, names) {
-            page.finished(ruleId, result, detail, names);
+        function onRemovalFinished(ruleId, result, detail, names, text) {
+            page.finished(ruleId, result, detail, names, text);
         }
     }
 
@@ -213,7 +128,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.rules.problem.length > 0
             type: Kirigami.MessageType.Error
-            text: page.problemText()
+            text: page.rules.problemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
             actions: [
@@ -237,9 +152,9 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.lockoutCertain ? i18nc("@title:window", "Delete the Rule for Your Only Keyboard or Mouse?") : i18nc("@title:window", "Delete the Rule for a Keyboard or Mouse?")
+        title: LockoutText.deleteTitle(page.lockoutCertain)
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: page.lockoutText()
+        plainSubtitle: LockoutText.deleteText(page.lockoutCertain, page.actingLabel, page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -292,13 +207,15 @@ Kirigami.ScrollablePage {
             required property int ruleId
             required property string ruleText
             required property string target
+            required property string targetText
             required property string deviceName
             required property string vendor
             required property string product
             required property string deviceId
             required property string reach
+            required property string reachText
             required property string port
-            required property string kinds
+            required property string kindsText
             required property bool conditional
             required property string comment
             required property string reason
@@ -317,14 +234,14 @@ Kirigami.ScrollablePage {
                 }
                 return label.length > 0 ? label : i18nc("@title a rule that names no device", "Devices that match this rule");
             }
-            readonly property string decision: readable ? i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", page.targetLabel(target), page.reachLabel(reach)) : reason
+            readonly property string decision: readable ? i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", targetText, reachText) : reason
             readonly property string details: {
                 const parts = [];
                 if (port.length > 0) {
                     parts.push(i18nc("@info %1 is a port name", "Port %1", port));
                 }
-                if (kinds.length > 0) {
-                    parts.push(page.kindsLabel(kinds));
+                if (kindsText.length > 0) {
+                    parts.push(kindsText);
                 }
                 if (conditional) {
                     parts.push(i18nc("@info the rule has an if clause", "Only under a condition"));
