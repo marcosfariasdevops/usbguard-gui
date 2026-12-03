@@ -101,9 +101,24 @@ jobs:
         run: docker exec box sh scripts/check/lint.sh
       - name: docs
         run: docker exec box sh scripts/check/docs.sh
+      # why: a change to the documentation alone builds nothing (scripts/ci/changes.sh), as on Forgejo
+      - name: changes
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if docker exec -e EVENT -e BASE_REF box sh -c 'sh scripts/ci/changes.sh check shared "$EVENT" "$BASE_REF"'; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
+      # why: the tests run once, in the tests step, as on Forgejo
       - name: rust
-        run: docker exec box sh scripts/check/rust.sh shared
-      - name: coverage
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        run: docker exec -e NO_TESTS=1 box sh scripts/check/rust.sh shared
+      - name: tests
+        if: ${{ steps.changes.outputs.run == 'true' }}
         run: docker exec box sh scripts/check/coverage.sh
       - name: boundary
         run: docker exec box sh scripts/check/boundary.sh
@@ -123,7 +138,7 @@ jobs:
         run: docker exec box chown -R "$(id -u):$(id -g)" /ci-cache "$PWD" || true
 
   # why: one job per frontend, in its own image (the base with that toolkit): its crate's clippy, tests, rustdoc and QML checks. A
-  # pull request that changes only another frontend's crate skips the check (scripts/ci/changes.sh)
+  # pull request that changes only documentation or another frontend's crate skips the check (scripts/ci/changes.sh)
   kde:
     if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04

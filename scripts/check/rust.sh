@@ -6,6 +6,7 @@
 #   sh scripts/check/rust.sh shared      every crate but the frontends packaging/package.env lists (FRONTENDS): core, the session,
 #                                        the Helper, the headless frontend; in the base image, which has no toolkit
 #   sh scripts/check/rust.sh <frontend>  crates/frontend-<frontend>, in that frontend's image
+# NO_TESTS=1 leaves out cargo test.
 set -eu
 cd "$(dirname "$0")/../.."
 name_of() { sed -n 's/^name *= *"\(.*\)"$/\1/p' "$1/Cargo.toml" | head -n 1; }
@@ -32,7 +33,8 @@ else
 fi
 if [ -n "$fmt" ]; then cargo fmt --all --check; else cargo fmt "$@" --check; fi
 cargo clippy "$@" --all-targets --locked -- -D warnings
-cargo test "$@" --locked
+# why: CI's check job runs the shared crates' tests once, under coverage (scripts/check/coverage.sh), and sets NO_TESTS=1 here
+[ -n "${NO_TESTS:-}" ] || cargo test "$@" --locked
 # why: broken and private intra-doc links are rustdoc warnings, which pass unless they are errors
 RUSTDOCFLAGS="-D warnings" cargo doc "$@" --no-deps --locked
 # why: the part's QML files; a part without any (the shared crates) has nothing to format or lint, and its image no Qt tools

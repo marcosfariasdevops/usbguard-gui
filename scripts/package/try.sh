@@ -37,7 +37,19 @@ $(sh scripts/package/newest.sh "$dir/$common"_*_"$distro"_all.deb)"
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $pkgs >/dev/null ;;
   # why: Fedora ships the D-Bus bridge as its own package, which the RPM has to pull in (ADR 0004)
   rpm)
-    dnf install -y -q --setopt=install_weak_deps=False "$(sh scripts/package/newest.sh "$dir/$app"-[0-9]*."$(uname -m)".rpm)" \
+    # why: CI's package-try image (scripts/package/ci-image.sh) holds the declared runtime dependencies and records their list
+    # (ADR 0027). The packages install from it with no repository enabled, so nothing is downloaded and a dependency outside that
+    # list fails the install; an image built from another list is stale and would hide a change to it
+    set --
+    preinstalled=/usr/local/share/usbguard-gui/runtime-deps
+    if [ -f "$preinstalled" ]; then
+      [ "$(cat "$preinstalled")" = "$(sh scripts/package/deps.sh try rpm "$FRONTEND")" ] || {
+        echo "the image's runtime dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh $FRONTEND) and bump its tags in ci.yml" >&2
+        exit 1
+      }
+      set -- --disablerepo='*'
+    fi
+    dnf install -y -q --setopt=install_weak_deps=False "$@" "$(sh scripts/package/newest.sh "$dir/$app"-[0-9]*."$(uname -m)".rpm)" \
       "$(sh scripts/package/newest.sh "$dir/$helper"-[0-9]*."$(uname -m)".rpm)" "$(sh scripts/package/newest.sh "$dir/$common"-[0-9]*.noarch.rpm)"
     rpm -q usbguard-dbus ;;
   # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
