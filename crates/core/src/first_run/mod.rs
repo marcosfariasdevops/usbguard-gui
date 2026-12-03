@@ -193,9 +193,8 @@ impl Failure {
         match self {
             Self::Journal(why) => why.clone(),
             Self::Daemon { error, .. } => error.for_log(),
-            Self::Rejected { rule, reason, .. } => {
-                format!("the daemon refused the rule `{rule}`: {reason}")
-            }
+            // not the rule: it can hold a serial number
+            Self::Rejected { reason, .. } => format!("the daemon refused a rule: {reason}"),
             _ => String::new(),
         }
     }

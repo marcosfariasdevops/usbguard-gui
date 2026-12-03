@@ -481,7 +481,7 @@ impl Inner {
                 }));
             }
             Err(error) => {
-                log::warn!("listing the rules failed: {error}");
+                log::warn!("listing the rules failed: {}", error.for_log());
                 self.emit(Event::Rules(Rules::Failed(error)));
             }
         }

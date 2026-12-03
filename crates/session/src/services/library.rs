@@ -189,7 +189,7 @@ fn fetch(store: &dyn SavedStore) -> Known {
         Ok(None) => Known::NoStore,
         Ok(Some(saved)) => Known::Saved(saved),
         Err(error) => {
-            log::warn!("the saved presets cannot be read: {error}");
+            log::warn!("the saved presets cannot be read: {}", error.for_log());
             Known::Unreadable(error.to_string())
         }
     }

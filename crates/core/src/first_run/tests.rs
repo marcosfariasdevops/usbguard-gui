@@ -693,3 +693,23 @@ fn a_selection_toggles_what_may_be_toggled_and_answers_what_is_chosen() {
     assert_eq!(choice.set_chosen(optional, false), Some(first));
     assert_eq!(choice.set_chosen(999, true), None);
 }
+
+#[test]
+fn the_text_logged_for_a_failure_holds_no_rule_or_serial() {
+    let failure = Failure::Rejected {
+        rule: "allow id 1234:5678 serial \"SECRET\"".to_owned(),
+        reason: "no such parent".to_owned(),
+        unfinished: false,
+    };
+    let raw = failure.raw();
+    assert_eq!(raw, "the daemon refused a rule: no such parent");
+    assert!(!raw.contains("SECRET"));
+    let unreadable = Failure::Daemon {
+        error: Error::Unreadable(Box::new(crate::daemon::Unreadable {
+            text: "allow serial \"SECRET\"".to_owned(),
+            why: "bad".to_owned(),
+        })),
+        unfinished: false,
+    };
+    assert!(!unreadable.raw().contains("SECRET"), "{}", unreadable.raw());
+}
