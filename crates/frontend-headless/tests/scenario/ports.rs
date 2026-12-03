@@ -258,25 +258,15 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     });
 
     let template = |app: &mut Frontend, choice: &str| {
-        let tag = app.next_tag();
+        let request = EditRequest::new(
+            "saved-desk".to_owned(),
+            EditChange::port_template(entry.port.id.as_str(), &via.join(", "), choice, ""),
+            app.latest_library().text_of("saved-desk"),
+            false,
+        );
+        let tag = request.tag;
         app.ui.mark();
-        app.ui.session().edit_preset(EditRequest {
-            tag,
-            preset: "saved-desk".to_owned(),
-            change: EditChange::PortTemplate {
-                port: entry.port.id.clone(),
-                via: via.clone(),
-                choice: choice.to_owned(),
-                handles: Vec::new(),
-            },
-            expected: app
-                .latest_library()
-                .presets
-                .get("saved-desk")
-                .unwrap()
-                .text(),
-            confirmed: false,
-        });
+        app.ui.session().edit_preset(request);
         app.until("the template's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done,
@@ -302,7 +292,14 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     };
 
     // block everything in the port: a rule at the top of the preset that names the port
+    let applied = |app: &Frontend| {
+        app.latest_library()
+            .port_template("saved-desk", &entry.port.id, &via)
+            .map(|applied| applied.template)
+    };
+    assert_eq!(applied(&app), None);
     assert_eq!(template(&mut app, "block"), "");
+    assert_eq!(applied(&app), Some("block"));
     let written = for_the_port(&app);
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(written[0].0, Some(Target::Block));
@@ -326,6 +323,7 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     );
     assert_eq!(template(&mut app, "remove"), "");
     assert_eq!(for_the_port(&app).len(), 0);
+    assert_eq!(applied(&app), None);
     // a choice there is no template for
     assert_eq!(template(&mut app, "no such template"), "notFound");
 }

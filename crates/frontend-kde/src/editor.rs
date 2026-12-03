@@ -6,15 +6,12 @@
 
 use crate::text as words;
 use core::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::editor::{Edit, EditError, parse_one, parse_text};
+use usbguard_gui_core::editor::{Edit, rule_problem, split_list, text_problem};
 use usbguard_gui_core::ports::PortId;
-use usbguard_gui_core::ports::templates;
-use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
     Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
@@ -47,8 +44,6 @@ const ROLES: [&str; 16] = [
 ];
 
 /// The number of the next edit, unique among every list's.
-static NEXT_TAG: AtomicU64 = AtomicU64::new(1);
-
 #[cxx_qt::bridge]
 mod ffi {
     unsafe extern "C++" {
@@ -236,15 +231,6 @@ mod ffi {
     impl cxx_qt::Initialize for PresetRules {}
 }
 
-fn split(list: &QString) -> Vec<String> {
-    list.to_string()
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
 #[derive(Default)]
 pub struct PresetRulesRust {
     preset_id: QString,
@@ -360,14 +346,13 @@ impl ffi::PresetRules {
         reason = "a QML invokable has to take self, though the check is the same for every list"
     )]
     fn rule_problem(&self, text: &QString) -> QString {
-        QString::from(parse_one(&text.to_string()).err().map_or("", |e| e.key()))
+        QString::from(rule_problem(&text.to_string()).map_or("", |e| e.key()))
     }
 
     // why: as above
     #[expect(clippy::unused_self, reason = "as above")]
     fn rule_problem_text(&self, text: &QString) -> QString {
-        let said = parse_one(&text.to_string())
-            .err()
+        let said = rule_problem(&text.to_string())
             .and_then(|error| Message::edit_error(&error, false))
             .map_or_else(String::new, |message| words::show(&message));
         QString::from(said.as_str())
@@ -375,26 +360,22 @@ impl ffi::PresetRules {
 
     fn text(&self) -> QString {
         let id = self.preset_id().to_string();
-        self.rust()
-            .view
-            .as_ref()
-            .and_then(|view| view.presets.get(&id))
-            .map_or_else(QString::default, |p| QString::from(p.text().as_str()))
+        let text = self.rust().view.as_ref().map(|view| view.text_of(&id));
+        QString::from(text.unwrap_or_default().as_str())
     }
 
     fn check_text(mut self: Pin<&mut Self>, text: &QString) {
-        let error = parse_text(&text.to_string()).err();
-        let (key, said) = error.as_ref().map_or_else(Default::default, |e| {
-            let message = Message::edit_error(e, true);
+        let problem = text_problem(&text.to_string());
+        let (key, said) = problem.as_ref().map_or_else(Default::default, |p| {
+            let message = Message::edit_error(&p.error, true);
             (
-                e.key(),
+                p.error.key(),
                 message.map_or_else(String::new, |m| words::show(&m)),
             )
         });
-        let (line, column) = match &error {
-            Some(EditError::Invalid(at)) => (index_of(at.line), index_of(at.column)),
-            _ => (0, 0),
-        };
+        let (line, column) = problem
+            .as_ref()
+            .map_or((0, 0), |p| (index_of(p.line), index_of(p.column)));
         self.as_mut().set_text_problem(QString::from(key));
         self.as_mut()
             .set_text_problem_text(QString::from(said.as_str()));
@@ -407,15 +388,8 @@ impl ffi::PresetRules {
         if *self.busy() {
             return;
         }
-        let tag = NEXT_TAG.fetch_add(1, Ordering::Relaxed);
-        let request = EditRequest {
-            tag,
-            preset: self.preset_id().to_string(),
-            change,
-            expected,
-            confirmed,
-        };
-        self.as_mut().rust_mut().waiting = Some(tag);
+        let request = EditRequest::new(self.preset_id().to_string(), change, expected, confirmed);
+        self.as_mut().rust_mut().waiting = Some(request.tag);
         self.as_mut().set_busy(true);
         session::with(|session| session.edit_preset(request));
     }
@@ -441,17 +415,13 @@ impl ffi::PresetRules {
         confirmed: bool,
     ) {
         let expected = self.text().to_string();
-        let handles = split(handles)
-            .iter()
-            .filter_map(|h| h.parse().ok().map(DeviceHandle))
-            .collect();
         self.start(
-            EditChange::PortTemplate {
-                port: PortId::from_string(port_id.to_string()),
-                via: split(via_ports),
-                choice: choice.to_string(),
-                handles,
-            },
+            EditChange::port_template(
+                &port_id.to_string(),
+                &via_ports.to_string(),
+                &choice.to_string(),
+                &handles.to_string(),
+            ),
             expected,
             confirmed,
         );
@@ -471,8 +441,13 @@ impl ffi::PresetRules {
         self.rust()
             .view
             .as_ref()
-            .and_then(|view| view.presets.get(&self.preset_id().to_string()))
-            .and_then(|p| templates::applied(p.document(), &id, &split(via_ports)))
+            .and_then(|view| {
+                view.port_template(
+                    &self.preset_id().to_string(),
+                    &id,
+                    &split_list(&via_ports.to_string()),
+                )
+            })
             .map_or_else(QVariant::default, |applied| applied.to_variant())
     }
 
@@ -493,9 +468,8 @@ impl ffi::PresetRules {
         confirmed: bool,
     ) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
-        let target = Target::from_keyword(&target.to_string()).unwrap_or(Target::Match);
         self.start(
-            EditChange::Rule(Edit::SetTarget { at, target }),
+            EditChange::Rule(Edit::target_by_keyword(at, &target.to_string())),
             expected.to_string(),
             confirmed,
         );
@@ -533,12 +507,11 @@ impl ffi::PresetRules {
         confirmed: bool,
     ) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
-        let edit = if up {
-            Edit::MoveUp { at }
-        } else {
-            Edit::MoveDown { at }
-        };
-        self.start(EditChange::Rule(edit), expected.to_string(), confirmed);
+        self.start(
+            EditChange::Rule(Edit::moved(at, up)),
+            expected.to_string(),
+            confirmed,
+        );
     }
 
     /// Tells the page how its edit ended.

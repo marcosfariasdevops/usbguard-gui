@@ -45,12 +45,7 @@ impl Editor {
 
     /// The preset's whole text, as the last event showed it.
     fn text(&self) -> String {
-        self.app
-            .latest_library()
-            .presets
-            .get(&self.id)
-            .expect("the preset is listed")
-            .text()
+        self.app.latest_library().text_of(&self.id)
     }
 
     fn texts(&self) -> Vec<String> {
@@ -68,15 +63,10 @@ impl Editor {
             (EditChange::Text(_), _) => self.text(),
             (_, from) => from.map_or_else(String::new, |at| self.texts()[at].clone()),
         };
-        let tag = self.app.next_tag();
+        let request = EditRequest::new(self.id.clone(), change, expected, confirmed);
+        let tag = request.tag;
         self.app.ui.mark();
-        self.app.ui.session().edit_preset(EditRequest {
-            tag,
-            preset: self.id.clone(),
-            change,
-            expected,
-            confirmed,
-        });
+        self.app.ui.session().edit_preset(request);
         self.app.until("the edit's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done,
@@ -246,4 +236,18 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
         parse_rule(&editor.texts()[1]).unwrap().target(),
         Target::Block
     );
+}
+
+#[test]
+fn the_text_page_is_told_where_the_first_bad_line_is() {
+    let home = Home::new();
+    let editor = Editor::start(&home, &format!("{KEYBOARD}\n"), 1);
+    // what the page checks while the user types, with no round trip to the session
+    assert_eq!(
+        usbguard_gui_core::editor::text_problem(&editor.text()),
+        None
+    );
+    let problem = usbguard_gui_core::editor::text_problem(&format!("{KEYBOARD}\nnot a rule\n"))
+        .expect("the second line is no rule");
+    assert_eq!(problem.line, 2);
 }
