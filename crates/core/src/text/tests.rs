@@ -6,6 +6,58 @@ use super::{Entry, Role, Shown, Text, placeholders, render, title_case, tr, trn}
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// The tags `scripts/check/i18n.sh` holds to a mnemonic, read from its `MNEMONIC_TAGS` line.
+fn checked_mnemonic_tags() -> Vec<String> {
+    let script = include_str!("../../../../scripts/check/i18n.sh");
+    let line = script
+        .lines()
+        .find_map(|line| line.strip_prefix("MNEMONIC_TAGS = "))
+        .unwrap_or_default();
+    line.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_i18n_check_and_the_roles_agree_on_which_tags_take_a_mnemonic() {
+    let checked = checked_mnemonic_tags();
+    assert!(!checked.is_empty(), "no MNEMONIC_TAGS line in i18n.sh");
+    let tags = [
+        "@action",
+        "@action:button",
+        "@action:inmenu",
+        "@action:intoolbar",
+        "@option:check",
+        "@option:switch",
+        "@option:radio",
+        "@option:combobox",
+        "@option:slider",
+        "@title",
+        "@title:window",
+        "@title:group",
+        "@title:notification",
+        "@info",
+        "@info:tooltip",
+        "@info:placeholder",
+        "@item",
+        "@item:inlistbox",
+        "@label",
+        "@label:",
+    ];
+    for tag in tags {
+        let takes = Role::of_context(tag).is_some_and(Role::takes_mnemonic);
+        assert_eq!(checked.iter().any(|t| t == tag), takes, "{tag}");
+    }
+    for tag in ["@label:textbox", "@label:chooser", "@label:spinbox"] {
+        assert!(
+            Role::of_context(tag).is_some_and(Role::takes_mnemonic),
+            "{tag}"
+        );
+    }
+}
+
 const GERMAN: &str =
     "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=2; plural=(n != 1);\n";
 const POLISH: &str = "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n";
@@ -184,7 +236,10 @@ fn a_plural_form_may_leave_out_the_count_but_nothing_else() {
 fn falls_back_language_by_language_then_to_english() {
     let both = text(&["pl", "de"]);
     let removed = trn("@info", REMOVED.0, REMOVED.1, 2).with("preset", "Home");
-    assert_eq!(shown(&both, &removed), "2 Regeln von „Home“ wurden entfernt.");
+    assert_eq!(
+        shown(&both, &removed),
+        "2 Regeln von „Home“ wurden entfernt."
+    );
     assert!(!both.finish(&tr("@info", "Untranslated")).translated);
     assert_eq!(text(&["fr"]).languages(), ["fr"]);
     assert_eq!(

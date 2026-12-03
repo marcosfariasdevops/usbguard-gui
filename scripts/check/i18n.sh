@@ -136,9 +136,13 @@ def names(text):
 def mnemonic(text):
     return re.search(r"_\w", text.replace("__", "")) is not None
 
+# The tags whose messages mark a mnemonic with _, as Role::takes_mnemonic in crates/core/src/text/mod.rs has them (a
+# test there reads this line), and every @label:cue.
+MNEMONIC_TAGS = ("@action", "@action:button", "@action:inmenu", "@option:check", "@option:switch", "@option:radio")
+
 def takes_mnemonic(ctx):
     tag = (ctx or "").split(" ")[0]
-    return tag in ("@action", "@action:button", "@action:inmenu") or tag.startswith(("@option:", "@label:"))
+    return tag in MNEMONIC_TAGS or (tag.startswith("@label:") and tag != "@label:")
 
 import pathlib
 
