@@ -19,8 +19,7 @@ ColumnLayout {
     property string intro: ""
     property int limit: 0
 
-    readonly property var entries: root.rules
-    readonly property var shown: root.limit > 0 ? root.entries.slice(0, root.limit) : root.entries
+    readonly property var shown: root.limit > 0 ? root.rules.slice(0, root.limit) : root.rules
 
     // The reason a rule is broad, from the key core gives it.
     function reason(kind) {
@@ -45,7 +44,7 @@ ColumnLayout {
         return kinds.map(kind => root.reason(kind)).join(" ");
     }
 
-    visible: root.entries.length > 0
+    visible: root.rules.length > 0
     spacing: Kirigami.Units.smallSpacing
 
     RowLayout {
@@ -63,7 +62,7 @@ ColumnLayout {
             Layout.fillWidth: true
             level: 4
             wrapMode: Text.Wrap
-            text: AppText.broadRules(root.entries.length)
+            text: AppText.broadRules(root.rules.length)
         }
     }
 
@@ -112,8 +111,8 @@ ColumnLayout {
 
     QQC2.Label {
         Layout.fillWidth: true
-        visible: root.entries.length > root.shown.length
+        visible: root.rules.length > root.shown.length
         wrapMode: Text.Wrap
-        text: AppText.broadRulesMore(root.entries.length - root.shown.length)
+        text: AppText.broadRulesMore(root.rules.length - root.shown.length)
     }
 }

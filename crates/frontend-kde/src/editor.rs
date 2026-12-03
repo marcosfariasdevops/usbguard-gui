@@ -21,7 +21,7 @@ use usbguard_gui_session::{
 };
 
 use crate::session;
-use crate::variant::{ToVariant, port_kinds};
+use crate::variant::{ToVariant, port_kinds, text};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -267,10 +267,6 @@ pub struct PresetRulesRust {
 
 fn index_of(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
-}
-
-fn text(value: &str) -> QVariant {
-    QVariant::from(&QString::from(value))
 }
 
 impl ffi::PresetRules {

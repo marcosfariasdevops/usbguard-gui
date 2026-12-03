@@ -24,6 +24,11 @@ pub fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
 }
 
+/// A boolean.
+pub fn flag(value: bool) -> QVariant {
+    QVariant::from(&value)
+}
+
 /// A whole number, as large as a QML `int` holds.
 pub fn int(value: usize) -> QVariant {
     QVariant::from(&i32::try_from(value).unwrap_or(i32::MAX))
@@ -73,17 +78,14 @@ impl ToVariant for Entry {
         map([
             ("id", text(self.port.id.as_str())),
             ("viaPorts", list(self.port.via_ports().map(text))),
-            ("usb3", QVariant::from(&self.usb3())),
-            ("external", QVariant::from(&self.port.is_external())),
-            ("dock", QVariant::from(&self.port.behind_removable_hub)),
-            (
-                "lid",
-                QVariant::from(&self.port.location.is_some_and(|l| l.lid)),
-            ),
+            ("usb3", flag(self.usb3())),
+            ("external", flag(self.port.is_external())),
+            ("dock", flag(self.port.behind_removable_hub)),
+            ("lid", flag(self.port.location.is_some_and(|l| l.lid))),
             ("status", text(self.status.key())),
             ("statusText", say(&Message::PortStatus(self.status))),
             ("name", text(&self.correction.name)),
-            ("hidden", QVariant::from(&self.correction.hidden)),
+            ("hidden", flag(self.correction.hidden)),
             ("side", text(self.correction.side.map_or("", Side::key))),
             (
                 "firmwareSide",
@@ -94,10 +96,7 @@ impl ToVariant for Entry {
                 self.firmware_side
                     .map_or_else(|| text(""), |side| say(&Message::PortSide(side))),
             ),
-            (
-                "corrected",
-                QVariant::from(&(self.correction != Correction::default())),
-            ),
+            ("corrected", flag(self.correction != Correction::default())),
             ("devices", list(devices)),
         ])
     }
@@ -123,7 +122,7 @@ impl ToVariant for Outline {
             }
         });
         map([
-            ("placed", QVariant::from(&self.placed())),
+            ("placed", flag(self.placed())),
             ("hidden", int(self.hidden)),
             ("sideNames", QVariant::from(&side_names)),
             ("sides", QVariant::from(&sides)),
@@ -160,7 +159,7 @@ impl ToVariant for BroadRule {
                 "kinds",
                 list(self.kinds.iter().map(|kind| text(kind.key()))),
             ),
-            ("live", QVariant::from(&self.live)),
+            ("live", flag(self.live)),
         ])
     }
 }
@@ -189,7 +188,7 @@ impl ToVariant for DeviceSummary {
             ("kindName", say(&Message::DeviceKind(self.kind))),
             ("scope", text(self.scope)),
             ("state", text(self.state)),
-            ("input", QVariant::from(&self.input)),
+            ("input", flag(self.input)),
         ])
     }
 }
@@ -206,7 +205,7 @@ impl ToVariant for Applied {
                     .map_or_else(|| text(""), |kind| say(&Message::PortKind(kind))),
             ),
             ("devices", int(self.devices)),
-            ("stale", QVariant::from(&self.stale)),
+            ("stale", flag(self.stale)),
         ])
     }
 }
@@ -219,4 +218,80 @@ pub fn port_kinds() -> QVariant {
             ("name", say(&Message::PortKind(kind))),
         ])
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use usbguard_gui_core::activity::Event;
+
+    /// The keys of the JS object `value` holds, sorted.
+    fn keys(value: &QVariant) -> Vec<String> {
+        let map = value
+            .value::<QMap<QMapPair_QString_QVariant>>()
+            .expect("a map");
+        let mut keys: Vec<String> = map.iter().map(|(key, _)| key.to_string()).collect();
+        keys.sort();
+        keys
+    }
+
+    fn member(value: &QVariant, key: &str) -> QVariant {
+        value
+            .value::<QMap<QMapPair_QString_QVariant>>()
+            .and_then(|map| map.get(&QString::from(key)))
+            .expect("a member")
+    }
+
+    #[test]
+    fn an_activity_entry_has_the_keys_the_page_reads() {
+        let entry = activity::Entry {
+            time: 7,
+            device: "Stick".to_owned(),
+            port: "1-2".to_owned(),
+            event: Event::Block,
+        };
+        assert_eq!(
+            keys(&entry.to_variant()),
+            ["device", "event", "eventText", "port", "time"]
+        );
+    }
+
+    #[test]
+    fn an_outline_has_every_side_even_when_empty() {
+        let outline = Outline {
+            sides: Side::ALL
+                .into_iter()
+                .map(|side| (side, Vec::new()))
+                .collect(),
+            ..Outline::default()
+        };
+        let variant = outline.to_variant();
+        assert_eq!(
+            keys(&variant),
+            [
+                "dock",
+                "hidden",
+                "placed",
+                "ports",
+                "sideNames",
+                "sides",
+                "tree"
+            ]
+        );
+        assert_eq!(
+            keys(&member(&variant, "sides")),
+            ["back", "front", "left", "right"]
+        );
+        assert_eq!(
+            keys(&member(&variant, "sideNames")),
+            ["back", "front", "left", "right"]
+        );
+    }
+
+    #[test]
+    fn layouts_without_an_active_one_say_minus_one() {
+        let variant = Layouts::default().to_variant();
+        assert_eq!(keys(&variant), ["active", "names"]);
+        assert_eq!(member(&variant, "active").value::<i32>(), Some(-1));
+    }
 }

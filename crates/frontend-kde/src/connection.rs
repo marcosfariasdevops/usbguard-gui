@@ -105,7 +105,6 @@ mod ffi {
         /// could not end Paused and tries again, so the tray shows an error, never Protected;
         /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
         /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
-        /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         /// `portMap` is the computer's USB ports with what is in
         /// them, as a JS object (`Outline` in `variant.rs`), read again by the session
         /// whenever the devices change (ADR 0013) and when `refreshPorts` asks, with the user's

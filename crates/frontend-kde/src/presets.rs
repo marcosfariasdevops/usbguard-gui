@@ -18,7 +18,7 @@ use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState
 
 use crate::session;
 use crate::text as words;
-use crate::variant::{int, list, list_of, map};
+use crate::variant::{flag, int, list, list_of, map};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -529,7 +529,7 @@ impl ffi::PresetLibrary {
                 || map([]),
                 |(presets, d)| {
                     map([
-                        ("saved", QVariant::from(&presets.is_saved(&id))),
+                        ("saved", flag(presets.is_saved(&id))),
                         ("added", text(&d.added.join("\n"))),
                         ("removed", text(&d.removed.join("\n"))),
                         ("moved", text(&d.moved.join("\n"))),
@@ -550,7 +550,7 @@ impl ffi::PresetLibrary {
                     let d = presets.save_diff(p.id())?;
                     Some(map([
                         ("name", text(p.name())),
-                        ("saved", QVariant::from(&presets.is_saved(p.id()))),
+                        ("saved", flag(presets.is_saved(p.id()))),
                         ("added", int(d.added.len())),
                         ("removed", int(d.removed.len())),
                         ("moved", int(d.moved.len())),
