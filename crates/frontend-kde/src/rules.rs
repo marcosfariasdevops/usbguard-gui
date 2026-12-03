@@ -24,6 +24,7 @@ use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
 
 use crate::session;
+use crate::variant::changed_span;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -270,15 +271,12 @@ impl ffi::RulesModel {
             return;
         }
         self.as_mut().rust_mut().port = names;
-        let rows = index_of(self.rust().rows.len());
-        if rows > 0 {
+        if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &[PORT_ROLE]) {
             let no_parent = QModelIndex::default();
             let (first, last) = (
-                self.index(0, 0, &no_parent),
-                self.index(rows - 1, 0, &no_parent),
+                self.index(first, 0, &no_parent),
+                self.index(last, 0, &no_parent),
             );
-            let mut roles = QList::<i32>::default();
-            roles.append(PORT_ROLE);
             self.as_mut().data_changed(&first, &last, &roles);
         }
     }

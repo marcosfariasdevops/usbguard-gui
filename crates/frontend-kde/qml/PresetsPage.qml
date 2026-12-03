@@ -106,12 +106,40 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // Applying is refused while Paused: the rules' outcome is judged against what Paused allows.
-    readonly property bool canApply: page.library.canApply
-    // What the library judges Apply by (the rows' applyEnabled and applyTooltip, canApply): handed over whenever one changes.
-    readonly property var applyFacts: [page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status]
-    onApplyFactsChanged: page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status)
-    Component.onCompleted: page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status)
+    // What the library judges Apply by (the rows' applyEnabled and applyTooltip, and canApply): handed over when one of the facts changes.
+    function handOverApplyFacts() {
+        page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status);
+    }
+
+    Connections {
+        target: page.connection
+
+        function onConnectedChanged() {
+            page.handOverApplyFacts();
+        }
+
+        function onProtectionChanged() {
+            page.handOverApplyFacts();
+        }
+    }
+
+    Connections {
+        target: page.active
+
+        function onBusyChanged() {
+            page.handOverApplyFacts();
+        }
+
+        function onActiveIdChanged() {
+            page.handOverApplyFacts();
+        }
+
+        function onStatusChanged() {
+            page.handOverApplyFacts();
+        }
+    }
+
+    Component.onCompleted: page.handOverApplyFacts()
 
     readonly property bool takesRules: page.mode === "new"
     readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
@@ -434,7 +462,7 @@ Kirigami.ScrollablePage {
                     text: Words.presetsReapplyPreset
                     icon.name: "view-refresh"
                     tooltip: Words.presetsReapplyHint
-                    enabled: page.canApply
+                    enabled: page.library.canApply
                     onTriggered: page.askApply(page.active.activeId, page.active.activeName)
                 }
             ]
@@ -596,7 +624,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: applyDialog.lockedOut ? Words.presetsApplyAnyway : Words.presetsApply
                 icon.name: applyDialog.lockedOut ? "dialog-warning" : "dialog-ok-apply"
-                enabled: page.canApply
+                enabled: page.library.canApply
                 onTriggered: {
                     applyDialog.close();
                     message.visible = false;

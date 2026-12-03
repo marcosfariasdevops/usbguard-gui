@@ -13,6 +13,21 @@ use super::fake::{FakeBus, Fault};
 use super::*;
 use crate::daemon::{DeviceHandle, PluggedDevice};
 
+#[test]
+fn only_connected_is_connected() {
+    assert!(State::Connected { devices: Vec::new() }.is_connected());
+    for state in [
+        State::Connecting,
+        State::NotRunning,
+        State::NotInstalled,
+        State::Incompatible(String::new()),
+        State::ReadsDenied,
+        State::Error(String::new()),
+    ] {
+        assert!(!state.is_connected(), "{state:?}");
+    }
+}
+
 struct Harness {
     pool: LocalPool,
     bus: FakeBus,

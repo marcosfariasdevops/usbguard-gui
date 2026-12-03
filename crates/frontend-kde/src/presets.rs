@@ -10,19 +10,17 @@ use std::path::PathBuf;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
-    QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QUrl, QVariant,
+    QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
-use usbguard_gui_core::active::Status;
 use usbguard_gui_core::presets::{
-    ApplyContext, ApplyOffer, Error, ListRow, Preset, Presets, export_file_name,
+    ApplyFacts, ApplyOffer, Error, ListRow, Preset, Presets, export_file_name,
 };
-use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
 use crate::session;
 use crate::text as words;
-use crate::variant::{flag, int, list, list_of, map};
+use crate::variant::{changed_span, flag, int, list, list_of, map};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -251,7 +249,6 @@ mod ffi {
 }
 
 #[derive(Default)]
-// why: each bool is a QML property the bridge declares, one field apiece
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each bool is a QML property the bridge declares, one field apiece"
@@ -273,27 +270,6 @@ pub struct PresetLibraryRust {
     /// The presets as the session last gave them.
     view: Option<PresetsView>,
     rows: Vec<ListRow>,
-}
-
-/// What the window knows that decides whether a preset can be applied, as `set_apply_facts` took it.
-struct ApplyFacts {
-    connected: bool,
-    protection: Option<Protection>,
-    busy: bool,
-    active_id: String,
-    active_status: Status,
-}
-
-impl Default for ApplyFacts {
-    fn default() -> Self {
-        Self {
-            connected: false,
-            protection: None,
-            busy: false,
-            active_id: String::new(),
-            active_status: Status::Unknown,
-        }
-    }
 }
 
 fn index_of(value: usize) -> i32 {
@@ -387,7 +363,7 @@ impl ffi::PresetLibrary {
         let unsaved = view.presets.unsaved_count();
         let (store_key, has_store) = (view.store.key(), view.presets.has_store());
         let (generating, waiting) = (view.generating, view.waiting);
-        // the view first: what a delegate asks of it (`applyOffer`) is read when the reset makes it again
+        // the view first: what a delegate reads of it (`applyEnabled`) is asked again when the reset makes it
         self.as_mut().rust_mut().view = Some(view);
         // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
@@ -602,21 +578,13 @@ impl ffi::PresetLibrary {
 
     /// What Apply of the preset `id` does now, from the window's facts and the library's own state.
     fn offer(&self, id: &str) -> ApplyOffer {
-        let facts = &self.rust().facts;
-        let context = ApplyContext {
-            connected: facts.connected,
-            protection: facts.protection,
-            busy: facts.busy,
-            store_known: self
-                .rust()
-                .view
-                .as_ref()
-                .is_some_and(|view| view.store == StoreState::Known),
-            active_id: &facts.active_id,
-            active_status: facts.active_status,
-        };
+        let store_known = self
+            .rust()
+            .view
+            .as_ref()
+            .is_some_and(|view| view.store == StoreState::Known);
         self.presets()
-            .map_or_default(|presets| presets.apply_offer(id, &context))
+            .map_or_default(|presets| self.rust().facts.offer(presets, id, store_known))
     }
 
     fn offer_tooltip(&self, id: &str) -> String {
@@ -633,27 +601,26 @@ impl ffi::PresetLibrary {
         active_id: &QString,
         active_status: &QString,
     ) {
-        let facts = ApplyFacts {
+        let facts = ApplyFacts::from_keys(
             connected,
-            protection: Protection::from_key(&protection.to_string()),
+            &protection.to_string(),
             busy,
-            active_id: active_id.to_string(),
-            active_status: Status::from_key(&active_status.to_string()).unwrap_or(Status::Unknown),
-        };
-        let open = ApplyContext::open(connected, facts.protection, busy);
+            &active_id.to_string(),
+            &active_status.to_string(),
+        );
+        // the QML hands the facts over whenever one of its bindings is evaluated again, so most calls change nothing
+        if facts == self.rust().facts {
+            return;
+        }
+        let open = facts.open();
         self.as_mut().rust_mut().facts = facts;
         self.as_mut().set_can_apply(open);
-        let rows = index_of(self.rust().rows.len());
-        if rows > 0 {
+        if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &APPLY_ROLES) {
             let no_parent = QModelIndex::default();
             let (first, last) = (
-                self.index(0, 0, &no_parent),
-                self.index(rows - 1, 0, &no_parent),
+                self.index(first, 0, &no_parent),
+                self.index(last, 0, &no_parent),
             );
-            let mut roles = QList::<i32>::default();
-            for role in APPLY_ROLES {
-                roles.append(role);
-            }
             self.as_mut().data_changed(&first, &last, &roles);
         }
     }

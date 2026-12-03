@@ -319,6 +319,8 @@ pub struct DaemonConnectionRust {
     port_map: QVariant,
     ports_problem: QString,
     port_layouts: QVariant,
+    /// How many layouts the session last said there are, to tell a rename of one that is gone.
+    layout_count: usize,
     rows: Vec<Row>,
 }
 
@@ -339,6 +341,7 @@ impl Default for DaemonConnectionRust {
             port_map: Outline::default().to_variant(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
+            layout_count: 0,
             rows: Vec::new(),
         }
     }
@@ -499,7 +502,9 @@ impl ffi::DaemonConnection {
     }
 
     fn rename_layout(&self, index: i32, name: &QString) -> bool {
-        usize::try_from(index).is_ok_and(|index| self.save_layout(LayoutForm::Rename(index), name))
+        // the session renames only a layout it has, as the page last heard; false for one that is gone, like a blank name
+        usize::try_from(index)
+            .is_ok_and(|index| index < self.rust().layout_count && self.save_layout(LayoutForm::Rename(index), name))
     }
 
     /// Asks the session for what the layout dialog's `form` makes of `name`; false for a blank name.
@@ -588,8 +593,9 @@ impl ffi::DaemonConnection {
     fn hear(mut self: Pin<&mut Self>, event: Event) {
         match event {
             Event::Connection(state) => {
-                self.as_mut().set_state(QString::from(state.key()));
+                // `connected` first: a handler of `stateChanged` that reads it sees the new value
                 self.as_mut().set_connected(state.is_connected());
+                self.as_mut().set_state(QString::from(state.key()));
                 self.set_detail(QString::from(state.detail()));
             }
             Event::PolicyEmpty(empty) => self.set_policy_empty(empty),
@@ -628,6 +634,7 @@ impl ffi::DaemonConnection {
         let problem = view.problem.as_deref().unwrap_or_default();
         self.as_mut().set_ports_problem(QString::from(problem));
         self.as_mut().set_port_layouts(view.layouts.to_variant());
+        self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
         self.set_port_map(view.outline.to_variant());
     }
 

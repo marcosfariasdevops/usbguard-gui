@@ -1229,6 +1229,61 @@ mod offer {
     }
 
     #[test]
+    fn the_facts_a_frontend_hands_over_make_the_offer() {
+        use crate::presets::ApplyFacts;
+        let dir = Dir::new("offer-facts");
+        let (presets, id) = desk(&dir);
+        let facts = ApplyFacts::from_keys(true, "protected", false, "", "modified");
+        assert!(facts.open());
+        assert_eq!(
+            facts.offer(&presets, &id, true),
+            ApplyOffer {
+                enabled: true,
+                hint: None
+            }
+        );
+        // the saved presets not read yet
+        assert_eq!(
+            facts.offer(&presets, &id, false),
+            ApplyOffer {
+                enabled: false,
+                hint: Some(ApplyHint::StoreNotRead)
+            }
+        );
+        let paused = ApplyFacts::from_keys(true, "paused", false, "", "modified");
+        assert!(!paused.open());
+        assert_eq!(
+            paused.offer(&presets, &id, true),
+            ApplyOffer {
+                enabled: false,
+                hint: Some(ApplyHint::EndPausedFirst)
+            }
+        );
+        // not connected, busy, or the preset already in effect: off with nothing to tell
+        for facts in [
+            ApplyFacts::from_keys(false, "protected", false, "", "modified"),
+            ApplyFacts::from_keys(true, "protected", true, "", "modified"),
+            ApplyFacts::from_keys(true, "protected", false, &id, "active"),
+        ] {
+            assert_eq!(
+                facts.offer(&presets, &id, true),
+                ApplyOffer {
+                    enabled: false,
+                    hint: None
+                }
+            );
+        }
+        // keys nobody knows: not known, so nothing is paused
+        assert_eq!(
+            ApplyFacts::from_keys(true, "", false, "", ""),
+            ApplyFacts {
+                connected: true,
+                ..ApplyFacts::default()
+            }
+        );
+    }
+
+    #[test]
     fn what_is_in_the_way_is_said_in_order() {
         let dir = Dir::new("offer-blocked");
         let (presets, id) = desk(&dir);

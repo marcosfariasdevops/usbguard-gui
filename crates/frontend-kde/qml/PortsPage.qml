@@ -145,6 +145,9 @@ Kirigami.ScrollablePage {
         }
     ]
 
+    // The rules model is shared with the Rules page: it asks about no port once this page is gone.
+    Component.onDestruction: page.rules.setPort("")
+
     Component.onCompleted: {
         page.rules.setPort(page.chosenNames);
         page.connection.refreshPorts();

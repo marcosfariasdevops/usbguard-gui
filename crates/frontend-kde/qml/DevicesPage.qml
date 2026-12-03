@@ -148,7 +148,7 @@ Kirigami.ScrollablePage {
             page.closeGoneDialogs();
         }
 
-        function onStateChanged() {
+        function onConnectedChanged() {
             if (!page.connection.connected) {
                 page.closeDialogs();
             }

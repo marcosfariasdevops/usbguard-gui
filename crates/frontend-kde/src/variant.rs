@@ -16,6 +16,17 @@ use usbguard_gui_core::text::{Message, port_text};
 
 use crate::text as words;
 
+/// The rows of a model with `rows` rows whose `roles` changed, as the first and last row and the role list a
+/// `dataChanged` takes; `None` for a model with no rows.
+pub fn changed_span(rows: usize, roles: &[i32]) -> Option<(i32, i32, QList<i32>)> {
+    let last = i32::try_from(rows.checked_sub(1)?).unwrap_or(i32::MAX);
+    let mut list = QList::<i32>::default();
+    for role in roles {
+        list.append(*role);
+    }
+    Some((0, last, list))
+}
+
 /// A value the QML reads as a JS object or array.
 pub trait ToVariant {
     fn to_variant(&self) -> QVariant;
