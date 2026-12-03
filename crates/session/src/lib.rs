@@ -10,6 +10,11 @@
 //! connected, and when the window gains focus) and, while Paused or a change the keeper waits on
 //! runs, a tick once a second that refreshes the time left and lets the keeper act on its times.
 //!
+//! A frontend's `main` calls [`start_up`] before it creates its application: the logger, the
+//! arguments, the single instance and the background name, and whether to run at all. The session
+//! then decides what the window does ([`Order`]): whether it shows at the start, whether closing it
+//! keeps the app running, what Quit asks.
+//!
 //! The frontend gives the session a way to run a closure on its UI thread ([`Session::start`]'s
 //! `ui`), its [`Identity`], and the parts of the desktop it has ([`desktop::Desktop`], the seam of
 //! ADR 0024). Every event reaches the frontend's handler through the closure, in the order the
@@ -18,10 +23,13 @@
 pub mod desktop;
 mod helper;
 mod identity;
+mod logging;
 mod run;
 mod settings;
+mod start;
 #[cfg(test)]
 mod tests;
+mod window;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
@@ -47,6 +55,9 @@ pub use helper::{Changes, HelperLink, SystemHelper};
 pub use identity::Identity;
 use run::{Inner, Input};
 pub use settings::{Setting, SettingsView};
+pub use start::{Arguments, Launch, StartUp, Started, start_up};
+use window::Window;
+pub use window::{ICON_WAIT, Order, QuitReason, ui_failed};
 
 /// A closure for the frontend's UI thread.
 pub type Job = Box<dyn FnOnce() + Send>;
@@ -86,6 +97,10 @@ pub struct Parts<C, L> {
     pub settings_file: Option<PathBuf>,
     /// The parts of the desktop there are.
     pub desktop: Desktop,
+    /// How this run started ([`start_up`]).
+    pub launch: Launch,
+    /// How long an app started with the session to stay out of sight waits for a status icon.
+    pub icon_wait: Duration,
     /// How often the clock looks while something waits on it: the time left while Paused.
     pub tick: Duration,
     /// How often the rules are listed while connected: the daemon has no signal for them.
@@ -99,9 +114,10 @@ pub const LISTING_EVERY: Duration = Duration::from_mins(3);
 
 impl Parts<SystemBus, SystemHelper> {
     /// The system bus, the computer's clock, `/sys`, the files in the directories of the frontend
-    /// `identity` and the desktop's parts `desktop`.
+    /// `identity`, and the desktop's parts and the launch start-up found (`started`).
     #[must_use]
-    pub fn system(identity: &Identity, desktop: Desktop) -> Self {
+    pub fn system(identity: &Identity, started: Started) -> Self {
+        let Started { desktop, launch } = started;
         let dirs = identity.dirs();
         Self {
             connector: SystemBus::new(),
@@ -113,6 +129,8 @@ impl Parts<SystemBus, SystemHelper> {
             activity_file: activity_path(&dirs),
             settings_file: dirs.settings(),
             desktop,
+            launch,
+            icon_wait: ICON_WAIT,
             tick: TICK,
             listing_every: LISTING_EVERY,
         }
@@ -271,9 +289,13 @@ pub enum Event {
     NotificationAction { key: String, action: String },
     /// Whether the screen is locked now; the keeper has it already.
     ScreenLocked(bool),
-    /// Another launch asked for the window; the frontend raises it with `token`, the activation
-    /// token that launch was given, when there is one.
-    Raise { token: Option<String> },
+    /// What to do with the window or the app (ADR 0024): the answer to what the frontend reported,
+    /// or the session's own rule at the start, after the wait for a status icon, on a raise asked
+    /// for by another launch, and before a lock-out question that needs the window.
+    Window(Order),
+    /// This app took over the background part from one that quit: it shows the status icon and
+    /// the notifications and follows the screen lock from now on.
+    Background,
 }
 
 /// A correction of the ports (ADR 0016), saved to `ports.toml` at once.
@@ -346,6 +368,8 @@ impl Session {
             activity_file,
             settings_file,
             mut desktop,
+            launch,
+            icon_wait,
             tick,
             listing_every,
         } = parts;
@@ -359,7 +383,7 @@ impl Session {
             // why: a failed send means the session thread has ended, and nobody is left to tell
             heard.send(Input::Desktop(part)).ok();
         });
-        desktop.start(&report);
+        desktop.start(&report, !launch.queued);
         let (ids_out, ids_in) = channel();
         let updates = inbox.clone();
         spawn("usbguard-connection", move || {
@@ -401,7 +425,14 @@ impl Session {
                     activity_file,
                     tick,
                     listing_every,
-                    outside: run::Outside::new(desktop, settings_file, settings_view),
+                    outside: run::Outside::new(
+                        Window::new(launch),
+                        icon_wait,
+                        desktop,
+                        report,
+                        settings_file,
+                        settings_view,
+                    ),
                 },
             );
             run::run(inner, &receiver);
@@ -491,6 +522,21 @@ impl Session {
     /// Lists the rules again now.
     pub fn refresh_rules(&self) {
         self.send(Input::RefreshRules);
+    }
+
+    /// The user closed the window; answered by [`Event::Window`]: hide it, or quit.
+    pub fn window_closed(&self) {
+        self.send(Input::WindowClosed);
+    }
+
+    /// The user chose Quit; answered by [`Event::Window`] with the question to ask.
+    pub fn quit(&self) {
+        self.send(Input::Quit);
+    }
+
+    /// The user confirmed Quit; answered by [`Event::Window`] with the order to quit.
+    pub fn quit_confirmed(&self) {
+        self.send(Input::QuitConfirmed);
     }
 
     /// The window gained (`true`) or lost focus: gaining it lists the rules while connected.

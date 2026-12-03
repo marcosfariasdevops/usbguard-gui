@@ -1,8 +1,8 @@
 //! The KDE frontend's side of the session (ADR 0024): it starts the one [`Session`] and hands its
 //! events to the bridges that listen.
 //!
-//! The frontend's identity ([`IDENTITY`]) and the desktop's parts `main` claimed the single
-//! instance with ([`keep`]) go to the session as it starts. The session runs every closure it has
+//! The frontend's identity ([`IDENTITY`]) and what start-up found in `main` ([`keep`]: the
+//! desktop's parts with the single instance claimed, and the launch) go to the session as it starts. The session runs every closure it has
 //! for the UI thread through the queue of the object that started it ([`start`]); there each event
 //! goes to every listener ([`listen`]). The listeners,
 //! the session's handle and the last value of the events that are snapshots live on the UI thread
@@ -15,7 +15,7 @@ use cxx_qt::{CxxQtThread, Threading};
 use usbguard_gui_core::about;
 use usbguard_gui_core::store::Dirs;
 use usbguard_gui_session::desktop::Desktop;
-use usbguard_gui_session::{Event, Identity, Parts, Rules, Session};
+use usbguard_gui_session::{Event, Identity, Launch, Parts, Rules, Session, Started};
 
 /// The KDE frontend: today's app id and directory, until it gets its own (#243).
 pub const IDENTITY: Identity = Identity {
@@ -35,8 +35,8 @@ type Listener = Box<dyn Fn(&Event)>;
 #[derive(Default)]
 struct Hub {
     session: Option<Session>,
-    /// The desktop's parts, from `main` until the session starts.
-    desktop: Option<Desktop>,
+    /// What start-up found, from `main` until the session starts.
+    started: Option<Started>,
     listeners: Vec<Listener>,
     /// The last activity, Helper state and rule listing, for a listener that comes later.
     snapshots: Vec<Event>,
@@ -46,9 +46,9 @@ thread_local! {
     static HUB: RefCell<Hub> = RefCell::new(Hub::default());
 }
 
-/// Keeps the desktop's parts `main` claimed the single instance with, for the session.
-pub fn keep(desktop: Desktop) {
-    HUB.with(|hub| hub.borrow_mut().desktop = Some(desktop));
+/// Keeps what start-up found in `main`, for the session.
+pub fn keep(started: Started) {
+    HUB.with(|hub| hub.borrow_mut().started = Some(started));
 }
 
 /// Starts the session, once; every closure it has for the UI thread is queued on `object`'s.
@@ -56,11 +56,14 @@ pub fn start<T: Threading + 'static>(object: CxxQtThread<T>) {
     if HUB.with(|hub| hub.borrow().session.is_some()) {
         return;
     }
-    let desktop = HUB
-        .with(|hub| hub.borrow_mut().desktop.take())
-        .unwrap_or_default();
+    let started = HUB
+        .with(|hub| hub.borrow_mut().started.take())
+        .unwrap_or_else(|| Started {
+            desktop: Desktop::default(),
+            launch: Launch::default(),
+        });
     let session = Session::start(
-        Parts::system(&IDENTITY, desktop),
+        Parts::system(&IDENTITY, started),
         move |job| {
             // why: a failed queue means the object is gone, and with it the window
             object.queue(move |_| job()).ok();

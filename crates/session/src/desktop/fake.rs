@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::{
-    Autostart, Claim, Desktop, Heard, Instance, Look, MenuItem, Note, Notifications, Report,
-    ScreenLock, StatusIcon,
+    Autostart, Background, Claim, Desktop, Heard, Hold, Instance, Look, MenuItem, Note,
+    Notifications, Report, ScreenLock, StatusIcon,
 };
 
 /// What the session did through the fake desktop, in order.
@@ -17,19 +17,35 @@ pub enum Shown {
     Autostart(bool),
 }
 
-#[derive(Default)]
 struct Recorded {
     shown: Vec<Shown>,
     /// The report each started part was given.
     reports: Vec<(Part, Report)>,
+    /// What claiming the single instance finds.
+    claim: Claim,
+    /// What asking for the background name finds.
+    hold: Hold,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Part {
+impl Default for Recorded {
+    fn default() -> Self {
+        Self {
+            shown: Vec::new(),
+            reports: Vec::new(),
+            claim: Claim::First,
+            hold: Hold::Held,
+        }
+    }
+}
+
+/// A part of the fake desktop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
     StatusIcon,
     Notifications,
     ScreenLock,
     Instance,
+    Background,
 }
 
 /// The fake desktop; every clone is the same one.
@@ -46,6 +62,24 @@ impl FakeDesktop {
         self.lock().shown.clone()
     }
 
+    /// Whether the session started `part`.
+    pub fn started(&self, part: Part) -> bool {
+        self.lock()
+            .reports
+            .iter()
+            .any(|(started, _)| *started == part)
+    }
+
+    /// From now on, claiming the single instance finds `claim`.
+    pub fn set_claim(&self, claim: Claim) {
+        self.lock().claim = claim;
+    }
+
+    /// From now on, asking for the background name finds `hold`.
+    pub fn set_hold(&self, hold: Hold) {
+        self.lock().hold = hold;
+    }
+
     /// The parts for a session: every one, or every one but the status icon.
     pub fn desktop(&self, status_icon: bool) -> Desktop {
         let part = |part| {
@@ -60,6 +94,7 @@ impl FakeDesktop {
             screen_lock: Some(part(Part::ScreenLock)),
             autostart: Some(Arc::new(self.clone())),
             instance: Some(part(Part::Instance)),
+            background: Some(part(Part::Background)),
         }
     }
 
@@ -72,6 +107,7 @@ impl FakeDesktop {
             Heard::NotificationAction { .. } => Part::Notifications,
             Heard::ScreenLocked(_) => Part::ScreenLock,
             Heard::Raise(_) => Part::Instance,
+            Heard::BackgroundAcquired => Part::Background,
         };
         let report = self
             .lock()
@@ -140,7 +176,17 @@ impl ScreenLock for FakePart {
 
 impl Instance for FakePart {
     fn claim(&mut self, _token: Option<&str>) -> Claim {
-        Claim::First
+        self.desktop.lock().claim
+    }
+
+    fn start(&mut self, report: Report) {
+        self.started(report);
+    }
+}
+
+impl Background for FakePart {
+    fn request(&mut self) -> Hold {
+        self.desktop.lock().hold
     }
 
     fn start(&mut self, report: Report) {

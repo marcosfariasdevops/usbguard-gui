@@ -16,7 +16,7 @@ Kirigami.ApplicationWindow {
     property string current: "devices"
 
     title: i18nc("@title:window", "USBGuard GUI")
-    // shown in Component.onCompleted, unless the session started the app to sit in the tray
+    // shown when the session says so: at once, unless it started with the user's session to sit in the tray
     visible: false
     width: Kirigami.Units.gridUnit * 50
     height: Kirigami.Units.gridUnit * 34
@@ -27,8 +27,11 @@ Kirigami.ApplicationWindow {
     // Whether the user chose to carry on without making a policy.
     property bool setupSkipped: false
 
-    // True once the user confirmed Quit, so closing the window then ends the app.
+    // True once the session said to quit, so closing the window then ends the app.
     property bool quitting: false
+
+    // The minutes Paused has left as the session asked to confirm Quit, 0 when it is not on.
+    property int quitMinutes: 0
 
     // The input devices Locked would stop when they are next plugged in, one per line.
     property string lockedNames: ""
@@ -76,21 +79,15 @@ Kirigami.ApplicationWindow {
     }
 
     function quitText() {
-        if (root.pausedSeconds > 0) {
-            return appDesktop.quitWhilePaused(Math.ceil(root.pausedSeconds / 60));
+        if (root.quitMinutes > 0) {
+            return appDesktop.quitWhilePaused(root.quitMinutes);
         }
         return i18nc("@info", "The USBGuard service keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
     }
 
+    // The session answers with the question (onConfirmQuit).
     function askQuit() {
-        root.raiseWindow();
-        quitDialog.open();
-    }
-
-    // Quit. Paused goes on: the helper ends it at its deadline (ADR 0025).
-    function quitNow() {
-        root.quitting = true;
-        Qt.quit();
+        appDesktop.askQuit();
     }
 
     // A device action asked for from a notification or the tray, on the Devices page.
@@ -120,11 +117,11 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // the session says whether the app keeps running in the background (onHideWindow) or quits (onQuitNow)
     onClosing: close => {
-        // with a tray the app keeps running and notifying; Quit is in the tray menu
-        if (appDesktop.trayAvailable && !root.quitting) {
+        if (!root.quitting) {
             close.accepted = false;
-            root.hide();
+            appDesktop.windowClosed();
         }
     }
 
@@ -265,7 +262,19 @@ Kirigami.ApplicationWindow {
     DesktopShell {
         id: appDesktop
 
+        onShowWindow: root.raiseWindow()
+        onHideWindow: root.hide()
         onRaiseRequested: root.raiseWindow()
+        onConfirmQuit: minutes => {
+            root.quitMinutes = minutes;
+            root.raiseWindow();
+            quitDialog.open();
+        }
+        // Paused goes on: the helper ends it at its deadline (ADR 0025)
+        onQuitNow: code => {
+            root.quitting = true;
+            Qt.exit(code);
+        }
     }
 
     ActivityLog {
@@ -274,17 +283,6 @@ Kirigami.ApplicationWindow {
 
     AppSettings {
         id: appSettings
-    }
-
-    // Started with the session to sit in the tray, but no tray turned up: show the window after all.
-    Timer {
-        interval: 5000
-        running: appDesktop.autostarted && appSettings.startMinimized
-        onTriggered: {
-            if (!appDesktop.trayAvailable) {
-                root.raiseWindow();
-            }
-        }
     }
 
     Tray {
@@ -309,19 +307,11 @@ Kirigami.ApplicationWindow {
     Connections {
         target: appConnection
 
-        // Block from a notification runs with the window hidden: a question about locking the user out
-        // needs the window.
-        function onActionFinished(handle, result, detail, names, text) {
-            if (result === "confirmCertain" || result === "confirmPossible") {
-                root.raiseWindow();
-            }
-        }
-
+        // the session shows the window first: the question may come from the tray with the window hidden
         function onProtectFinished(wanted, result, detail, names) {
             switch (result) {
             case "confirm":
                 root.lockedNames = names;
-                root.raiseWindow();
                 lockedDialog.open();
                 break;
             case "denied":
@@ -376,7 +366,7 @@ Kirigami.ApplicationWindow {
                 icon.name: "application-exit"
                 onTriggered: {
                     quitDialog.close();
-                    root.quitNow();
+                    appDesktop.quitConfirmed();
                 }
             }
         ]
@@ -740,10 +730,5 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Component.onCompleted: {
-        root.place();
-        if (!(appDesktop.autostarted && appSettings.startMinimized)) {
-            root.raiseWindow();
-        }
-    }
+    Component.onCompleted: root.place()
 }

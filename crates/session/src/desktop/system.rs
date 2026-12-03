@@ -2,17 +2,21 @@
 //! (ADR 0008), the one the KDE frontend uses.
 //!
 //! All the parts share one connection, the one that claimed the app id, and one desktop thread,
-//! which starts when the first part does; the status icon is put up only while its part is there,
-//! so a frontend that leaves it out gets none. What the thread hears goes to the part it is about,
+//! which starts when the first part does; the status icon is put up once its part is started, so a
+//! frontend that leaves it out gets none, and an app that takes over the background part puts it up
+//! then. The background name has a connection of its own, which holds the name or its place in the
+//! queue for as long as the app runs. What the thread hears goes to the part it is about,
 //! and waits there until that part is started; a part that was dropped hears nothing.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::thread;
 
-use usbguard_gui_core::desktop::{self as zbus_desktop, autostart, instance};
+use usbguard_gui_core::desktop::{self as zbus_desktop, autostart, background, instance};
+use zbus::Connection;
 
 use super::{
-    Autostart, Claim, Desktop, Heard, Instance, Look, MenuItem, Note, Notifications, Report,
-    ScreenLock, StatusIcon,
+    Autostart, Background, Claim, Desktop, Heard, Hold, Instance, Look, MenuItem, Note,
+    Notifications, Report, ScreenLock, StatusIcon,
 };
 use crate::Identity;
 
@@ -46,6 +50,8 @@ struct Shared {
     /// The connection that claimed the app id, until the desktop thread takes it.
     owner: Option<instance::Owner>,
     desktop: Option<zbus_desktop::Desktop>,
+    /// The tray item is up, or asked for.
+    tray: bool,
     routes: [Route; 4],
 }
 
@@ -113,19 +119,24 @@ fn open(link: &Mutex<Shared>, kind: Kind, report: &Report) {
     }
 }
 
-/// The desktop thread, started once: with the status icon only while its part is there.
+/// The desktop thread, started once, with the status icon once its part is started.
 fn ensure_started(link: &Link) {
     let mut shared = lock(link);
-    if shared.desktop.is_some() {
+    let tray = matches!(shared.routes[index(Kind::StatusIcon)], Route::Open(_));
+    if let Some(desktop) = &shared.desktop {
+        if tray && !shared.tray {
+            desktop.put_up_tray();
+            shared.tray = true;
+        }
         return;
     }
-    let tray = !matches!(shared.routes[index(Kind::StatusIcon)], Route::Closed);
     let owner = shared.owner.take();
     let weak = Arc::downgrade(link);
     let desktop = zbus_desktop::Desktop::start(owner, shared.app_id, tray, move |event| {
         route(&weak, event);
     });
     shared.desktop = Some(desktop);
+    shared.tray = tray;
 }
 
 /// One part of the default desktop.
@@ -202,6 +213,51 @@ impl Instance for Part {
     }
 }
 
+/// The background name on a connection of its own.
+#[derive(Default)]
+struct SystemBackground {
+    /// The connection that holds the name, or its place in the queue until the name comes.
+    held: Arc<Mutex<Option<Connection>>>,
+    queued: Option<Box<background::Queued>>,
+}
+
+impl Background for SystemBackground {
+    fn request(&mut self) -> Hold {
+        match background::request() {
+            background::Hold::Held(conn) => {
+                *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some(conn);
+                Hold::Held
+            }
+            background::Hold::Queued(queued) => {
+                self.queued = Some(queued);
+                Hold::Queued
+            }
+            background::Hold::Alone => Hold::Alone,
+        }
+    }
+
+    fn start(&mut self, report: Report) {
+        let Some(mut queued) = self.queued.take() else {
+            return;
+        };
+        let held = Arc::clone(&self.held);
+        let spawned = thread::Builder::new()
+            .name("usbguard-background".to_owned())
+            .spawn(move || {
+                let acquired = futures_executor::block_on(queued.acquired());
+                // kept, so the name stays this app's until it quits
+                *held.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(queued.into_connection());
+                if acquired {
+                    report(Heard::BackgroundAcquired);
+                }
+            });
+        if let Err(error) = spawned {
+            log::warn!("cannot wait for the background name: {error}");
+        }
+    }
+}
+
 /// The XDG autostart entry, or the Background portal in the Flatpak.
 struct SystemAutostart {
     app_id: &'static str,
@@ -218,6 +274,7 @@ fn link(app_id: &'static str) -> Link {
         app_id,
         owner: None,
         desktop: None,
+        tray: false,
         routes: KINDS.map(|_| Route::Waiting(Vec::new())),
     }))
 }
@@ -238,6 +295,7 @@ pub fn system(identity: &Identity) -> Desktop {
             app_id: identity.app_id,
         })),
         instance: Some(Box::new(part(Kind::Instance))),
+        background: Some(Box::<SystemBackground>::default()),
     }
 }
 

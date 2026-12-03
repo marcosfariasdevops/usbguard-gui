@@ -1,6 +1,7 @@
 //! The desktop around the window as a `QObject`: the tray icon and its menu, notifications and the
 //! screen lock, which the session reaches through its desktop seam (ADR 0024); what the desktop
-//! heard comes back as the session's events, queued onto the GUI thread. The QML writes the tray's
+//! heard comes back as the session's events, queued onto the GUI thread. It also carries what the
+//! window reports to the session (closed, Quit chosen and confirmed) and the session's orders back. The QML writes the tray's
 //! look and menu and the notifications and hands them over as JSON (ADR 0008); this file only
 //! converts and forwards.
 
@@ -14,8 +15,8 @@ use core::pin::Pin;
 
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
-use usbguard_gui_core::desktop::{self, autostart};
-use usbguard_gui_session::Event;
+use usbguard_gui_core::desktop;
+use usbguard_gui_session::{Event, Order, QuitReason};
 
 use crate::text as words;
 use crate::{platform, session};
@@ -50,19 +51,32 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// `trayAvailable`: a tray shows the icon, so closing the window keeps the app running.
-        /// `screenLocked`: the session's screen is locked now. `autostarted`: the session started the
-        /// app (`--autostart`), so it may stay in the tray.
+        /// `screenLocked`: the session's screen is locked now.
         #[qobject]
         #[qml_element]
-        #[qproperty(bool, tray_available)]
         #[qproperty(bool, screen_locked)]
-        #[qproperty(bool, autostarted, READ, CONSTANT)]
         type DesktopShell = super::DesktopShellRust;
+
+        /// Show the window and bring it to the front: at the start, after the wait for a tray, or
+        /// for a question that needs it.
+        #[qsignal]
+        fn show_window(self: Pin<&mut DesktopShell>);
+
+        /// Hide the window: the app keeps running in the background.
+        #[qsignal]
+        fn hide_window(self: Pin<&mut DesktopShell>);
 
         /// Another launch asked for the window.
         #[qsignal]
         fn raise_requested(self: Pin<&mut DesktopShell>);
+
+        /// Ask the user to confirm Quit; `minutes` Paused has left, 0 when it is not on.
+        #[qsignal]
+        fn confirm_quit(self: Pin<&mut DesktopShell>, minutes: i32);
+
+        /// Quit now with exit code `code`.
+        #[qsignal]
+        fn quit_now(self: Pin<&mut DesktopShell>, code: i32);
 
         /// The tray icon was clicked.
         #[qsignal]
@@ -110,26 +124,27 @@ mod ffi {
         /// Withdraws the notification `key`.
         #[qinvokable]
         fn close_notification(self: &DesktopShell, key: &QString);
+
+        /// The user closed the window; the session answers hide or quit.
+        #[qinvokable]
+        fn window_closed(self: &DesktopShell);
+
+        /// The user chose Quit; the session answers with the question.
+        #[qinvokable]
+        fn ask_quit(self: &DesktopShell);
+
+        /// The user confirmed Quit.
+        #[qinvokable]
+        fn quit_confirmed(self: &DesktopShell);
     }
 
     impl cxx_qt::Threading for DesktopShell {}
     impl cxx_qt::Initialize for DesktopShell {}
 }
 
+#[derive(Default)]
 pub struct DesktopShellRust {
-    tray_available: bool,
     screen_locked: bool,
-    autostarted: bool,
-}
-
-impl Default for DesktopShellRust {
-    fn default() -> Self {
-        Self {
-            tray_available: false,
-            screen_locked: false,
-            autostarted: std::env::args().any(|arg| arg == autostart::FLAG),
-        }
-    }
 }
 
 impl ffi::DesktopShell {
@@ -227,10 +242,59 @@ impl ffi::DesktopShell {
         session::with(|session| session.withdraw(&key.to_string()));
     }
 
+    // why: as in set_tray
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn window_closed(&self) {
+        session::with(usbguard_gui_session::Session::window_closed);
+    }
+
+    // why: as in set_tray
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn ask_quit(&self) {
+        session::with(usbguard_gui_session::Session::quit);
+    }
+
+    // why: as in set_tray
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn quit_confirmed(&self) {
+        session::with(usbguard_gui_session::Session::quit_confirmed);
+    }
+
+    /// Runs on the GUI thread: what the session says to do with the window or the app.
+    fn ordered(self: Pin<&mut Self>, order: Order) {
+        match order {
+            Order::Show => self.show_window(),
+            Order::Hide => self.hide_window(),
+            Order::Raise { token } => {
+                // the token is the frontend's to apply: Qt hands it to the compositor
+                if let Some(token) = token {
+                    platform::set_activation_token(&token);
+                }
+                self.raise_requested();
+            }
+            Order::ConfirmQuit(reason) => {
+                let minutes = match reason {
+                    QuitReason::Paused { minutes } => i32::try_from(minutes).unwrap_or(i32::MAX),
+                    QuitReason::Plain => 0,
+                };
+                self.confirm_quit(minutes);
+            }
+            Order::Quit { code } => self.quit_now(code),
+        }
+    }
+
     /// Runs on the GUI thread: one of the session's events about the desktop.
     fn heard(self: Pin<&mut Self>, event: Event) {
         match event {
-            Event::StatusIcon(shown) => self.set_tray_available(shown),
             Event::StatusIconClicked => self.activated(),
             Event::MenuChosen(key) => self.triggered(&QString::from(key.as_str())),
             Event::NotificationAction { key, action } => {
@@ -240,13 +304,7 @@ impl ffi::DesktopShell {
                 );
             }
             Event::ScreenLocked(locked) => self.set_screen_locked(locked),
-            Event::Raise { token } => {
-                // the token is the frontend's to apply: Qt hands it to the compositor
-                if let Some(token) = token {
-                    platform::set_activation_token(&token);
-                }
-                self.raise_requested();
-            }
+            Event::Window(order) => self.ordered(order),
             _ => {}
         }
     }
@@ -256,12 +314,11 @@ impl ffi::DesktopShell {
 const fn heard(event: &Event) -> bool {
     matches!(
         event,
-        Event::StatusIcon(_)
-            | Event::StatusIconClicked
+        Event::StatusIconClicked
             | Event::MenuChosen(_)
             | Event::NotificationAction { .. }
             | Event::ScreenLocked(_)
-            | Event::Raise { .. }
+            | Event::Window(_)
     )
 }
 

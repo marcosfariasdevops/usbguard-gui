@@ -3,6 +3,7 @@
 //! which runs the closures the session hands it; the Helper's clock is the session's.
 
 mod desktop;
+mod window;
 
 use std::future::{Future, ready};
 use std::path::PathBuf;
@@ -11,7 +12,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::desktop::Desktop;
-use crate::{Changes, Clock, Event, HelperLink, Job, Parts, ProtectionView, Rules, Session};
+use crate::{
+    Changes, Clock, Event, HelperLink, Job, Launch, Parts, ProtectionView, Rules, Session,
+};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::connection::fake::{FakeBus, Held};
@@ -25,6 +28,8 @@ use usbguard_gui_core::protection::{self, Protection, Wanted};
 
 const START: u64 = 1_800_000_000;
 const WAIT: Duration = Duration::from_secs(5);
+/// The wait for a status icon in the tests: long enough for a fake to show one first.
+const ICON_WAIT: Duration = Duration::from_millis(300);
 
 fn held(bus: &FakeBus) -> MutexGuard<'_, Held> {
     bus.held.lock().unwrap_or_else(PoisonError::into_inner)
@@ -96,6 +101,16 @@ impl Frontend {
 
     /// A session with the desktop's parts `desktop` and its settings in `settings_file`.
     fn start_with(bus: &FakeBus, desktop: Desktop, settings_file: Option<PathBuf>) -> Self {
+        Self::launch(bus, desktop, settings_file, Launch::default())
+    }
+
+    /// [`Self::start_with`], started as `launch` says.
+    fn launch(
+        bus: &FakeBus,
+        desktop: Desktop,
+        settings_file: Option<PathBuf>,
+        launch: Launch,
+    ) -> Self {
         let (state_changed, changes) = unbounded();
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
@@ -112,6 +127,8 @@ impl Frontend {
             activity_file: None,
             settings_file,
             desktop,
+            launch,
+            icon_wait: ICON_WAIT,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
         };

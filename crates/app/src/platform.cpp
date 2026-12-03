@@ -22,14 +22,14 @@ void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 }
 
-void exit_when_load_fails(QQmlApplicationEngine& engine)
+void exit_when_load_fails(QQmlApplicationEngine& engine, int code)
 {
     // why: queued, so that the exit is taken by exec() once it runs; the load fails before exec() starts
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, QCoreApplication::instance(),
-        [](const QUrl& url) {
+        [code](const QUrl& url) {
             qCritical().noquote() << "usbguard-gui:" << url.toString() << "did not load";
-            QCoreApplication::exit(1);
+            QCoreApplication::exit(code);
         },
         Qt::QueuedConnection);
 }

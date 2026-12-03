@@ -9,10 +9,10 @@ use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::store::{Problem, Settings};
 
 use super::{Frontend, bus_with_helper};
-use crate::Event;
 use crate::desktop::Heard;
 use crate::desktop::fake::{FakeDesktop, Shown};
 use crate::settings::Setting;
+use crate::{Event, Order};
 
 /// A settings file of its own under the system's temporary directory, removed when dropped.
 struct Dir(PathBuf);
@@ -107,7 +107,7 @@ fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
     desktop.hear(Heard::Raise(Some("tok-1".to_owned())));
     desktop.hear(Heard::Raise(None));
     ui.until("the second raise", |event| {
-        matches!(event, Event::Raise { token: None }).then_some(())
+        matches!(event, Event::Window(Order::Raise { token: None })).then_some(())
     });
     let heard: Vec<Event> = ui.seen[ui.since..]
         .iter()
@@ -118,7 +118,7 @@ fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
                     | Event::StatusIconClicked
                     | Event::MenuChosen(_)
                     | Event::NotificationAction { .. }
-                    | Event::Raise { .. }
+                    | Event::Window(Order::Raise { .. })
             )
         })
         .cloned()
@@ -133,10 +133,10 @@ fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
                 key: "device-7".to_owned(),
                 action: "allow".to_owned(),
             },
-            Event::Raise {
+            Event::Window(Order::Raise {
                 token: Some("tok-1".to_owned())
-            },
-            Event::Raise { token: None },
+            }),
+            Event::Window(Order::Raise { token: None }),
         ]
     );
 }
