@@ -793,7 +793,10 @@ pub async fn apply_via<D: Daemon, H: Helper>(
 }
 
 /// [`resolve`] through the helper: one call, with the live rules as the ones expected and the
-/// journal's old set or target as the target.
+/// journal's old set or target as the target. Finishing an apply of the saved preset `preset`
+/// goes as `ApplyPreset`, whose prompt names the preset and which makes it the active one
+/// (ADR 0025); anything else goes as `ApplyRules`, named `label` in the prompt. When there is
+/// nothing to write the helper is not called, so a preset is not made active.
 ///
 /// # Errors
 /// As [`resolve`].
@@ -803,7 +806,7 @@ pub async fn resolve_through<D: Daemon, H: Helper>(
     store: &Store,
     journal: &Journal,
     resolution: Resolution,
-    label: &str,
+    (label, preset): (&str, Option<&str>),
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
     let interrupted = |cause| ApplyError::Daemon {
@@ -823,11 +826,23 @@ pub async fn resolve_through<D: Daemon, H: Helper>(
         return Ok(Outcome::default());
     }
     let live: Vec<Rule> = snapshot.live.into_iter().map(|r| r.rule).collect();
-    let to = match resolution {
-        Resolution::FinishTarget => &journal.target,
-        Resolution::RestoreOld => &journal.old,
+    let result = match (resolution, preset) {
+        (Resolution::FinishTarget, Some(id)) => {
+            helper
+                .apply_preset(id, &live, &journal.target, options)
+                .await
+        }
+        (Resolution::FinishTarget, None) => {
+            helper
+                .apply_rules(label, &live, &journal.target, options)
+                .await
+        }
+        (Resolution::RestoreOld, _) => {
+            helper
+                .apply_rules(label, &live, &journal.old, options)
+                .await
+        }
     };
-    let result = helper.apply_rules(label, &live, to, options).await;
     settle_journal(store, result, false)
 }
 

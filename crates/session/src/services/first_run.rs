@@ -206,6 +206,13 @@ impl Services {
     }
 
     /// A job ended: idle again, and run the look for a journal that was asked for meanwhile.
+    /// After a panic on the services thread: no first-run job is waited for.
+    pub(super) fn first_run_recover(&mut self) {
+        self.first.review = Turn::Idle;
+        self.first.check_wanted = false;
+        self.set_first_busy(false);
+    }
+
     fn finish_first_job(&mut self) {
         self.set_first_busy(false);
         if self.first.check_wanted {
@@ -421,28 +428,53 @@ impl Services {
             Resolution::FinishTarget
         };
         let Some(journal) = self.journal.clone() else {
-            self.settled(resolution, Err(Failure::Journal(no_journal())));
+            self.settled(resolution, false, Err(Failure::Journal(no_journal())));
             return;
         };
+        // finishing an apply of a saved preset goes as that preset's apply, which names it in the
+        // prompt and makes it active (ADR 0025)
+        let preset = self
+            .applying_id()
+            .filter(|id| {
+                resolution == Resolution::FinishTarget
+                    && self.library.presets.has_store()
+                    && self.library.presets.is_saved(id)
+            })
+            .map(str::to_owned);
         self.set_first_busy(true);
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
+        let through_preset = preset.is_some();
         let started = self.job(
             "usbguard-setup-settle",
-            move || jobs.settle(&ids, &journal, (&label, resolution, confirmed)),
+            move || {
+                jobs.settle(
+                    &ids,
+                    &journal,
+                    (&label, preset.as_deref(), resolution, confirmed),
+                )
+            },
             || Err(stopped(true)),
-            move |s, result| s.settled(resolution, result),
+            move |s, result| s.settled(resolution, through_preset, result),
         );
         if !started {
             self.set_first_busy(false);
         }
     }
 
-    fn settled(&mut self, resolution: Resolution, result: Result<Outcome, Failure>) {
+    /// `through_preset`: the change was finished as the preset's apply, so the Helper made it
+    /// active when it wrote anything.
+    fn settled(
+        &mut self,
+        resolution: Resolution,
+        through_preset: bool,
+        result: Result<Outcome, Failure>,
+    ) {
         self.finish_first_job();
         match result {
-            Ok(_) => {
+            Ok(outcome) => {
                 log::info!("the interrupted rule change was settled");
-                self.change_settled(resolution);
+                // with nothing to write the Helper was not called, and is told the active preset
+                self.change_settled(resolution, through_preset && outcome != Outcome::default());
                 self.first_run(FirstRunEvent::Settled {
                     answer: Answer::new("done", None),
                     names: Vec::new(),

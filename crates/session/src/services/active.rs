@@ -105,6 +105,16 @@ impl Services {
         self.show_active();
     }
 
+    /// After a panic on the services thread: no review or apply is waited for.
+    pub(super) fn active_recover(&mut self) {
+        self.active.busy = false;
+    }
+
+    /// The preset an unfinished apply was moving to, if one was left.
+    pub(super) fn applying_id(&self) -> Option<&str> {
+        self.active.tracker.applying_id()
+    }
+
     fn set_active_busy(&mut self, busy: bool) {
         self.active.busy = busy;
         self.show_active();
@@ -284,9 +294,11 @@ impl Services {
     }
 
     /// An unfinished change was settled the way `resolution` says: finishing an apply makes its
-    /// preset the active one.
-    pub(super) fn change_settled(&mut self, resolution: Resolution) {
+    /// preset the active one. `made_active`: the Helper did that itself, as the preset's apply, so
+    /// its state is read again rather than told.
+    pub(super) fn change_settled(&mut self, resolution: Resolution, made_active: bool) {
         match self.active.tracker.settled(resolution, true) {
+            Ok(Some(_)) if made_active => self.ask(run::Input::ReadHelper),
             Ok(Some(id)) => self.ask(run::Input::SetActivePreset(id)),
             Ok(None) => {}
             Err(problem) => log::warn!("the apply's note not saved: {}", problem.key()),

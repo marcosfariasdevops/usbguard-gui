@@ -50,7 +50,8 @@ pub trait Jobs: Send + Sync {
     /// [`first_run::interrupted`]'s.
     fn interrupted(&self, ids: &UsbIds, journal: &Store) -> Result<Option<Interrupted>, Failure>;
 
-    /// Settles an interrupted change the way `resolution` says.
+    /// Settles an interrupted change the way `resolution` says; finishing an apply of the saved
+    /// preset `preset` goes through the Helper as that preset's apply.
     ///
     /// # Errors
     /// [`first_run::settle`]'s.
@@ -58,7 +59,7 @@ pub trait Jobs: Send + Sync {
         &self,
         ids: &UsbIds,
         journal: &Store,
-        change: (&str, Resolution, bool),
+        change: (&str, Option<&str>, Resolution, bool),
     ) -> Result<Outcome, Failure>;
 
     /// What applying `preset` would do.
@@ -174,7 +175,7 @@ where
         &self,
         ids: &UsbIds,
         journal: &Store,
-        (label, resolution, confirmed): (&str, Resolution, bool),
+        (label, preset, resolution, confirmed): (&str, Option<&str>, Resolution, bool),
     ) -> Result<Outcome, Failure> {
         block_on(async {
             let bus = (self.bus)();
@@ -185,7 +186,7 @@ where
                 journal,
                 ids,
                 bus.other_inputs(),
-                (helper.as_ref(), label),
+                (helper.as_ref(), label, preset),
                 resolution,
                 confirmed,
             )

@@ -17,6 +17,7 @@ use usbguard_gui_core::editor::Edit;
 use usbguard_gui_core::presets::{Preset, Saved};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::{Rule, Target, parse_rule};
+use usbguard_gui_core::store::{File, State};
 use usbguard_gui_core::text::Message;
 
 use super::{
@@ -121,7 +122,8 @@ impl SavedStore for FakeStore {
 }
 
 /// `ReadState` over the fake Helper's hold; no `StateChanged`: the session reads it when it asks.
-struct FakeLink(FakeBus);
+/// The ids `SetActivePreset` named are kept, in order.
+struct FakeLink(FakeBus, Arc<Mutex<Vec<String>>>);
 
 impl HelperLink for FakeLink {
     fn read(&self) -> impl Future<Output = Result<HelperState, Error>> {
@@ -145,6 +147,10 @@ impl HelperLink for FakeLink {
     fn set_active_preset(&self, id: &str) -> impl Future<Output = Result<(), Error>> {
         let mut held = self.0.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.state.active_preset = Some(id.to_owned());
+        self.1
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(id.to_owned());
         ready(Ok(()))
     }
 
@@ -197,6 +203,8 @@ struct Frontend {
     events: Receiver<Event>,
     seen: Vec<Event>,
     since: usize,
+    /// The ids the session named to the Helper with `SetActivePreset`.
+    named: Arc<Mutex<Vec<String>>>,
     _dir: TempDir,
 }
 
@@ -205,9 +213,10 @@ impl Frontend {
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
         let jobs_bus = bus.clone();
+        let named = Arc::new(Mutex::new(Vec::new()));
         let parts = Parts {
             connector: bus.clone(),
-            helper: FakeLink(bus.clone()),
+            helper: FakeLink(bus.clone(), Arc::clone(&named)),
             clock: Box::new(Fixed),
             usb_ids: UsbIds::default,
             sys: "/nonexistent".into(),
@@ -237,6 +246,7 @@ impl Frontend {
             events,
             seen: Vec::new(),
             since: 0,
+            named,
             _dir: dir,
         }
     }
@@ -517,6 +527,51 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
 }
 
 #[test]
+fn finishing_an_interrupted_apply_of_a_saved_preset_applies_that_preset() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let dir = TempDir::new();
+    // an apply of the saved preset "office" was cut off before it wrote anything
+    dir.journal()
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+    File::<State>::open(Some(dir.0.join("state.toml")))
+        .update(|state| state.applying_preset = Some("office".to_owned()))
+        .unwrap();
+    let store = Arc::new(FakeStore::with(&[(
+        "office",
+        "Office",
+        "allow id 1234:5678\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, dir);
+    ui.library("the saved preset", |view| view.presets.is_saved("office"));
+    ui.guide(Guide::Interrupted);
+
+    ui.mark();
+    ui.session
+        .settle_interrupted(false, false, "the new rules".to_owned());
+    let answer = ui.until("the change settled", |event| match event {
+        Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.key, "done", "{answer:?}");
+    assert_eq!(ui.live_rules(), ["allow id 1234:5678"]);
+    // the Helper made it active as the preset's apply: nothing was named to it afterwards
+    assert_eq!(
+        bus.held.lock().unwrap().state.active_preset.as_deref(),
+        Some("office")
+    );
+    ui.run_for(Duration::from_millis(200));
+    assert!(
+        ui.named.lock().unwrap().is_empty(),
+        "SetActivePreset was not called"
+    );
+}
+
+#[test]
 fn without_the_helper_there_is_no_active_preset() {
     let bus = bus_with_keyboard(false);
     // what a Helper would say if one answered
@@ -555,6 +610,19 @@ fn without_the_helper_there_is_no_active_preset() {
         Some("desk"),
         "nothing was named to a Helper"
     );
+}
+
+#[test]
+fn a_panic_on_the_services_thread_leaves_the_services_running() {
+    let bus = bus_with_keyboard(false);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    ui.library("the presets", |view| view.store == StoreState::Known);
+    ui.session.service(|_| panic!("a bug in a service"));
+    ui.mark();
+    ui.session
+        .create_preset("Desk".to_owned(), "allow id 046d:c31c\n".to_owned());
+    let (_, answer) = ui.done(PresetAction::Create);
+    assert_eq!(answer.key, "", "{answer:?}");
 }
 
 #[test]

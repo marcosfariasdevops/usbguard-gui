@@ -350,6 +350,12 @@ impl Tracker {
         self.active = id.filter(|_| helper);
     }
 
+    /// The id of the preset an unfinished apply was moving to, if one was left.
+    #[must_use]
+    pub fn applying_id(&self) -> Option<&str> {
+        self.file.value().applying_preset.as_deref()
+    }
+
     /// The active preset's id as the Helper says, if there is one, whether or not it can be read.
     #[must_use]
     pub fn active(&self) -> Option<&str> {

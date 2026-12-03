@@ -273,15 +273,26 @@ impl Services {
         }
     }
 
+    /// A read answered. When another was asked for meanwhile, or a change through the Helper
+    /// answered with what it read after the change, this answer may be older than what is known:
+    /// it is dropped and the store read again.
     fn store_read(&mut self, known: Known) {
         let again = self.library.reading == Turn::Again;
         self.library.reading = Turn::Idle;
+        if again {
+            self.read_store();
+            return;
+        }
         self.library.known = known;
         self.reopen();
         self.presets_changed();
-        if again {
-            self.read_store();
-        }
+    }
+
+    /// After a panic on the services thread: no read or change through the Helper is waited for.
+    pub(super) fn library_recover(&mut self) {
+        self.library.reading = Turn::Idle;
+        self.library.waiting = false;
+        self.library.generating = false;
     }
 
     /// Reads the presets again from what is on disk, and the store when it is not known.

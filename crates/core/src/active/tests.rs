@@ -837,7 +837,7 @@ mod interruptions {
                 &dir.journal(),
                 &UsbIds::default(),
                 0,
-                (Some(&InProcess::new(&fake)), "New"),
+                (Some(&InProcess::new(&fake)), "New", None),
                 Resolution::FinishTarget,
                 false,
             ))
@@ -898,7 +898,7 @@ mod interruptions {
             &dir.journal(),
             &UsbIds::default(),
             0,
-            (None::<&NoHelper>, "New"),
+            (None::<&NoHelper>, "New", None),
             resolution,
             false,
         ));

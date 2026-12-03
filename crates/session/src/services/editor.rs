@@ -77,7 +77,7 @@ const fn position_after(edit: &Edit, count: usize) -> Option<usize> {
         Edit::SetTarget { at, .. } | Edit::SetEnabled { at, .. } => Some(*at),
         Edit::Delete { .. } | Edit::Text(_) => None,
         Edit::MoveUp { at } => Some(at.saturating_sub(1)),
-        Edit::MoveDown { at } => Some(*at + 1),
+        Edit::MoveDown { at } => at.checked_add(1),
     }
 }
 
@@ -95,6 +95,15 @@ enum Pending {
         choice: String,
         handles: Vec<DeviceHandle>,
     },
+}
+
+/// The action a page names an edit waiting for the connected devices by.
+const fn pending_action(pending: &Pending) -> &'static str {
+    match pending {
+        Pending::Edit(edit) => action_of(edit),
+        Pending::Device { .. } => "add",
+        Pending::PortTemplate { .. } => "portTemplate",
+    }
 }
 
 /// The edit `change` makes, its typed text parsed; the action and why when the text is no rule.
@@ -135,6 +144,7 @@ impl Services {
             Ok(pending) => pending,
             Err((action, error)) => return self.edited(tag, action, None, &Err(error)),
         };
+        self.editing.push((tag, pending_action(&pending)));
         let jobs = Arc::clone(&self.jobs);
         let kept = (preset.clone(), pending.clone(), expected.clone());
         let started = self.job(
@@ -211,6 +221,14 @@ impl Services {
         self.edited(tag, action, position_after(&request.edit, count), &result);
     }
 
+    /// After a panic on the services thread: each edit waited for ends as a failure.
+    pub(super) fn editor_recover(&mut self) {
+        for (tag, action) in std::mem::take(&mut self.editing) {
+            let stopped = EditError::Unwritable("the change stopped unexpectedly".to_owned());
+            self.edited(tag, action, None, &Err(stopped));
+        }
+    }
+
     fn edited(
         &mut self,
         tag: u64,
@@ -218,6 +236,7 @@ impl Services {
         position: Option<usize>,
         result: &Result<(), EditError>,
     ) {
+        self.editing.retain(|(waiting, _)| *waiting != tag);
         let (answer, names, position) = match result {
             Ok(()) => (Answer::new("", None), Vec::new(), position),
             Err(error) => {

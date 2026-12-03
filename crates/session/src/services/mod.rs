@@ -187,19 +187,34 @@ pub struct Services {
     library: library::Library,
     active: active::Active,
     first: first_run::FirstRun,
+    /// The edits waited for, by tag, with the action each answer names.
+    editing: Vec<(u64, &'static str)>,
 }
 
-/// Runs the services thread until the session is stopped.
+/// Runs the services thread until the session is stopped. A panic in what it runs is logged and
+/// ends whatever was waited for as a failure; the services go on.
 pub fn run(setup: Setup, inbox: &Receiver<Input>) {
     let mut services = Services::new(setup);
-    services.presets_changed();
-    services.show_guide();
-    services.read_store();
+    guarded(&mut services, |s| {
+        s.presets_changed();
+        s.show_guide();
+        s.read_store();
+    });
     while let Ok(input) = inbox.recv() {
         match input {
-            Input::Heard(event) => services.hear(*event),
-            Input::Do(work) => work(&mut services),
+            Input::Heard(event) => guarded(&mut services, move |s| s.hear(*event)),
+            Input::Do(work) => guarded(&mut services, work),
             Input::Stop => return,
+        }
+    }
+}
+
+/// Runs `work` on the services; after a panic in it, [`Services::recover`].
+fn guarded(services: &mut Services, work: impl FnOnce(&mut Services)) {
+    if catch_unwind(AssertUnwindSafe(|| work(services))).is_err() {
+        log::error!("a preset service panicked; what it was doing ends as a failure");
+        if catch_unwind(AssertUnwindSafe(|| services.recover())).is_err() {
+            log::error!("the preset services could not recover from a panic");
         }
     }
 }
@@ -221,7 +236,18 @@ impl Services {
             library,
             active,
             first: first_run::FirstRun::default(),
+            editing: Vec::new(),
         }
+    }
+
+    /// Nothing is waited for any more: each edit waited for ends as a failure, and the busy marks
+    /// are cleared and shown.
+    fn recover(&mut self) {
+        self.library_recover();
+        self.active_recover();
+        self.first_run_recover();
+        self.editor_recover();
+        self.presets_changed();
     }
 
     fn emit(&self, event: Event) {
