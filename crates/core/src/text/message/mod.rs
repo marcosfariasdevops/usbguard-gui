@@ -124,6 +124,126 @@ pub enum Message {
     // (lockout: variants above this line)
 
     // Errors and outcomes of the presets: applying, saving, importing, exporting, the store, damaged files, the rule editor.
+    /// No preset has the id any more.
+    PresetGone,
+    /// The password prompt was refused or cancelled, so nothing was changed.
+    PasswordRefused,
+    /// A change failed for a reason that has no sentence of its own; `detail` is the system's message.
+    ChangeNotMade { detail: String },
+    /// A change could not be written; `detail` is the system's message.
+    ChangeNotSaved { detail: String },
+    /// A preset would hold more than the cap of rule text.
+    PresetTooLarge,
+    /// A preset would hold more rules than the cap.
+    PresetTooManyRules,
+    /// Apply refused while Paused is on.
+    ApplyPaused,
+    /// Apply refused: the preset has lines the parser does not understand.
+    ApplyUnparsed { count: usize },
+    /// Apply refused: the preset is a draft that was never saved.
+    ApplyNotSaved,
+    /// Apply failed: the USBGuard service is not running.
+    ApplyNotRunning,
+    /// Apply refused: an earlier change is unfinished.
+    ApplyPending,
+    /// USBGuard refused a rule of the preset and nothing was changed.
+    ApplyRejected { rule: String, detail: String },
+    /// Apply failed for a reason that has no sentence of its own.
+    ApplyFailed { detail: String },
+    /// A preset was applied.
+    Applied { preset: String },
+    /// USBGuard refused a rule after some changes went through.
+    ApplyRejectedHalfWay { rule: String, detail: String },
+    /// An apply stopped after some changes went through.
+    ApplyHalfWay,
+    /// The active preset now holds the rules USBGuard has.
+    PresetSavedInto { preset: String },
+    /// A new preset holds the rules USBGuard has and is the active one.
+    PresetSavedAsActive { preset: String },
+    /// The helper that keeps the saved presets is not running.
+    StoreNoHelper,
+    /// The folder of the saved presets is not safe.
+    StoreUnsafe,
+    /// The saved copy of a preset cannot be read.
+    StoreDamaged,
+    /// The saved presets changed while the password prompt was open.
+    StoreChanged,
+    /// The store holds as many presets as it can.
+    StoreFull { limit: usize },
+    /// A line of a preset is not a rule the store takes.
+    StoreInvalidRules { detail: String },
+    /// A preset's file name cannot be used for a saved preset.
+    StoreInvalidId,
+    /// The saved presets could not be read.
+    StoreUnreadable { detail: String },
+    /// An imported file has a line that is not a rule.
+    ImportInvalidRule { detail: String },
+    /// An imported file is over the cap.
+    ImportTooLarge,
+    /// An imported file has more rules than the cap.
+    ImportTooManyRules,
+    /// An imported file is not text.
+    ImportNotText,
+    /// An imported path is not a regular file.
+    ImportNotRegular,
+    /// An imported file cannot be read.
+    ImportUnreadable { detail: String },
+    /// The preset made from an imported file cannot be saved.
+    ImportNotSaved { detail: String },
+    /// A preset was imported; nothing is applied.
+    Imported { preset: String },
+    /// A preset was exported as a rule file.
+    Exported { preset: String },
+    /// A preset was made from the connected devices.
+    Generated { preset: String },
+    /// A preset was saved where only a password can change it.
+    PresetSaved { preset: String },
+    /// Save All saved some presets.
+    PresetsSaved { count: usize },
+    /// A preset with lines the parser does not understand is not exported.
+    ExportUnparsed { count: usize },
+    /// The connected devices cannot be read: the system refused.
+    DevicesDenied,
+    /// The connected devices cannot be read: the service is not running.
+    DevicesNotRunning,
+    /// A preset name is empty, invalid or taken.
+    NameUnusable,
+    /// A saved preset was saved by a newer version of the app.
+    DamagedSavedNewer,
+    /// A saved preset cannot be read.
+    DamagedSavedUnreadable { detail: String },
+    /// A preset file was saved by a newer version of the app.
+    DamagedNewer,
+    /// A preset file cannot be read.
+    DamagedUnreadable { detail: String },
+    /// The presets directory cannot be written.
+    PresetsUnwritable { detail: String },
+    /// The presets directory cannot be listed.
+    PresetsUnlistable { path: String, detail: String },
+    /// Another preset has the name.
+    PresetNameTaken,
+    /// A name the prompt would not show as it is.
+    PresetNameInvalid,
+    /// No rule was typed.
+    RuleEmpty,
+    /// More than one line was typed as a rule.
+    RuleNotOne,
+    /// The typed text is not a rule; `detail` is the parser's message, empty for none.
+    RuleInvalid { detail: String },
+    /// A rule in a preset has to decide.
+    RuleNotDeciding,
+    /// The preset changed under an open list.
+    PresetChanged,
+    /// The rule is first or last already.
+    RuleAtEdge,
+    /// The device to make a rule for is not connected any more.
+    DeviceGone,
+    /// The rule text has a line that is not a rule.
+    TextInvalidRule { detail: String },
+    /// The rule text holds a NUL character.
+    TextNul,
+    /// The preset changed while its text was open.
+    TextChanged,
     // (presets: variants above this line)
 
     // Errors and outcomes of the devices, the rules, the first run and the settings, state and activity files.
@@ -272,6 +392,76 @@ impl Message {
             // (lockout: arms above this line)
 
             // presets
+            Self::PresetGone => presets::preset_gone(),
+            Self::PasswordRefused => presets::password_refused(),
+            Self::ChangeNotMade { detail } => presets::change_not_made(detail.as_str()),
+            Self::ChangeNotSaved { detail } => presets::change_not_saved(detail.as_str()),
+            Self::PresetTooLarge => presets::preset_too_large(),
+            Self::PresetTooManyRules => presets::preset_too_many_rules(),
+            Self::ApplyPaused => presets::apply_paused(),
+            Self::ApplyUnparsed { count } => presets::apply_unparsed(*count),
+            Self::ApplyNotSaved => presets::apply_not_saved(),
+            Self::ApplyNotRunning => presets::apply_not_running(),
+            Self::ApplyPending => presets::apply_pending(),
+            Self::ApplyRejected { rule, detail } => {
+                presets::apply_rejected(rule.as_str(), detail.as_str())
+            }
+            Self::ApplyFailed { detail } => presets::apply_failed(detail.as_str()),
+            Self::Applied { preset } => presets::applied(preset.as_str()),
+            Self::ApplyRejectedHalfWay { rule, detail } => {
+                presets::apply_rejected_half_way(rule.as_str(), detail.as_str())
+            }
+            Self::ApplyHalfWay => presets::apply_half_way(),
+            Self::PresetSavedInto { preset } => presets::preset_saved_into(preset.as_str()),
+            Self::PresetSavedAsActive { preset } => {
+                presets::preset_saved_as_active(preset.as_str())
+            }
+            Self::StoreNoHelper => presets::store_no_helper(),
+            Self::StoreUnsafe => presets::store_unsafe(),
+            Self::StoreDamaged => presets::store_damaged(),
+            Self::StoreChanged => presets::store_changed(),
+            Self::StoreFull { limit } => presets::store_full(*limit),
+            Self::StoreInvalidRules { detail } => presets::store_invalid_rules(detail.as_str()),
+            Self::StoreInvalidId => presets::store_invalid_id(),
+            Self::StoreUnreadable { detail } => presets::store_unreadable(detail.as_str()),
+            Self::ImportInvalidRule { detail } => presets::import_invalid_rule(detail.as_str()),
+            Self::ImportTooLarge => presets::import_too_large(),
+            Self::ImportTooManyRules => presets::import_too_many_rules(),
+            Self::ImportNotText => presets::import_not_text(),
+            Self::ImportNotRegular => presets::import_not_regular(),
+            Self::ImportUnreadable { detail } => presets::import_unreadable(detail.as_str()),
+            Self::ImportNotSaved { detail } => presets::import_not_saved(detail.as_str()),
+            Self::Imported { preset } => presets::imported(preset.as_str()),
+            Self::Exported { preset } => presets::exported(preset.as_str()),
+            Self::Generated { preset } => presets::generated(preset.as_str()),
+            Self::PresetSaved { preset } => presets::preset_saved(preset.as_str()),
+            Self::PresetsSaved { count } => presets::presets_saved(*count),
+            Self::ExportUnparsed { count } => presets::export_unparsed(*count),
+            Self::DevicesDenied => presets::devices_denied(),
+            Self::DevicesNotRunning => presets::devices_not_running(),
+            Self::NameUnusable => presets::name_unusable(),
+            Self::DamagedSavedNewer => presets::damaged_saved_newer(),
+            Self::DamagedSavedUnreadable { detail } => {
+                presets::damaged_saved_unreadable(detail.as_str())
+            }
+            Self::DamagedNewer => presets::damaged_newer(),
+            Self::DamagedUnreadable { detail } => presets::damaged_unreadable(detail.as_str()),
+            Self::PresetsUnwritable { detail } => presets::presets_unwritable(detail.as_str()),
+            Self::PresetsUnlistable { path, detail } => {
+                presets::presets_unlistable(path.as_str(), detail.as_str())
+            }
+            Self::PresetNameTaken => presets::preset_name_taken(),
+            Self::PresetNameInvalid => presets::preset_name_invalid(),
+            Self::RuleEmpty => presets::rule_empty(),
+            Self::RuleNotOne => presets::rule_not_one(),
+            Self::RuleInvalid { detail } => presets::rule_invalid(detail.as_str()),
+            Self::RuleNotDeciding => presets::rule_not_deciding(),
+            Self::PresetChanged => presets::preset_changed(),
+            Self::RuleAtEdge => presets::rule_at_edge(),
+            Self::DeviceGone => presets::device_gone(),
+            Self::TextInvalidRule { detail } => presets::text_invalid_rule(detail.as_str()),
+            Self::TextNul => presets::text_nul(),
+            Self::TextChanged => presets::text_changed(),
             // (presets: arms above this line)
 
             // outcomes
