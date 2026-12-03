@@ -306,6 +306,10 @@ pub struct WordsRust {
 }
 
 impl Default for WordsRust {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a line per message, generated"
+    )]
     fn default() -> Self {
         Self {
             // app
