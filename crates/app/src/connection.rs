@@ -26,15 +26,17 @@ use cxx_qt_lib::{
 };
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use usbguard_gui_core::activity::{Entry, Event};
-use usbguard_gui_core::connection::{Command, State, Update, run_from};
+use usbguard_gui_core::connection::{Command, State, Update, run_with};
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::desktop::{describe_row, device_entries, refused_while_busy, same_device};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Request, Row, UsbIds, diff, rows};
-use usbguard_gui_core::keeper::{self, Keeper, LetIn, Notice};
+use usbguard_gui_core::keeper::{Keeper, LetIn, Notice};
 use usbguard_gui_core::ports::{self, Layout, Layouts, Outline, PortId, Side};
+use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
-use usbguard_gui_core::store::{File, State as Stored, ports_path, state_path};
+use usbguard_gui_core::store::{File, ports_path};
 
+use crate::helper::{self, Ask};
 use crate::{active, activity, rules};
 
 /// `Qt::UserRole`, where a model's own roles start.
@@ -86,13 +88,13 @@ mod ffi {
         /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
         /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
         /// `baselineGuarded` is false when the baseline allows unknown devices: Protected cannot be reached then;
-        /// `pausedUntil` is when Paused ends on its own, in seconds since the epoch, or 0 (#13);
+        /// `pausedUntil` is when the Helper ends Paused, in seconds since the epoch, or 0 (ADR 0025);
+        /// `canPause`: the Helper can keep a deadline, so Paused is offered; `endFailed`: the Helper
+        /// could not end Paused and tries again, so the tray shows an error, never Protected;
         /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
         /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
         /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
-        /// `stateProblem` is empty, or `unreadable`, `newer` or `unwritable` when the state file
-        /// cannot keep Paused (`stateProblemDetail` says why, `statePath` where); Paused is not
-        /// offered then (ADR 0009, ADR 0010). `portMap` is the computer's USB ports with what is in
+        /// `portMap` is the computer's USB ports with what is in
         /// them, as JSON (`usbguard_gui_core::ports::Outline::to_json`), read again whenever the
         /// devices change (ADR 0013) and when `refreshPorts` asks, with the user's corrections from
         /// `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
@@ -112,9 +114,8 @@ mod ffi {
         #[qproperty(i64, block_let_in_at)]
         #[qproperty(i64, screen_retry_at)]
         #[qproperty(QString, device_menu)]
-        #[qproperty(QString, state_problem)]
-        #[qproperty(QString, state_problem_detail)]
-        #[qproperty(QString, state_path)]
+        #[qproperty(bool, can_pause)]
+        #[qproperty(bool, end_failed)]
         #[qproperty(QString, port_map)]
         #[qproperty(QString, ports_problem)]
         #[qproperty(QString, port_layouts)]
@@ -184,8 +185,7 @@ mod ffi {
 
         /// A change of state ended. `wanted` is `protected`, `locked` or `paused`; `result` is
         /// `done`, `denied`, `notRunning`, `noHelper` (unattended, and a change needed a prompt),
-        /// `busy`, `error`, `noState` (Paused was refused before any prompt: the state file cannot
-        /// keep it, see `stateProblem`), or `confirm` when Locked would block every input device as it is next
+        /// `busy`, `error`, or `confirm` when Locked would block every input device as it is next
         /// plugged in (nothing was changed; `names` one per line).
         #[qsignal]
         fn protect_finished(
@@ -201,10 +201,10 @@ mod ffi {
         #[qsignal]
         fn device_blocked(self: Pin<&mut DaemonConnection>, handle: i32, second_keyboard: bool);
 
-        /// Paused has ended, by its deadline, by hand or elsewhere. `late`: it was found at start, past
-        /// its deadline, so nobody was there when it should have ended. `devices` is a JSON array of
-        /// the devices let in meanwhile that this run saw. `blockAt`: when the ones the policy would
-        /// not let in are blocked, in seconds since the epoch, or 0 when they are not.
+        /// Paused has ended, at its deadline, by hand or as the screen locked. `late`: it ended while
+        /// the app was not running. `devices` is a JSON array of the devices connected and allowed
+        /// that were not there when it began. `blockAt`: when the ones the policy would not let in
+        /// are blocked, in seconds since the epoch, or 0 when they are not.
         #[qsignal]
         fn paused_ended(
             self: Pin<&mut DaemonConnection>,
@@ -298,11 +298,13 @@ mod ffi {
             unattended: bool,
         );
 
-        /// Paused for `minutes` (5, 15 or 60; anything else is 15). It ends on its own.
+        /// Paused for `minutes` (5, 15 or 60; anything else is 15), through the Helper's password
+        /// prompt; the Helper ends it at the deadline. Answered by `protectFinished` for `paused`.
         #[qinvokable]
         fn pause(self: Pin<&mut DaemonConnection>, minutes: i32);
 
-        /// Looks at the clock: ends Paused when its deadline has come. Called by a timer while Paused.
+        /// Looks at the clock: blocks what Paused let in once the grace period is over and asks again
+        /// for a switch that failed. Called by a timer; it never ends Paused.
         #[qinvokable]
         fn tick(self: Pin<&mut DaemonConnection>);
 
@@ -315,15 +317,6 @@ mod ffi {
         /// `lockOutChecked`.
         #[qinvokable]
         fn check_lock_out(self: Pin<&mut DaemonConnection>);
-
-        /// Ends Paused now without a password prompt, as when the app is quitting. Answered by
-        /// `protectFinished` for `protected`.
-        #[qinvokable]
-        fn end_paused(self: Pin<&mut DaemonConnection>);
-
-        /// Last chance as the app quits: ends a Paused still on, waiting for the helper a few seconds.
-        #[qinvokable]
-        fn end_paused_on_exit(self: &DaemonConnection);
 
         /// Allow the device now; no rule is written.
         #[qinvokable]
@@ -360,9 +353,8 @@ pub struct DaemonConnectionRust {
     block_let_in_at: i64,
     screen_retry_at: i64,
     device_menu: QString,
-    state_problem: QString,
-    state_problem_detail: QString,
-    state_path: QString,
+    can_pause: bool,
+    end_failed: bool,
     port_map: QString,
     ports_problem: QString,
     port_layouts: QString,
@@ -394,9 +386,8 @@ impl Default for DaemonConnectionRust {
             block_let_in_at: 0,
             screen_retry_at: 0,
             device_menu: QString::from("[]"),
-            state_problem: QString::default(),
-            state_problem_detail: QString::default(),
-            state_path: QString::default(),
+            can_pause: false,
+            end_failed: false,
             port_map: QString::from(Outline::default().to_json().as_str()),
             ports_problem: QString::default(),
             port_layouts: QString::from(Layouts::default().to_json().as_str()),
@@ -636,41 +627,29 @@ impl ffi::DaemonConnection {
             .keeper
             .as_mut()
             .map(|keeper| keeper.pause(ticket, minutes));
-        match asked {
-            Some(Ok(command)) => {
-                self.send_command(command);
-            }
-            Some(Err(problem)) => {
-                log::warn!(
-                    "Paused refused: state file: {}: {}",
-                    problem.key(),
-                    problem.detail()
-                );
-                self.as_mut().show_state_problem();
-                self.protect_finished(
-                    &QString::from("paused"),
-                    &QString::from("noState"),
-                    &QString::from(problem.detail().as_str()),
-                    &QString::default(),
-                );
-            }
-            None => {}
+        if let Some(command) = asked.flatten() {
+            self.send_command(command);
+        } else {
+            log::warn!("Paused is not offered: the helper cannot keep a deadline");
+            self.protect_finished(
+                &QString::from("paused"),
+                &QString::from("noHelper"),
+                &QString::default(),
+                &QString::default(),
+            );
         }
     }
 
-    /// Shows why the state file cannot keep Paused, if it cannot.
-    fn show_state_problem(mut self: Pin<&mut Self>) {
-        let (key, detail, path) = self.rust().keeper.as_ref().map_or_default(|keeper| {
-            let path = keeper.path().map_or_default(|p| p.display().to_string());
-            keeper.problem().map_or_else(
-                || (String::new(), String::new(), path.clone()),
-                |p| (p.key().to_owned(), p.detail(), path.clone()),
-            )
-        });
-        self.as_mut().set_state_problem(QString::from(key.as_str()));
-        self.as_mut()
-            .set_state_problem_detail(QString::from(detail.as_str()));
-        self.set_state_path(QString::from(path.as_str()));
+    /// Takes in what the Helper's `ReadState` answered. Runs on the GUI thread.
+    fn helper_read(mut self: Pin<&mut Self>, state: Option<HelperState>) {
+        let now = unix_now();
+        let notices = self
+            .as_mut()
+            .rust_mut()
+            .keeper
+            .as_mut()
+            .map(|keeper| keeper.helper_state(state, now));
+        self.kept(notices.unwrap_or_default());
     }
 
     fn tick(mut self: Pin<&mut Self>) {
@@ -709,26 +688,6 @@ impl ffi::DaemonConnection {
         }));
     }
 
-    fn end_paused(mut self: Pin<&mut Self>) {
-        let now = unix_now();
-        if let Some(keeper) = self.as_mut().rust_mut().keeper.as_mut() {
-            keeper.end_now(now);
-        }
-    }
-
-    fn end_paused_on_exit(&self) {
-        let Some(keeper) = self.rust().keeper.as_ref() else {
-            return;
-        };
-        let Some(hold) = keeper.hold().filter(|_| keeper.paused()) else {
-            return;
-        };
-        match keeper::end_on_exit(hold) {
-            Ok(()) => log::info!("Paused ended as the app quit"),
-            Err(error) => log::warn!("Paused could not be ended as the app quit: {error}"),
-        }
-    }
-
     /// Feeds an update to the keeper and shows what it says. Runs on the GUI thread.
     fn keep(mut self: Pin<&mut Self>, update: &Update) {
         let now = unix_now();
@@ -741,33 +700,29 @@ impl ffi::DaemonConnection {
         self.kept(notices.unwrap_or_default());
     }
 
-    fn kept(mut self: Pin<&mut Self>, notices: Vec<Notice>) {
-        // a hold that was just kept, or not, may have changed what the state file can do
-        self.as_mut().show_state_problem();
-        let deadline = self
-            .rust()
-            .keeper
-            .as_ref()
-            .and_then(Keeper::deadline)
-            .and_then(|until| i64::try_from(until).ok())
-            .unwrap_or(0);
+    /// Shows what the keeper knows now: the state, whether Paused is offered, and its times.
+    fn show_kept(mut self: Pin<&mut Self>) {
+        let Some(keeper) = self.rust().keeper.as_ref() else {
+            return;
+        };
+        let seconds = |at: Option<u64>| at.and_then(|at| i64::try_from(at).ok()).unwrap_or(0);
+        let shown = keeper.shown();
+        let (can_pause, end_failed) = (keeper.can_pause(), keeper.end_failed());
+        let deadline = seconds(keeper.deadline());
+        let block_at = seconds(keeper.block_at());
+        let retry_at = seconds(keeper.retry_at());
+        if let Some(shown) = shown {
+            self.as_mut().set_protection(QString::from(shown.key()));
+        }
+        self.as_mut().set_can_pause(can_pause);
+        self.as_mut().set_end_failed(end_failed);
         self.as_mut().set_paused_until(deadline);
-        let block_at = self
-            .rust()
-            .keeper
-            .as_ref()
-            .and_then(Keeper::block_at)
-            .and_then(|at| i64::try_from(at).ok())
-            .unwrap_or(0);
         self.as_mut().set_block_let_in_at(block_at);
-        let retry_at = self
-            .rust()
-            .keeper
-            .as_ref()
-            .and_then(Keeper::retry_at)
-            .and_then(|at| i64::try_from(at).ok())
-            .unwrap_or(0);
         self.as_mut().set_screen_retry_at(retry_at);
+    }
+
+    fn kept(mut self: Pin<&mut Self>, notices: Vec<Notice>) {
+        self.as_mut().show_kept();
         for notice in notices {
             match notice {
                 Notice::Deadline(_) => {}
@@ -781,7 +736,14 @@ impl ffi::DaemonConnection {
                     let_in,
                     block_at,
                 } => {
-                    log::info!("Paused ended{}", if late { " (found late)" } else { "" });
+                    log::info!(
+                        "Paused ended{}",
+                        if late {
+                            " while the app was not running"
+                        } else {
+                            ""
+                        }
+                    );
                     let ids = let_in
                         .iter()
                         .map(|handle| handle.0.to_string())
@@ -814,6 +776,8 @@ impl ffi::DaemonConnection {
                 Notice::EndFailed(outcome) => {
                     log::warn!("Paused could not be ended: {}", outcome.key());
                 }
+                Notice::ReadState => helper::ask(Ask::Read),
+                Notice::Settle => helper::ask(Ask::Settle),
                 Notice::Unlocked { blocked } => {
                     log::info!("the screen unlocked; Locked is over");
                     let ids = blocked
@@ -908,9 +872,15 @@ impl ffi::DaemonConnection {
         guarded: bool,
         helper: bool,
     ) {
-        log::info!("protection: {}", protection.key());
-        self.as_mut()
-            .set_protection(QString::from(protection.key()));
+        // an allowing state with no Paused hold of the Helper's is Custom
+        let shown = self
+            .rust()
+            .keeper
+            .as_ref()
+            .and_then(Keeper::shown)
+            .unwrap_or(protection);
+        log::info!("protection: {}", shown.key());
+        self.as_mut().set_protection(QString::from(shown.key()));
         self.as_mut().set_baseline_guarded(guarded);
         self.set_helper(helper);
     }
@@ -1059,22 +1029,22 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
     fn initialize(mut self: Pin<&mut Self>) {
         let (commands, receiver) = unbounded();
         rules::connect(commands.clone());
-        let keeper = Keeper::new(File::<Stored>::open(state_path()), commands.clone());
-        if let Some(problem) = keeper.problem() {
-            log::warn!("state file: {}: {}", problem.key(), problem.detail());
-        }
-        let hold = keeper.hold().cloned();
-        self.as_mut().rust_mut().keeper = Some(keeper);
-        self.as_mut().show_state_problem();
+        self.as_mut().rust_mut().keeper = Some(Keeper::new(commands.clone()));
         self.as_mut().rust_mut().commands = Some(commands);
         let gui = self.qt_thread();
+        let to_gui = gui.clone();
+        helper::start(move |state| {
+            active::helper_state(state.as_ref());
+            // why: a failed queue means the object is gone, and nobody is left to tell
+            to_gui.queue(move |object| object.helper_read(state)).ok();
+        });
         let spawned = thread::Builder::new()
             .name("usbguard-connection".to_owned())
             .spawn(move || {
                 // read here, off the GUI thread; a missing file only means fewer names
                 let ids = UsbIds::load();
                 let bus = SystemBus::new();
-                futures_executor::block_on(run_from(&bus, receiver, hold, |update| {
+                futures_executor::block_on(run_with(&bus, receiver, |update| {
                     forward(&gui, &ids, update);
                 }));
             });
@@ -1093,6 +1063,7 @@ fn forward(gui: &cxx_qt::CxxQtThread<ffi::DaemonConnection>, ids: &UsbIds, updat
             | Update::Protected { .. }
             | Update::LetIn { .. }
             | Update::LetInBlocked(_)
+            | Update::FoundLetIn(_)
             | Update::Blocked { .. }
     ) {
         let heard = update.clone();
@@ -1152,7 +1123,7 @@ fn forward(gui: &cxx_qt::CxxQtThread<ffi::DaemonConnection>, ids: &UsbIds, updat
                 .ok();
         }
         // the keeper hears it above
-        Update::LetIn { .. } | Update::LetInBlocked(_) => {}
+        Update::LetIn { .. } | Update::LetInBlocked(_) | Update::FoundLetIn(_) => {}
         Update::Plugged { device } => {
             let row = Row::new(&device, ids);
             gui.queue(move |object| object.plugged(&row)).ok();

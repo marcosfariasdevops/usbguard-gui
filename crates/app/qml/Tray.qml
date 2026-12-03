@@ -12,8 +12,8 @@ QtObject {
 
     required property DaemonConnection connection
     required property DesktopShell desktop
-    // The text of the last failed attempt to turn protection back on; while set the icon shows an
-    // error, never Protected.
+    // The text of the last failed attempt to turn protection back on; while set, or while the
+    // helper could not end Paused, the icon shows an error, never Protected.
     property string failure: ""
 
     // How long Paused has left, in words; empty unless it is Paused with a deadline.
@@ -26,7 +26,7 @@ QtObject {
     signal pauseFor(int minutes)
     signal showDevice(int handle)
 
-    readonly property string shown: connection.state !== "connected" ? "notConnected" : tray.failure.length > 0 ? "failed" : connection.protection
+    readonly property string shown: connection.state !== "connected" ? "notConnected" : (tray.failure.length > 0 || connection.endFailed) ? "failed" : connection.protection
 
     // Why the helper cannot be used, as a clause; Main shows it too.
     function helperMissing() {
@@ -61,7 +61,7 @@ QtObject {
         case "custom":
             return i18nc("@info:tooltip", "USBGuard runs with settings the app did not make. Open the window for details.");
         case "failed":
-            return tray.failure;
+            return tray.failure.length > 0 ? tray.failure : i18nc("@info:tooltip", "Paused could not be ended. The USBGuard GUI helper tries again.");
         default:
             return i18nc("@info:tooltip", "The app cannot reach the USBGuard service.");
         }
@@ -121,12 +121,12 @@ QtObject {
                 enabled: connected && now !== "locked"
             }
         ];
-        // Paused ends on its own through the helper; without it, it is not offered (ADR 0007)
+        // the helper starts and ends Paused; it is offered only when the helper can keep the deadline (ADR 0025)
         if (now !== "paused" && now !== "custom") {
             items.push({
                 label: i18nc("@action:inmenu protection state", "Paused"),
                 icon: "security-low",
-                enabled: connected && tray.connection.helper && tray.connection.stateProblem.length === 0,
+                enabled: connected && tray.connection.canPause,
                 children: [
                     {
                         key: "pause:5",
@@ -204,7 +204,7 @@ QtObject {
             tray.update();
         }
 
-        function onStateProblemChanged() {
+        function onCanPauseChanged() {
             tray.update();
         }
 

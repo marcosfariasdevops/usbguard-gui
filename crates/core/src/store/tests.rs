@@ -105,14 +105,11 @@ fn keys_left_out_take_their_defaults() {
 }
 
 #[test]
-fn state_keeps_what_to_undo() {
+fn state_keeps_what_is_one_users() {
     let state = State {
-        hold: Some(Hold {
-            inserted: "apply-policy".to_owned(),
-            implicit: "block".to_owned(),
-            paused_until: Some(1_800_000_000),
-            screen_lock: false,
-        }),
+        applying_preset: Some("travel".to_owned()),
+        unreviewed_presets: vec!["home".to_owned()],
+        saved_drafts: vec!["work".to_owned()],
         ..State::default()
     };
     let text = toml::to_string(&state).unwrap();
@@ -145,41 +142,43 @@ fn without_a_home_nothing_is_saved() {
 }
 
 #[test]
-fn an_older_state_file_has_no_active_preset_and_stays_at_version_one() {
-    let state: State = parse("version = 1\n").unwrap();
-    assert_eq!(state.active_preset, None);
-    let with = State {
-        active_preset: Some("home-dock".to_owned()),
+fn a_state_file_with_a_hold_and_an_active_preset_still_reads_and_drops_them() {
+    let old = "version = 1\nactive-preset = \"home-dock\"\napplying-preset = \"travel\"\n\n[hold]\nbaseline-inserted = \"apply-policy\"\nbaseline-implicit = \"block\"\npaused-until = 1800000000\n";
+    let state: State = parse(old).unwrap();
+    assert_eq!(state.applying_preset.as_deref(), Some("travel"));
+    let text = toml::to_string(&state).unwrap();
+    assert!(text.contains("version = 1"), "{text}");
+    assert!(!text.contains("active-preset"), "{text}");
+    assert!(!text.contains("hold"), "{text}");
+    assert!(!text.contains("paused-until"), "{text}");
+}
+
+#[test]
+fn a_moved_preset_takes_its_unfinished_apply_and_its_mark_along() {
+    let mut state = State {
+        applying_preset: Some("draft".to_owned()),
+        unreviewed_presets: vec!["draft".to_owned(), "other".to_owned()],
         ..State::default()
     };
-    let text = toml::to_string(&with).unwrap();
-    assert!(text.contains("version = 1"), "{text}");
-    assert!(text.contains("active-preset = \"home-dock\""), "{text}");
-    assert_eq!(parse::<State>(&text), Ok(with));
+    state.moved("draft", "saved");
+    assert_eq!(state.applying_preset.as_deref(), Some("saved"));
+    assert_eq!(state.unreviewed_presets, ["saved", "other"]);
 }
 
 #[test]
 fn two_holders_of_the_state_file_keep_each_others_changes() {
     let dir = Dir::new("update");
     let path = dir.0.join(STATE_FILE);
-    let mut hold = File::<State>::open(Some(path.clone()));
+    let mut presets = File::<State>::open(Some(path.clone()));
     let mut active = File::<State>::open(Some(path.clone()));
     active
-        .update(|s| s.active_preset = Some("travel".to_owned()))
+        .update(|s| s.applying_preset = Some("travel".to_owned()))
         .unwrap();
-    hold.update(|s| {
-        s.hold = Some(Hold {
-            inserted: "apply-policy".to_owned(),
-            implicit: "block".to_owned(),
-            paused_until: None,
-            screen_lock: true,
-        });
-    })
-    .unwrap();
+    presets.update(|s| s.mark_unreviewed("home")).unwrap();
     active.update(|_| {}).unwrap();
     let read = File::<State>::open(Some(path));
-    assert_eq!(read.value().active_preset.as_deref(), Some("travel"));
-    assert!(read.value().hold.as_ref().is_some_and(|h| h.screen_lock));
+    assert_eq!(read.value().applying_preset.as_deref(), Some("travel"));
+    assert_eq!(read.value().unreviewed_presets, ["home"]);
     assert_eq!(active.value(), read.value());
 }
 
@@ -191,7 +190,7 @@ fn an_update_leaves_a_file_that_became_unreadable_alone() {
     file.update(|_| {}).unwrap();
     fs::write(&path, "not toml [").unwrap();
     assert!(matches!(
-        file.update(|s| s.active_preset = Some("x".to_owned())),
+        file.update(|s| s.applying_preset = Some("x".to_owned())),
         Err(Problem::Unreadable(_))
     ));
     assert_eq!(fs::read_to_string(&path).unwrap(), "not toml [");

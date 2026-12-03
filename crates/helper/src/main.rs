@@ -2,7 +2,9 @@
 //! connected device the policy would not let in, for the active session without a password prompt
 //! (ADR 0007, ADR 0011); applies a whole rule change behind one password prompt (ADR 0015); and
 //! keeps the machine's saved presets in `/var/lib/usbguard-gui/presets`, making that directory
-//! itself when systemd's `StateDirectory` did not (ADR 0020).
+//! itself when systemd's `StateDirectory` did not (ADR 0020); keeps the Paused hold in
+//! `/run/usbguard-gui` and the active preset beside the presets, and has systemd end Paused at its
+//! deadline (ADR 0025).
 //! The rules and the D-Bus interface are in `usbguard_gui_core::protect`; this file only puts them
 //! on the system bus.
 //!
@@ -11,6 +13,10 @@
 //! gives up its bus name and serves the calls that were already on their way
 //! (`usbguard_gui_core::protect::Idle`), so the bus starts a new helper for the next call instead
 //! of handing it to one that is leaving.
+//!
+//! `usbguard-gui-helper end-paused` is the other mode, for `usbguard-gui-end-paused.service`, which
+//! the timer of Paused starts: it makes one call, `EndPaused`, to the Helper on the system bus and
+//! exits with its result, so the work stays in the one Helper that writes the hold.
 
 use std::ffi::OsStr;
 use std::io;
@@ -27,7 +33,8 @@ use futures_executor::block_on;
 use usbguard_gui_core::daemon::{DBusDaemon, Result};
 use usbguard_gui_core::presets::PresetStore;
 use usbguard_gui_core::protect::{
-    BUS_NAME, CONFIG_PATH, Calls, Configured, Idle, OBJECT_PATH, Polkit, Reach, Service, Step,
+    BUS_NAME, CONFIG_PATH, Calls, Configured, Idle, Keeping, OBJECT_PATH, Polkit, Reach, Service,
+    Step, Systemd, booted, end_paused_through,
 };
 use zbus::{Connection, connection};
 
@@ -41,8 +48,11 @@ const LOOK: Duration = Duration::from_secs(5);
 /// and a call that took longer to start would be cut off by the exit.
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// `usbguard-dbus` on the system bus, connected anew for each call.
-struct SystemDaemon;
+/// `usbguard-dbus` on the system bus, connected anew for each call, and systemd for the deadline
+/// of Paused where it is the service manager.
+struct SystemDaemon {
+    systemd: Option<Systemd>,
+}
 
 impl Reach for SystemDaemon {
     type Daemon = DBusDaemon;
@@ -54,21 +64,87 @@ impl Reach for SystemDaemon {
     fn configured(&self) -> Configured {
         Configured::read(Path::new(CONFIG_PATH))
     }
+
+    fn can_schedule(&self) -> bool {
+        self.systemd.is_some()
+    }
+
+    async fn schedule(&self, deadline: u64, length: u64) -> Result<()> {
+        match &self.systemd {
+            Some(systemd) => systemd.schedule(deadline, length).await,
+            None => Err(usbguard_gui_core::daemon::Error::Refused(
+                "there is no systemd to keep the deadline".to_owned(),
+            )),
+        }
+    }
+
+    async fn unschedule(&self) -> Result<()> {
+        match &self.systemd {
+            Some(systemd) => systemd.unschedule().await,
+            None => Ok(()),
+        }
+    }
 }
 
 fn serve(activity: impl Fn(bool) + Send + Sync + 'static) -> zbus::Result<Connection> {
     block_on(async {
-        let polkit = Polkit::new(Connection::system().await?);
+        let system = Connection::system().await?;
+        let polkit = Polkit::new(system.clone());
+        let reach = SystemDaemon {
+            systemd: booted().then(|| Systemd::new(system)),
+        };
         connection::Builder::system()
             .name(BUS_NAME)
             .serve_at(
                 OBJECT_PATH,
-                Service::new(SystemDaemon, polkit, activity).with_store(PresetStore::system()),
+                Service::new(reach, polkit, activity)
+                    .with_store(PresetStore::system())
+                    .with_keeping(Keeping::system()),
             )
             .build()
             .await
     })
 }
+
+/// `end-paused`: asks the Helper to end Paused, starting it if needed.
+fn end_paused() -> ExitCode {
+    let ended = block_on(async {
+        let conn = Connection::system()
+            .await
+            .map_err(|e| usbguard_gui_core::daemon::Error::Other(e.to_string()))?;
+        end_paused_through(&conn).await
+    });
+    match ended {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: Paused is not ended: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Writes the core's warnings to standard error, which the journal keeps.
+struct Stderr;
+
+impl log::Log for Stderr {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            eprintln!(
+                "{}: {}",
+                record.level().as_str().to_lowercase(),
+                record.args()
+            );
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static LOGGER: Stderr = Stderr;
 
 /// Tells the service manager at `socket` (`NOTIFY_SOCKET`, a path or `@` and an abstract name)
 /// that the helper is stopping.
@@ -102,6 +178,17 @@ fn release(conn: &Connection) {
 }
 
 fn main() -> ExitCode {
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
+    match std::env::args().nth(1).as_deref() {
+        None => {}
+        Some("end-paused") => return end_paused(),
+        Some(other) => {
+            eprintln!("error: unknown mode {other:?}; the only one is end-paused");
+            return ExitCode::FAILURE;
+        }
+    }
     let started = Instant::now();
     let calls = Arc::new(Calls::new());
     let counted = Arc::clone(&calls);

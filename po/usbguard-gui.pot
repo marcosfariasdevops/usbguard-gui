@@ -974,12 +974,15 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/Main.qml
-msgctxt "@info"
+msgctxt "@info %1 is a number of minutes"
 msgid ""
-"Paused ends when you quit: devices that no rule matches are blocked again. "
-"You will get no notifications about blocked devices until you start the app "
-"again."
-msgstr ""
+"Paused goes on after you quit and ends on its own in %1 minute. You will get "
+"no notifications about blocked devices until you start the app again."
+msgid_plural ""
+"Paused goes on after you quit and ends on its own in %1 minutes. You will "
+"get no notifications about blocked devices until you start the app again."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@info"
@@ -1014,13 +1017,6 @@ msgid "Not changed: %1."
 msgstr ""
 
 #: crates/app/qml/Main.qml
-msgctxt "@info"
-msgid ""
-"Not paused: the app cannot keep a record of when Paused ends. Settings says "
-"why."
-msgstr ""
-
-#: crates/app/qml/Main.qml
 msgctxt "@info %1 is the system's error message"
 msgid "Not changed: %1"
 msgstr ""
@@ -1047,23 +1043,6 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
-msgid "Paused Could Not Be Ended"
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@info %1 is the reason"
-msgid ""
-"Paused could not be ended: %1. If you quit now, devices that no rule matches "
-"stay allowed until you start the app again, which then ends Paused."
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@action:button"
-msgid "Quit Anyway"
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@title:window"
 msgid "Pause USBGuard"
 msgstr ""
 
@@ -1071,8 +1050,9 @@ msgstr ""
 msgctxt "@info"
 msgid ""
 "While Paused, a USB device that no rule matches is allowed when it is "
-"plugged in. Block rules still apply. Paused ends on its own, when the screen "
-"locks, and when you quit the app."
+"plugged in. Block rules still apply. Paused ends on its own, also when the "
+"app is not running, and when the screen locks. It asks for the "
+"administrator's password each time."
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -1340,8 +1320,8 @@ msgstr ""
 #: crates/app/qml/Notifications.qml
 msgctxt "@info"
 msgid ""
-"Paused was still on when the app started, past the time it should have "
-"ended, so it was ended now."
+"Paused ended while the app was not running. Devices that no rule matches are "
+"blocked again."
 msgstr ""
 
 #: crates/app/qml/Notifications.qml
@@ -3544,29 +3524,6 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/SettingsPage.qml
-msgctxt "@info %1 is a file path"
-msgid ""
-"The state in %1 was saved by a newer version of the app. It is left as it "
-"is, and Paused is not offered: the app could not keep a record of when "
-"Paused ends."
-msgstr ""
-
-#: crates/app/qml/SettingsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid ""
-"The app's state cannot be saved: %1. Paused is not offered: the app could "
-"not keep a record of when Paused ends."
-msgstr ""
-
-#: crates/app/qml/SettingsPage.qml
-msgctxt "@info %1 is a file path, %2 the system's error message"
-msgid ""
-"The state in %1 cannot be read (%2). The file is left as it is, and Paused "
-"is not offered: the app could not keep a record of when Paused ends. Fix or "
-"remove the file, then start the app again."
-msgstr ""
-
-#: crates/app/qml/SettingsPage.qml
 msgctxt "@title:group"
 msgid "Startup:"
 msgstr ""
@@ -3688,6 +3645,11 @@ msgctxt "@info:tooltip"
 msgid ""
 "USBGuard runs with settings the app did not make. Open the window for "
 "details."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid "Paused could not be ended. The USBGuard GUI helper tries again."
 msgstr ""
 
 #: crates/app/qml/Tray.qml

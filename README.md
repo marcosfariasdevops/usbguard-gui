@@ -72,7 +72,7 @@ Packages are built for x86_64, with aarch64 and riscv64 on request. A Flatpak bu
 
 - The app talks to `usbguard-daemon` over D-Bus (`org.usbguard1`, served by `usbguard-dbus`). It never runs as root.
 - Every change to the policy, and Paused, asks for your password through polkit, and nothing is cached ([ADR 0004](docs/adr/0004-usbguard-over-dbus.md)).
-- A small root helper, `usbguard-gui-helper`, started on demand, turns protection back on when Paused ends and applies a whole rule change behind a single prompt. On its own it can only tighten ([ADR 0007](docs/adr/0007-protect-helper.md)).
+- A small root helper, `usbguard-gui-helper`, started on demand, turns protection back on, keeps Paused and ends it at its deadline whether or not the app runs, keeps the saved presets and the active preset, and applies a whole rule change behind a single prompt. Without a password it can only tighten ([ADR 0007](docs/adr/0007-protect-helper.md), [ADR 0025](docs/adr/0025-helper-keeps-paused-and-the-active-preset.md)).
 
 > [!IMPORTANT]
 > USBGuard decides; the app is its interface. Close the app and the daemon keeps protecting the computer with the same policy.

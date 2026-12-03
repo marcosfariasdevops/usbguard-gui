@@ -41,26 +41,6 @@ Kirigami.ScrollablePage {
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
-
-        // The state file keeps when Paused ends; without it Paused is not offered (ADR 0010).
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: page.connection.stateProblem.length > 0
-            position: Kirigami.InlineMessage.Position.Header
-            type: Kirigami.MessageType.Warning
-            text: {
-                switch (page.connection.stateProblem) {
-                case "newer":
-                    return i18nc("@info %1 is a file path", "The state in %1 was saved by a newer version of the app. It is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends.", page.connection.statePath);
-                case "unwritable":
-                    return i18nc("@info %1 is the system's error message", "The app's state cannot be saved: %1. Paused is not offered: the app could not keep a record of when Paused ends.", page.connection.stateProblemDetail);
-                default:
-                    return i18nc("@info %1 is a file path, %2 the system's error message", "The state in %1 cannot be read (%2). The file is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends. Fix or remove the file, then start the app again.", page.connection.statePath, page.connection.stateProblemDetail);
-                }
-            }
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
     }
 
     Kirigami.FormLayout {

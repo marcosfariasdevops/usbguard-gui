@@ -12,9 +12,11 @@ const POLICY: &str =
 
 /// Each action and its `(allow_any, allow_inactive, allow_active)`, as the policy file sets them
 /// today. A looser default is a decision for an ADR, not for a quiet edit.
-const DEFAULTS: [(&str, (&str, &str, &str)); 8] = [
+const DEFAULTS: [(&str, (&str, &str, &str)); 10] = [
     (ACTION, ("no", "no", "yes")),
     (READ_PRESETS_ACTION, ("no", "no", "yes")),
+    (READ_STATE_ACTION, ("no", "no", "yes")),
+    (PAUSE_ACTION, ("no", "no", "auth_admin")),
     (APPLY_ACTION, ("no", "no", "auth_admin")),
     (SAVE_NEW_PRESET_ACTION, ("no", "no", "auth_admin")),
     (SAVE_PRESET_ACTION, ("no", "no", "auth_admin")),
@@ -91,7 +93,14 @@ impl Authority for Recorder {
 /// says no first), and the client end.
 fn serve_recording(recorder: &Recorder) -> Connection {
     let store = PresetStore::new(PathBuf::from("/nonexistent/usbguard-gui-helper-test"), 0);
-    let service = Service::new(FakeDaemon::new(), recorder.clone(), |_| {}).with_store(store);
+    let keeping = Keeping::new(
+        PathBuf::from("/nonexistent/usbguard-gui-helper-test/run"),
+        PathBuf::from("/nonexistent/usbguard-gui-helper-test"),
+        0,
+    );
+    let service = Service::new(FakeDaemon::new(), recorder.clone(), |_| {})
+        .with_store(store)
+        .with_keeping(keeping);
     let (server_end, client_end) = UnixStream::pair().unwrap();
     let server = connection::Builder::unix_stream(server_end)
         .server(zbus::Guid::generate())
@@ -165,8 +174,15 @@ fn every_method_asks_polkit_about_its_own_action() {
                 &("a", no_rules.clone(), no_rules, 0_u32, false),
             ),
         ),
+        ("ReadState", asked_by("ReadState", &())),
+        ("Pause", asked_by("Pause", &(15_u32,))),
+        ("EndPaused", asked_by("EndPaused", &())),
+        ("LockForScreen", asked_by("LockForScreen", &())),
+        ("UnlockForScreen", asked_by("UnlockForScreen", &())),
+        ("Settle", asked_by("Settle", &())),
+        ("SetActivePreset", asked_by("SetActivePreset", &("a",))),
     ];
-    let expected: [(&str, &str); 9] = [
+    let expected: [(&str, &str); 16] = [
         ("SetParameter", ACTION),
         ("BlockDevice", ACTION),
         ("ApplyRules", APPLY_ACTION),
@@ -176,6 +192,13 @@ fn every_method_asks_polkit_about_its_own_action() {
         ("RenamePreset", RENAME_PRESET_ACTION),
         ("DeletePreset", DELETE_PRESET_ACTION),
         ("ApplyPreset", APPLY_PRESET_ACTION),
+        ("ReadState", READ_STATE_ACTION),
+        ("Pause", PAUSE_ACTION),
+        ("EndPaused", ACTION),
+        ("LockForScreen", ACTION),
+        ("UnlockForScreen", ACTION),
+        ("Settle", ACTION),
+        ("SetActivePreset", ACTION),
     ];
     for ((method, asked), (named, action)) in calls.iter().zip(expected) {
         assert_eq!(*method, named);

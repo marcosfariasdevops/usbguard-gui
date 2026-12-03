@@ -11,8 +11,7 @@ mod hold;
 mod tests;
 
 pub use hold::{
-    Due, PAUSE_CHOICES, PAUSE_DEFAULT, PAUSE_LONGEST, baseline_after_restart, due, held_values,
-    hold_for, values_of,
+    Hold, PAUSE_CHOICES, PAUSE_DEFAULT, baseline_after_restart, held_values, hold_for, values_of,
 };
 
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, Parameter};
@@ -182,6 +181,70 @@ impl Outcome {
             Self::Failed(_) => "error",
             Self::Busy => "busy",
         }
+    }
+}
+
+/// What the session asks of the Helper beside the parameter changes of [`perform`] (ADR 0025).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelperCall {
+    /// Paused for this many minutes, behind the Helper's own password prompt.
+    Pause(u64),
+    /// End Paused now.
+    EndPaused,
+    /// Locked while the screen is locked.
+    LockForScreen,
+    /// Leave the Locked of `LockForScreen`.
+    UnlockForScreen,
+}
+
+/// Makes `call` through `helper`, the daemon's values being `now` (as just read) against
+/// `baseline`. Paused leaves Locked first as [`perform`] would, a protective change through the
+/// helper and else the daemon's prompt, then the Helper sets `ImplicitPolicyTarget=allow` behind
+/// its own prompt: never the daemon's, and never unattended. The other calls never prompt.
+pub async fn through_helper<D: Daemon, T: Tightener>(
+    daemon: &D,
+    helper: Option<&T>,
+    (now, baseline): (Values, Values),
+    request: &Request,
+    call: HelperCall,
+) -> Outcome {
+    let Some(helper) = helper else {
+        return Outcome::NoHelper;
+    };
+    let result = match call {
+        HelperCall::Pause(minutes) => {
+            if request.unattended {
+                return Outcome::NoHelper;
+            }
+            let mut current = now;
+            for step in steps(now, baseline, Wanted::Paused) {
+                if matches!(step, Parameter::ImplicitPolicyTarget(_)) {
+                    continue;
+                }
+                let through = if protective(step, current.implicit) {
+                    helper.set(step).await
+                } else {
+                    Err(Error::NotAuthorized)
+                };
+                match through {
+                    Ok(_) => {}
+                    Err(_) => {
+                        if let Err(error) = daemon.set_parameter(step).await {
+                            return Outcome::Failed(error);
+                        }
+                    }
+                }
+                current = current.with(step);
+            }
+            helper.pause(minutes).await.map(|_| ())
+        }
+        HelperCall::EndPaused => helper.end_paused().await,
+        HelperCall::LockForScreen => helper.lock_for_screen().await,
+        HelperCall::UnlockForScreen => helper.unlock_for_screen().await,
+    };
+    match result {
+        Ok(()) => Outcome::Done,
+        Err(error) => Outcome::Failed(error),
     }
 }
 

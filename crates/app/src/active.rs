@@ -1,5 +1,5 @@
-//! The active preset (#23) as a `QObject`: which preset the live policy was last moved to, whether
-//! it still equals it, and applying a preset. Everything it decides is `usbguard_gui_core::active`;
+//! The active preset (#23) as a `QObject`: which preset the Helper says the live policy was last
+//! moved to (ADR 0025), whether it still equals it, and applying a preset. Everything it decides is `usbguard_gui_core::active`;
 //! this file converts and forwards.
 //!
 //! The live rules come from the connection loop's listings (on connecting, on window focus, on the
@@ -20,9 +20,11 @@ use usbguard_gui_core::connection::Connector;
 use usbguard_gui_core::daemon::{Error, RuleLine, SystemBus};
 use usbguard_gui_core::first_run;
 use usbguard_gui_core::presets::{Preset, Presets};
+use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_core::store::{File, State, state_path};
 
+use crate::helper::{self, Ask};
 use crate::saved;
 
 static LINK: Mutex<Option<CxxQtThread<ffi::ActivePreset>>> = Mutex::new(None);
@@ -40,6 +42,26 @@ pub fn listed(result: &Result<Vec<RuleLine>, Error>) {
         let live = result.as_ref().ok().cloned();
         // why: a failed queue means the object is gone, and nobody is left to tell
         object.queue(move |object| object.heard(live)).ok();
+    }
+}
+
+/// Runs on any thread: the Helper's state was read (ADR 0025); `None` without a Helper that
+/// answers, and then there is no active preset.
+pub fn helper_state(state: Option<&HelperState>) {
+    if let Some(object) = link() {
+        let active = state.and_then(|state| state.active_preset.clone());
+        let helper = state.is_some();
+        // why: a failed queue means the object is gone, and nobody is left to tell
+        object
+            .queue(move |mut object| {
+                object
+                    .as_mut()
+                    .rust_mut()
+                    .tracker
+                    .set_active(active, helper);
+                object.show();
+            })
+            .ok();
     }
 }
 
@@ -83,7 +105,8 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// The active preset. `activeId` and `activeName` are empty when there is none. `status` is
+        /// The active preset, as the Helper keeps it. `activeId` and `activeName` are empty when
+        /// there is none: without the Helper, or when the preset cannot be read. `status` is
         /// `none`, `unknown` (the live rules are not known now), `active` or `modified`.
         /// `offerSave`: there is no active preset and no preset equals the live rules, so saving them
         /// as a preset is offered. `busy` is true while a review or an apply runs.
@@ -155,7 +178,7 @@ mod ffi {
         fn presets_changed(self: Pin<&mut ActivePreset>);
 
         /// Reads the presets again, after the list changed one: a deleted or damaged active preset
-        /// is no longer active.
+        /// is no longer shown as active.
         #[qinvokable]
         fn reload(self: Pin<&mut ActivePreset>);
 
@@ -305,7 +328,11 @@ impl ffi::ActivePreset {
     /// Shows the active preset and its status as they are now.
     fn show(mut self: Pin<&mut Self>) {
         let rust = self.rust();
-        let id = rust.tracker.active().unwrap_or_default().to_owned();
+        let id = rust
+            .tracker
+            .shown(&rust.presets)
+            .unwrap_or_default()
+            .to_owned();
         let name = rust
             .presets
             .get(&id)
@@ -320,14 +347,12 @@ impl ffi::ActivePreset {
         self.set_unreviewed(unreviewed);
     }
 
-    /// Clears an active preset that is gone, then shows.
+    /// Drops the marks of presets that are gone, then shows.
     fn checked(mut self: Pin<&mut Self>) {
         let rust = self.as_mut().rust_mut();
         let rust = rust.get_mut();
-        match rust.tracker.check(&rust.presets) {
-            Ok(true) => log::info!("the active preset is gone; none is active"),
-            Ok(false) => {}
-            Err(problem) => log::warn!("active preset not saved: {}", problem.key()),
+        if let Err(problem) = rust.tracker.check(&rust.presets) {
+            log::warn!("the presets' marks not saved: {}", problem.key());
         }
         self.show();
     }
@@ -480,7 +505,11 @@ impl ffi::ActivePreset {
     fn got_applied(mut self: Pin<&mut Self>, id: &str, result: &Result<Outcome, Failure>) {
         self.as_mut().set_busy(false);
         if let Err(problem) = self.as_mut().rust_mut().tracker.applied(id, result) {
-            log::warn!("active preset not saved: {}", problem.key());
+            log::warn!("the apply's note not saved: {}", problem.key());
+        }
+        if result.is_ok() {
+            // the Helper made the preset active when the apply went through it
+            helper::ask(Ask::Read);
         }
         let (key, detail, names, rule, unfinished) = match result {
             Ok(outcome) => {
@@ -521,8 +550,10 @@ impl ffi::ActivePreset {
         } else {
             Resolution::RestoreOld
         };
-        if let Err(problem) = self.as_mut().rust_mut().tracker.settled(resolution, true) {
-            log::warn!("active preset not saved: {}", problem.key());
+        match self.as_mut().rust_mut().tracker.settled(resolution, true) {
+            Ok(Some(id)) => helper::ask(Ask::SetActivePreset(id)),
+            Ok(None) => {}
+            Err(problem) => log::warn!("the apply's note not saved: {}", problem.key()),
         }
         self.show();
     }
@@ -542,8 +573,10 @@ impl ffi::ActivePreset {
             return;
         };
         let result = rust.presets.create(&name.to_string(), &text).map(|id| {
-            if let Err(problem) = rust.tracker.adopt(&rust.presets, &id) {
-                log::warn!("active preset not saved: {}", problem.key());
+            if rust.tracker.adopt(&rust.presets, &id) {
+                // with the Helper's store the new preset is a draft until it is saved
+                helper::adopt_when_saved(id.clone());
+                helper::ask(Ask::SetActivePreset(id));
             }
         });
         self.finish_save("saveAs", &result);
@@ -579,5 +612,7 @@ impl cxx_qt::Initialize for ffi::ActivePreset {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self.qt_thread());
         self.checked();
+        // a state read before this object was linked did not reach it
+        helper::ask(Ask::Read);
     }
 }

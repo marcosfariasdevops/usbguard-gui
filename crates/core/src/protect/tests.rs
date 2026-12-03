@@ -975,6 +975,8 @@ fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
         (RENAME_PRESET_ACTION, "auth_admin"),
         (DELETE_PRESET_ACTION, "auth_admin"),
         (APPLY_PRESET_ACTION, "auth_admin"),
+        (READ_STATE_ACTION, "yes"),
+        (PAUSE_ACTION, "auth_admin"),
     ] {
         let text = action(id);
         assert!(
@@ -1001,6 +1003,7 @@ fn the_packaged_polkit_actions_are_the_ones_the_helper_asks_about() {
         assert!(action(id).contains("“$(name)”"), "{id}");
     }
     assert!(action(RENAME_PRESET_ACTION).contains("“$(was)” to “$(name)”"));
+    assert!(action(PAUSE_ACTION).contains("for $(minutes) minutes"));
 }
 
 #[path = "presets_tests.rs"]
@@ -1008,3 +1011,6 @@ mod presets;
 
 #[path = "policy_tests.rs"]
 mod policy;
+
+#[path = "keep_tests.rs"]
+mod held;

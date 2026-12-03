@@ -26,6 +26,11 @@
 //! [`Command::Act`] requests of the UI through [`perform`], one at a time, reporting each
 //! [`Update::Finished`]. A request waits for a password prompt without stopping the signals.
 //!
+//! The Helper's calls of ADR 0025 ([`Command::Helper`]) take the same slot, so Paused, which waits
+//! for the Helper's password prompt, is one request among the others. The loop takes the Helper's
+//! hold in ([`Command::Hold`]) to judge the state by the hold's baseline, and finds the devices a
+//! Paused let in from the hold's `present` ([`Command::FindLetIn`]).
+//!
 //! The same loop keeps the policy's rules: the Policy interface has no signals, so it lists them on
 //! connecting, on [`Command::Refresh`] (the window gained focus, a timer) and after every request
 //! ends, and reports each listing as [`Update::Rules`]. [`Command::Remove`] deletes a rule through
@@ -53,10 +58,9 @@ use crate::daemon::{
 use crate::devices::{Outcome, Request, apply_event, perform, second_keyboard};
 use crate::keeper::{BlockOutcome, LetIn, block_let_in};
 use crate::protect::Tightener;
-use crate::protection::{self, Values, baseline_after_restart, values_of};
+use crate::protection::{self, HelperCall, Hold, Values, baseline_after_restart, values_of};
 use crate::rule::{Rule, Target};
 use crate::rules_view::{Removal, RemoveOutcome, perform_removal};
-use crate::store::Hold;
 
 /// Where the app stands with the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,6 +175,9 @@ pub enum Update {
     LetIn { device: Device },
     /// A [`Command::BlockLetIn`] ended.
     LetInBlocked(BlockOutcome),
+    /// The answer to [`Command::FindLetIn`]: the devices connected and allowed whose ids are not
+    /// among those it named.
+    FoundLetIn(Vec<DeviceHandle>),
 }
 
 /// What the UI can ask of [`run`].
@@ -187,12 +194,22 @@ pub enum Command {
     Remove(Removal),
     /// Change the protection state. Answered by one [`Update::Protected`], always.
     Protect(protection::Request),
+    /// Ask the Helper for `call` (ADR 0025), in the same one-at-a-time slot. Answered by one
+    /// [`Update::Protected`] for `request`, always.
+    Helper {
+        request: protection::Request,
+        call: HelperCall,
+    },
+    /// Which connected, allowed devices are not among these daemon ids (the hold's `present`): what
+    /// Paused let in. Answered by one [`Update::FoundLetIn`] while connected, by nothing otherwise.
+    FindLetIn(Vec<u32>),
     /// Block, through the helper, the devices Paused let in (#61). Answered by one
     /// [`Update::LetInBlocked`], always.
     BlockLetIn(Vec<DeviceHandle>),
-    /// The hold the app keeps now (#13, #16), or none. When `org.usbguard1` gets a new owner and the
-    /// daemon still has the values the hold made, only the bridge restarted: the hold's baseline
-    /// stays. Answered by nothing.
+    /// The Helper's hold now (ADR 0025), or none. When the daemon has the values the hold made as
+    /// it is first reached (the app started, or `org.usbguard1` got a new owner), only the bridge
+    /// restarted or the hold came about before: the hold's baseline is the one the state is judged
+    /// by, also when the hold is named after the daemon was reached. Answered by nothing.
     Hold(Option<Hold>),
 }
 
@@ -247,6 +264,7 @@ enum Job {
     Device(Request),
     Remove(Removal),
     Protect(protection::Request),
+    Helper(protection::Request, HelperCall),
     BlockLetIn(Vec<DeviceHandle>),
 }
 
@@ -322,14 +340,9 @@ impl<D: Daemon + 'static, H: Tightener + 'static> Session<D, H> {
                     ),
                     // The values the signals brought so far can be behind the daemon (a request
                     // that just ended, a change made elsewhere), and the steps and the choice of
-                    // helper or prompt are made from them: read them now (#117). Where polkit
-                    // refuses the read (an inactive session, by default) the last values heard are
-                    // all there is, and the helper may still be allowed there.
-                    Job::Protect(request) => Done::Protect(
-                        match read_values(&*daemon).await.or_else(|error| match error {
-                            Error::NotAuthorized => Ok(heard),
-                            other => Err(other),
-                        }) {
+                    // helper or prompt are made from them: read them now (#117).
+                    Job::Protect(request) => {
+                        Done::Protect(match values_now(&*daemon, heard).await {
                             Ok(now) => {
                                 protection::perform(
                                     &*daemon,
@@ -343,8 +356,23 @@ impl<D: Daemon + 'static, H: Tightener + 'static> Session<D, H> {
                                 .await
                             }
                             Err(error) => protection::Outcome::Failed(error),
-                        },
-                    ),
+                        })
+                    }
+                    Job::Helper(request, call) => {
+                        Done::Protect(match values_now(&*daemon, heard).await {
+                            Ok(now) => {
+                                protection::through_helper(
+                                    &*daemon,
+                                    helper.as_deref(),
+                                    (now, baseline),
+                                    &request,
+                                    call,
+                                )
+                                .await
+                            }
+                            Err(error) => protection::Outcome::Failed(error),
+                        })
+                    }
                     Job::BlockLetIn(handles) => Done::BlockLetIn(
                         block_let_in(helper.as_deref(), &devices, &handles, other_inputs).await,
                     ),
@@ -406,6 +434,7 @@ enum Wake {
     Act(Job),
     Refresh,
     Hold(Option<Hold>),
+    FindLetIn(Vec<u32>),
     Session(Step),
 }
 
@@ -432,9 +461,9 @@ pub async fn run_with<C: Connector>(
     run_from(connector, commands, None, report).await;
 }
 
-/// [`run_with`] for an app that keeps `hold` from an earlier run: the state is judged against the
+/// [`run_with`] with the Helper's `hold` known from the start: the state is judged against the
 /// values the hold goes back to instead of the values found on connecting, so a Paused or Locked
-/// the app left behind is seen as such. When the daemon restarts, the baseline is taken again
+/// the Helper holds is seen as such. When the daemon restarts, the baseline is taken again
 /// ([`baseline_after_restart`]) against the hold [`Command::Hold`] last named.
 pub async fn run_from<C: Connector>(
     connector: &C,
@@ -443,6 +472,7 @@ pub async fn run_from<C: Connector>(
     mut report: impl FnMut(Update),
 ) {
     let mut baseline = hold.as_ref().and_then(values_of);
+    let mut found = None;
     loop {
         match connector.owner_events().await {
             Ok(mut owner) => {
@@ -452,6 +482,7 @@ pub async fn run_from<C: Connector>(
                     &mut commands,
                     &mut Known {
                         baseline: &mut baseline,
+                        found: &mut found,
                         hold: &mut hold,
                     },
                     &mut report,
@@ -476,10 +507,13 @@ pub async fn run_from<C: Connector>(
                 Some(Command::Protect(request)) => {
                     not_connected(&mut report, Job::Protect(request));
                 }
+                Some(Command::Helper { request, call }) => {
+                    not_connected(&mut report, Job::Helper(request, call));
+                }
                 Some(Command::BlockLetIn(handles)) => {
                     not_connected(&mut report, Job::BlockLetIn(handles));
                 }
-                Some(Command::Refresh) => {}
+                Some(Command::Refresh | Command::FindLetIn(_)) => {}
                 Some(Command::Hold(kept)) => hold = kept,
             }
         }
@@ -499,7 +533,7 @@ fn not_connected(report: &mut impl FnMut(Update), job: Job) {
             removal,
             outcome: RemoveOutcome::Failed(Error::NotRunning),
         },
-        Job::Protect(request) => Update::Protected {
+        Job::Protect(request) | Job::Helper(request, _) => Update::Protected {
             request,
             outcome: protection::Outcome::Failed(Error::NotRunning),
         },
@@ -512,10 +546,37 @@ fn not_connected(report: &mut impl FnMut(Update), job: Job) {
     });
 }
 
-/// What the loop keeps across connections: the baseline, once taken, and the app's hold.
+/// What the loop keeps across connections: the baseline, once taken, the values found when it
+/// was taken from them, and the Helper's hold.
 struct Known<'a> {
     baseline: &'a mut Option<Values>,
+    found: &'a mut Option<Values>,
     hold: &'a mut Option<Hold>,
+}
+
+impl Known<'_> {
+    /// Takes in the Helper's hold. A hold whose values are the ones found when the baseline was
+    /// taken made them: its baseline is the one, and `session` is judged by it from now on.
+    fn hold<D: Daemon, H: Tightener>(
+        &mut self,
+        hold: Option<Hold>,
+        session: Option<&mut Session<D, H>>,
+        report: &mut impl FnMut(Update),
+    ) {
+        *self.hold = hold;
+        let Some(found) = *self.found else {
+            return;
+        };
+        let baseline = baseline_after_restart(self.hold.as_ref(), found);
+        if baseline == found || *self.baseline == Some(baseline) {
+            return;
+        }
+        *self.baseline = Some(baseline);
+        if let Some(session) = session {
+            session.baseline = baseline;
+            report(protection_update(session));
+        }
+    }
 }
 
 /// The loop proper. `true` when the commands ended, `false` when the bus stream did.
@@ -554,7 +615,13 @@ async fn watch<C: Connector>(
                     continue;
                 }
                 Ok(Wake::Hold(hold)) => {
-                    *known.hold = hold;
+                    known.hold(hold, session.as_mut(), report);
+                    continue;
+                }
+                Ok(Wake::FindLetIn(present)) => {
+                    if let Some(session) = session.as_ref() {
+                        report(Update::FoundLetIn(not_present(&session.devices, &present)));
+                    }
                     continue;
                 }
                 Ok(Wake::Session(step)) => {
@@ -579,6 +646,7 @@ async fn watch<C: Connector>(
         // again from the values found then
         if !matches!(trigger, Trigger::Retry) {
             *known.baseline = None;
+            *known.found = None;
         }
         match trigger {
             Trigger::Stopped => report(Update::State(State::NotRunning)),
@@ -618,6 +686,9 @@ async fn connecting<C: Connector>(
         .await
         {
             Either::Left((Ok(mut connected), _)) => {
+                if known.baseline.is_none() {
+                    *known.found = Some(connected.values);
+                }
                 connected.baseline = *known.baseline.get_or_insert_with(|| {
                     baseline_after_restart(known.hold.as_ref(), connected.values)
                 });
@@ -636,8 +707,10 @@ async fn connecting<C: Connector>(
             }
             Either::Right((Ok(Wake::Trigger(trigger)), _)) => return Ok((None, Some(trigger))),
             Either::Right((Ok(Wake::Act(job)), _)) => not_connected(report, job),
-            Either::Right((Ok(Wake::Hold(hold)), _)) => *known.hold = hold,
-            Either::Right((Ok(Wake::Refresh | Wake::Session(_)), _)) => {}
+            Either::Right((Ok(Wake::Hold(hold)), _)) => {
+                known.hold(hold, None::<&mut Session<C::Daemon, C::Helper>>, report);
+            }
+            Either::Right((Ok(Wake::Refresh | Wake::FindLetIn(_) | Wake::Session(_)), _)) => {}
             Either::Right((Err(commands_ended), _)) => return Err(commands_ended),
         }
     }
@@ -668,7 +741,7 @@ fn act<D: Daemon + 'static, H: Tightener + 'static>(
                 removal,
                 outcome: RemoveOutcome::Busy,
             },
-            Job::Protect(request) => Update::Protected {
+            Job::Protect(request) | Job::Helper(request, _) => Update::Protected {
                 request,
                 outcome: protection::Outcome::Busy,
             },
@@ -734,7 +807,7 @@ fn advance<D: Daemon + 'static, H: Tightener + 'static>(
                     (Job::Remove(removal), Done::Remove(outcome)) => {
                         report(Update::Removed { removal, outcome });
                     }
-                    (Job::Protect(request), Done::Protect(outcome)) => {
+                    (Job::Protect(request) | Job::Helper(request, _), Done::Protect(outcome)) => {
                         report(Update::Protected { request, outcome });
                     }
                     (Job::BlockLetIn(_), Done::BlockLetIn(results)) => {
@@ -853,8 +926,14 @@ async fn next<D: Daemon + 'static, H: Tightener + 'static>(
                 Either::Right((Some(Command::Protect(request)), _)) => {
                     return Ok(Wake::Act(Job::Protect(request)));
                 }
+                Either::Right((Some(Command::Helper { request, call }), _)) => {
+                    return Ok(Wake::Act(Job::Helper(request, call)));
+                }
                 Either::Right((Some(Command::BlockLetIn(handles)), _)) => {
                     return Ok(Wake::Act(Job::BlockLetIn(handles)));
+                }
+                Either::Right((Some(Command::FindLetIn(present)), _)) => {
+                    return Ok(Wake::FindLetIn(present));
                 }
                 Either::Right((Some(Command::Refresh), _)) => return Ok(Wake::Refresh),
                 Either::Right((Some(Command::Hold(hold)), _)) => return Ok(Wake::Hold(hold)),
@@ -958,7 +1037,25 @@ async fn attempt<C: Connector>(connector: &C) -> Result<Session<C::Daemon, C::He
     Ok(session)
 }
 
-async fn read_values<D: Daemon>(daemon: &D) -> Result<Values, Error> {
+/// The devices of `devices` that are allowed and whose ids are not in `present`.
+fn not_present(devices: &[Device], present: &[u32]) -> Vec<DeviceHandle> {
+    devices
+        .iter()
+        .filter(|d| d.target == DeviceTarget::Allow && !present.contains(&d.handle.0))
+        .map(|d| d.handle)
+        .collect()
+}
+
+/// The daemon's values as just read; where polkit refuses the read (an inactive session, by
+/// default) the last values heard are all there is, and the helper may still be allowed there.
+async fn values_now<D: Daemon>(daemon: &D, heard: Values) -> Result<Values, Error> {
+    read_values(daemon).await.or_else(|error| match error {
+        Error::NotAuthorized => Ok(heard),
+        other => Err(other),
+    })
+}
+
+pub(crate) async fn read_values<D: Daemon>(daemon: &D) -> Result<Values, Error> {
     let wrong = |what: &str| Error::Incompatible(format!("{what} read as another parameter"));
     let Parameter::InsertedDevicePolicy(inserted) = daemon
         .get_parameter(ParameterName::InsertedDevicePolicy)

@@ -1066,6 +1066,7 @@ name = "usbguard-gui-helper"
 version = "0.0.0"
 dependencies = [
  "futures-executor",
+ "log",
  "usbguard-gui-core",
  "zbus",
 ]
