@@ -18,7 +18,7 @@ pub mod plural;
 #[cfg(test)]
 mod tests;
 
-pub use message::{DeviceButton, Message};
+pub use message::{DeviceButton, Message, pages};
 
 #[cfg(feature = "catalog")]
 use mo::Catalog;
@@ -99,6 +99,9 @@ pub struct Shown {
     /// Whether a catalog gave it; untranslated, it is the English it is written in, the only text the adapter may
     /// change the capitalization of.
     pub translated: bool,
+    /// Whether it names an action that asks for more before it acts, which an adapter marks with the language's
+    /// ellipsis ([`Message::Ellipsis`]) where its guidelines put one.
+    pub asks: bool,
 }
 
 /// A message's words as the code writes them, before translation: what [`tr`] and [`trn`] make, and what
@@ -111,6 +114,8 @@ pub struct Entry {
     pub plural: Option<(&'static str, u64)>,
     /// The values of the placeholders, by name.
     pub values: Vec<(&'static str, Value)>,
+    /// Whether it names an action that asks for more before it acts ([`Entry::asks`]).
+    pub asks: bool,
 }
 
 /// What fills a placeholder: text inserted as it is, or another message (or a list of them) finished in the same
@@ -148,6 +153,7 @@ pub const fn tr(context: &'static str, id: &'static str) -> Entry {
         id,
         plural: None,
         values: Vec::new(),
+        asks: false,
     }
 }
 
@@ -164,10 +170,19 @@ pub fn trn(
         id: singular,
         plural: Some((plural, count)),
         values: vec![("count", Value::Plain(count.to_string()))],
+        asks: false,
     }
 }
 
 impl Entry {
+    /// Marks an action that asks for more (a dialog, a choice) before it acts: the adapter adds the ellipsis, so the
+    /// words carry none.
+    #[must_use]
+    pub const fn asks(mut self) -> Self {
+        self.asks = true;
+        self
+    }
+
     /// Fills the placeholder `{name}` with `value`, inserted as it is.
     #[must_use]
     pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
@@ -402,6 +417,7 @@ impl Text {
             role,
             mnemonic,
             translated: translation.is_some(),
+            asks: entry.asks,
         }
     }
 }
