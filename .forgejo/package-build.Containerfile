@@ -1,6 +1,6 @@
 # why: CI's package-build job of a frontend runs scripts/package/build.sh in this image, so it does not install ~270 build packages on every
-# run. Fedora 45 is the one target CI builds; the base is pinned by digest. package-try and the release builds stay on the bare distro images
-# (a runtime dependency the package forgets must fail there). scripts/package/ci-image.sh <frontend> builds one image per frontend on the
+# run. Fedora 45 is the one target CI builds; the base is pinned by digest. package-try runs in its own image (package-try.Containerfile),
+# the release builds on the bare distro images. scripts/package/ci-image.sh build <frontend> builds one image per frontend on the
 # runner's host with the list scripts/package/deps.sh prints for it, and build.sh fails when that list changes without a rebuild: bump the
 # frontend's tag in .forgejo/workflows/ci.yml.
 FROM registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9

@@ -8,17 +8,21 @@
 #                                   are found from the binaries and the packages' dependencies on each other are added by
 #                                   scripts/package/native.sh. One entry per line, since an entry such as "usbguard (>= 1.1.2)" holds spaces
 #   recommends <format> <package>   what makes it look right but is not needed to start (the desktop QtQuick Controls style)
+#   try <format> [frontend]         the runtime entries of the frontend's, the Helper's and the catalog's packages together: what
+#                                   CI's package-try image holds (scripts/package/ci-image.sh try, ADR 0027)
 # A new frontend is a line in each case below.
-# sh scripts/package/deps.sh build|runtime|recommends deb|rpm|arch [frontend|helper|common]
+# sh scripts/package/deps.sh build|runtime|recommends|try deb|rpm|arch [frontend|helper|common]
 set -eu
 cd "$(dirname "$0")/../.."
 . packaging/package.env
 lines() { printf '%s\n' "$1" | tr -s ' ' '\n' | sed '/^$/d'; }
 extra() { printf '%s\n' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//; /^$/d'; }
-usage() { echo "usage: sh scripts/package/deps.sh build|runtime|recommends deb|rpm|arch [frontend|helper|common]" >&2; exit 2; }
+usage() { echo "usage: sh scripts/package/deps.sh build|runtime|recommends|try deb|rpm|arch [frontend|helper|common]" >&2; exit 2; }
 kind=${1:-} format=${2:-} part=${3:-kde}
-case $kind-$format in build-deb | build-rpm | build-arch | runtime-* | recommends-*) ;; *) usage ;; esac
+case $kind-$format in build-deb | build-rpm | build-arch | runtime-* | recommends-* | try-deb | try-rpm | try-arch) ;; *) usage ;; esac
 case $kind in
+  try)
+    for package in "$part" helper common; do sh "$0" runtime "$format" "$package"; done ;;
   build)
     # the shared crates, the Helper, the catalog and the package tools
     case $format in
