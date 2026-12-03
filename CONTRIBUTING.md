@@ -4,7 +4,7 @@ Thanks for helping with USBGuard GUI. Bugs and ideas go in the [issues](https://
 
 ## Before you start
 
-For anything beyond a small fix, open an issue first and say what you plan, so we can agree on the approach before you spend time on it. Read the [ADRs](docs/adr/README.md) behind the part you change: a change that goes against one needs a new ADR. Words the interface shows come from the [glossary](docs/glossary.md), and every string goes through ki18n ([ADR 0006](docs/adr/0006-translations-with-ki18n.md)). The UI follows the [KDE Human Interface Guidelines](https://develop.kde.org/hig/).
+For anything beyond a small fix, open an issue first and say what you plan, so we can agree on the approach before you spend time on it. Read the [ADRs](docs/adr/README.md) behind the part you change: a change that goes against one needs a new ADR. Words the interface shows come from the [glossary](docs/glossary.md), and every string the user reads is a message of the shared code's gettext catalog ([ADR 0026](docs/adr/0026-user-facing-text-in-core.md)); the QML text not moved there yet still goes through ki18n. The UI follows the [KDE Human Interface Guidelines](https://develop.kde.org/hig/).
 
 ## Building and checking
 
