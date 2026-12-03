@@ -21,10 +21,6 @@ on:
 env:
   CI_COMMIT_TAG: ${{ github.event.inputs.tag }}
 
-# why: the jobs read the repository and nothing else; a job that writes asks for it itself
-permissions:
-  contents: read
-
 jobs:
   # why: the tag must point at a commit on master (as in release.yml), and the matrix is chosen from the inputs by one script
   plan:
@@ -188,9 +184,6 @@ jobs:
   upload:
     needs: [plan, try]
     runs-on: docker
-    # why: attaches the packages to the release through the job token
-    permissions:
-      contents: write
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
     steps:
@@ -242,9 +235,6 @@ jobs:
   checksums:
     needs: [plan, upload]
     runs-on: docker
-    # why: attaches the sums to the release through the job token
-    permissions:
-      contents: write
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
     steps:

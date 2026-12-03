@@ -9,10 +9,6 @@ on:
 env:
   CI_COMMIT_TAG: ${{ github.ref_name }}
 
-# why: the jobs read the repository and nothing else; a job that writes asks for it itself
-permissions:
-  contents: read
-
 jobs:
   # why: the tag is on master, but nothing has run the gate on that commit as a whole (see ci.yml); a failing check stops the release.
   # As in ci.yml, the shared crates are checked in the base image and each frontend in its own (check-kde)
@@ -21,7 +17,7 @@ jobs:
     timeout-minutes: 30
     container:
       # why: ci.yml's check job's image (keep the tag in step with ci.yml)
-      image: localhost/usbguard-gui-ci-base:11
+      image: localhost/usbguard-gui-ci-base:12
     env:
       CARGO_HOME: /ci-cache/cargo-home
       # why: a release does not share the pull requests' target dir, so it does not race a run that holds it. Under another name, as the
@@ -67,7 +63,7 @@ jobs:
     timeout-minutes: 30
     container:
       # why: ci.yml's kde job's image (keep the tag in step with ci.yml)
-      image: localhost/usbguard-gui-ci-kde:11
+      image: localhost/usbguard-gui-ci-kde:12
     env:
       CARGO_HOME: /ci-cache/cargo-home
       JOB_TARGET_DIR: /ci-cache/target/usbguard-gui-release
@@ -100,7 +96,7 @@ jobs:
     timeout-minutes: 15
     container:
       # why: ci.yml's check job's image (keep the tag in step with ci.yml)
-      image: localhost/usbguard-gui-ci-base:11
+      image: localhost/usbguard-gui-ci-base:12
     env:
       CARGO_HOME: /ci-cache/cargo-home
       SBOM_DIR: /ci-cache/package/${{ github.event.repository.name }}/sbom/dist
@@ -231,9 +227,6 @@ jobs:
   upload:
     needs: [try, sbom]
     runs-on: docker
-    # why: attaches the packages to the release through the job token
-    permissions:
-      contents: write
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
     steps:
@@ -285,9 +278,6 @@ jobs:
       fail-fast: false
       matrix:
         frontend: [kde]
-    # why: attaches the bundle to the release through the job token
-    permissions:
-      contents: write
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
       options: --privileged
@@ -331,9 +321,6 @@ jobs:
   checksums:
     needs: [upload, flatpak]
     runs-on: docker
-    # why: attaches the sums to the release through the job token
-    permissions:
-      contents: write
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
     steps:
