@@ -29,8 +29,8 @@ const fn level(level: Level) -> &'static str {
     }
 }
 
-/// Installs the logger once, at the start of `main`.
-pub fn init(verbose: bool) {
+/// Installs the logger once, at start-up.
+pub(crate) fn init(verbose: bool) {
     // why: set_logger fails only when a logger is already installed, and then that one keeps working
     log::set_logger(&Stderr).ok();
     log::set_max_level(if verbose {

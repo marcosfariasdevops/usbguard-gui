@@ -643,13 +643,6 @@ msgid ""
 "%1"
 msgstr ""
 
-#: crates/app/qml/Main.qml
-msgctxt "@info"
-msgid ""
-"The USBGuard service keeps protecting this computer, but you will get no "
-"notifications about blocked devices until you start the app again."
-msgstr ""
-
 #: crates/app/qml/Main.qml crates/app/qml/Notifications.qml
 msgctxt "@info"
 msgid "Another change is waiting for the password. Try again when it is done."
@@ -3192,6 +3185,20 @@ msgid ""
 msgstr ""
 
 #: crates/core/src/text/message/names.rs
+msgctxt "@info"
+msgid ""
+"The USBGuard service keeps protecting this computer, but you will get no "
+"notifications about blocked devices until you start the app again."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info"
+msgid ""
+"The USBGuard service keeps protecting this computer, and the USBGuard GUI "
+"app that is running in the background keeps sending the notifications."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
 #, rust-format
 msgctxt "@info {count} is a number of minutes"
 msgid ""
@@ -3202,6 +3209,20 @@ msgid_plural ""
 "Paused goes on after you quit and ends on its own in {count} minutes. You "
 "will get no notifications about blocked devices until you start the app "
 "again."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/names.rs
+#, rust-format
+msgctxt "@info {count} is a number of minutes"
+msgid ""
+"Paused goes on after you quit and ends on its own in {count} minute. The "
+"USBGuard GUI app that is running in the background keeps sending the "
+"notifications."
+msgid_plural ""
+"Paused goes on after you quit and ends on its own in {count} minutes. The "
+"USBGuard GUI app that is running in the background keeps sending the "
+"notifications."
 msgstr[0] ""
 msgstr[1] ""
 

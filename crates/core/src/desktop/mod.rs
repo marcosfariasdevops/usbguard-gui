@@ -11,6 +11,7 @@
 //! session reaches it through its desktop seam (ADR 0024), whose default implementation this is.
 
 pub mod autostart;
+pub mod background;
 pub mod instance;
 mod notify;
 mod owner;
@@ -54,6 +55,8 @@ pub enum Event {
 /// What the app asks of the desktop.
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
+    /// Put up the tray item, when the thread started without one.
+    PutUpTray,
     Tray(Look, Vec<MenuItem>),
     Notify(String, Note),
     Close(String),
@@ -168,6 +171,12 @@ impl Desktop {
         Self { requests }
     }
 
+    /// Puts up the tray item, for a thread started without one: the app took over the background
+    /// part (ADR 0024). Nothing changes when it is up already.
+    pub fn put_up_tray(&self) {
+        self.send(Request::PutUpTray);
+    }
+
     /// Shows the tray icon this way with this menu.
     pub fn tray(&self, look: Look, menu: Vec<MenuItem>) {
         self.send(Request::Tray(look, menu));
@@ -224,14 +233,29 @@ enum Wake {
 
 /// What the background task keeps up: the tray item, the notifier and where events go.
 struct Services {
+    conn: Connection,
+    app_id: String,
     tray: Option<tray::Tray>,
     notifier: notify::Notifier,
     events: std::sync::Arc<dyn Fn(Event) + Send + Sync>,
 }
 
 impl Services {
-    async fn handle(&mut self, request: Request) {
+    /// Acts on `request`; a tray put up now gives the stream of its watcher, to follow too.
+    async fn handle(&mut self, request: Request) -> Option<BoxStream<'static, Wake>> {
         match request {
+            Request::PutUpTray => {
+                if self.tray.is_some() {
+                    return None;
+                }
+                let events = std::sync::Arc::clone(&self.events);
+                let (tray, watcher) = put_up_tray(&self.conn, &self.app_id, events).await;
+                self.tray = tray;
+                if let Some(tray) = &mut self.tray {
+                    tray.watched(tray::Watch::Owner(true)).await;
+                }
+                return Some(watcher.map(Wake::Watcher).boxed());
+            }
             Request::Tray(look, menu) => {
                 if let Some(tray) = &self.tray {
                     tray.update(look, menu).await;
@@ -240,6 +264,7 @@ impl Services {
             Request::Notify(key, note) => self.notifier.notify(&key, &note).await,
             Request::Close(key) => self.notifier.close(&key).await,
         }
+        None
     }
 
     async fn wake(&mut self, wake: Wake) {
@@ -260,6 +285,29 @@ impl Services {
     }
 }
 
+/// Serves the tray item on `conn` and follows its watcher; no item when it cannot be served.
+async fn put_up_tray(
+    conn: &Connection,
+    app_id: &str,
+    events: std::sync::Arc<dyn Fn(Event) + Send + Sync>,
+) -> (Option<tray::Tray>, BoxStream<'static, tray::Watch>) {
+    let tray = match tray::Tray::serve(conn, app_id, move |event| events(event)).await {
+        Ok(tray) => tray,
+        Err(error) => {
+            log::warn!("cannot put up the tray item: {error}");
+            return (None, stream::pending().boxed());
+        }
+    };
+    let watcher = match tray::watcher(conn).await {
+        Ok(owners) => owners,
+        Err(error) => {
+            log::warn!("cannot follow the tray: {error}");
+            stream::pending().boxed()
+        }
+    };
+    (Some(tray), watcher)
+}
+
 /// Puts up the tray item (when `tray`), the notifier and the signal streams on `conn`.
 async fn start(
     conn: &Connection,
@@ -274,28 +322,10 @@ async fn start(
         // the interface is already served; what a second launch asked for so far is reported now
         gate.open(&events);
     }
-    let tray_events = std::sync::Arc::clone(&events);
-    let mut tray = if tray {
-        match tray::Tray::serve(conn, app_id, move |event| tray_events(event)).await {
-            Ok(tray) => Some(tray),
-            Err(error) => {
-                log::warn!("cannot put up the tray item: {error}");
-                None
-            }
-        }
+    let (mut tray, watcher) = if tray {
+        put_up_tray(conn, app_id, std::sync::Arc::clone(&events)).await
     } else {
-        None
-    };
-    let watcher: BoxStream<'static, tray::Watch> = if tray.is_none() {
-        stream::pending().boxed()
-    } else {
-        match tray::watcher(conn).await {
-            Ok(owners) => owners,
-            Err(error) => {
-                log::warn!("cannot follow the tray: {error}");
-                stream::pending().boxed()
-            }
-        }
+        (None, stream::pending().boxed())
     };
     let notifier = notify::Notifier::new(conn.clone(), sandboxed, app_id).await;
     let notes = notifier.signals().await;
@@ -310,6 +340,8 @@ async fn start(
     }
     (
         Services {
+            conn: conn.clone(),
+            app_id: app_id.to_owned(),
             tray,
             notifier,
             events,
@@ -350,7 +382,11 @@ async fn run(
         };
         match wake {
             Wake::Request(None) => return,
-            Wake::Request(Some(request)) => services.handle(request).await,
+            Wake::Request(Some(request)) => {
+                if let Some(watcher) = services.handle(request).await {
+                    signals = stream::select(signals, watcher).boxed();
+                }
+            }
             other => services.wake(other).await,
         }
     }

@@ -13,7 +13,7 @@ mod ffi {
         include!("src/platform.h");
 
         fn default_style_if_desktop_missing(engine: &QQmlApplicationEngine);
-        fn exit_when_load_fails(engine: Pin<&mut QQmlApplicationEngine>);
+        fn exit_when_load_fails(engine: Pin<&mut QQmlApplicationEngine>, code: i32);
         fn set_activation_token(token: &QString);
     }
 }
@@ -23,9 +23,9 @@ pub fn default_style_if_desktop_missing(engine: &QQmlApplicationEngine) {
     ffi::default_style_if_desktop_missing(engine);
 }
 
-/// Call before loading any QML: a load that fails ends the app with exit code 1 and a message, which frees the single-instance name.
-pub fn exit_when_load_fails(engine: Pin<&mut QQmlApplicationEngine>) {
-    ffi::exit_when_load_fails(engine);
+/// Call before loading any QML: a load that fails ends the app with exit code `code` and a message, which frees the single-instance name.
+pub fn exit_when_load_fails(engine: Pin<&mut QQmlApplicationEngine>, code: i32) {
+    ffi::exit_when_load_fails(engine, code);
 }
 
 /// Gives Qt the token the next window activation presents to the compositor, without touching the environment from Rust.

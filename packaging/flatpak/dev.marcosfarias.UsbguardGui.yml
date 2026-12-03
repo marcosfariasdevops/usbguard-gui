@@ -18,6 +18,9 @@ finish-args:
   - --system-talk-name=dev.marcosfarias.UsbguardGui.Helper1
   # the tray (StatusNotifierItem); notifications, autostart and screen lock use portals (ADR 0005)
   - --talk-name=org.kde.StatusNotifierWatcher
+  # The background name dev.marcosfarias.UsbguardGui.Background (ADR 0024) sits under this app id, so the sandbox lets the
+  # app own it with no permission (flatpak-builder-lint refuses --own-name for it as granted by default). An app id that
+  # does not prefix it needs --own-name=dev.marcosfarias.UsbguardGui.Background.
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
 modules:

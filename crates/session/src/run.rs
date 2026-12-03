@@ -29,6 +29,7 @@ use crate::desktop::{Heard, Look, MenuItem, Note};
 use crate::helper::Ask;
 use crate::services;
 use crate::settings::Setting;
+use crate::window::{Order, Window};
 use crate::{ActivityView, Clock, Event, Job, PortCorrection, PortsView, ProtectionView, Rules};
 
 /// What reaches the session thread.
@@ -65,6 +66,9 @@ pub enum Input {
     ShowActivity,
     ReadHelper,
     SetActivePreset(String),
+    WindowClosed,
+    Quit,
+    QuitConfirmed,
     Stop,
 }
 
@@ -243,7 +247,7 @@ impl Inner {
     /// How long until a clock is due; `None` while none runs.
     fn wait(&self) -> Option<Duration> {
         let now = Instant::now();
-        [self.next_tick, self.next_listing]
+        [self.next_tick, self.next_listing, self.outside.icon_due()]
             .into_iter()
             .flatten()
             .min()
@@ -253,6 +257,7 @@ impl Inner {
     /// The clocks: the rule listing while connected, and the tick while the keeper waits on a time.
     fn on_clock(&mut self) {
         let now = Instant::now();
+        self.icon_waited(now);
         if self.next_listing.is_some_and(|at| at <= now) {
             self.next_listing = Some(now + self.listing_every);
             self.send(Command::Refresh);
@@ -326,6 +331,18 @@ impl Inner {
             Input::ShowActivity => self.show_activity(),
             Input::ReadHelper => self.ask(Ask::Read),
             Input::SetActivePreset(id) => self.ask(Ask::SetActivePreset(id)),
+            Input::WindowClosed => {
+                let order = self.outside.window.closed();
+                self.order(order);
+            }
+            Input::Quit => {
+                let order = self.outside.window.quit();
+                self.order(order);
+            }
+            Input::QuitConfirmed => {
+                log::info!("quitting; the USBGuard service keeps protecting");
+                self.order(Window::quit_confirmed());
+            }
             Input::Stop => {}
         }
     }
@@ -500,6 +517,10 @@ impl Inner {
                 ),
             });
         }
+        if matches!(outcome, Outcome::NeedsConfirmation { .. }) {
+            // a Block from a notification runs with the window hidden: the question needs it
+            self.order(Order::Show);
+        }
         let row = self.asked.remove(&request.ticket);
         if let Some(row) = &row
             && let Some(event) = activity::Event::for_outcome(request.action, &outcome)
@@ -568,6 +589,10 @@ impl Inner {
             return;
         }
         log::info!("protection {:?}: {}", request.wanted, outcome.key());
+        if matches!(outcome, protection::Outcome::NeedsConfirmation { .. }) {
+            // asked for from the status icon with the window hidden: the question needs it
+            self.order(Order::Show);
+        }
         self.emit(Event::Protected {
             wanted: request.wanted,
             outcome,
@@ -665,6 +690,7 @@ impl Inner {
         {
             log::info!("protection: {}", shown.key());
         }
+        self.outside.window.paused_left(view.paused_left);
         self.shown = Some(view.clone());
         self.emit(Event::Protection(view));
     }
