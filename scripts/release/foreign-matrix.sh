@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prints the build matrix of the foreign-architecture release (.forgejo/workflows/release-foreign.yml) as one line of JSON, an entry
-# per target, architecture and frontend (FRONTENDS in packaging/package.env), and with --targets the space-separated
+# per target, architecture and frontend (the list in .standard.toml), and with --targets the space-separated
 # <target>-<arch>-<frontend> names scripts/release/assets.sh takes. The upstream images and platforms come from scripts/package/image.sh,
 # so there is one list. A pair with no image (Fedora has no riscv64) is left out; an empty result
 # fails (1), an unknown architecture or target fails (2).
@@ -11,6 +11,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 . packaging/package.env
+FRONTENDS=$(sh scripts/frontends.sh)
 mode=json
 if [ "${1:-}" = --targets ]; then mode=targets; shift; fi
 arches=${1:?usage: sh scripts/release/foreign-matrix.sh [--targets] <aarch64|riscv64|both> [targets|all]}

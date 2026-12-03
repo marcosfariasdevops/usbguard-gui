@@ -7,6 +7,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 . packaging/package.env
+FRONTENDS=$(sh scripts/frontends.sh)
 # why: the floor is the line coverage measured when it was added, minus about two points (87.4% then), so a change that leaves new logic
 # untested fails but noise does not; raise it when coverage grows, never lower it to make a change pass
 FLOOR=85

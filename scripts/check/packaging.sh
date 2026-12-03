@@ -1,15 +1,16 @@
 #!/bin/sh
-# The packaging files that need no build: every frontend's desktop file and metainfo (FRONTENDS in packaging/package.env; each with
+# The packaging files that need no build: every frontend's desktop file and metainfo (the list in .standard.toml; each with
 # its icon and Flatpak manifest), and the helper's systemd units, polkit policy and D-Bus configuration and service file are well formed (that the helper builds without core's catalog reader is scripts/check/boundary.sh's). The package itself is built and tried by the package jobs of .forgejo/workflows/ci.yml.
 set -eu
 cd "$(dirname "$0")/../.."
 sh scripts/release/foreign-matrix.test.sh
 . packaging/package.env
+FRONTENDS=$(sh scripts/frontends.sh)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for frontend in $FRONTENDS; do
   . scripts/package/frontend.sh
-  [ -d "crates/frontend-$frontend" ] || { echo "packaging/package.env lists $frontend, which has no crates/frontend-$frontend" >&2; exit 1; }
+  [ -d "crates/frontend-$frontend" ] || { echo ".standard.toml lists $frontend, which has no crates/frontend-$frontend" >&2; exit 1; }
   for f in "packaging/$APP_ID.svg" "packaging/flatpak/$APP_ID.yml"; do
     [ -f "$f" ] || { echo "the frontend $frontend has no $f" >&2; exit 1; }
   done

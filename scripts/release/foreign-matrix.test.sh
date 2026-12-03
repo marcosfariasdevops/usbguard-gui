@@ -5,9 +5,10 @@ cd "$(dirname "$0")/../.."
 m=scripts/release/foreign-matrix.sh
 fail() { echo "foreign-matrix.test: $*" >&2; exit 1; }
 . packaging/package.env
+FRONTENDS=$(sh scripts/frontends.sh)
 count() { printf '%s' "$1" | grep -o '"target"' | wc -l; }
 # why: an entry per target, architecture and frontend
-f=$(echo $FRONTENDS | wc -w)
+f=$(echo "$FRONTENDS" | wc -w)
 [ "$(count "$(sh $m both all)")" -eq $((7 * f)) ] || fail "both and all must give 7 entries per frontend"
 [ "$(count "$(sh $m both)")" -eq $((7 * f)) ] || fail "both alone must give 7 entries per frontend"
 [ "$(count "$(sh $m aarch64)")" -eq $((4 * f)) ] || fail "aarch64 must give 4 entries per frontend"

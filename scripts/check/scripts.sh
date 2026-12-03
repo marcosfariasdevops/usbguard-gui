@@ -100,6 +100,7 @@ cd "$root"
 nogit=$tmp/nogit
 mkdir -p "$nogit/scripts/package" "$nogit/scripts/release" "$nogit/packaging"
 cp scripts/package/metainfo.sh scripts/package/frontend.sh "$nogit/scripts/package/"
+cp scripts/frontends.sh .standard.toml "$nogit/"
 cp scripts/release/version.sh "$nogit/scripts/release/"
 cp packaging/package.env packaging/*.metainfo.xml "$nogit/packaging/"
 expect 'metainfo: outside a repository' fail '' sh "$nogit/scripts/package/metainfo.sh"
@@ -208,6 +209,34 @@ done
 assets=$(sh scripts/release/assets.sh "$tmp/pkgs" 1.2.3-beta.1 arch-x86_64-kde arch-x86_64-gnome)
 [ "$(printf '%s\n' "$assets" | wc -l)" -eq 4 ] || fail "assets: the shared packages of two frontends must be listed once: $assets"
 printf '%s\n' "$assets" | grep -q 'usbguard-gui-gnome-1.2.3beta.1' || fail "assets: the second frontend's package is missing: $assets"
+
+# frontends.sh is the one list of frontends (.standard.toml), and the workflows that name a frontend agree with it: a workflow cannot
+# read the file, so its matrices and its rust.sh and changes.sh calls are compared with it, as the frontends they name
+expect 'frontends: the list' ok 'kde' sh scripts/frontends.sh
+printf 'name = "x"\nfrontends = []\n' > "$tmp/empty.toml"
+mkdir -p "$tmp/fe/scripts"
+cp scripts/frontends.sh "$tmp/fe/scripts/"
+cp "$tmp/empty.toml" "$tmp/fe/.standard.toml"
+expect 'frontends: an empty list' fail 'lists no frontends' sh "$tmp/fe/scripts/frontends.sh"
+printf 'frontends = ["kde", "gnome"]\n' > "$tmp/fe/.standard.toml"
+[ "$(sh "$tmp/fe/scripts/frontends.sh")" = 'kde gnome' ] || fail 'frontends: two frontends must come out as "kde gnome"'
+# workflow_frontends <file>: the frontends a workflow names (matrix entries "frontend: x" and "frontend: [x, y]", and the argument of
+# rust.sh and of changes.sh check), sorted, one line; comments are left out
+workflow_frontends() {
+  code=$(grep -v '^ *#' "$1")
+  {
+    printf '%s\n' "$code" | grep -oE 'frontend: [a-z0-9-]+' | sed 's/^frontend: //'
+    printf '%s\n' "$code" | grep -oE 'frontend: \[[^]]*\]' | tr -d '[],' | tr ' ' '\n' | { grep -vx 'frontend:' || true; }
+    printf '%s\n' "$code" | grep -oE '(rust\.sh|changes\.sh check) [a-z0-9-]+' | sed 's/.* //'
+  } | grep -vx 'shared' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+listed=$(sh scripts/frontends.sh | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+for wf in .forgejo/workflows/ci.yml .forgejo/workflows/release.yml .github/workflows/ci.yml; do
+  named=$(workflow_frontends "$wf")
+  [ "$named" = "$listed" ] || fail "$wf names the frontends \"$named\", but .standard.toml lists \"$listed\""
+done
+sed 's/frontend: kde,/frontend: gnome,/' .forgejo/workflows/ci.yml > "$tmp/wf.yml"
+[ "$(workflow_frontends "$tmp/wf.yml")" = 'gnome kde' ] || fail 'workflow check: a matrix entry of another frontend must be seen'
 
 # frontend.sh: a frontend's identity from package.env, and an unknown one refused
 # why: the script's text is single-quoted on purpose; the inner shell expands it
