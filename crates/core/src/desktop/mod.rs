@@ -1,10 +1,11 @@
 //! The desktop around the window (ADR 0008): the tray icon and its menu, notifications, and the
-//! screen lock, all on the session bus with `zbus`, as the daemon client is on the system bus.
+//! screen lock, all on the session bus with `zbus` (the screen lock also reads logind on the system
+//! bus), as the daemon client is on the system bus.
 //!
 //! The text the user reads is written by the session and comes here as data ([`Look`],
 //! [`MenuItem`], [`Note`]), so this module translates nothing (ADR 0026). In the Flatpak, notifications and the
 //! screen lock go through their portals, which need no permission; natively through
-//! `org.freedesktop.Notifications` and `org.freedesktop.ScreenSaver` (ADR 0005).
+//! `org.freedesktop.Notifications` and the screen lock sources of ADR 0029 (ADR 0005).
 //!
 //! [`Desktop::start`] runs it all on its own thread and reports each [`Event`] to a callback,
 //! from that thread or from `zbus`'s; [`Desktop`] takes the app's requests from any thread. The
@@ -50,6 +51,8 @@ pub enum Event {
     NotificationAction { key: String, action: String },
     /// Whether the screen is locked now.
     ScreenLocked(bool),
+    /// Whether the desktop tells of the screen lock at all (ADR 0029).
+    ScreenLockAvailable(bool),
     /// Another launch asked this app to show its window, with the activation token it was given
     /// (empty when none).
     Raise(String),
@@ -186,7 +189,7 @@ enum Wake {
     Request(Option<Request>),
     Watcher(tray::Watch),
     Notification(notify::Signal),
-    Screen(bool),
+    Screen(screen::Screen),
 }
 
 /// What the background task keeps up: the tray item, the notifier and where events go.
@@ -238,7 +241,12 @@ impl Services {
                     (self.events)(Event::NotificationAction { key, action });
                 }
             }
-            Wake::Screen(locked) => (self.events)(Event::ScreenLocked(locked)),
+            Wake::Screen(screen::Screen::Locked(locked)) => {
+                (self.events)(Event::ScreenLocked(locked));
+            }
+            Wake::Screen(screen::Screen::Available(available)) => {
+                (self.events)(Event::ScreenLockAvailable(available));
+            }
         }
     }
 }
@@ -287,7 +295,14 @@ async fn start(
     };
     let notifier = notify::Notifier::new(conn.clone(), sandboxed, app_id).await;
     let notes = notifier.signals().await;
-    let screen = screen::follow(conn, sandboxed).await;
+    // why: logind is on the system bus, which the Flatpak does not reach (ADR 0005)
+    let system = if sandboxed {
+        None
+    } else {
+        Connection::system().await.ok()
+    };
+    let current = std::env::var("XDG_CURRENT_DESKTOP").ok();
+    let screen = screen::follow(conn, system.as_ref(), sandboxed, current.as_deref()).await;
     let signals: BoxStream<'static, Wake> = stream::select(
         stream::select(watcher.map(Wake::Watcher), notes.map(Wake::Notification)),
         screen.map(Wake::Screen),

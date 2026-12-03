@@ -25,6 +25,14 @@ pub struct State {
     pub last_id: u32,
     /// The screen saver's `GetActive`.
     pub locked: bool,
+    /// GNOME's screen saver's `GetActive`.
+    pub gnome_locked: bool,
+    /// The names nobody owns.
+    pub absent: Vec<String>,
+    /// logind's `LockedHint`; `None` for a logind without the property.
+    pub hint: Option<bool>,
+    /// What the fake refuses to do, besides the watcher taking items.
+    pub refusal: Refusal,
     /// The items the watcher was asked to take.
     pub items: Vec<String>,
     /// The watcher's `IsStatusNotifierHostRegistered`; `None` for a watcher without the property.
@@ -37,19 +45,29 @@ pub struct State {
     pub answered: Vec<String>,
 }
 
+/// What a fake service refuses or answers with an error.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Refusal {
+    #[default]
+    Nothing,
+    /// The screen saver's `GetActive` answers an error, as an inhibit-only server's does.
+    SaverInhibitOnly,
+    /// logind does not know the app's process, so its session is found through the `auto` one.
+    LogindKnowsNoProcess,
+    /// logind refuses to say which session is the app's.
+    LogindRefuses,
+    /// The Inhibit portal refuses `CreateMonitor`.
+    Monitor,
+}
+
 type Shared = Arc<Mutex<State>>;
 
-struct Bus;
+struct Bus(Shared);
 
 #[interface(name = "org.freedesktop.DBus")]
 impl Bus {
-    // why: the interface macro serves every method from &self
-    #[expect(
-        clippy::unused_self,
-        reason = "the interface macro fixes these signatures"
-    )]
     fn get_name_owner(&self, name: &str) -> fdo::Result<String> {
-        if name.starts_with("org.") {
+        if name.starts_with("org.") && !lock(&self.0).absent.iter().any(|absent| absent == name) {
             Ok(OWNER.to_owned())
         } else {
             Err(fdo::Error::NameHasNoOwner(name.to_owned()))
@@ -106,8 +124,71 @@ struct ScreenSaver(Shared);
 
 #[interface(name = "org.freedesktop.ScreenSaver")]
 impl ScreenSaver {
+    fn get_active(&self) -> fdo::Result<bool> {
+        let state = lock(&self.0);
+        if state.refusal == Refusal::SaverInhibitOnly {
+            return Err(fdo::Error::NotSupported("inhibit only".to_owned()));
+        }
+        Ok(state.locked)
+    }
+}
+
+struct GnomeScreenSaver(Shared);
+
+#[interface(name = "org.gnome.ScreenSaver")]
+impl GnomeScreenSaver {
     fn get_active(&self) -> bool {
-        lock(&self.0).locked
+        lock(&self.0).gnome_locked
+    }
+}
+
+/// The path of the app's session on the fake logind.
+pub const SESSION: &str = "/org/freedesktop/login1/session/_32";
+
+struct Manager(Shared);
+
+#[interface(name = "org.freedesktop.login1.Manager")]
+impl Manager {
+    #[zbus(name = "GetSessionByPID")]
+    fn get_session_by_pid(&self, pid: u32) -> fdo::Result<zbus::OwnedObjectPath> {
+        log::debug!("the session of process {pid} asked for");
+        let state = lock(&self.0);
+        if matches!(
+            state.refusal,
+            Refusal::LogindRefuses | Refusal::LogindKnowsNoProcess
+        ) {
+            return Err(fdo::Error::AccessDenied("not for you".to_owned()));
+        }
+        zbus::OwnedObjectPath::try_from(SESSION).map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+
+    fn get_session(&self, id: &str) -> fdo::Result<zbus::OwnedObjectPath> {
+        if lock(&self.0).refusal == Refusal::LogindRefuses || id != "32" {
+            return Err(fdo::Error::AccessDenied("not for you".to_owned()));
+        }
+        zbus::OwnedObjectPath::try_from(SESSION).map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+}
+
+struct Session(Shared);
+
+// why: the interface macro serves every property from &self
+#[expect(
+    clippy::unused_self,
+    reason = "the interface macro fixes these signatures"
+)]
+#[interface(name = "org.freedesktop.login1.Session")]
+impl Session {
+    #[zbus(property)]
+    fn locked_hint(&self) -> fdo::Result<bool> {
+        lock(&self.0)
+            .hint
+            .ok_or_else(|| fdo::Error::UnknownProperty("no such property".to_owned()))
+    }
+
+    #[zbus(property)]
+    fn id(&self) -> String {
+        "32".to_owned()
     }
 }
 
@@ -130,7 +211,11 @@ impl Inhibit {
             .get("session_handle_token")
             .and_then(|token| String::try_from(token.clone()).ok())
             .ok_or_else(|| fdo::Error::InvalidArgs("no session_handle_token".to_owned()))?;
-        lock(&self.0).monitors.push(token);
+        let mut state = lock(&self.0);
+        if state.refusal == Refusal::Monitor {
+            return Err(fdo::Error::Failed("no monitors".to_owned()));
+        }
+        state.monitors.push(token);
         zbus::OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/request/1_7/r")
             .map_err(|e| fdo::Error::Failed(e.to_string()))
     }
@@ -182,7 +267,17 @@ impl Desk {
         let server = connection::Builder::unix_stream(server_end)
             .server(zbus::Guid::generate())
             .p2p()
-            .serve_at("/org/freedesktop/DBus", Bus)
+            .serve_at("/org/freedesktop/DBus", Bus(Arc::clone(&state)))
+            .serve_at(
+                "/org/gnome/ScreenSaver",
+                GnomeScreenSaver(Arc::clone(&state)),
+            )
+            .serve_at("/org/freedesktop/login1", Manager(Arc::clone(&state)))
+            .serve_at(SESSION, Session(Arc::clone(&state)))
+            .serve_at(
+                "/org/freedesktop/login1/session/auto",
+                Session(Arc::clone(&state)),
+            )
             .serve_at(
                 "/org/freedesktop/Notifications",
                 Notifications(Arc::clone(&state)),

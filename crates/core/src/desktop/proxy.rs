@@ -1,7 +1,7 @@
 //! Typed proxies of the desktop services `desktop` calls (ADR 0008).
 //!
 //! `no_autostart` is on the calls that must not start their service: asking the notification
-//! server what it can do, the screen saver whether the screen is locked, and the status icon
+//! server what it can do, the screen savers and logind whether the screen is locked, and the status icon
 //! watcher whether a host draws items, and giving the watcher the item, which is for a watcher
 //! that already runs. The other calls have no flag, as the services' own clients call them. The tests in `tests.rs` hold every method
 //! to its flags.
@@ -65,6 +65,42 @@ pub(super) trait PortalNotification {
 pub(super) trait ScreenSaver {
     #[zbus(no_autostart)]
     fn get_active(&self) -> zbus::Result<bool>;
+}
+
+/// GNOME's screen saver, served by gnome-shell (ADR 0029).
+#[proxy(
+    interface = "org.gnome.ScreenSaver",
+    default_service = "org.gnome.ScreenSaver",
+    default_path = "/org/gnome/ScreenSaver"
+)]
+pub(super) trait GnomeScreenSaver {
+    #[zbus(no_autostart)]
+    fn get_active(&self) -> zbus::Result<bool>;
+}
+
+/// logind's manager, on the system bus (ADR 0029): the path of this process's session.
+#[proxy(
+    interface = "org.freedesktop.login1.Manager",
+    default_service = "org.freedesktop.login1",
+    default_path = "/org/freedesktop/login1"
+)]
+pub(super) trait Login {
+    #[zbus(no_autostart, name = "GetSessionByPID")]
+    fn get_session_by_pid(&self, pid: u32) -> zbus::Result<OwnedObjectPath>;
+
+    #[zbus(no_autostart)]
+    fn get_session(&self, id: &str) -> zbus::Result<OwnedObjectPath>;
+}
+
+/// The properties of a logind session, read one at a time at the session's path, which the proxy
+/// is built with.
+#[proxy(
+    interface = "org.freedesktop.DBus.Properties",
+    default_service = "org.freedesktop.login1"
+)]
+pub(super) trait LoginProperties {
+    #[zbus(no_autostart)]
+    fn get(&self, interface_name: &str, property_name: &str) -> zbus::Result<OwnedVariant>;
 }
 
 #[proxy(

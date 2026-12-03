@@ -115,6 +115,13 @@ pub fn rule(
     .build()
 }
 
+/// The unique name that owns `name` now, if any.
+pub async fn owner_of(conn: &Connection, name: &'static str) -> Option<String> {
+    let bus = crate::daemon::bus(conn).await.ok()?;
+    let owner = bus.get_name_owner(BusName::try_from(name).ok()?).await;
+    owner.ok().map(|owner| owner.to_string())
+}
+
 /// The signals `rule` matches that the owner of `name` sent, and each change of that owner.
 ///
 /// # Errors
@@ -135,15 +142,10 @@ pub async fn follow(
     // both are listened to before the owner is asked for, so no change after the answer is missed
     let signals = MessageStream::for_match_rule(rule, conn, None).await?;
     let changes = MessageStream::for_match_rule(owners, conn, None).await?;
-    let owner = async {
-        let bus = crate::daemon::bus(conn).await.ok()?;
-        let owner = bus.get_name_owner(BusName::try_from(name).ok()?).await;
-        owner.ok().map(|owner| owner.to_string())
-    };
     Ok(guard(
         name,
         // a name nobody owns yet: its first owner comes as a change
-        owner.await,
+        owner_of(conn, name).await,
         changes.filter_map(|message| future::ready(message.ok())),
         signals.filter_map(|message| future::ready(message.ok())),
     ))
