@@ -132,6 +132,8 @@ impl Plugged {
 struct State {
     running: bool,
     next_device: u32,
+    /// Where the next start numbers the devices from, when not on from the last handle.
+    renumber: Option<u32>,
     next_rule: u32,
     rules: Vec<PolicyRule>,
     rule_file: Vec<Rule>,
@@ -181,6 +183,7 @@ impl FakeDaemon {
             state: Arc::new(Mutex::new(State {
                 running: true,
                 next_device: 1,
+                renumber: None,
                 next_rule: 1,
                 rules: Vec::new(),
                 rule_file: Vec::new(),
@@ -410,6 +413,12 @@ impl FakeDaemon {
         }
     }
 
+    /// The next start numbers the devices from `first` again, as a daemon whose handles start over:
+    /// a handle a client still holds names another device then.
+    pub fn number_devices_from(&self, first: DeviceHandle) {
+        self.lock().renumber = Some(first.0);
+    }
+
     /// [`Self::stop`] then [`Self::start`].
     pub fn restart(&self) {
         self.stop();
@@ -458,10 +467,14 @@ impl State {
     /// What a start does: the policy from the rule file, new handles, the policy applied.
     fn boot(&mut self) {
         self.reload_rules();
+        let renumbered = self
+            .renumber
+            .take()
+            .inspect(|first| self.next_device = *first);
         let handles: Vec<DeviceHandle> = self.devices.iter().map(|d| d.handle).collect();
         for (at, old) in handles.into_iter().enumerate() {
             let new = self.new_device_handle();
-            debug_assert_ne!(old, new);
+            debug_assert!(renumbered.is_some() || old != new);
             self.devices[at].handle = new;
             self.devices[at].target = DeviceTarget::Block;
             let target = self.insertion_target(&self.devices[at]).0;

@@ -601,6 +601,67 @@ fn a_notification_whose_device_left_is_withdrawn_and_a_click_on_it_acts_on_nothi
 }
 
 #[test]
+fn a_late_click_after_the_daemon_restarted_acts_on_nothing_when_the_handle_is_another_devices() {
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
+    ui.connected();
+    let stick = bus.fake.plug(stick());
+    note(&mut ui, &desktop, 0, &device_key(stick));
+
+    // the daemon goes away: the notification is withdrawn
+    let from = desktop.shown().len();
+    ui.mark();
+    bus.stop();
+    wait_for(&mut ui, &desktop, from, "the withdrawal", |shown| {
+        (*shown == Shown::Withdrawn(device_key(stick))).then_some(())
+    });
+    ui.until("not running", |event| {
+        (*event == Event::Connection(usbguard_gui_core::connection::State::NotRunning))
+            .then_some(())
+    });
+    ui.until("the rules cleared", |event| {
+        (*event == Event::Rules(crate::Rules::Cleared)).then_some(())
+    });
+    ui.protection("no state while not connected", |view| view.shown.is_none());
+    // it comes back numbering from the start, with another device where the stick was
+    bus.fake.unplug(stick);
+    let mut other = self::stick();
+    other.name = "Ultra".to_owned();
+    other.hash = "hash-ultra".to_owned();
+    let _ultra = bus.fake.plug(other);
+    bus.fake.number_devices_from(DeviceHandle(1));
+    ui.mark();
+    bus.start();
+    assert_eq!(
+        handle_of(&mut ui, "Ultra"),
+        stick,
+        "the handle is the other device's now"
+    );
+
+    // the desktop delivers a click on the old notification all the same
+    ui.mark();
+    let from = desktop.shown().len();
+    desktop.hear(Heard::NotificationAction {
+        key: device_key(stick),
+        action: "allow".to_owned(),
+    });
+    let shown = note(&mut ui, &desktop, from, &format!("result-{}", stick.0));
+    assert_eq!(
+        shown.body,
+        "“Cruzer” is no longer connected, so nothing was changed."
+    );
+    ui.run_for(Duration::from_millis(100));
+    assert!(
+        !ui.seen[ui.since..]
+            .iter()
+            .any(|event| matches!(event, Event::Busy(_) | Event::DeviceFinished { .. })),
+        "acted: {:#?}",
+        &ui.seen[ui.since..]
+    );
+}
+
+#[test]
 fn a_click_while_another_change_waits_for_its_password_shows_it_again_and_says_so() {
     let bus = bus_with_helper();
     let desktop = FakeDesktop::default();

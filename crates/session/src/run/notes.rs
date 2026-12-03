@@ -166,10 +166,22 @@ impl Inner {
     }
 
     /// After a restart of the daemon the handles start again: none of the notifications is true.
+    /// What each described is kept, so that a click the desktop delivers late is checked against
+    /// the device that has the handle now.
     pub(super) fn withdraw_notes(&mut self) {
-        let shown: Vec<DeviceHandle> = self.outside.notes.shown.keys().copied().collect();
+        let shown: Vec<DeviceHandle> = self
+            .outside
+            .notes
+            .shown
+            .iter()
+            .filter(|(_, was)| !was.withdrawn)
+            .map(|(handle, _)| *handle)
+            .collect();
         for handle in shown {
-            self.withdraw_device(handle);
+            self.withdraw(&device_key(handle));
+            if let Some(was) = self.outside.notes.shown.get_mut(&handle) {
+                was.withdrawn = true;
+            }
         }
     }
 
