@@ -65,13 +65,12 @@ use std::future::Future;
 
 use zbus::message::{Flags, Header};
 use zbus::object_server::SignalEmitter;
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedVariant, fdo, interface};
 
 use crate::apply::{self, ApplyError, Left, Options, Outcome, Plan};
 use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, InsertedDevicePolicy, Parameter,
-    ParameterName, Result, call_on, wire,
+    ParameterName, Result, wire,
 };
 use crate::devices::text::sanitize;
 use crate::guard::{Fate, fate};
