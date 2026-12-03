@@ -4,6 +4,8 @@
 # file does not list. The one place the scripts turn a frontend's name into its identity.
 #   frontend=kde; . packaging/package.env; . scripts/package/frontend.sh
 FRONTEND=${frontend:-kde}
+# why: FRONTENDS comes from packaging/package.env, which the caller sources first
+# shellcheck disable=SC2153
 case " $FRONTENDS " in
   *" $FRONTEND "*) ;;
   *) echo "unknown frontend $FRONTEND (packaging/package.env lists: $FRONTENDS)" >&2; exit 2 ;;
