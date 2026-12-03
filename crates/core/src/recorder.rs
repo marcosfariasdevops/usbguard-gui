@@ -1,5 +1,5 @@
 //! A peer for the proxies' tests: it serves nothing, answers every call with an error and keeps
-//! what came, so a test sees each call's member, where it went and its flags.
+//! what came, so a test sees each call's member, its signature, where it went and its flags.
 
 use std::os::unix::net::UnixStream;
 
@@ -18,13 +18,14 @@ pub fn peer() -> (Connection, Connection) {
     block_on(async { futures_util::try_join!(server.build(), client.build()) }).unwrap()
 }
 
-/// The member and flags of the call `call` makes, which must go to `at` (destination, path and
+/// The member, signature (as zbus writes it: a body of several arguments in parentheses) and
+/// flags of the call `call` makes, which must go to `at` (destination, path and
 /// interface); `server` answers it with an error, or not at all when the call wants no reply.
 pub fn record<T>(
     server: &Connection,
     at: (&str, &str, &str),
     call: impl Future<Output = zbus::Result<T>>,
-) -> (String, Flags) {
+) -> (String, String, Flags) {
     let mut calls = MessageStream::from(server);
     let answer = async {
         let message = calls.next().await.unwrap().unwrap();
@@ -44,14 +45,22 @@ pub fn record<T>(
         assert_eq!((went.0.as_str(), went.1.as_str(), went.2.as_str()), at);
         (
             name(header.member().map(ToString::to_string)),
+            header.signature().to_string(),
             header.primary().flags(),
         )
     };
     let (seen, answered) = block_on(async { futures_util::join!(answer, call) });
-    let wants_reply = !seen.1.contains(Flags::NO_REPLY_EXPECTED);
+    let wants_reply = !seen.2.contains(Flags::NO_REPLY_EXPECTED);
     assert!(
         answered.is_err() || !wants_reply,
         "the peer answers every call that wants a reply with an error"
     );
     seen
+}
+
+/// What [`record`] saw, as `&str`s to compare with a table.
+pub fn named(seen: &[(String, String, Flags)]) -> Vec<(&str, &str, Flags)> {
+    seen.iter()
+        .map(|(member, signature, flags)| (member.as_str(), signature.as_str(), *flags))
+        .collect()
 }

@@ -1,9 +1,9 @@
 //! Typed proxies of the desktop services `desktop` calls (ADR 0008).
 //!
-//! `no_autostart` is on the calls that only ask whether something is there or what it says: the
-//! notification server's capabilities, the screen saver's state and the status icon watcher's, so
-//! asking never starts a service that was not running. The calls that show or change something
-//! have no flag, as the services' own clients call them. The tests in `tests.rs` hold every method
+//! `no_autostart` is on the calls that must not start their service: asking the notification
+//! server what it can do, the screen saver whether the screen is locked, and the status icon
+//! watcher whether a host draws items, and giving the watcher the item, which is for a watcher
+//! that already runs. The other calls have no flag, as the services' own clients call them. The tests in `tests.rs` hold every method
 //! to its flags.
 //!
 //! The interfaces are declared without properties (the watcher's one property is read with

@@ -1,6 +1,6 @@
 //! Every method of the proxies, called against a peer that keeps what came and answers with an
-//! error: the member, where it went and its flags. They are the flags the calls had before the
-//! proxies (#283): none of the Helper's calls has `NO_AUTO_START`, since a call starts it, and only
+//! error: the member, its signature, where it went and its flags. They are the signatures and flags
+//! the calls had before the proxies (#283): none of the Helper's calls has `NO_AUTO_START`, since a call starts it, and only
 //! those that may prompt carry `ALLOW_INTERACTIVE_AUTH` (ADR 0019).
 
 use futures_executor::block_on;
@@ -8,7 +8,7 @@ use zbus::message::Flags;
 
 use super::*;
 use crate::protect::{BUS_NAME, INTERFACE, OBJECT_PATH};
-use crate::recorder::{peer, record};
+use crate::recorder::{named, peer, record};
 
 #[test]
 fn only_the_helper_s_calls_that_may_prompt_allow_interactive_authorization() {
@@ -48,25 +48,24 @@ fn only_the_helper_s_calls_that_may_prompt_allow_interactive_authorization() {
     ];
     let (none, prompt) = (Flags::empty(), Flags::ALLOW_INTERACTIVE_AUTH);
     let wanted = [
-        ("SetParameter", none),
-        ("BlockDevice", none),
-        ("ApplyRules", prompt),
-        ("ApplyPreset", prompt),
-        ("ReadState", none),
-        ("Pause", prompt),
-        ("EndPaused", none),
-        ("LockForScreen", none),
-        ("UnlockForScreen", none),
-        ("Settle", none),
-        ("SetActivePreset", none),
-        ("ListPresets", none),
-        ("ReadPreset", none),
-        ("SavePreset", prompt),
-        ("RenamePreset", prompt),
-        ("DeletePreset", prompt),
+        ("SetParameter", "(ss)", none),
+        ("BlockDevice", "u", none),
+        ("ApplyRules", "(sasasub)", prompt),
+        ("ApplyPreset", "(sasasub)", prompt),
+        ("ReadState", "", none),
+        ("Pause", "u", prompt),
+        ("EndPaused", "", none),
+        ("LockForScreen", "", none),
+        ("UnlockForScreen", "", none),
+        ("Settle", "", none),
+        ("SetActivePreset", "s", none),
+        ("ListPresets", "", none),
+        ("ReadPreset", "s", none),
+        ("SavePreset", "(sss)", prompt),
+        ("RenamePreset", "(ss)", prompt),
+        ("DeletePreset", "s", prompt),
     ];
-    let seen: Vec<(&str, Flags)> = seen.iter().map(|(m, f)| (m.as_str(), *f)).collect();
-    assert_eq!(seen, wanted);
+    assert_eq!(named(&seen), wanted);
 }
 
 #[test]
@@ -90,15 +89,14 @@ fn systemd_is_called_with_no_flags() {
             manager.start_transient_unit(unit, "replace", &[], &aux),
         ),
     ];
-    let seen: Vec<(&str, Flags)> = seen.iter().map(|(m, f)| (m.as_str(), *f)).collect();
     let none = Flags::empty();
     assert_eq!(
-        seen,
+        named(&seen),
         [
-            ("GetUnit", none),
-            ("StopUnit", none),
-            ("ResetFailedUnit", none),
-            ("StartTransientUnit", none),
+            ("GetUnit", "s", none),
+            ("StopUnit", "(ss)", none),
+            ("ResetFailedUnit", "s", none),
+            ("StartTransientUnit", "(ssa(sv)a(sa(sv)))", none),
         ]
     );
 }

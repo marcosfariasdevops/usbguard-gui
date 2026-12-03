@@ -194,8 +194,8 @@ impl Notifier {
                         .add_notification(key, &payload)
                         .await,
                 )
-            };
-            let sent = sent.await;
+            }
+            .await;
             if let Err(error) = sent {
                 log::warn!("cannot show a notification: {error}");
             }
@@ -227,8 +227,8 @@ impl Notifier {
                 -1_i32,
             );
             wire(shown.await)
-        };
-        let sent = sent.await;
+        }
+        .await;
         match sent {
             Ok(id) => {
                 self.ids.insert(key.to_owned(), id);
@@ -239,15 +239,17 @@ impl Notifier {
 
     pub async fn close(&mut self, key: &str) {
         let closed: Result<()> = if self.portal {
-            match self.notification_portal().await {
-                Ok(portal) => wire(portal.remove_notification(key).await),
-                Err(error) => Err(error),
+            async {
+                wire(
+                    self.notification_portal()
+                        .await?
+                        .remove_notification(key)
+                        .await,
+                )
             }
+            .await
         } else if let Some(id) = self.ids.remove(key) {
-            match self.server().await {
-                Ok(server) => wire(server.close_notification(id).await),
-                Err(error) => Err(error),
-            }
+            async { wire(self.server().await?.close_notification(id).await) }.await
         } else {
             Ok(())
         };

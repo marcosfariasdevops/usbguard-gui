@@ -1193,8 +1193,9 @@ async fn apply_through_helper(
     let lines = |rules: &[Rule]| rules.iter().map(ToString::to_string).collect::<Vec<_>>();
     let (expected, target) = (lines(expected), lines(target));
     let other_inputs = u32::try_from(options.other_inputs).unwrap_or(u32::MAX);
-    let answer = match proxy::helper(conn).await {
-        Ok(helper) => wire(match method {
+    let answer = async {
+        let helper = proxy::helper(conn).await?;
+        wire(match method {
             Apply::Rules => {
                 helper
                     .apply_rules(
@@ -1217,9 +1218,9 @@ async fn apply_through_helper(
                     )
                     .await
             }
-        }),
-        Err(error) => Err(error),
-    };
+        })
+    }
+    .await;
     let count = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
     match answer {
         Ok((appended, removed, devices_updated, gone)) => Ok(Outcome {

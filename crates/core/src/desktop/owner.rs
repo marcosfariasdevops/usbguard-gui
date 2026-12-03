@@ -3,10 +3,14 @@
 //!
 //! A match rule with `sender=<name>` makes the bus pick the owner's broadcasts, but any session
 //! process can send a signal straight to this app's unique name, which the bus delivers whatever
-//! the rule says, and `zbus` cannot compare a message's sender to a well-known name. So the
-//! owner's unique name is followed here (`GetNameOwner`, then `NameOwnerChanged`) and every
-//! signal is held against it. The bus writes the sender of each message it passes on, so a
-//! process cannot claim another's.
+//! the rule says, and a match rule kept by the connection cannot compare a message's sender to a
+//! well-known name. So the owner's unique name is followed here (`GetNameOwner`, then
+//! `NameOwnerChanged`) and every signal is held against it. The bus writes the sender of each
+//! message it passes on, so a process cannot claim another's.
+//!
+//! zbus's own signal stream for a well-known name (`Proxy::receive_signal`) filters by the owner
+//! too (`owner/bus_tests.rs`), but it gives no change of owner, which every user of [`follow`]
+//! acts on, in order with the signals; so this module stays (ADR 0028).
 
 use futures_util::StreamExt;
 use futures_util::future;

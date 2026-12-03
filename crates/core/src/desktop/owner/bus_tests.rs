@@ -8,7 +8,9 @@
 //! [`follow`] acts on, so the module stays. A zbus that stops dropping one fails here.
 
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_executor::block_on;
@@ -25,16 +27,48 @@ const ACTIVE_CHANGED: &str = "ActiveChanged";
 /// How long a test waits for a signal that should come.
 const WAIT: Duration = Duration::from_secs(5);
 
-/// A session bus for one test, stopped when dropped.
+/// A bus for one test, with no service to activate and nothing of the machine's configuration:
+/// any connection may own any name. Stopped and removed when dropped.
 struct Bus {
     daemon: Child,
     address: String,
+    dir: PathBuf,
 }
 
 impl Bus {
     fn start() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "usbguard-gui-owner-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        // why: a directory left by a run that was killed may be there; there may be none
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("bus.conf");
+        std::fs::write(
+            &config,
+            format!(
+                r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:dir={}</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+"#,
+                dir.display()
+            ),
+        )
+        .unwrap();
         let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            .arg(format!("--config-file={}", config.display()))
+            .args(["--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
             .spawn()
             .expect("dbus-daemon, which the dev box has");
@@ -44,6 +78,7 @@ impl Bus {
         Self {
             daemon,
             address: address.trim().to_owned(),
+            dir,
         }
     }
 
@@ -57,6 +92,7 @@ impl Drop for Bus {
         // why: the daemon may have ended already; either way it is gone afterwards
         let _ = self.daemon.kill();
         let _ = self.daemon.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 

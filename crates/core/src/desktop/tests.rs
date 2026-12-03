@@ -5,16 +5,22 @@ use std::sync::{Arc, Mutex};
 use futures_executor::block_on;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
+use zbus::message::Flags;
 use zbus::proxy::MethodFlags;
 use zbus::{Connection, Message, OwnedVariant, connection};
 
 use self::fake::{Desk, OWNER, STRANGER, State, within};
 use super::notify::{Signal, actions, escape, portal_payload};
 use super::owner::{Guarded, from_owner, guard};
+use super::proxy::{
+    ApplicationProxy, BackgroundProxy, InhibitProxy, NotificationsProxy, PortalNotificationProxy,
+    ScreenSaverProxy, WatcherPropertiesProxy, WatcherProxy,
+};
 use super::screen::{native_rule, portal_state, session_handle};
 use super::tray::{ITEM_PATH, MENU_PATH, Tray};
 use super::*;
 use crate::daemon::call_on;
+use crate::recorder::{named, peer, record};
 
 mod fake;
 
@@ -1142,118 +1148,93 @@ fn a_second_launch_gives_up_on_a_first_that_never_answers() {
     assert!(started.elapsed() < std::time::Duration::from_secs(60));
 }
 
-/// Each desktop call `calls` makes, against a peer that keeps what came: its member and flags.
-fn desktop_calls(
-    calls: impl FnOnce(&Connection, &Connection) -> Vec<(String, zbus::message::Flags)>,
-) -> Vec<(String, zbus::message::Flags)> {
-    let (server, client) = crate::recorder::peer();
-    calls(&server, &client)
-}
-
-fn named(seen: &[(String, zbus::message::Flags)]) -> Vec<(&str, zbus::message::Flags)> {
-    seen.iter().map(|(m, f)| (m.as_str(), *f)).collect()
-}
-
-/// The notification calls keep the flags they had before the proxies (#283): only asking what the
-/// server can do carries `NO_AUTO_START`.
+/// The notification calls keep the signatures and flags they had before the proxies (#283): only
+/// asking what the server can do carries `NO_AUTO_START`.
 #[test]
 fn the_notification_calls_keep_their_flags() {
-    use super::proxy::{NotificationsProxy, PortalNotificationProxy};
-    use crate::recorder::record;
-    use zbus::message::Flags;
-
+    let (server, client) = peer();
+    let notifications = block_on(NotificationsProxy::new(&client)).unwrap();
+    let portal = block_on(PortalNotificationProxy::new(&client)).unwrap();
     let options: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
     let server_at = (NOTIFICATIONS, NOTIFICATIONS_PATH, NOTIFICATIONS);
     let portal_at = (PORTAL, PORTAL_PATH, "org.freedesktop.portal.Notification");
-    let seen = desktop_calls(|server, client| {
-        let notifications = block_on(NotificationsProxy::new(client)).unwrap();
-        let portal = block_on(PortalNotificationProxy::new(client)).unwrap();
-        vec![
-            record(server, server_at, notifications.get_capabilities()),
-            record(
-                server,
-                server_at,
-                notifications.notify("a", 0, "", "t", "b", &[], &options, -1),
-            ),
-            record(server, server_at, notifications.close_notification(1)),
-            record(server, portal_at, portal.add_notification("k", &options)),
-            record(server, portal_at, portal.remove_notification("k")),
-        ]
-    });
+    let seen = [
+        record(&server, server_at, notifications.get_capabilities()),
+        record(
+            &server,
+            server_at,
+            notifications.notify("a", 0, "", "t", "b", &[], &options, -1),
+        ),
+        record(&server, server_at, notifications.close_notification(1)),
+        record(&server, portal_at, portal.add_notification("k", &options)),
+        record(&server, portal_at, portal.remove_notification("k")),
+    ];
     let none = Flags::empty();
     assert_eq!(
         named(&seen),
         [
-            ("GetCapabilities", Flags::NO_AUTO_START),
-            ("Notify", none),
-            ("CloseNotification", none),
-            ("AddNotification", none),
-            ("RemoveNotification", none),
+            ("GetCapabilities", "", Flags::NO_AUTO_START),
+            ("Notify", "(susssasa{sv}i)", none),
+            ("CloseNotification", "u", none),
+            ("AddNotification", "(sa{sv})", none),
+            ("RemoveNotification", "s", none),
         ]
     );
 }
 
-/// The screen lock, status icon, activation and autostart calls keep the flags they had before
-/// the proxies (#283): only asking whether something is there or what it says carries
+/// The screen lock, status icon, activation and autostart calls keep the signatures and flags they
+/// had before the proxies (#283): only the calls that must not start their service carry
 /// `NO_AUTO_START`, and `QueryEndResponse` wants no reply.
 #[test]
 fn the_other_desktop_calls_keep_their_flags() {
-    use super::proxy::{
-        ApplicationProxy, BackgroundProxy, InhibitProxy, ScreenSaverProxy, WatcherPropertiesProxy,
-        WatcherProxy,
-    };
-    use crate::recorder::record;
-    use zbus::message::Flags;
-
+    let (server, client) = peer();
+    let screen_saver = block_on(ScreenSaverProxy::new(&client)).unwrap();
+    let inhibit = block_on(InhibitProxy::new(&client)).unwrap();
+    let items = block_on(WatcherProxy::new(&client)).unwrap();
+    let properties = block_on(WatcherPropertiesProxy::new(&client)).unwrap();
+    let app_path = instance::object_path(APP_ID);
+    let app = block_on(ApplicationProxy::new(&client, APP_ID, app_path.as_str())).unwrap();
+    let background = block_on(BackgroundProxy::new(&client)).unwrap();
     let options: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
     let session = zbus::ObjectPath::try_from("/x").unwrap();
-    let app_path = instance::object_path(APP_ID);
     let (watcher, watcher_path) = ("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher");
+    let screen_saver_at = (SCREENSAVER, "/org/freedesktop/ScreenSaver", SCREENSAVER);
     let inhibit_at = (PORTAL, PORTAL_PATH, "org.freedesktop.portal.Inhibit");
-    let seen = desktop_calls(|server, client| {
-        let screen_saver = block_on(ScreenSaverProxy::new(client)).unwrap();
-        let inhibit = block_on(InhibitProxy::new(client)).unwrap();
-        let items = block_on(WatcherProxy::new(client)).unwrap();
-        let properties = block_on(WatcherPropertiesProxy::new(client)).unwrap();
-        let app = block_on(ApplicationProxy::new(client, APP_ID, app_path.as_str())).unwrap();
-        let background = block_on(BackgroundProxy::new(client)).unwrap();
-        let screen_saver_at = (SCREENSAVER, "/org/freedesktop/ScreenSaver", SCREENSAVER);
-        let properties_at = (watcher, watcher_path, "org.freedesktop.DBus.Properties");
-        let app_at = (APP_ID, app_path.as_str(), "org.freedesktop.Application");
-        let background_at = (PORTAL, PORTAL_PATH, "org.freedesktop.portal.Background");
-        vec![
-            record(server, screen_saver_at, screen_saver.get_active()),
-            record(server, inhibit_at, inhibit.create_monitor("", &options)),
-            record(server, inhibit_at, inhibit.query_end_response(&session)),
-            record(
-                server,
-                (watcher, watcher_path, watcher),
-                items.register_status_notifier_item(":1.7"),
-            ),
-            record(
-                server,
-                properties_at,
-                properties.get(watcher, "IsStatusNotifierHostRegistered"),
-            ),
-            record(server, app_at, app.activate(&options)),
-            record(
-                server,
-                background_at,
-                background.request_background("", &options),
-            ),
-        ]
-    });
+    let properties_at = (watcher, watcher_path, "org.freedesktop.DBus.Properties");
+    let app_at = (APP_ID, app_path.as_str(), "org.freedesktop.Application");
+    let background_at = (PORTAL, PORTAL_PATH, "org.freedesktop.portal.Background");
+    let seen = [
+        record(&server, screen_saver_at, screen_saver.get_active()),
+        record(&server, inhibit_at, inhibit.create_monitor("", &options)),
+        record(&server, inhibit_at, inhibit.query_end_response(&session)),
+        record(
+            &server,
+            (watcher, watcher_path, watcher),
+            items.register_status_notifier_item(":1.7"),
+        ),
+        record(
+            &server,
+            properties_at,
+            properties.get(watcher, "IsStatusNotifierHostRegistered"),
+        ),
+        record(&server, app_at, app.activate(&options)),
+        record(
+            &server,
+            background_at,
+            background.request_background("", &options),
+        ),
+    ];
     let (none, asking) = (Flags::empty(), Flags::NO_AUTO_START);
     assert_eq!(
         named(&seen),
         [
-            ("GetActive", asking),
-            ("CreateMonitor", none),
-            ("QueryEndResponse", Flags::NO_REPLY_EXPECTED),
-            ("RegisterStatusNotifierItem", asking),
-            ("Get", asking),
-            ("Activate", none),
-            ("RequestBackground", none),
+            ("GetActive", "", asking),
+            ("CreateMonitor", "(sa{sv})", none),
+            ("QueryEndResponse", "o", Flags::NO_REPLY_EXPECTED),
+            ("RegisterStatusNotifierItem", "s", asking),
+            ("Get", "(ss)", asking),
+            ("Activate", "a{sv}", none),
+            ("RequestBackground", "(sa{sv})", none),
         ]
     );
 }
