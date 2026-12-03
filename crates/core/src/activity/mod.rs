@@ -20,17 +20,18 @@ use serde_json::json;
 use crate::daemon::DeviceTarget;
 use crate::devices::text::{LIMIT as TEXT_LIMIT, sanitize};
 use crate::devices::{Action, Outcome, Row};
-use crate::store::{Document, File, Problem, state_path};
+use crate::store::{Dirs, Document, File, Problem};
+use crate::text::{self, Message};
 
 /// How many entries are kept: the oldest go first.
 pub const LIMIT: usize = 500;
 /// The file's name in the app's state directory.
 pub const ACTIVITY_FILE: &str = "activity.toml";
 
-/// `activity.toml` in this user's state directory.
+/// `activity.toml` in the app's state directory.
 #[must_use]
-pub fn activity_path() -> Option<PathBuf> {
-    state_path().map(|path| path.with_file_name(ACTIVITY_FILE))
+pub fn activity_path(dirs: &Dirs) -> Option<PathBuf> {
+    dirs.state.as_ref().map(|dir| dir.join(ACTIVITY_FILE))
 }
 
 /// What happened.
@@ -210,19 +211,25 @@ impl Log {
     /// The entries for the QML, newest first: `[{time, device, port, event}]`.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let entries: Vec<_> = self
-            .entries()
-            .iter()
-            .rev()
-            .map(|e| {
-                json!({
-                    "time": e.time,
-                    "device": e.device,
-                    "port": e.port,
-                    "event": e.event.key(),
-                })
-            })
-            .collect();
-        serde_json::Value::Array(entries).to_string()
+        to_json(self.entries())
     }
+}
+
+/// `entries` (oldest first) for the QML, newest first: `[{time, device, port, event, eventText}]`.
+#[must_use]
+pub fn to_json(entries: &[Entry]) -> String {
+    let entries: Vec<_> = entries
+        .iter()
+        .rev()
+        .map(|e| {
+            json!({
+                "time": e.time,
+                "device": e.device,
+                "port": e.port,
+                "event": e.event.key(),
+                "eventText": text::show(&Message::ActivityEvent(e.event)).text,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(entries).to_string()
 }

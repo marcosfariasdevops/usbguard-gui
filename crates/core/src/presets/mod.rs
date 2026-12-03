@@ -1,8 +1,8 @@
 //! Presets: named, complete rule sets the app keeps for one user (ADR 0012).
 //!
 //! A preset is one TOML file, `<id>.toml`, in the `presets` directory of the app's data directory
-//! (`$XDG_DATA_HOME/usbguard-gui`, else `~/.local/share/usbguard-gui`; ADR 0009 names the
-//! directory, ADR 0012 the layout). It carries a `version` like every file the app keeps, the
+//! (`$XDG_DATA_HOME/<name>`, else `~/.local/share/<name>`, the name being the frontend's;
+//! ADR 0009 and ADR 0024 name the directory, ADR 0012 the layout). It carries a `version` like every file the app keeps, the
 //! preset's `name` and its `rules` as the text of a rule file. Version 2 (ADR 0021) adds `disabled`,
 //! the disabled rules, which stay in the preset and are never applied. The text goes through
 //! [`crate::rule::Document`], so a comment or a line the model does not understand (a clause a newer
@@ -16,6 +16,9 @@
 //!
 //! The daemon knows nothing of presets: this module reads and writes files and never calls it,
 //! except [`from_connected`], which only lists devices.
+
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod edit;
 mod stored;
@@ -42,7 +45,7 @@ use crate::daemon::{Daemon, Device, DeviceTarget, Result as DaemonResult};
 use crate::devices::text::sanitize;
 use crate::policy::{Options, generate_from};
 use crate::rule::{self, Rule, Target};
-use crate::store::{self, File, Problem, State, app_dir, write_atomically};
+use crate::store::{self, Dirs, File, Problem, State, write_atomically};
 
 /// The directory of the presets inside the app's data directory.
 pub const DIR: &str = "presets";
@@ -53,15 +56,10 @@ pub const NAME_LIMIT: usize = 100;
 /// The longest id a name makes (a file name); a suffix may follow.
 const ID_LIMIT: usize = 40;
 
-/// The presets directory of this user.
+/// The presets directory in the app's data directory.
 #[must_use]
-pub fn presets_dir() -> Option<PathBuf> {
-    app_dir(
-        std::env::var_os("XDG_DATA_HOME"),
-        std::env::var_os("HOME"),
-        ".local/share",
-    )
-    .map(|dir| dir.join(DIR))
+pub fn presets_dir(dirs: &Dirs) -> Option<PathBuf> {
+    dirs.data.as_ref().map(|dir| dir.join(DIR))
 }
 
 /// What a preset file holds.
@@ -771,7 +769,7 @@ fn file_text(name: &str, rules: &rule::Document) -> Result<String, String> {
     toml::to_string(&file).map_err(|e| e.to_string())
 }
 
-/// Whether `id` is one a name makes ([`slug`], with a number after it): ASCII lower-case letters,
+/// Whether `id` is one a name makes (`slug`, with a number after it): ASCII lower-case letters,
 /// digits and hyphens, so it names a file in the presets directory and nothing else.
 #[must_use]
 pub fn valid_id(id: &str) -> bool {

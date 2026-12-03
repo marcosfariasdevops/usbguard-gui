@@ -9,6 +9,9 @@
 //! In the Flatpak the sandbox sets `XDG_CONFIG_HOME` and `XDG_STATE_HOME` to directories under
 //! `~/.var/app/<id>`, writable and kept across updates (ADR 0005), so the same lookup works there.
 
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 #[cfg(test)]
 mod tests;
 
@@ -22,8 +25,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::about;
-
 /// The settings file's name in the app's config directory.
 pub const SETTINGS_FILE: &str = "settings.toml";
 /// The state file's name in the app's state directory.
@@ -31,10 +32,15 @@ pub const STATE_FILE: &str = "state.toml";
 /// The port corrections' file in the app's config directory (ADR 0016).
 pub const PORTS_FILE: &str = "ports.toml";
 
-/// The app's directory under an XDG base directory: `xdg` when it is an absolute path, else
+/// The directory `name` under an XDG base directory: `xdg` when it is an absolute path, else
 /// `home/fallback`; `None` when neither is usable.
 #[must_use]
-pub fn app_dir(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) -> Option<PathBuf> {
+pub fn app_dir(
+    xdg: Option<OsString>,
+    home: Option<OsString>,
+    fallback: &str,
+    name: &str,
+) -> Option<PathBuf> {
     let base = xdg
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -43,35 +49,67 @@ pub fn app_dir(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) ->
                 .filter(|p| p.is_absolute())
                 .map(|h| h.join(fallback))
         })?;
-    Some(base.join(about::NAME))
+    Some(base.join(name))
 }
 
-/// `settings.toml` in this user's config directory.
-#[must_use]
-pub fn settings_path() -> Option<PathBuf> {
-    app_dir(
-        std::env::var_os("XDG_CONFIG_HOME"),
-        std::env::var_os("HOME"),
-        ".config",
-    )
-    .map(|dir| dir.join(SETTINGS_FILE))
+/// One app's directories for this user (ADR 0009, ADR 0024): each frontend names its own, so the
+/// name comes from the frontend's identity. `None` where neither the XDG variable nor `HOME` is
+/// usable.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dirs {
+    /// The settings and the port corrections.
+    pub config: Option<PathBuf>,
+    /// The state, the activity and the journal of a rule-set change.
+    pub state: Option<PathBuf>,
+    /// The presets' drafts.
+    pub data: Option<PathBuf>,
 }
 
-/// `ports.toml` in this user's config directory.
-#[must_use]
-pub fn ports_path() -> Option<PathBuf> {
-    settings_path().map(|path| path.with_file_name(PORTS_FILE))
-}
+impl Dirs {
+    /// The directories named `name` under this user's XDG base directories, from the environment.
+    #[must_use]
+    pub fn of(name: &str) -> Self {
+        let var = std::env::var_os;
+        Self::under(
+            [
+                var("XDG_CONFIG_HOME"),
+                var("XDG_STATE_HOME"),
+                var("XDG_DATA_HOME"),
+            ],
+            var("HOME"),
+            name,
+        )
+    }
 
-/// `state.toml` in this user's state directory.
-#[must_use]
-pub fn state_path() -> Option<PathBuf> {
-    app_dir(
-        std::env::var_os("XDG_STATE_HOME"),
-        std::env::var_os("HOME"),
-        ".local/state",
-    )
-    .map(|dir| dir.join(STATE_FILE))
+    /// The directories named `name` under `xdg` (`XDG_CONFIG_HOME`, `XDG_STATE_HOME` and
+    /// `XDG_DATA_HOME`, in that order), each falling back to its place under `home`.
+    #[must_use]
+    pub fn under(xdg: [Option<OsString>; 3], home: Option<OsString>, name: &str) -> Self {
+        let [config, state, data] = xdg;
+        Self {
+            config: app_dir(config, home.clone(), ".config", name),
+            state: app_dir(state, home.clone(), ".local/state", name),
+            data: app_dir(data, home, ".local/share", name),
+        }
+    }
+
+    /// `settings.toml` in the config directory.
+    #[must_use]
+    pub fn settings(&self) -> Option<PathBuf> {
+        self.config.as_ref().map(|dir| dir.join(SETTINGS_FILE))
+    }
+
+    /// `ports.toml` in the config directory.
+    #[must_use]
+    pub fn ports(&self) -> Option<PathBuf> {
+        self.config.as_ref().map(|dir| dir.join(PORTS_FILE))
+    }
+
+    /// `state.toml` in the state directory.
+    #[must_use]
+    pub fn state(&self) -> Option<PathBuf> {
+        self.state.as_ref().map(|dir| dir.join(STATE_FILE))
+    }
 }
 
 /// A kind of file the store keeps.
@@ -108,30 +146,15 @@ impl Document for Settings {
     const VERSION: i64 = 1;
 }
 
-/// What the app changed in the daemon and has to undo: the values to go back to, and when.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct Hold {
-    /// `InsertedDevicePolicy` and `ImplicitPolicyTarget` before the change, as the daemon names them.
-    pub inserted: String,
-    pub implicit: String,
-    /// When Paused ends, in seconds since the Unix epoch; `None` when not Paused.
-    pub paused_until: Option<u64>,
-    /// Locked was switched on because the screen locked, and goes when it unlocks.
-    pub screen_lock: bool,
-}
-
-/// The app's state between runs.
+/// The app's state between runs: what is one user's. The Paused hold and the active preset are the
+/// Helper's (ADR 0025); a file from before that keeps its `hold` and `active-preset` keys, which
+/// are read past and dropped at the next write.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct State {
     pub version: i64,
-    pub hold: Option<Hold>,
-    /// The id of the preset last applied (#23), or none. A key older files lack, so they stay at
-    /// version 1.
-    pub active_preset: Option<String>,
-    /// The id of the preset an apply was moving to when it was left unfinished: it becomes the
-    /// active preset if the change is finished, and is dropped if it is undone.
+    /// The id of the preset an apply was moving to when it was left unfinished: finishing the
+    /// change makes it the active preset, undoing it drops the note.
     pub applying_preset: Option<String>,
     /// The ids of the presets imported (#72) and not applied since: shown as "not reviewed". Kept
     /// here, not in the preset file, and dropped with the preset.
@@ -145,8 +168,6 @@ impl Default for State {
     fn default() -> Self {
         Self {
             version: Self::VERSION,
-            hold: None,
-            active_preset: None,
             applying_preset: None,
             unreviewed_presets: Vec::new(),
             saved_drafts: Vec::new(),
@@ -172,13 +193,11 @@ impl State {
     }
 
     /// The preset `old` is now `new`, because Save gave a draft another id in the store (ADR
-    /// 0020): the active preset, the one an unfinished apply was moving to and the "not reviewed"
-    /// mark (#72) follow it.
+    /// 0020): the one an unfinished apply was moving to and the "not reviewed" mark (#72) follow
+    /// it.
     pub fn moved(&mut self, old: &str, new: &str) {
-        for id in [&mut self.active_preset, &mut self.applying_preset] {
-            if id.as_deref() == Some(old) {
-                *id = Some(new.to_owned());
-            }
+        if self.applying_preset.as_deref() == Some(old) {
+            self.applying_preset = Some(new.to_owned());
         }
         for id in &mut self.unreviewed_presets {
             if id == old {
@@ -350,7 +369,7 @@ impl<T: Document> File<T> {
 
 impl<T: Document> File<T> {
     /// Changes one part of the document and writes it, starting from the file as it is on disk now:
-    /// two holders of the same file (the hold and the active preset each keep one) then never
+    /// two holders of the same file (the presets and the active preset each keep one) then never
     /// write back each other's old values. A file that went missing starts from what this holder
     /// has; one that became unreadable is reported and left as it is.
     ///

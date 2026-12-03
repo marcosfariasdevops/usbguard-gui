@@ -50,6 +50,8 @@ pub enum Failure {
     /// The daemon is gone from the bus as the call is made: [`Error::NotRunning`], and it stays
     /// gone until [`FakeDaemon::start`].
     DaemonVanished,
+    /// The daemon answers with an error of its own: [`Error::Other`].
+    Fails,
 }
 
 /// A USB device a test plugs in.
@@ -130,6 +132,8 @@ impl Plugged {
 struct State {
     running: bool,
     next_device: u32,
+    /// Where the next start numbers the devices from, when not on from the last handle.
+    renumber: Option<u32>,
     next_rule: u32,
     rules: Vec<PolicyRule>,
     rule_file: Vec<Rule>,
@@ -179,6 +183,7 @@ impl FakeDaemon {
             state: Arc::new(Mutex::new(State {
                 running: true,
                 next_device: 1,
+                renumber: None,
                 next_rule: 1,
                 rules: Vec::new(),
                 rule_file: Vec::new(),
@@ -239,9 +244,10 @@ impl FakeDaemon {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
+        // why: the fake's code never panics under the lock, so it is never poisoned; if it were, the data is still plain
         self.state
             .lock()
-            .expect("the fake's lock is never poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Makes `appendRule` refuse `rule` with `why`, as the daemon refuses a rule it cannot use.
@@ -407,6 +413,12 @@ impl FakeDaemon {
         }
     }
 
+    /// The next start numbers the devices from `first` again, as a daemon whose handles start over:
+    /// a handle a client still holds names another device then.
+    pub fn number_devices_from(&self, first: DeviceHandle) {
+        self.lock().renumber = Some(first.0);
+    }
+
     /// [`Self::stop`] then [`Self::start`].
     pub fn restart(&self) {
         self.stop();
@@ -426,10 +438,11 @@ impl FakeDaemon {
             state.unready -= 1;
             return Err(Error::NotReady);
         }
-        if let Some(at) = state.failures.iter().position(|(c, _)| *c == call) {
-            let (_, failure) = state.failures.remove(at).expect("position is in range");
+        let at = state.failures.iter().position(|(c, _)| *c == call);
+        if let Some((_, failure)) = at.and_then(|at| state.failures.remove(at)) {
             return Err(match failure {
                 Failure::PolkitDenied => Error::NotAuthorized,
+                Failure::Fails => Error::Other("the call failed".to_owned()),
                 Failure::DaemonVanished => {
                     state.stop();
                     Error::NotRunning
@@ -454,10 +467,14 @@ impl State {
     /// What a start does: the policy from the rule file, new handles, the policy applied.
     fn boot(&mut self) {
         self.reload_rules();
+        let renumbered = self
+            .renumber
+            .take()
+            .inspect(|first| self.next_device = *first);
         let handles: Vec<DeviceHandle> = self.devices.iter().map(|d| d.handle).collect();
         for (at, old) in handles.into_iter().enumerate() {
             let new = self.new_device_handle();
-            debug_assert_ne!(old, new);
+            debug_assert!(renumbered.is_some() || old != new);
             self.devices[at].handle = new;
             self.devices[at].target = DeviceTarget::Block;
             let target = self.insertion_target(&self.devices[at]).0;
@@ -561,7 +578,9 @@ impl State {
     }
 
     fn on_insert(&mut self, handle: DeviceHandle) {
-        let at = self.position(handle).expect("just plugged");
+        let Some(at) = self.position(handle) else {
+            return;
+        };
         let new = self.devices[at].listed_as(DeviceTarget::Block);
         self.emit(&Event::DevicePresenceChanged {
             device: handle,
@@ -644,6 +663,8 @@ fn build_device_rule(
 ) -> Rule {
     let mut rule = Rule::new(target);
     let text = |s: &str| Multi::one(s.to_owned());
+    // why: each attribute kind is pushed once, so a duplicate (the only error) cannot happen
+    #[expect(clippy::expect_used, reason = "each attribute kind is pushed once")]
     let mut push = |attribute: Attribute| {
         rule.push_attribute(attribute)
             .expect("each attribute kind once");

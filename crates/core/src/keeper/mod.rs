@@ -1,47 +1,48 @@
-//! Paused ends on its own (#13): the app's side of it, with no Qt and no clock of its own.
+//! What the session does about Paused and the screen lock (ADR 0025), with no Qt and no clock of
+//! its own.
 //!
-//! The [`Keeper`] watches what [`connection`](crate::connection) reports, keeps the [`Hold`] in the
-//! state file (ADR 0009) and asks the loop for the unattended change that turns protection back on
-//! (ADR 0007) when the hold is [`due`]. Whoever drives it calls [`Keeper::hear`] with every
-//! update and [`Keeper::tick`] now and then, both with the time in seconds since the epoch, and
-//! shows what comes back as [`Notice`]s. The daemon forgets nothing by itself: a Paused the app
-//! cannot end (the helper is missing, the app is not running) lasts until the app is next started,
-//! which ends it at once and says so (ADR 0010).
+//! The Helper keeps the hold and ends Paused at its deadline; the session never does. The
+//! [`Keeper`] is told what the connection loop reports ([`Keeper::hear`]) and what the Helper's
+//! `ReadState` answers ([`Keeper::helper_state`]), and asks the loop for what is left to the
+//! session:
 //!
-//! A device that Paused let in stays allowed when Paused ends: the daemon applies its policy only
-//! to devices as they appear. So after [`GRACE_SECONDS`], in which the user can still Allow Always
-//! from the notification, the keeper asks the loop to block the ones the policy would not let in
-//! now ([`Command::BlockLetIn`]), through the helper ([`block_let_in`], ADR 0011). A device whose
-//! block would leave no keyboard or mouse is kept and the user is told.
+//! - Paused, through the Helper's own password prompt ([`Keeper::pause`]), offered only when the
+//!   Helper says it can keep a deadline. An allowing state with no Paused hold of the Helper's is
+//!   Custom ([`Keeper::shown`]) and is left alone.
+//! - Paused ends as the screen locks (`EndPaused`), whether or not Locked follows; without the
+//!   Helper nothing happens and the window says so. Locked while the screen is locked (#16): when
+//!   the window code says the screen locked ([`Keeper::screen`]) and the setting is on, the keeper
+//!   asks for `LockForScreen`, from Protected or from Paused (which it ends); when the screen
+//!   unlocks, `UnlockForScreen`, and it lists the devices blocked meanwhile. A Locked the user
+//!   chose has no such hold and is left as it is.
+//! - A device that Paused let in stays allowed when Paused ends: the daemon applies its policy only
+//!   to devices as they appear. When the hold says Paused `ended`, the keeper asks the loop which
+//!   connected, allowed devices were not there when it began (the hold's `present`,
+//!   [`Command::FindLetIn`]) and says so. After [`GRACE_SECONDS`], in which the user can still
+//!   Allow Always from the notification, it asks the loop to block them ([`Command::BlockLetIn`])
+//!   through the Helper ([`block_let_in`], ADR 0011), then has the ended hold settled
+//!   ([`Notice::Settle`]). The same happens once for a Paused that ended while no frontend ran. A
+//!   device whose block would leave no keyboard or mouse is kept and the user is told. A new Paused
+//!   in the grace period cancels the block. Only the app that runs the background part
+//!   ([`Keeper::background`]) does this; another one only shows the state.
 //!
-//! Paused also ends when the screen locks, through the helper; without it nothing happens and the
-//! window says so. Locked while the screen is locked (#16) uses the same hold, with `screen_lock`
-//! set: when the window code says the screen locked ([`Keeper::screen`]) and the setting is on, the
-//! keeper asks for Locked without a prompt, from Protected or from Paused (which it ends); when the
-//! screen unlocks it goes back to the baseline and lists the devices blocked meanwhile. A Locked
-//! the user chose by hand has no such hold and is left as it is.
-//!
-//! Every hold kept is also sent to the loop ([`Command::Hold`]), which needs it when
-//! `org.usbguard1` gets a new owner. A hold that cannot be stored would not outlive a crash, so
-//! Paused is refused before anything is asked of the daemon while the state file cannot be written
-//! ([`Keeper::pause`]).
+//! Every hold the Helper reports is also sent to the loop ([`Command::Hold`]), which judges the
+//! state by its baseline. Whoever drives the keeper hands it every update and every `ReadState`
+//! answer, calls [`Keeper::tick`] now and then, all with the time in seconds since the epoch,
+//! and acts on the [`Notice`]s that come back.
 
 #[cfg(test)]
 mod tests;
 
-use std::time::Duration;
-
 use futures_channel::mpsc::UnboundedSender;
 
 use crate::connection::{Command, State as Connection, Update};
-use crate::daemon::{Device, DeviceHandle, DeviceTarget, Error, Parameter};
+use crate::daemon::{Device, DeviceHandle, DeviceTarget, Error};
 use crate::guard::after_blocking;
-use crate::protect::{HelperClient, Tightener};
+use crate::protect::{HelperState, Tightener};
 use crate::protection::{
-    self, Due, PAUSE_CHOICES, PAUSE_DEFAULT, Protection, Request, Values, Wanted, due, hold_for,
-    values_of,
+    self, HelperCall, Hold, PAUSE_CHOICES, PAUSE_DEFAULT, Protection, Request, Values, Wanted,
 };
-use crate::store::{File, Hold, Problem, State};
 
 /// The ticket of the requests the keeper makes on its own to end Paused.
 pub const TICKET: u64 = u64::MAX;
@@ -50,17 +51,14 @@ pub const LOCK_TICKET: u64 = u64::MAX - 1;
 /// The ticket of the request that leaves that Locked as the screen unlocks.
 pub const UNLOCK_TICKET: u64 = u64::MAX - 2;
 
-/// Seconds to wait before asking again after the daemon or the helper refused to end Paused.
+/// Seconds to wait before asking again after the Helper refused or failed a change.
 pub const RETRY_SECONDS: u64 = 30;
 
-/// Seconds between the end of Paused and the block of the devices it let in: time to Allow Always
-/// from the notification.
+/// Seconds between telling the user what Paused let in and blocking it: time to Allow Always from
+/// the notification.
 pub const GRACE_SECONDS: u64 = 60;
 
-/// How long the app waits for the helper when it quits with Paused still on.
-pub const EXIT_WAIT: Duration = Duration::from_secs(3);
-
-/// What the keeper wants shown.
+/// What the keeper wants shown or done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     /// When Paused ends, in seconds since the epoch; `None` when no Paused is running.
@@ -68,11 +66,10 @@ pub enum Notice {
     /// A device was let in while Paused (no rule matched it). The first thing to look at is whether
     /// it is an input device.
     LetIn(DeviceHandle),
-    /// Paused is over. `late`: it was found at start, past its deadline or with none, so the user
-    /// was not there when it should have ended. `let_in`: the devices let in meanwhile that this run
-    /// saw, and so knows by handle.
-    /// `block_at`: when the devices of `let_in` that the policy would not let in are blocked, in
-    /// seconds since the epoch; `None` when they are not (no helper, or none to block).
+    /// Paused is over. `late`: it ended while this run did not see it running (no frontend ran).
+    /// `let_in`: the devices connected and allowed now that were not there when it began.
+    /// `block_at`: when those the policy would not let in are blocked, in seconds since the epoch;
+    /// `None` when they are not (no helper, or none to block).
     PausedEnded {
         late: bool,
         let_in: Vec<DeviceHandle>,
@@ -89,9 +86,14 @@ pub enum Notice {
         locking: bool,
         outcome: protection::Outcome,
     },
-    /// Ending Paused failed: the tray must show an error, never Protected. `outcome` is the
-    /// request's own.
+    /// Ending Paused as the screen locked failed: the tray must show an error, never Protected.
+    /// `outcome` is the request's own.
     EndFailed(protection::Outcome),
+    /// Ask the Helper for its state again (`ReadState`) and hand it to [`Keeper::helper_state`]: a
+    /// change the keeper asked for is done.
+    ReadState,
+    /// Ask the Helper to forget the ended hold (`Settle`): what Paused let in was dealt with.
+    Settle,
 }
 
 /// What became of a device Paused let in, once the grace period is over.
@@ -143,20 +145,10 @@ enum Switch {
     Asking(bool),
     /// One failed or met another change, and is asked again once `retry_after` has passed.
     Retry,
-    /// The request for Locked is done but the daemon's signal has not said Locked yet: the hold
-    /// is not judged until it does.
-    Confirming,
-}
-
-/// Where ending Paused is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum End {
-    /// Nothing is asked.
-    Idle,
-    /// A request is with the loop. `wanted`: the user, or the app as it quits, asked for it.
-    Asking { wanted: bool },
-    /// The request the user asked for met another change: it is asked again.
-    Again,
+    /// One for Locked (`true`) or back is done, and the Helper's state that shows it has not been
+    /// read yet: the hold is not judged until it is. `read`: a state that did not show it came,
+    /// which may have been read before the change; the next one is taken as it is.
+    Confirming { lock: bool, read: bool },
 }
 
 /// Devices to block when the grace period is over.
@@ -167,41 +159,46 @@ struct Pending {
     sent: bool,
 }
 
-/// What the app keeps about the changes it made.
+/// What the session keeps about Paused and the screen lock while it runs.
 pub struct Keeper {
-    file: File<State>,
     commands: UnboundedSender<Command>,
     protection: Option<Protection>,
     /// What the loop last said beside the state: the baseline and whether the helper is installed.
     reported: Option<Reported>,
-    /// Whether a state has been seen since the app started.
-    seen: bool,
-    /// A Paused the user asked for and the loop has not answered: its ticket and length.
-    chosen: Option<(u64, u64)>,
-    ending: End,
-    /// The `late` of the request that last started to end Paused, for the notice that follows.
-    ended_late: bool,
+    /// What the Helper's `ReadState` last answered; `None` without a Helper that answers it.
+    helper: Option<HelperState>,
+    /// The ticket of a Paused the user asked for and the loop has not answered.
+    chosen: Option<u64>,
+    /// A request to end Paused is with the loop.
+    ending: bool,
     /// Not before this second.
     retry_after: u64,
-    let_in: Vec<DeviceHandle>,
+    /// The `ended` of the hold whose let-in devices this run has dealt with, or is dealing with.
+    handled: Option<u64>,
+    /// The `ended` of the hold a [`Command::FindLetIn`] with the loop is for.
+    finding: Option<u64>,
+    /// This run saw the Helper's Paused running, so its end is not news from before.
+    saw_paused: bool,
     pending: Option<Pending>,
     screen: Screen,
+    /// This app runs the background part (ADR 0024): it deals with what Paused let in.
+    background: bool,
 }
 
 impl Keeper {
     #[must_use]
-    pub const fn new(file: File<State>, commands: UnboundedSender<Command>) -> Self {
+    pub const fn new(commands: UnboundedSender<Command>) -> Self {
         Self {
-            file,
             commands,
             protection: None,
             reported: None,
-            seen: false,
+            helper: None,
             chosen: None,
-            ending: End::Idle,
-            ended_late: false,
+            ending: false,
             retry_after: 0,
-            let_in: Vec::new(),
+            handled: None,
+            finding: None,
+            saw_paused: false,
             pending: None,
             screen: Screen {
                 locked: false,
@@ -209,7 +206,17 @@ impl Keeper {
                 switch: Switch::Idle,
                 blocked: Vec::new(),
             },
+            background: true,
         }
+    }
+
+    /// Whether this app runs the background part (ADR 0024); on until told otherwise. Only that app
+    /// blocks what Paused let in and settles the ended hold (ADR 0025): another one only shows the
+    /// state. An app that takes the background part over deals with an ended hold it finds then, as
+    /// one that starts does.
+    pub fn background(&mut self, on: bool, now: u64) -> Vec<Notice> {
+        self.background = on;
+        self.check(now)
     }
 
     /// Takes in whether the screen is locked now and whether the setting for Locked while it is
@@ -217,78 +224,111 @@ impl Keeper {
     pub fn screen(&mut self, locked: bool, enabled: bool, now: u64) -> Vec<Notice> {
         self.screen.locked = locked;
         self.screen.enabled = enabled;
-        self.check(now, false)
+        self.check(now)
     }
 
-    fn baseline(&self) -> Values {
-        self.reported.map_or(Values::DEFAULT, |r| r.baseline)
-    }
-
-    /// The hold now.
+    /// The Helper's hold now.
     #[must_use]
-    pub const fn hold(&self) -> Option<&Hold> {
-        self.file.value().hold.as_ref()
+    pub fn hold(&self) -> Option<&Hold> {
+        self.helper.as_ref().and_then(|state| state.hold.as_ref())
     }
 
-    /// When Paused ends, in seconds since the epoch.
+    /// When Paused ends, in seconds since the epoch, as the Helper says.
     #[must_use]
     pub fn deadline(&self) -> Option<u64> {
         self.hold().and_then(|hold| hold.paused_until)
     }
 
-    /// Whether the daemon is Paused as far as the last state seen says.
-    #[must_use]
-    pub fn paused(&self) -> bool {
-        self.protection == Some(Protection::Paused)
+    /// Whether the Helper's Paused runs.
+    fn helper_paused(&self) -> bool {
+        self.hold().is_some_and(Hold::paused)
     }
 
-    /// Why the state file is not used, if it is not.
-    #[must_use]
-    pub const fn problem(&self) -> Option<&Problem> {
-        self.file.problem()
+    /// Whether the helper is installed, as the loop last said.
+    fn helper_installed(&self) -> bool {
+        self.reported.is_some_and(|r| r.helper)
     }
 
-    /// The path of the state file, if there is a home directory.
+    /// The state to show, as far as the last state seen says: a daemon that lets unknown devices in
+    /// with no Paused hold of the Helper's (and none being made) is Custom.
     #[must_use]
-    pub fn path(&self) -> Option<&std::path::Path> {
-        self.file.path()
+    pub fn shown(&self) -> Option<Protection> {
+        match self.protection {
+            Some(Protection::Paused) if !self.helper_paused() && self.chosen.is_none() => {
+                Some(Protection::Custom)
+            }
+            other => other,
+        }
+    }
+
+    /// Whether Paused can be offered: the Helper is installed and says it can keep a deadline.
+    #[must_use]
+    pub fn can_pause(&self) -> bool {
+        self.helper_installed() && self.helper.as_ref().is_some_and(|state| state.can_pause)
+    }
+
+    /// Whether the Helper's last attempt to end Paused failed: the tray shows an error, never
+    /// Protected, until an end succeeds.
+    #[must_use]
+    pub fn end_failed(&self) -> bool {
+        self.hold().is_some_and(|hold| hold.end_failed)
     }
 
     /// The request for Paused for `minutes` (one of [`PAUSE_CHOICES`], else [`PAUSE_DEFAULT`]), to
-    /// send to the loop. `ticket` is the caller's own number for it. The deadline is stored when
-    /// the loop says it is done.
-    ///
-    /// # Errors
-    /// The state file's problem when it cannot be written now (it is tried first): the hold would
-    /// live only in memory, so nothing is asked of the daemon.
-    pub fn pause(&mut self, ticket: u64, minutes: u64) -> Result<Command, Problem> {
-        self.file.update(|_| {})?;
+    /// send to the loop; `None` when Paused cannot be offered ([`Keeper::can_pause`]). `ticket` is
+    /// the caller's own number for it. The Helper asks for the password and keeps the deadline.
+    pub fn pause(&mut self, ticket: u64, minutes: u64) -> Option<Command> {
+        if !self.can_pause() {
+            return None;
+        }
         let minutes = if PAUSE_CHOICES.contains(&minutes) {
             minutes
         } else {
             PAUSE_DEFAULT
         };
-        self.chosen = Some((ticket, minutes));
-        Ok(Command::Protect(Request {
-            ticket,
-            wanted: Wanted::Paused,
-            confirmed: false,
-            unattended: false,
-            check_only: false,
-        }))
+        self.chosen = Some(ticket);
+        Some(Command::Helper {
+            request: Request {
+                ticket,
+                wanted: Wanted::Paused,
+                confirmed: false,
+                unattended: false,
+                check_only: false,
+            },
+            call: HelperCall::Pause(minutes),
+        })
     }
 
-    /// Saves `hold` as the one to keep, or none.
-    pub fn keep(&mut self, hold: Option<Hold>) -> Vec<Notice> {
-        if self.file.value().hold == hold {
-            return Vec::new();
+    /// Takes in what the Helper's `ReadState` answered at `now`, or `None` when there is no
+    /// Helper that answers it.
+    pub fn helper_state(&mut self, state: Option<HelperState>, now: u64) -> Vec<Notice> {
+        let before = self.hold().cloned();
+        self.helper = state;
+        let hold = self.hold().cloned();
+        if let Switch::Confirming { lock, read } = self.screen.switch {
+            let shown = self.hold().is_some_and(|h| h.screen_lock) == lock;
+            self.screen.switch = if shown || read {
+                Switch::Idle
+            } else {
+                Switch::Confirming { lock, read: true }
+            };
         }
-        if let Err(problem) = self.file.update(|state| state.hold.clone_from(&hold)) {
-            log::warn!("hold not saved: {}: {}", problem.key(), problem.detail());
+        if self.helper_paused() {
+            self.saw_paused = true;
         }
-        // why: a failed send means the loop has ended, and has no more use for the hold
-        self.commands.unbounded_send(Command::Hold(hold)).ok();
-        vec![Notice::Deadline(self.deadline())]
+        let mut notices = Vec::new();
+        if before != hold {
+            // why: a failed send means the loop has ended, and has no more use for the hold
+            self.commands
+                .unbounded_send(Command::Hold(hold.clone()))
+                .ok();
+        }
+        let until = hold.as_ref().and_then(|hold| hold.paused_until);
+        if before.and_then(|hold| hold.paused_until) != until {
+            notices.push(Notice::Deadline(until));
+        }
+        notices.extend(self.check(now));
+        notices
     }
 
     /// Takes in what the loop reported at `now`.
@@ -299,9 +339,12 @@ impl Keeper {
                 // handles and requests in flight are void once the daemon is out of reach
                 self.protection = None;
                 self.chosen = None;
-                self.ending = End::Idle;
-                self.let_in.clear();
-                self.pending = None;
+                self.ending = false;
+                self.finding = None;
+                if self.pending.take().is_some() {
+                    // the devices are found again from the hold once the daemon is back
+                    self.handled = None;
+                }
                 self.screen.switch = Switch::Idle;
                 Vec::new()
             }
@@ -322,20 +365,20 @@ impl Keeper {
                 now,
             ),
             Update::LetInBlocked(outcome) => self.blocked(outcome, now),
+            Update::FoundLetIn(handles) => self.found(handles, now),
             Update::Protected { request, outcome } => self.finished(request, outcome, now),
             Update::LetIn { device } if self.protection == Some(Protection::Paused) => {
-                self.let_in.push(device.handle);
                 vec![Notice::LetIn(device.handle)]
             }
             _ => Vec::new(),
         }
     }
 
-    /// Looks at the clock: ends Paused when its deadline has come, and tries again when the last
-    /// attempt failed.
+    /// Looks at the clock: blocks what Paused let in once the grace period is over, and asks again
+    /// for a change that failed or met another one.
     pub fn tick(&mut self, now: u64) -> Vec<Notice> {
         self.block_due(now);
-        self.check(now, false)
+        self.check(now)
     }
 
     /// When a switch for the screen lock that failed or met another change is asked again, in
@@ -382,58 +425,55 @@ impl Keeper {
             }
             BlockOutcome::Done(results) => {
                 self.pending = None;
-                vec![Notice::LetInBlocked(results.clone())]
+                vec![Notice::LetInBlocked(results.clone()), Notice::Settle]
             }
         }
     }
 
-    /// Ends Paused now, without a prompt: the user chose to, or the app is quitting.
-    pub fn end_now(&mut self, now: u64) {
-        if self.protection != Some(Protection::Paused) {
-            return;
+    /// The loop's answer to [`Command::FindLetIn`]: tells the user and starts the grace period.
+    fn found(&mut self, handles: &[DeviceHandle], now: u64) -> Vec<Notice> {
+        let Some(ended) = self.finding.take() else {
+            return Vec::new();
+        };
+        self.handled = Some(ended);
+        if self.protection == Some(Protection::Paused) {
+            // a new Paused lets them in again; the user chose it
+            return Vec::new();
         }
-        if let End::Asking { wanted } = &mut self.ending {
-            *wanted = true;
-        } else {
-            self.ending = End::Again;
-            self.end(now, false);
-        }
-    }
-
-    fn protection_changed(&mut self, values: Values, reported: Reported, now: u64) -> Vec<Notice> {
-        let before = self.protection;
-        let starting = !std::mem::replace(&mut self.seen, true);
-        self.reported = Some(reported);
-        let protection = Protection::of(values, reported.baseline);
-        self.protection = Some(protection);
-        if protection != Protection::Paused && self.ending == End::Again {
-            self.ending = End::Idle;
-        }
-        if protection == Protection::Locked && self.screen.switch == Switch::Confirming {
-            self.screen.switch = Switch::Idle;
+        let late = !std::mem::take(&mut self.saw_paused);
+        let block_at =
+            (self.helper_installed() && !handles.is_empty()).then_some(now + GRACE_SECONDS);
+        if let Some(at) = block_at {
+            self.pending = Some(Pending {
+                at,
+                devices: handles.to_vec(),
+                sent: false,
+            });
         }
         let mut notices = Vec::new();
-        if protection == Protection::Paused {
-            // a new Paused lets the devices in again; the user chose it
-            self.pending = None;
-        } else if before == Some(Protection::Paused) {
-            let let_in = std::mem::take(&mut self.let_in);
-            let block_at = (reported.helper && !let_in.is_empty()).then_some(now + GRACE_SECONDS);
-            if let Some(at) = block_at {
-                self.pending = Some(Pending {
-                    at,
-                    devices: let_in.clone(),
-                    sent: false,
-                });
-            }
+        // a Paused that ended unseen and let nothing in is no news
+        if !late || !handles.is_empty() {
             notices.push(Notice::PausedEnded {
-                late: std::mem::take(&mut self.ended_late),
-                let_in,
+                late,
+                let_in: handles.to_vec(),
                 block_at,
             });
         }
-        notices.extend(self.check(now, starting));
+        if block_at.is_none() {
+            notices.push(Notice::Settle);
+        }
         notices
+    }
+
+    fn protection_changed(&mut self, values: Values, reported: Reported, now: u64) -> Vec<Notice> {
+        self.reported = Some(reported);
+        let protection = Protection::of(values, reported.baseline);
+        self.protection = Some(protection);
+        if protection == Protection::Paused {
+            // a new Paused lets the devices in again; the user chose it
+            self.pending = None;
+        }
+        self.check(now)
     }
 
     fn finished(
@@ -446,41 +486,36 @@ impl Keeper {
             return self.screen_finished(request.ticket == LOCK_TICKET, outcome, now);
         }
         if request.ticket == TICKET {
-            let wanted = self.ending == End::Asking { wanted: true };
-            self.ending = End::Idle;
+            self.ending = false;
             return match outcome {
-                protection::Outcome::Done => Vec::new(),
+                protection::Outcome::Done => vec![Notice::ReadState],
                 protection::Outcome::Busy => {
                     // another change is running: try again soon, nobody needs to hear of it
                     self.retry_after = now + 2;
-                    if wanted {
-                        self.ending = End::Again;
-                    }
                     Vec::new()
                 }
                 other => {
-                    // the user is told; the deadline, if it comes, tries again
+                    // the user is told; the next check tries again
                     self.retry_after = now + RETRY_SECONDS;
                     vec![Notice::EndFailed(other.clone())]
                 }
             };
         }
-        match self.chosen {
-            Some((ticket, minutes)) if ticket == request.ticket => {
-                self.chosen = None;
-                if matches!(outcome, protection::Outcome::Done) {
-                    let baseline = self.baseline();
-                    return self.keep(Some(hold_for(baseline, Some(now + minutes * 60), false)));
-                }
-                Vec::new()
+        if self.chosen == Some(request.ticket) {
+            self.chosen = None;
+            if matches!(outcome, protection::Outcome::Done) {
+                return vec![Notice::ReadState];
             }
-            _ => Vec::new(),
         }
+        Vec::new()
     }
 
     /// Whether the hold is the screen lock's, or one is being made.
     fn held_by_screen(&self) -> bool {
-        self.screen.switch == Switch::Asking(true) || self.hold().is_some_and(|h| h.screen_lock)
+        matches!(
+            self.screen.switch,
+            Switch::Asking(true) | Switch::Confirming { lock: true, .. }
+        ) || self.hold().is_some_and(|h| h.screen_lock)
     }
 
     fn screen_finished(
@@ -491,20 +526,18 @@ impl Keeper {
     ) -> Vec<Notice> {
         self.screen.switch = Switch::Idle;
         let mut notices = match outcome {
-            protection::Outcome::Done if locking => {
-                // the daemon's signal may come after the reply: until it says Locked, the hold
-                // would look like one the state has moved on from
-                if self.protection != Some(Protection::Locked) {
-                    self.screen.switch = Switch::Confirming;
-                }
-                let hold = hold_for(self.baseline(), None, true);
-                self.keep(Some(hold))
-            }
             protection::Outcome::Done => {
-                let mut notices = self.keep(None);
-                notices.push(Notice::Unlocked {
-                    blocked: std::mem::take(&mut self.screen.blocked),
-                });
+                // until the Helper's state shows it, the hold would look as before
+                self.screen.switch = Switch::Confirming {
+                    lock: locking,
+                    read: false,
+                };
+                let mut notices = vec![Notice::ReadState];
+                if !locking {
+                    notices.push(Notice::Unlocked {
+                        blocked: std::mem::take(&mut self.screen.blocked),
+                    });
+                }
                 notices
             }
             protection::Outcome::Busy => {
@@ -522,14 +555,18 @@ impl Keeper {
             }
         };
         // the screen may have changed while the request was with the loop
-        notices.extend(self.check(now, false));
+        notices.extend(self.check(now));
         notices
     }
 
     /// Asks for Locked as the screen locks, or back as it unlocks, when that is due. `true` while
-    /// such a request is with the loop, so the hold is not judged meanwhile.
+    /// such a request is with the loop or waits for the Helper's state, so the hold is not judged
+    /// meanwhile.
     fn screen_due(&mut self, protection: Protection, now: u64) -> bool {
-        if matches!(self.screen.switch, Switch::Asking(_)) {
+        if matches!(
+            self.screen.switch,
+            Switch::Asking(_) | Switch::Confirming { .. }
+        ) {
             return true;
         }
         if now < self.retry_after {
@@ -539,34 +576,39 @@ impl Keeper {
             // asked again below, or no longer wanted
             self.screen.switch = Switch::Idle;
         }
+        // the screen lock's hold is the Helper's: without one that answers ReadState, nothing
+        if self.helper.is_none() || !self.helper_installed() {
+            return false;
+        }
         let held = self.hold().is_some_and(|h| h.screen_lock);
-        let helper = self.reported.is_some_and(|r| r.helper);
         let lock = self.screen.locked
             && self.screen.enabled
-            && helper
             && !held
             && matches!(protection, Protection::Protected | Protection::Paused);
-        let unlock = !self.screen.locked && held && protection == Protection::Locked;
+        let unlock = !self.screen.locked && held;
         if !lock && !unlock {
             return false;
         }
-        let request = Request {
-            ticket: if lock { LOCK_TICKET } else { UNLOCK_TICKET },
-            wanted: if lock {
-                Wanted::Locked
-            } else {
-                Wanted::Protected
+        let command = Command::Helper {
+            request: Request {
+                ticket: if lock { LOCK_TICKET } else { UNLOCK_TICKET },
+                wanted: if lock {
+                    Wanted::Locked
+                } else {
+                    Wanted::Protected
+                },
+                // the lock-out warning was given when the setting was turned on
+                confirmed: true,
+                unattended: true,
+                check_only: false,
             },
-            // the lock-out warning was given when the setting was turned on
-            confirmed: true,
-            unattended: true,
-            check_only: false,
+            call: if lock {
+                HelperCall::LockForScreen
+            } else {
+                HelperCall::UnlockForScreen
+            },
         };
-        if self
-            .commands
-            .unbounded_send(Command::Protect(request))
-            .is_err()
-        {
+        if self.commands.unbounded_send(command).is_err() {
             return false;
         }
         if lock {
@@ -576,85 +618,67 @@ impl Keeper {
         true
     }
 
-    /// Acts on what [`due`] says about the hold and the state.
-    fn check(&mut self, now: u64, starting: bool) -> Vec<Notice> {
-        let Some(protection) = self.protection else {
+    /// Acts on the screen lock and the Helper's hold as they are now.
+    fn check(&mut self, now: u64) -> Vec<Notice> {
+        let Some(protection) = self.shown() else {
             return Vec::new();
         };
-        if self.screen_due(protection, now) || self.screen.switch == Switch::Confirming {
+        if self.screen_due(protection, now) {
             return Vec::new();
         }
-        if self.screen.locked && self.hold().is_some_and(|h| h.screen_lock) {
-            // the daemon's signals may come after the request's end: the hold lasts until unlock
-            return Vec::new();
-        }
-        if self.screen.locked
-            && protection == Protection::Paused
-            && self.reported.is_some_and(|r| r.helper)
-        {
+        if self.screen.locked && self.helper_paused() && self.helper_installed() {
             // Paused ends as the screen locks, whether Locked follows or not
-            if !self.asking_end() && now >= self.retry_after {
-                self.end(now, false);
+            if !self.ending && now >= self.retry_after {
+                self.end(now);
             }
             return Vec::new();
         }
-        if self.ending == End::Again && protection == Protection::Paused {
-            // ending it was asked for and met another change: ask again
-            if !self.asking_end() && now >= self.retry_after {
-                self.end(now, false);
-            }
-            return Vec::new();
-        }
-        match due(protection, self.hold(), now, starting) {
-            Due::Wait => Vec::new(),
-            Due::EndPaused { late } => {
-                if !self.asking_end() && now >= self.retry_after {
-                    self.end(now, late);
-                }
-                Vec::new()
-            }
-            // the loop is still making the Paused the user chose, and its length is theirs
-            Due::Adopt { .. } if self.chosen.is_some() => Vec::new(),
-            Due::Adopt { paused_until } => {
-                let baseline = self.baseline();
-                self.keep(Some(hold_for(baseline, Some(paused_until), false)))
-            }
-            Due::Shorten { paused_until } => {
-                let hold = self.hold().cloned().map(|hold| Hold {
-                    paused_until: Some(paused_until),
-                    ..hold
-                });
-                self.keep(hold)
-            }
-            Due::Forget => self.keep(None),
-        }
+        self.reconcile();
+        Vec::new()
     }
 
-    /// Whether a request to end Paused is with the loop.
-    const fn asking_end(&self) -> bool {
-        matches!(self.ending, End::Asking { .. })
-    }
-
-    fn end(&mut self, now: u64, late: bool) {
-        if self.asking_end() {
+    /// Asks the loop which devices a Paused that ended let in, once per end.
+    fn reconcile(&mut self) {
+        if !self.background {
             return;
         }
-        let request = Request {
-            ticket: TICKET,
-            wanted: Wanted::Protected,
-            confirmed: false,
-            unattended: true,
-            check_only: false,
+        let Some(hold) = self.hold() else {
+            return;
         };
+        let Some(ended) = hold.ended else {
+            return;
+        };
+        // the daemon still lets them in: there is nothing to block yet
+        if hold.end_failed
+            || self.protection == Some(Protection::Paused)
+            || self.handled == Some(ended)
+            || self.finding.is_some()
+        {
+            return;
+        }
+        let present = hold.present.clone();
         if self
             .commands
-            .unbounded_send(Command::Protect(request))
+            .unbounded_send(Command::FindLetIn(present))
             .is_ok()
         {
-            self.ending = End::Asking {
-                wanted: self.ending == End::Again,
-            };
-            self.ended_late = late;
+            self.finding = Some(ended);
+        }
+    }
+
+    fn end(&mut self, now: u64) {
+        let command = Command::Helper {
+            request: Request {
+                ticket: TICKET,
+                wanted: Wanted::Protected,
+                confirmed: false,
+                unattended: true,
+                check_only: false,
+            },
+            call: HelperCall::EndPaused,
+        };
+        if self.commands.unbounded_send(command).is_ok() {
+            self.ending = true;
         } else {
             // the loop has ended; nothing is left to ask
             self.retry_after = now + RETRY_SECONDS;
@@ -702,48 +726,4 @@ pub async fn block_let_in<T: Tightener>(
         results.push((handle, result));
     }
     results
-}
-
-/// Turns `hold`'s Paused off through `helper`, for the app that is quitting and cannot wait for
-/// its loop: only what Paused changed goes back, and never to a value that loosens.
-///
-/// # Errors
-/// The helper's own error; [`Error::Refused`] for a hold that names no values this client knows.
-pub async fn end_with<T: Tightener>(helper: &T, hold: &Hold) -> Result<(), Error> {
-    let values = values_of(hold)
-        .ok_or_else(|| Error::Refused("the stored hold names no known values".to_owned()))?;
-    debug_assert_ne!(values.implicit, DeviceTarget::Allow);
-    helper
-        .set(Parameter::ImplicitPolicyTarget(values.implicit))
-        .await
-        .map(|_| ())
-}
-
-/// [`end_with`] over the system bus, off the calling thread, for at most [`EXIT_WAIT`]: a quitting
-/// app must not hang on a helper that does not answer.
-///
-/// # Errors
-/// As [`end_with`]; [`Error::Other`] when the bus cannot be reached or the helper does not answer
-/// in time.
-pub fn end_on_exit(hold: &Hold) -> Result<(), Error> {
-    let hold = hold.clone();
-    let (done, answer) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new()
-        .name("usbguard-end-paused".to_owned())
-        .spawn(move || {
-            let result = futures_executor::block_on(async {
-                let conn = zbus::Connection::system()
-                    .await
-                    .map_err(|e| Error::Other(e.to_string()))?;
-                end_with(&HelperClient::new(conn), &hold).await
-            });
-            // why: a failed send means the app gave up waiting, and nobody is left to tell
-            done.send(result).ok();
-        });
-    if let Err(error) = spawned {
-        return Err(Error::Other(error.to_string()));
-    }
-    answer
-        .recv_timeout(EXIT_WAIT)
-        .unwrap_or_else(|_| Err(Error::Other("the helper did not answer".to_owned())))
 }

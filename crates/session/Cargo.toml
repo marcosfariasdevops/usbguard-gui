@@ -1,0 +1,25 @@
+[package]
+name = "usbguard-gui-session"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# why: the fakes (the module fake) for the tests of the session and of a frontend with no toolkit; no release build enables it
+fake = ["usbguard-gui-core/fake"]
+
+[dependencies]
+usbguard-gui-core = { path = "../core" }
+futures-channel.workspace = true
+futures-executor.workspace = true
+futures-util.workspace = true
+log.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+# why: the session's tests drive it against the fake bus and Helper
+usbguard-gui-core = { path = "../core", features = ["fake"] }
+
+[lints]
+workspace = true

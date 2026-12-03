@@ -1,0 +1,366 @@
+//! The active preset (#23, ADR 0025): which saved preset the Helper says the live policy was last
+//! moved to, whether the live policy still equals it, and applying a preset. Everything it decides
+//! is `usbguard_gui_core::active`'s; the live rules and the Helper's state come from the session's
+//! events, and a review or an apply runs as a job. Without a Helper that answers `ReadState` there
+//! is no active preset, and nothing that hangs on one is offered.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use usbguard_gui_core::active::{Failure, Heard, Review, Status, Tracker};
+use usbguard_gui_core::apply::{Outcome, Resolution};
+use usbguard_gui_core::first_run;
+use usbguard_gui_core::presets::{self, Preset, Presets};
+use usbguard_gui_core::protect::HelperState;
+use usbguard_gui_core::store::File;
+use usbguard_gui_core::text::Message;
+
+use super::{Answer, PresetsEvent, Services, no_journal};
+use crate::{Event, Rules, run};
+
+/// The active preset as the frontend shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveView {
+    /// The active preset's id, when there is one and it can be read.
+    pub id: Option<String>,
+    /// Its name, empty when there is none.
+    pub name: String,
+    pub status: Status,
+    /// There is no active preset and no preset equals the live rules, so saving them as a preset
+    /// is offered.
+    pub offer_save: bool,
+    /// A review or an apply runs.
+    pub busy: bool,
+    /// The ids of the presets imported and not applied since (#72).
+    pub unreviewed: Vec<String>,
+}
+
+/// What the services thread keeps of the active preset.
+pub(super) struct Active {
+    tracker: Tracker,
+    busy: bool,
+    shown: Option<ActiveView>,
+}
+
+impl Active {
+    pub(super) fn new(state_file: Option<PathBuf>) -> Self {
+        let tracker = Tracker::new(File::open(state_file));
+        if let Some(problem) = tracker.problem() {
+            log::warn!("state file: {}: {}", problem.key(), problem.detail());
+        }
+        Self {
+            tracker,
+            busy: false,
+            shown: None,
+        }
+    }
+}
+
+/// The copy of the preset `id` that is reviewed and applied: with the Helper's store the saved
+/// one, so a draft is never applied (ADR 0020); else the file. The key and what to tell when there
+/// is none.
+fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (&'static str, Message)> {
+    if let Some(preset) = presets.saved_copy(id) {
+        return Ok(preset.clone());
+    }
+    Err(if presets.get(id).is_some() {
+        ("notSaved", Message::ApplyNotSaved)
+    } else {
+        ("notFound", Message::PresetGone)
+    })
+}
+
+impl Services {
+    /// Sends the active preset when anything of it changed.
+    pub(super) fn show_active(&mut self) {
+        let view = {
+            let presets = &self.library.presets;
+            let tracker = &self.active.tracker;
+            let id = tracker.shown(presets).map(str::to_owned);
+            let name = id
+                .as_deref()
+                .and_then(|id| presets.get(id))
+                .map_or_else(String::new, |p| p.name().to_owned());
+            ActiveView {
+                id,
+                name,
+                status: tracker.status(presets),
+                offer_save: tracker.offers_save(presets),
+                busy: self.active.busy,
+                unreviewed: tracker.unreviewed().to_vec(),
+            }
+        };
+        if self.active.shown.as_ref() == Some(&view) {
+            return;
+        }
+        self.active.shown = Some(view.clone());
+        self.emit(Event::Presets(PresetsEvent::Active(view)));
+    }
+
+    /// Drops the marks of presets that are gone, then shows the active preset.
+    pub(super) fn check_active(&mut self) {
+        if let Err(problem) = self.active.tracker.check(&self.library.presets) {
+            log::warn!("the presets' marks not saved: {}", problem.key());
+        }
+        self.show_active();
+    }
+
+    /// After a panic on the services thread: no review or apply is waited for.
+    pub(super) fn active_recover(&mut self) {
+        self.active.busy = false;
+    }
+
+    /// The preset an unfinished apply was moving to, if one was left.
+    pub(super) fn applying_id(&self) -> Option<&str> {
+        self.active.tracker.applying_id()
+    }
+
+    fn set_active_busy(&mut self, busy: bool) {
+        self.active.busy = busy;
+        self.show_active();
+    }
+
+    /// A rule listing, or none: the rule an Allow always added may go into the active preset.
+    pub(super) fn listed(&mut self, rules: Rules) {
+        let live = match rules {
+            Rules::Listed { lines, .. } => Some(lines),
+            Rules::Failed(_) | Rules::Cleared => None,
+        };
+        match self.active.tracker.listed(live, &mut self.library.presets) {
+            Heard::Nothing => {}
+            Heard::Absorbed => {
+                log::info!("the rule Allow always added went into the active preset");
+                self.presets_changed();
+            }
+            Heard::NotAbsorbed(error) => {
+                log::warn!(
+                    "the active preset did not take the new rule: {}",
+                    error.key()
+                );
+            }
+        }
+        self.show_active();
+    }
+
+    /// What the Helper's `ReadState` answered: without a Helper that answers there is no active
+    /// preset.
+    pub(super) fn helper_state(&mut self, state: Option<HelperState>) {
+        let helper = state.is_some();
+        let active = state.and_then(|state| state.active_preset);
+        self.active.tracker.set_active(active, helper);
+        self.show_active();
+    }
+
+    pub(super) fn allow_always_started(&mut self) {
+        self.active
+            .tracker
+            .allow_always_started(&self.library.presets);
+    }
+
+    pub(super) fn allow_always_ended(&mut self, changed: bool) {
+        self.active.tracker.allow_always_ended(changed);
+    }
+
+    pub(super) fn review(&mut self, id: String) {
+        if self.active.busy {
+            return;
+        }
+        let preset = match applied_copy(&self.library.presets, &id) {
+            Ok(preset) => preset,
+            Err((key, message)) => {
+                self.emit(Event::Presets(PresetsEvent::Reviewed {
+                    id,
+                    answer: Answer::new(key, Some(message)),
+                    review: None,
+                }));
+                return;
+            }
+        };
+        self.set_active_busy(true);
+        let jobs = Arc::clone(&self.jobs);
+        let started = self.job(
+            "usbguard-preset-review",
+            move || jobs.review_preset(&preset),
+            || Err(Failure::Change(super::first_run::stopped(false))),
+            move |s, result| s.reviewed(id, result),
+        );
+        if !started {
+            self.set_active_busy(false);
+        }
+    }
+
+    fn reviewed(&mut self, id: String, result: Result<Review, Failure>) {
+        self.set_active_busy(false);
+        let (answer, review) = match result {
+            Ok(review) => (Answer::new("ok", None), Some(Box::new(review))),
+            Err(failure) => {
+                log::warn!("presets: review failed: {}", failure.key());
+                (
+                    Answer::new(failure.key(), Message::review_failure(&failure)),
+                    None,
+                )
+            }
+        };
+        self.emit(Event::Presets(PresetsEvent::Reviewed {
+            id,
+            answer,
+            review,
+        }));
+    }
+
+    pub(super) fn apply(&mut self, id: String, confirmed: bool) {
+        if self.active.busy {
+            return;
+        }
+        let preset = match applied_copy(&self.library.presets, &id) {
+            Ok(preset) => preset,
+            Err((key, message)) => {
+                self.emit(Event::Presets(PresetsEvent::Applied {
+                    id,
+                    answer: Answer::new(key, Some(message)),
+                    names: Vec::new(),
+                    unfinished: false,
+                }));
+                return;
+            }
+        };
+        let Some(journal) = self.journal.clone() else {
+            let failure = Failure::Change(first_run::Failure::Journal(no_journal()));
+            self.applied(id, &Err(failure));
+            return;
+        };
+        let stored = self.library.presets.has_store();
+        if let Err(problem) = self.active.tracker.applying(&id) {
+            log::warn!("the preset being applied is not noted: {}", problem.key());
+        }
+        self.set_active_busy(true);
+        let jobs = Arc::clone(&self.jobs);
+        let started = self.job(
+            "usbguard-preset-apply",
+            move || jobs.apply_preset(&journal, &preset, stored, confirmed),
+            || Err(Failure::Change(super::first_run::stopped(true))),
+            move |s, result| s.applied(id, &result),
+        );
+        if !started {
+            self.set_active_busy(false);
+        }
+    }
+
+    fn applied(&mut self, id: String, result: &Result<Outcome, Failure>) {
+        self.active.busy = false;
+        if let Err(problem) = self.active.tracker.applied(&id, result) {
+            log::warn!("the apply's note not saved: {}", problem.key());
+        }
+        if result.is_ok() {
+            // the Helper made the preset active when the apply went through it
+            self.ask(run::Input::ReadHelper);
+        }
+        let (answer, names, unfinished) = match result {
+            Ok(outcome) => {
+                log::info!(
+                    "preset applied: {} rules added, {} removed, {} devices changed",
+                    outcome.appended,
+                    outcome.removed,
+                    outcome.devices_updated
+                );
+                let preset = self.name_of(&id);
+                (
+                    Answer::new("done", Some(Message::Applied { preset })),
+                    Vec::new(),
+                    false,
+                )
+            }
+            Err(failure) => {
+                log::warn!("applying a preset failed: {}", failure.key());
+                (
+                    Answer::new(failure.key(), Message::apply_failure(failure)),
+                    failure.names(),
+                    failure.unfinished(),
+                )
+            }
+        };
+        self.show_active();
+        self.emit(Event::Presets(PresetsEvent::Applied {
+            id,
+            answer,
+            names,
+            unfinished,
+        }));
+        if unfinished {
+            self.check_interrupted();
+        }
+        // the daemon says nothing when its rules change
+        self.ask(run::Input::RefreshRules);
+    }
+
+    /// An unfinished change was settled the way `resolution` says: finishing an apply makes its
+    /// preset the active one. `made_active`: the Helper did that itself, as the preset's apply, so
+    /// its state is read again rather than told.
+    pub(super) fn change_settled(&mut self, resolution: Resolution, made_active: bool) {
+        match self.active.tracker.settled(resolution, true) {
+            Ok(Some(_)) if made_active => self.ask(run::Input::ReadHelper),
+            Ok(Some(id)) => self.ask(run::Input::SetActivePreset(id)),
+            Ok(None) => {}
+            Err(problem) => log::warn!("the apply's note not saved: {}", problem.key()),
+        }
+        self.show_active();
+    }
+
+    pub(super) fn save_into(&mut self) {
+        let name = self
+            .active
+            .shown
+            .as_ref()
+            .map_or_else(String::new, |view| view.name.clone());
+        let result = self
+            .active
+            .tracker
+            .save_into(&mut self.library.presets)
+            .map(|()| name);
+        self.finish_save(true, result);
+    }
+
+    pub(super) fn save_live_as(&mut self, name: &str) {
+        let Some(text) = self.active.tracker.live_text() else {
+            self.finish_save(false, Err(presets::Error::NotFound));
+            return;
+        };
+        let result = match self.library.presets.create(name, &text) {
+            Ok(id) => {
+                if self.active.tracker.adopt(&self.library.presets, &id) {
+                    // with the Helper's store the new preset is a draft until it is saved
+                    self.adopt_when_saved(id.clone());
+                    self.ask(run::Input::SetActivePreset(id.clone()));
+                }
+                Ok(self.name_of(&id))
+            }
+            Err(error) => Err(error),
+        };
+        self.finish_save(false, result);
+    }
+
+    /// Tells how a save ended; `result` holds the name of the preset that now holds the rules.
+    fn finish_save(&mut self, into: bool, result: Result<String, presets::Error>) {
+        let answer = match result {
+            Ok(preset) => {
+                let message = if into {
+                    Message::PresetSavedInto { preset }
+                } else {
+                    Message::PresetSavedAsActive { preset }
+                };
+                self.presets_changed();
+                Answer::new("", Some(message))
+            }
+            Err(error) => {
+                log::warn!(
+                    "presets: {}: {}",
+                    if into { "save into" } else { "save as" },
+                    error.key()
+                );
+                self.show_active();
+                Answer::new(error.key(), Some(Message::library_error(&error)))
+            }
+        };
+        self.emit(Event::Presets(PresetsEvent::ActiveSaved { into, answer }));
+    }
+}

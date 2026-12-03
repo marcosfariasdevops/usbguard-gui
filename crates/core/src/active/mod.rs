@@ -12,12 +12,15 @@
 //!
 //! # The active preset
 //!
-//! Its id is the optional `active-preset` key of the state file (ADR 0009): missing means none. It
-//! changes only when an apply has succeeded ([`Tracker::applied`]), when an apply left unfinished
-//! is settled by finishing it ([`Tracker::settled`]; the preset it was for is noted in the state
-//! file as `applying-preset` until then), or when the user saves the live
-//! policy as a new preset that equals it ([`Tracker::adopt`]). A preset that was deleted or became
-//! damaged clears it ([`Tracker::check`]).
+//! The Helper keeps it (ADR 0025) and the frontend hands what `ReadState` says to
+//! [`Tracker::set_active`]; without the Helper, or with one that lacks the method, there is none, and
+//! with it go Modified, Save into preset, Re-apply and the rule Allow always adds to it. The Helper
+//! makes a preset active when an apply of it succeeds ([`Tracker::applied`] takes that in at once),
+//! and on `SetActivePreset` when an apply left unfinished is settled by finishing it
+//! ([`Tracker::settled`]; the preset it was for is noted in the user's state file as
+//! `applying-preset` until then) or when the user saves the live policy as a new preset that equals
+//! it ([`Tracker::adopt`]): those two say which preset to name. It clears the key when that preset
+//! is deleted; a preset that cannot be read shows as not active, and the key is left alone.
 //!
 //! The daemon says nothing when its rules change, so the app lists them on start, on window focus
 //! and every few minutes while connected (the connection loop's `Command::Refresh`), and hands each
@@ -38,7 +41,7 @@
 //! [`review`] reads what applying would do: the [`Diff`] against the live rules (each rule added,
 //! removed or moved; a removal can be a rule an administrator put in `rules.d`, since the daemon lists
 //! the rules of every file there and does not say which file a rule is in), the password prompts it
-//! costs and a lock-out. [`apply`] goes through [`crate::apply`]: through the helper in one prompt
+//! costs and a lock-out. [`apply()`] goes through [`crate::apply`]: through the helper in one prompt
 //! when it is installed, else one prompt per write. Both are refused while Paused is on: the
 //! lock-out guard and what the rules decide are judged against the live `ImplicitPolicyTarget`,
 //! which is allow while Paused. Locked does not stop them.
@@ -318,24 +321,52 @@ enum Absorb {
 #[derive(Debug)]
 pub struct Tracker {
     file: File<State>,
+    /// The active preset's id as the Helper last said, or as an apply through it just made it.
+    active: Option<String>,
+    /// Whether the Helper keeps the active preset: it answered `ReadState`.
+    helper: bool,
     live: Option<Vec<RuleLine>>,
     absorb: Absorb,
 }
 
 impl Tracker {
+    /// `file` is the user's state file, for the notes of [`State`]; there is no active preset
+    /// until [`Tracker::set_active`] says the Helper has one.
     #[must_use]
     pub const fn new(file: File<State>) -> Self {
         Self {
             file,
+            active: None,
+            helper: false,
             live: None,
             absorb: Absorb::Off,
         }
     }
 
-    /// The active preset's id, if there is one.
+    /// Takes in the active preset as the Helper's `ReadState` says; `helper`: there is a Helper
+    /// that answers it. Without one there is no active preset.
+    pub fn set_active(&mut self, id: Option<String>, helper: bool) {
+        self.helper = helper;
+        self.active = id.filter(|_| helper);
+    }
+
+    /// The id of the preset an unfinished apply was moving to, if one was left.
+    #[must_use]
+    pub fn applying_id(&self) -> Option<&str> {
+        self.file.value().applying_preset.as_deref()
+    }
+
+    /// The active preset's id as the Helper says, if there is one, whether or not it can be read.
     #[must_use]
     pub fn active(&self) -> Option<&str> {
-        self.file.value().active_preset.as_deref()
+        self.active.as_deref()
+    }
+
+    /// The active preset's id, when it can be read from `presets`: one that cannot shows as not
+    /// active.
+    #[must_use]
+    pub fn shown<'a>(&'a self, presets: &Presets) -> Option<&'a str> {
+        self.active().filter(|id| compared(presets, id).is_some())
     }
 
     /// Why the state file is not used, if it is not.
@@ -368,20 +399,18 @@ impl Tracker {
     /// them as unsaved changes); a preset never saved (a draft, ADR 0020) is compared as it is.
     #[must_use]
     pub fn status(&self, presets: &Presets) -> Status {
-        let Some(id) = self.active() else {
+        let Some(preset) = self.shown(presets).and_then(|id| compared(presets, id)) else {
             return Status::None;
         };
-        let Some(live) = &self.live else {
-            return Status::Unknown;
-        };
-        match compared(presets, id) {
-            Some(preset) if equals(preset, live) => Status::Active,
-            _ => Status::Modified,
+        match &self.live {
+            None => Status::Unknown,
+            Some(live) if equals(preset, live) => Status::Active,
+            Some(_) => Status::Modified,
         }
     }
 
-    /// The preset `old` was saved into the store as `new` (ADR 0020): the active preset, one an
-    /// unfinished apply was moving to, and its "not reviewed" mark (#72) follow it.
+    /// The preset `old` was saved into the store as `new` (ADR 0020): one an unfinished apply was
+    /// moving to and its "not reviewed" mark (#72) follow it.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
@@ -403,7 +432,7 @@ impl Tracker {
     /// rules are known, and no preset equals them.
     #[must_use]
     pub fn offers_save(&self, presets: &Presets) -> bool {
-        self.active().is_none()
+        self.shown(presets).is_none()
             && self
                 .live
                 .as_ref()
@@ -416,21 +445,17 @@ impl Tracker {
         &self.file.value().unreviewed_presets
     }
 
-    fn set(&mut self, id: Option<String>) -> Result<(), Problem> {
-        self.file.update(|state| state.active_preset = id)
-    }
-
-    /// Clears an active preset that was deleted or became damaged; `true` when it did. A presets
-    /// directory that cannot be listed, or saved presets not known yet, say nothing about the
-    /// preset, so it and the "not reviewed" marks stay.
+    /// Drops the "not reviewed" marks of presets that were deleted. A presets directory that
+    /// cannot be listed, or saved presets not known yet, say nothing about them, so the marks stay.
+    /// The active preset is the Helper's: it clears it when the preset is deleted.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
-    pub fn check(&mut self, presets: &Presets) -> Result<bool, Problem> {
+    pub fn check(&mut self, presets: &Presets) -> Result<(), Problem> {
         // an import or a delete marks or drops in another holder of the file
         self.file.refresh();
         if !presets.store_known() {
-            return Ok(false);
+            return Ok(());
         }
         // a damaged file keeps its id and may be repaired, so its mark stays
         let gone = |id: &String| {
@@ -440,13 +465,7 @@ impl Tracker {
             self.file
                 .update(|state| state.unreviewed_presets.retain(|id| !gone(id)))?;
         }
-        match self.active() {
-            Some(id) if presets.problem().is_none() && presets.get(id).is_none() => {
-                self.set(None)?;
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
+        Ok(())
     }
 
     /// An apply of the preset `id` is about to start: it is noted, so a change left unfinished
@@ -459,57 +478,73 @@ impl Tracker {
         self.file.update(|state| state.applying_preset = Some(id))
     }
 
-    /// An apply of the preset `id` ended: it becomes the active preset only if it succeeded. If it
-    /// was left unfinished the note of [`Tracker::applying`] stays for [`Tracker::settled`];
-    /// otherwise it goes.
+    /// An apply of the preset `id` ended. When it succeeded the Helper made it the active preset,
+    /// and it is shown so until the Helper's state is read again. If it was left unfinished the
+    /// note of [`Tracker::applying`] stays for [`Tracker::settled`]; otherwise it goes.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
     pub fn applied<T>(&mut self, id: &str, result: &Result<T, Failure>) -> Result<(), Problem> {
         let id = id.to_owned();
         match result {
-            Ok(_) => self.file.update(|state| {
-                state.drop_unreviewed(&id);
-                state.active_preset = Some(id);
-                state.applying_preset = None;
-            }),
+            Ok(_) => {
+                if self.helper {
+                    self.active = Some(id.clone());
+                }
+                self.file.update(|state| {
+                    state.drop_unreviewed(&id);
+                    state.applying_preset = None;
+                })
+            }
             Err(failure) if failure.unfinished() => Ok(()),
             Err(_) => self.file.update(|state| state.applying_preset = None),
         }
     }
 
-    /// An unfinished change was settled (`done`) the way `resolution` says: finishing it makes the
-    /// preset it was moving to active, restoring the old rules keeps the active preset as it was.
+    /// An unfinished change was settled (`done`) the way `resolution` says. Finishing it makes the
+    /// preset it was moving to active: its id comes back, for the frontend to name to the Helper
+    /// (`SetActivePreset`), and it is shown so until the Helper's state is read again. Restoring the
+    /// old rules keeps the active preset as it was.
     ///
     /// # Errors
     /// The state file's problem when the change cannot be written.
-    pub fn settled(&mut self, resolution: Resolution, done: bool) -> Result<(), Problem> {
+    pub fn settled(
+        &mut self,
+        resolution: Resolution,
+        done: bool,
+    ) -> Result<Option<String>, Problem> {
         if !done || self.file.value().applying_preset.is_none() {
-            return Ok(());
+            return Ok(None);
         }
+        let mut finished = None;
         self.file.update(|state| {
             let target = state.applying_preset.take();
-            if resolution == Resolution::FinishTarget && target.is_some() {
-                if let Some(id) = &target {
-                    state.drop_unreviewed(id);
-                }
-                state.active_preset = target;
+            if resolution == Resolution::FinishTarget
+                && let Some(id) = target
+            {
+                state.drop_unreviewed(&id);
+                finished = Some(id);
             }
-        })
+        })?;
+        Ok(self.name(finished))
     }
 
-    /// Makes `id` the active preset when it equals the live policy, as a preset just made from it
-    /// does; `false` when it does not.
-    ///
-    /// # Errors
-    /// The state file's problem when the change cannot be written.
-    pub fn adopt(&mut self, presets: &Presets, id: &str) -> Result<bool, Problem> {
+    /// Whether `id` equals the live policy, as a preset just made from it does: then it is the
+    /// active preset, for the frontend to name to the Helper (`SetActivePreset`), and shown so until
+    /// the Helper's state is read again. Without the Helper there is none.
+    #[must_use]
+    pub fn adopt(&mut self, presets: &Presets, id: &str) -> bool {
         let equal =
             matches!((compared(presets, id), &self.live), (Some(p), Some(live)) if equals(p, live));
-        if equal {
-            self.set(Some(id.to_owned()))?;
-        }
-        Ok(equal)
+        equal && self.name(Some(id.to_owned())).is_some()
+    }
+
+    /// `id` is to be the active preset; it is, as far as this run shows, with the Helper. The id to
+    /// name to the Helper, if any.
+    fn name(&mut self, id: Option<String>) -> Option<String> {
+        let id = id.filter(|_| self.helper)?;
+        self.active = Some(id.clone());
+        Some(id)
     }
 
     /// Save into preset: the active preset's rules become the live ones.
@@ -517,7 +552,7 @@ impl Tracker {
     /// # Errors
     /// [`presets::Error::NotFound`] with no active preset or no listing; what writing fails with.
     pub fn save_into(&self, presets: &mut Presets) -> Result<(), presets::Error> {
-        let (Some(id), Some(text)) = (self.active(), self.live_text()) else {
+        let (Some(id), Some(text)) = (self.shown(presets), self.live_text()) else {
             return Err(presets::Error::NotFound);
         };
         presets.set_rules(id, &text)
@@ -745,7 +780,7 @@ impl HeldBack {
     }
 }
 
-/// The dry run of [`apply`]; `helper`: the helper is installed.
+/// The dry run of [`apply()`]; `helper`: the helper is installed.
 ///
 /// # Errors
 /// [`Failure::Unparsed`], [`Failure::Paused`]; what the reads fail with.

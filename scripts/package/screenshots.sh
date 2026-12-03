@@ -1,5 +1,5 @@
 #!/bin/sh
-# Takes the screenshots of the metainfo and the README (packaging/screenshots/) from the app in the dev box: builds it,
+# Takes the screenshots of the metainfo and the README (packaging/screenshots/) from the KDE app in the dev box: builds it,
 # runs it in Breeze Dark on a virtual X display against scripts/package/fake-usbguard.py on a private bus, and grabs the
 # devices, rules and settings pages.
 #   sh scripts/dev/box sh scripts/package/screenshots.sh
@@ -9,12 +9,12 @@ cd "$(dirname "$0")/../.."
 [ -n "${SCREENSHOTS_BUS:-}" ] || exec dbus-run-session -- env SCREENSHOTS_BUS=1 sh "$0" "$@"
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
-cargo build --release --locked -p usbguard-gui
-app=$PWD/${CARGO_TARGET_DIR:-target}/release/usbguard-gui
-case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/release/usbguard-gui ;; esac
+cargo build --release --locked -p usbguard-gui-kde
+app=$PWD/${CARGO_TARGET_DIR:-target}/release/usbguard-gui-kde
+case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/release/usbguard-gui-kde ;; esac
 shots=$PWD/packaging/screenshots
 mkdir -p "$shots" "$work/state" "$work/run" && chmod 700 "$work/run"
-export HOME=$work XDG_STATE_HOME=$work/state XDG_RUNTIME_DIR=$work/run
+export HOME="$work" XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/run"
 # why: the screenshots show Breeze Dark; the KDE platform theme reads the scheme's colours from kdeglobals
 mkdir -p "$work/.config" && cp /usr/share/color-schemes/BreezeDark.colors "$work/.config/kdeglobals"
 export QT_QPA_PLATFORMTHEME=kde
@@ -26,7 +26,8 @@ python3 scripts/package/fake-usbguard.py &
 # why: -displayfd lets the server pick a free display and report it
 Xvfb -displayfd 3 -screen 0 1100x740x24 3>"$work/display" >/dev/null 2>&1 &
 while [ ! -s "$work/display" ]; do sleep 0.1; done
-export DISPLAY=:$(cat "$work/display") QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=org.kde.desktop
+DISPLAY=:$(cat "$work/display")
+export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=org.kde.desktop
 "$app" >/dev/null 2>&1 &
 xdotool search --sync --onlyvisible --class usbguard >/dev/null
 # why: the app lists the devices once it has connected, and the page repaints after a click; nothing signals either,

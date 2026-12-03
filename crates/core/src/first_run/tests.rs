@@ -1,6 +1,8 @@
 //! The first-run steps against a [`FakeDaemon`] that starts as `USBGuard` does on a fresh install: no
 //! rules, `ImplicitPolicyTarget=block`, so every connected device is blocked.
 
+#![expect(clippy::string_slice, reason = "the test strings are ASCII")]
+
 use std::future::{Future, ready};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,6 +15,9 @@ use crate::rule::{InterfaceType, parse_rule};
 
 /// No helper: one password prompt per write.
 const PER_WRITE: (Option<&crate::protect::HelperClient>, &str) = (None, "");
+/// [`PER_WRITE`] for [`settle`], which may also name the preset an apply was moving to.
+const SETTLE_PER_WRITE: (Option<&crate::protect::HelperClient>, &str, Option<&str>) =
+    (None, "", None);
 
 /// A directory that goes away with the test.
 struct TempDir(PathBuf);
@@ -431,7 +436,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &dir.store(),
         &ids(),
         0,
-        PER_WRITE,
+        SETTLE_PER_WRITE,
         Resolution::RestoreOld,
         false,
     ));
@@ -443,7 +448,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         &dir.store(),
         &ids(),
         0,
-        PER_WRITE,
+        SETTLE_PER_WRITE,
         Resolution::FinishTarget,
         false,
     ))
@@ -475,7 +480,7 @@ fn restoring_the_old_empty_policy_after_confirming_removes_the_rules() {
         &dir.store(),
         &ids(),
         0,
-        PER_WRITE,
+        SETTLE_PER_WRITE,
         Resolution::RestoreOld,
         true,
     ))

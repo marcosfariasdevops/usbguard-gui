@@ -2,19 +2,18 @@
 //! until the change is done so a crash, a refused prompt or a vanished daemon in the middle can be
 //! reconciled later (ADR 0004).
 //!
-//! It lives in the user's state directory (`XDG_STATE_HOME`, else `~/.local/state`), in a directory
-//! named after the app. In the Flatpak the sandbox sets `XDG_STATE_HOME` to
+//! It lives in the app's state directory (`XDG_STATE_HOME`, else `~/.local/state`, then the
+//! directory the frontend names, see [`Dirs`]). In the Flatpak the sandbox sets `XDG_STATE_HOME` to
 //! `~/.var/app/<id>/.local/state`, which is writable and kept across updates (ADR 0005), so the same
 //! lookup works there. It is a text file: a header, then `[old]` and `[target]` followed by one rule
 //! per line, in the rule language.
 
-use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::about;
 use crate::rule::{Rule, parse_rule};
+use crate::store::Dirs;
 
 /// The journal's file name inside the app's state directory.
 pub const FILE_NAME: &str = "rule-change.journal";
@@ -86,19 +85,10 @@ impl Store {
         }
     }
 
-    /// The store in the user's state directory: `state_home` (`XDG_STATE_HOME`) when it is an
-    /// absolute path, else `home/.local/state`, then the app's name. `None` when neither is usable.
+    /// The store in the app's state directory; `None` when it has none.
     #[must_use]
-    pub fn in_state_home(state_home: Option<OsString>, home: Option<OsString>) -> Option<Self> {
-        let base = state_home
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| {
-                home.map(PathBuf::from)
-                    .filter(|p| p.is_absolute())
-                    .map(|h| h.join(".local/state"))
-            })?;
-        Some(Self::at(base.join(about::NAME)))
+    pub fn in_state_dir(dirs: &Dirs) -> Option<Self> {
+        dirs.state.as_deref().map(Self::at)
     }
 
     #[must_use]

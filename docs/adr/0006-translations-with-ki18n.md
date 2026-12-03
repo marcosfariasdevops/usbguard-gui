@@ -1,13 +1,13 @@
 # 0006: Translate with ki18n, extract with xgettext
 
-Status: accepted, 2026-12-01.
+Status: superseded by [ADR 0026](0026-user-facing-text-in-core.md), 2026-12-02: all user-facing text lives in the shared crates, in one gettext catalog, and ki18n goes. Was accepted, 2026-12-01.
 
 ## Context
 Issues already used several words for one thing, and a string added without a translation call has to be found and wrapped later, one file at a time. A KDE app is translated by KDE's own tooling and catalogs: gettext `.po` files, `i18n` calls with a context and plural forms, and the `<name>.mo` catalog found under `share/locale`. [ADR 0002](0002-stack.md) gives a Cargo build with no CMake, so the usual `ki18n_install` and `Messages.sh` with `extractrc` are not available.
 
 ## Decision
 - The QML translates with ki18n and calls `i18n`, `i18nc`, `i18np` and `i18ncp`, never `qsTr`: ki18n takes a context for the translators, plurals that work in every language, and the placeholders KDE's translators know. The functions come from the engine's root context, so qmllint cannot see them and `Main.qml` disables its `unqualified` warning with a `why:` comment; the `KI18n.i18n*` form that qmllint can check needs ki18n 6.21 and its `org.kde.ki18n` QML module, which Debian 13 (ki18n 6.13) lacks.
-- A small C++ file, `crates/app/src/localization.cpp`, with its bridge `crates/app/src/localization.rs`, sets the ki18n domain (the app's name, `usbguard-gui`) and installs the localized context on the QML engine with `KLocalization::setupLocalizedContext`. `build.rs` compiles it with the KDE Frameworks headers (`KF6_INCLUDE_DIR`, default `/usr/include/KF6`) and links `KF6I18n` and `KF6I18nQml`. Nothing else in Rust calls ki18n.
+- A small C++ file of the KDE frontend, `localization.cpp`, with its bridge `localization.rs` (both gone with #242), sets the ki18n domain (the app's name, `usbguard-gui`) and installs the localized context on the QML engine with `KLocalization::setupLocalizedContext`. `build.rs` compiles it with the KDE Frameworks headers (`KF6_INCLUDE_DIR`, default `/usr/include/KF6`) and links `KF6I18n` and `KF6I18nQml`. Nothing else in Rust calls ki18n.
 - Every message has a context that starts with a KUIT marker (`@action:button`, `@title:window`, `@info:placeholder`, `@label`, `@info:tooltip`) and, where a word is ambiguous, says what it stands for. Words are the ones in [the glossary](../glossary.md).
 - Text a user reads is made in QML. Rust hands QML values and typed errors, and the QML turns them into sentences, so there is one place to translate. A Rust string a user would read needs a new decision.
 - `scripts/i18n/extract.sh` runs `xgettext` over the QML with the ki18n keywords and writes `po/usbguard-gui.pot` (no creation date, so it changes only with the strings), then merges it into every `po/<lang>.po`. `scripts/check/i18n.sh`, a CI step, fails on a string literal in a user-visible QML property (`text`, `title`, `placeholderText`, `ToolTip.text`, `Accessible.name`, `Kirigami.FormData.label`, and the like), on `qsTr`, and while the committed template differs from what extraction gives.

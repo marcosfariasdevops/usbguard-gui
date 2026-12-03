@@ -199,7 +199,9 @@ pub(super) fn scan_argument(rest: &str) -> Result<usize, (usize, String)> {
                     {
                         3
                     }
-                    Some(b'0'..=b'9') => bytes[i + 1..]
+                    Some(b'0'..=b'9') => bytes
+                        .get(i + 1..)
+                        .unwrap_or_default()
                         .iter()
                         .take(3)
                         .take_while(|d| d.is_ascii_digit())

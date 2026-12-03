@@ -1,11 +1,14 @@
 #!/bin/sh
-# Prints packaging/<app_id>.metainfo.xml with the @...@ placeholders filled in from packaging/package.env and a <release>
+# Prints a frontend's (default kde) packaging/<app_id>.metainfo.xml with the @...@ placeholders filled in from packaging/package.env and a <release>
 # for every v* tag it does not list yet, newest first, its description the notes in the tag message (scripts/release/tag.sh
 # writes them; a lightweight tag gets a release without notes). While there is no tag at all the version is 0.0.0, and that
 # development build gets a release dated today, so the file always lists the version it ships in.
+# sh scripts/package/metainfo.sh [frontend]
 set -eu
+frontend=${1:-}
 cd "$(dirname "$0")/../.."
 . packaging/package.env
+. scripts/package/frontend.sh
 meta=packaging/$APP_ID.metainfo.xml
 
 # Turns the notes (Markdown: "## Section" and "- item" lines) on stdin into the <description> of a release.

@@ -1,0 +1,196 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "baseBranchPatterns": [
+    "dev"
+  ],
+  "timezone": "Europe/Lisbon",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "commitMessageLowerCase": "auto",
+  "dependencyDashboard": true,
+  "prConcurrentLimit": 5,
+  "labels": [
+    "dependencies"
+  ],
+  "enabledManagers": [
+    "cargo",
+    "dockerfile",
+    "github-actions",
+    "custom.regex"
+  ],
+  "github-actions": {
+    "managerFilePatterns": [
+      "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+    ],
+    "pinDigests": true
+  },
+  "dockerfile": {
+    "managerFilePatterns": [
+      "/^\\.forgejo/[^/]*Containerfile$/"
+    ],
+    "pinDigests": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ],
+    "commitMessageAction": "refresh",
+    "labels": [
+      "dependencies",
+      "flatpak-sources"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Images pinned name:tag@sha256 in scripts and workflows",
+      "managerFilePatterns": [
+        "/^scripts/package/image\\.sh$/",
+        "/^\\.forgejo/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>(?:registry\\.fedoraproject\\.org|docker\\.io)/[\\w./-]+):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "flatpak-builder-lint commit",
+      "managerFilePatterns": [
+        "/^\\.forgejo/ci\\.Containerfile$/"
+      ],
+      "matchStrings": [
+        "flatpak-builder-lint@(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "depNameTemplate": "flatpak-builder-lint",
+      "packageNameTemplate": "https://github.com/flathub-infra/flatpak-builder-lint",
+      "currentValueTemplate": "master",
+      "datasourceTemplate": "git-refs"
+    },
+    {
+      "customType": "regex",
+      "description": "flatpak-builder-tools commit (its sha256 is bumped by hand)",
+      "managerFilePatterns": [
+        "/^\\.forgejo/ci\\.Containerfile$/"
+      ],
+      "matchStrings": [
+        "flatpak-builder-tools/(?<currentDigest>[a-f0-9]{40})/cargo"
+      ],
+      "depNameTemplate": "flatpak-builder-tools",
+      "packageNameTemplate": "https://github.com/flatpak/flatpak-builder-tools",
+      "currentValueTemplate": "master",
+      "datasourceTemplate": "git-refs"
+    },
+    {
+      "customType": "regex",
+      "description": "pip pins with a hash (the hash is bumped by hand)",
+      "managerFilePatterns": [
+        "/^\\.forgejo/ci\\.Containerfile$/"
+      ],
+      "matchStrings": [
+        "'(?<depName>publicsuffixlist|zizmor)==(?<currentValue>[\\w.]+) --hash=sha256:[a-f0-9]{64}'"
+      ],
+      "datasourceTemplate": "pypi",
+      "versioningTemplate": "pep440"
+    },
+    {
+      "customType": "regex",
+      "description": "actionlint release (its sha256 is bumped by hand)",
+      "managerFilePatterns": [
+        "/^\\.forgejo/ci\\.Containerfile$/"
+      ],
+      "matchStrings": [
+        "rhysd/actionlint/releases/download/(?<currentValue>v[\\d.]+)/"
+      ],
+      "depNameTemplate": "rhysd/actionlint",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Rust toolchain of the Debian and Ubuntu packages",
+      "managerFilePatterns": [
+        "/^packaging/package\\.env$/"
+      ],
+      "matchStrings": [
+        "RUST_TOOLCHAIN=(?<currentValue>[\\d.]+)"
+      ],
+      "depNameTemplate": "rust-lang/rust",
+      "datasourceTemplate": "github-tags"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "cargo minor and patch",
+      "groupSlug": "cargo-minor-patch",
+      "labels": [
+        "dependencies",
+        "flatpak-sources"
+      ]
+    },
+    {
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "labels": [
+        "dependencies",
+        "flatpak-sources"
+      ]
+    },
+    {
+      "matchDepNames": [
+        "registry.fedoraproject.org/fedora",
+        "registry.fedoraproject.org/fedora-toolbox"
+      ],
+      "groupName": "fedora images",
+      "groupSlug": "fedora-images"
+    },
+    {
+      "matchDepNames": [
+        "publicsuffixlist",
+        "zizmor",
+        "rhysd/actionlint",
+        "flatpak-builder-tools"
+      ],
+      "addLabels": [
+        "manual-hash"
+      ]
+    },
+    {
+      "matchDepNames": [
+        "rust-lang/rust"
+      ],
+      "groupName": "rust toolchain",
+      "extractVersion": "^(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "matchDepNames": [
+        "docker.io/library/archlinux"
+      ],
+      "versioning": "loose"
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "pinDigests": true
+    }
+  ]
+}

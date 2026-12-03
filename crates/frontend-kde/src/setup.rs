@@ -1,0 +1,488 @@
+//! The first-run assistant as a `QObject` that is also the list of devices to choose from (a
+//! `QAbstractListModel`). The assistant is the session's (#233): it lists the devices, reviews the
+//! choice, writes the rules, looks for and settles an interrupted change, and says which first-run
+//! page the state calls for; this file keeps the list with what is ticked, converts and forwards.
+//!
+//! The commands the pages show are only text ([`command`](ffi::PolicySetup::command)); nothing here
+//! runs one. A change goes through the helper, one password prompt, whenever it is installed, and
+//! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
+
+use crate::text as words;
+use core::pin::Pin;
+
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{
+    QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
+};
+use usbguard_gui_core::first_run::{Candidate, Interrupted, commands};
+use usbguard_gui_core::text::Message;
+use usbguard_gui_session::{Answer, DeviceHandle, Event, FirstRunEvent, Session};
+
+use crate::session;
+
+/// `Qt::UserRole`, where a model's own roles start.
+const USER_ROLE: i32 = 0x0100;
+
+/// The role names the QML delegates read, in role order.
+const ROLES: [&str; 13] = [
+    "handle", "label", "vendor", "product", "deviceId", "kindName", "kindIcon", "port", "external",
+    "storage", "always", "chosen", "rule",
+];
+
+#[cxx_qt::bridge]
+mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qmodelindex.h");
+        type QModelIndex = cxx_qt_lib::QModelIndex;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qhash.h");
+        type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/qlist.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!(<QtCore/QAbstractListModel>);
+        type QAbstractListModel;
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        /// The first-run assistant. The list is the connected devices to choose from while the policy is
+        /// empty. `busy` is true while a job runs. `rules`, `ruleCount`, `prompts` and `lockout` describe
+        /// the choice now: the rules that would be written (one per line), how many password prompts
+        /// writing them costs, and the input devices that would stop working (one per line, empty when
+        /// none). `pending` is empty, or what is live after an interrupted change: `old`, `target` or
+        /// `mixed`, with its counts and the cost of each way out. `guide` is the first-run page the
+        /// state calls for (`notInstalled`, `notRunning`, `incompatible`, `readsDenied`,
+        /// `checking`, `interrupted`, `generate`), empty when the pages of the window apply;
+        /// `journalError` says why the record of an interrupted change cannot be read, if it cannot.
+        #[qobject]
+        #[qml_element]
+        #[base = QAbstractListModel]
+        #[qproperty(bool, busy)]
+        #[qproperty(QString, rules)]
+        #[qproperty(i32, rule_count)]
+        #[qproperty(i32, prompts)]
+        #[qproperty(QString, lockout)]
+        #[qproperty(QString, pending)]
+        #[qproperty(i32, pending_old)]
+        #[qproperty(i32, pending_target)]
+        #[qproperty(i32, restore_prompts)]
+        #[qproperty(i32, finish_prompts)]
+        #[qproperty(QString, restore_lockout)]
+        #[qproperty(QString, finish_lockout)]
+        #[qproperty(QString, guide)]
+        #[qproperty(QString, journal_error)]
+        type PolicySetup = super::PolicySetupRust;
+
+        #[cxx_override]
+        fn data(self: &PolicySetup, index: &QModelIndex, role: i32) -> QVariant;
+
+        #[cxx_override]
+        fn row_count(self: &PolicySetup, parent: &QModelIndex) -> i32;
+
+        #[cxx_override]
+        fn role_names(self: &PolicySetup) -> QHash_i32_QByteArray;
+
+        #[inherit]
+        fn index(self: &PolicySetup, row: i32, column: i32, parent: &QModelIndex) -> QModelIndex;
+
+        #[inherit]
+        unsafe fn begin_reset_model(self: Pin<&mut PolicySetup>);
+
+        #[inherit]
+        unsafe fn end_reset_model(self: Pin<&mut PolicySetup>);
+
+        #[inherit]
+        #[qsignal]
+        fn data_changed(
+            self: Pin<&mut PolicySetup>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
+
+        /// The devices were listed. `result` is `ok`, or `notEmpty` (the daemon has rules now),
+        /// `denied`, `notRunning` or `error`; `text` says in words what went wrong, empty when nothing did.
+        #[qsignal]
+        fn load_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
+
+        /// The rules for the choice were reviewed; `result` and `text` as for `loadDone`.
+        #[qsignal]
+        fn review_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
+
+        /// Generating ended. `result` is `done`, `lockout` (nothing was written), `nothingChosen`,
+        /// `notEmpty`, `pending`, `journal`, `denied`, `notRunning` or `error`. `text` says in
+        /// words what the page tells the user, empty when it tells nothing. `unfinished`: some writes went
+        /// through and a journal is kept. `prompts`: the password prompts it took.
+        #[qsignal]
+        fn generate_done(
+            self: Pin<&mut PolicySetup>,
+            result: &QString,
+            text: &QString,
+            unfinished: bool,
+            prompts: i32,
+        );
+
+        /// Looking for an interrupted change ended: `result` is `ok` (see `pending`), `journal`,
+        /// `denied`, `notRunning` or `error`. `text` says in words why the record of an unfinished
+        /// change cannot be read, for `journal`; else empty.
+        #[qsignal]
+        fn pending_checked(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
+
+        /// Settling an interrupted change ended; `result` is as for `generateDone`, `names` are the
+        /// devices that would stop working for `lockout`, one per line, and `text` says in words what the
+        /// page tells the user, empty when it tells nothing.
+        #[qsignal]
+        fn settle_done(
+            self: Pin<&mut PolicySetup>,
+            result: &QString,
+            text: &QString,
+            names: &QString,
+        );
+
+        /// List the connected devices to choose from. Only while the daemon runs and has no rules.
+        #[qinvokable]
+        fn load(self: Pin<&mut PolicySetup>);
+
+        /// Tick or untick a device. A root hub cannot be unticked.
+        #[qinvokable]
+        fn set_checked(self: Pin<&mut PolicySetup>, row: i32, checked: bool);
+
+        /// Write the rules for the ticked devices and allow them now. `label` names the change in
+        /// the helper's password prompt.
+        #[qinvokable]
+        fn generate(self: Pin<&mut PolicySetup>, label: &QString);
+
+        /// Look for a journal an interrupted change left.
+        #[qinvokable]
+        fn check_pending(self: Pin<&mut PolicySetup>);
+
+        /// Settle the journal: `restore` the old rules or finish the change. `confirmed`: the user saw
+        /// the lock-out. `label` names the change in the helper's password prompt.
+        #[qinvokable]
+        fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool, label: &QString);
+
+        /// The user skipped writing a first policy: the guide leaves that page until the next
+        /// connection.
+        #[qinvokable]
+        fn skip(self: Pin<&mut PolicySetup>);
+
+        /// A command to copy, by name: `setup`, `diagnose`, `version`, `allowReads`, or
+        /// `install-fedora`, `install-debian`, `install-arch`. Empty for another name.
+        #[qinvokable]
+        fn command(self: &PolicySetup, key: &QString) -> QString;
+    }
+
+    impl cxx_qt::Threading for PolicySetup {}
+    impl cxx_qt::Initialize for PolicySetup {}
+}
+
+struct Entry {
+    candidate: Candidate,
+    checked: bool,
+}
+
+#[derive(Default)]
+pub struct PolicySetupRust {
+    busy: bool,
+    rules: QString,
+    rule_count: i32,
+    prompts: i32,
+    lockout: QString,
+    pending: QString,
+    pending_old: i32,
+    pending_target: i32,
+    restore_prompts: i32,
+    finish_prompts: i32,
+    restore_lockout: QString,
+    finish_lockout: QString,
+    guide: QString,
+    journal_error: QString,
+    entries: Vec<Entry>,
+}
+
+fn text(value: &str) -> QVariant {
+    QVariant::from(&QString::from(value))
+}
+
+/// What to tell of an answer, in words; empty when there is nothing to tell.
+fn said(answer: &Answer) -> QString {
+    QString::from(
+        answer
+            .message
+            .as_ref()
+            .map_or_else(String::new, |message: &Message| words::show(message))
+            .as_str(),
+    )
+}
+
+fn count(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+fn lines(names: &[String]) -> QString {
+    QString::from(names.join("\n").as_str())
+}
+
+impl ffi::PolicySetup {
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        let Some(entry) = usize::try_from(index.row())
+            .ok()
+            .and_then(|at| self.rust().entries.get(at))
+        else {
+            return QVariant::default();
+        };
+        let c = &entry.candidate;
+        match role - USER_ROLE {
+            0 => QVariant::from(&i32::try_from(c.row.handle.0).unwrap_or(i32::MAX)),
+            1 => text(c.row.label()),
+            2 => text(&c.row.vendor),
+            3 => text(&c.row.product),
+            4 => text(&c.row.id),
+            5 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
+            6 => text(c.row.kinds[0].icon()),
+            7 => text(&c.row.port),
+            8 => QVariant::from(&c.external),
+            9 => QVariant::from(&c.storage),
+            10 => QVariant::from(&c.required),
+            11 => QVariant::from(&entry.checked),
+            12 => text(&c.rule),
+            _ => QVariant::default(),
+        }
+    }
+
+    fn row_count(&self, _parent: &QModelIndex) -> i32 {
+        count(self.rust().entries.len())
+    }
+
+    // why: a Qt override has to take self, the roles are the same for every model
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt override has to take self, the roles are the same for every model"
+    )]
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+        let mut names = QHash::<QHashPair_i32_QByteArray>::default();
+        for (at, name) in (USER_ROLE..).zip(ROLES) {
+            names.insert(at, QByteArray::from(name));
+        }
+        names
+    }
+
+    // why: the command texts are fixed strings of core, the key only picks one
+    #[expect(
+        clippy::unused_self,
+        reason = "the command texts are fixed strings of core, the key only picks one"
+    )]
+    fn command(&self, key: &QString) -> QString {
+        QString::from(commands::by_key(&key.to_string()).unwrap_or_default())
+    }
+
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn load(self: Pin<&mut Self>) {
+        session::with(Session::list_candidates);
+    }
+
+    fn set_checked(mut self: Pin<&mut Self>, row: i32, checked: bool) {
+        let Ok(at) = usize::try_from(row) else {
+            return;
+        };
+        let Some(entry) = self.rust().entries.get(at) else {
+            return;
+        };
+        if entry.candidate.required || entry.checked == checked {
+            return;
+        }
+        self.as_mut().rust_mut().entries[at].checked = checked;
+        let index = self.index(row, 0, &QModelIndex::default());
+        self.as_mut()
+            .data_changed(&index, &index, &QList::<i32>::default());
+        let chosen = self.checked_handles();
+        session::with(|session| session.review_choice(chosen));
+    }
+
+    fn checked_handles(&self) -> Vec<DeviceHandle> {
+        self.rust()
+            .entries
+            .iter()
+            .filter(|e| e.checked)
+            .map(|e| e.candidate.row.handle)
+            .collect()
+    }
+
+    fn generate(self: Pin<&mut Self>, label: &QString) {
+        let (chosen, label) = (self.checked_handles(), label.to_string());
+        session::with(|session| session.generate_policy(chosen, label));
+    }
+
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn check_pending(self: Pin<&mut Self>) {
+        session::with(Session::check_interrupted);
+    }
+
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn settle(self: Pin<&mut Self>, restore: bool, confirmed: bool, label: &QString) {
+        let label = label.to_string();
+        session::with(|session| session.settle_interrupted(restore, confirmed, label));
+    }
+
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn skip(self: Pin<&mut Self>) {
+        session::with(Session::skip_first_run);
+    }
+
+    fn loaded(mut self: Pin<&mut Self>, answer: &Answer, candidates: Vec<(Candidate, bool)>) {
+        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().entries = candidates
+            .into_iter()
+            .map(|(candidate, checked)| Entry { candidate, checked })
+            .collect();
+        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
+        unsafe { self.as_mut().end_reset_model() };
+        self.load_done(&QString::from(answer.key), &said(answer));
+    }
+
+    fn reviewed(
+        mut self: Pin<&mut Self>,
+        answer: &Answer,
+        review: Option<&usbguard_gui_core::first_run::Review>,
+    ) {
+        let (rules, prompts, lockout) = review.map_or_else(Default::default, |review| {
+            (
+                review.rules.clone(),
+                review.prompts,
+                review.lockout.clone().unwrap_or_default(),
+            )
+        });
+        self.as_mut()
+            .set_rules(QString::from(rules.join("\n").as_str()));
+        self.as_mut().set_rule_count(count(rules.len()));
+        self.as_mut().set_prompts(count(prompts));
+        self.as_mut().set_lockout(lines(&lockout));
+        self.review_done(&QString::from(answer.key), &said(answer));
+    }
+
+    fn show_pending(mut self: Pin<&mut Self>, left: Option<&Interrupted>) {
+        let Some(left) = left else {
+            self.as_mut().set_pending(QString::default());
+            return;
+        };
+        let none = Vec::new();
+        self.as_mut().set_pending_old(count(left.old));
+        self.as_mut().set_pending_target(count(left.target));
+        self.as_mut()
+            .set_restore_prompts(count(left.restore.prompts));
+        self.as_mut().set_finish_prompts(count(left.finish.prompts));
+        self.as_mut()
+            .set_restore_lockout(lines(left.restore.lockout.as_ref().unwrap_or(&none)));
+        self.as_mut()
+            .set_finish_lockout(lines(left.finish.lockout.as_ref().unwrap_or(&none)));
+        self.set_pending(QString::from(left.live_key()));
+    }
+
+    /// Runs on the GUI thread: takes in one event of the session's.
+    fn hear(mut self: Pin<&mut Self>, event: FirstRunEvent) {
+        match event {
+            FirstRunEvent::Busy(busy) => self.set_busy(busy),
+            FirstRunEvent::Loaded { answer, candidates } => self.loaded(&answer, candidates),
+            FirstRunEvent::Reviewed { answer, review } => self.reviewed(&answer, review.as_ref()),
+            FirstRunEvent::Generated {
+                answer,
+                unfinished,
+                prompts,
+            } => self.generate_done(
+                &QString::from(answer.key),
+                &said(&answer),
+                unfinished,
+                count(prompts),
+            ),
+            FirstRunEvent::Checked {
+                answer,
+                interrupted,
+            } => {
+                self.as_mut().show_pending(interrupted.as_ref());
+                let journal = if answer.key == "journal" {
+                    said(&answer)
+                } else {
+                    QString::default()
+                };
+                self.as_mut().set_journal_error(journal);
+                self.pending_checked(&QString::from(answer.key), &said(&answer));
+            }
+            FirstRunEvent::Settled { answer, names } => {
+                self.settle_done(&QString::from(answer.key), &said(&answer), &lines(&names));
+            }
+        }
+    }
+}
+
+impl cxx_qt::Initialize for ffi::PolicySetup {
+    fn initialize(self: Pin<&mut Self>) {
+        let object = self.qt_thread();
+        session::listen(move |event| match event {
+            Event::FirstRun(event) => {
+                let event = event.clone();
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                object.queue(move |object| object.hear(event)).ok();
+            }
+            Event::Guide(guide) => {
+                let guide = *guide;
+                // why: as above
+                object
+                    .queue(move |object| object.set_guide(QString::from(guide.key())))
+                    .ok();
+            }
+            _ => {}
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `required property` names of the delegate in `GeneratePolicyPage.qml`.
+    fn delegate_requirements() -> Vec<&'static str> {
+        const PAGE: &str = include_str!("../qml/GeneratePolicyPage.qml");
+        let (_, delegate) = PAGE
+            .split_once("delegate: QQC2.ItemDelegate {")
+            .expect("the page has a delegate");
+        delegate
+            .lines()
+            .take_while(|line| *line != "        }")
+            .filter_map(|line| line.trim().strip_prefix("required property "))
+            .filter_map(|rest| rest.split_whitespace().nth(1))
+            .collect()
+    }
+
+    #[test]
+    fn delegate_requires_only_roles_of_the_model() {
+        let required = delegate_requirements();
+        assert!(required.contains(&"always"), "the delegate was not found");
+        for name in required {
+            // `index` is the one required property a view supplies itself
+            assert!(
+                name == "index" || ROLES.contains(&name),
+                "the delegate requires {name}, which no role of PolicySetup names"
+            );
+        }
+    }
+}

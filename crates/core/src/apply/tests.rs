@@ -1,3 +1,5 @@
+#![expect(clippy::string_slice, reason = "the test strings are ASCII")]
+
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -704,8 +706,12 @@ mod journal {
     #[test]
     fn the_state_directory_follows_the_xdg_rules() {
         let at = |xdg: Option<&str>, home: Option<&str>| {
-            Store::in_state_home(xdg.map(Into::into), home.map(Into::into))
-                .map(|s| s.path().to_owned())
+            let dirs = crate::store::Dirs::under(
+                [None, xdg.map(Into::into), None],
+                home.map(Into::into),
+                "usbguard-gui",
+            );
+            Store::in_state_dir(&dirs).map(|s| s.path().to_owned())
         };
         let file = |dir: &str| PathBuf::from(dir).join("usbguard-gui").join(FILE_NAME);
         assert_eq!(at(Some("/s"), Some("/h")), Some(file("/s")));
@@ -714,11 +720,11 @@ mod journal {
         assert_eq!(at(Some(""), Some("/h")), Some(file("/h/.local/state")));
         assert_eq!(
             at(
-                Some("/h/.var/app/dev.marcosfarias.UsbguardGui/.local/state"),
+                Some("/h/.var/app/dev.marcosfarias.UsbguardGui.Kde/.local/state"),
                 None
             ),
             Some(file(
-                "/h/.var/app/dev.marcosfarias.UsbguardGui/.local/state"
+                "/h/.var/app/dev.marcosfarias.UsbguardGui.Kde/.local/state"
             ))
         );
         assert_eq!(at(None, None), None);
@@ -767,6 +773,10 @@ mod interruptions {
 
     /// Every write in turn fails, then the leftover is settled either way.
     #[test]
+    #[expect(
+        clippy::excessive_nesting,
+        reason = "one scenario matrix over writes, failures and resolutions"
+    )]
     fn whichever_write_fails_the_policy_ends_as_exactly_old_or_new() {
         let writes = 6;
         for failure in FAILURES {
@@ -792,6 +802,7 @@ mod interruptions {
                     match failure {
                         Failure::PolkitDenied => assert_eq!(cause, Error::NotAuthorized, "{ctx}"),
                         Failure::DaemonVanished => assert_eq!(cause, Error::NotRunning, "{ctx}"),
+                        Failure::Fails => unreachable!("{ctx}: not a failure this test makes"),
                     }
                     // the daemon comes back (a restart reads the rule file) before the next start
                     fake.start();
@@ -1478,7 +1489,7 @@ mod one_prompt {
             &dir.store(),
             &found.journal,
             Resolution::FinishTarget,
-            "Office",
+            ("Office", None),
             Options::default(),
         ))
         .expect("resolves");
@@ -1508,7 +1519,7 @@ mod one_prompt {
             &dir.store(),
             &journal,
             Resolution::RestoreOld,
-            "Office",
+            ("Office", None),
             Options::default(),
         ))
         .expect("resolves");
@@ -1535,7 +1546,7 @@ mod one_prompt {
             &dir.store(),
             &journal,
             Resolution::FinishTarget,
-            "Office",
+            ("Office", None),
             Options::default(),
         ));
         assert!(

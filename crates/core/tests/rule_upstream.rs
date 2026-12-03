@@ -1,5 +1,11 @@
 //! `USBGuard`'s own rule test sets (`tests/data`, see NOTICE there) against the parser.
 
+#![expect(
+    clippy::string_slice,
+    clippy::expect_used,
+    reason = "an integration test over fixed, ASCII data: a panic is a failed test"
+)]
+
 use usbguard_gui_core::rule::{Document, Line, parse_rule};
 
 const GOOD: &str = include_str!("data/test-rules.good");

@@ -18,7 +18,6 @@ use zbus::{Connection, OwnedObjectPath, OwnedVariant, Type, Variant, fdo, interf
 
 use super::Event;
 use super::owner::{self, Guarded};
-use crate::about;
 use crate::daemon::call_on;
 
 pub const ITEM_PATH: &str = "/StatusNotifierItem";
@@ -282,6 +281,8 @@ fn lock(shared: &Shared) -> MutexGuard<'_, Shown> {
 }
 
 struct Item {
+    /// The app id the item is known by.
+    app_id: String,
     shown: Shared,
     report: Report,
 }
@@ -289,7 +290,10 @@ struct Item {
 type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
 
 // why: zbus's interface macro serves every property from &self, also those that are constant
-#[allow(clippy::unused_self)]
+#[expect(
+    clippy::unused_self,
+    reason = "zbus's interface macro fixes these signatures"
+)]
 #[interface(name = "org.kde.StatusNotifierItem")]
 impl Item {
     #[zbus(property)]
@@ -299,7 +303,7 @@ impl Item {
 
     #[zbus(property)]
     fn id(&self) -> String {
-        about::APP_ID.to_owned()
+        self.app_id.clone()
     }
 
     #[zbus(property)]
@@ -431,7 +435,11 @@ impl Menu {
 
 // why: as for Item above, and the macro reads each argument off the wire into an owned value, so a method takes a
 // Vec or a Variant by value even when it only looks at it
-#[allow(clippy::unused_self, clippy::needless_pass_by_value)]
+#[expect(
+    clippy::unused_self,
+    clippy::needless_pass_by_value,
+    reason = "zbus's interface macro fixes these signatures"
+)]
 #[interface(name = "com.canonical.dbusmenu")]
 impl Menu {
     #[zbus(property)]
@@ -563,16 +571,18 @@ pub enum Watch {
 }
 
 impl Tray {
-    /// Serves the item and its menu on `conn`; `report` hears clicks and chosen items.
+    /// Serves the item of the app `app_id` and its menu on `conn`; `report` hears clicks and
+    /// chosen items.
     ///
     /// # Errors
     /// The bus's own errors.
     pub async fn serve(
         conn: &Connection,
+        app_id: &str,
         report: impl Fn(Event) + Send + Sync + 'static,
     ) -> zbus::Result<Self> {
         let name = conn.unique_name().map(ToString::to_string);
-        Self::serve_as(conn, name, report).await
+        Self::serve_as(conn, name, app_id, report).await
     }
 
     /// [`Tray::serve`] for an item the watcher is to find by `name`.
@@ -582,9 +592,10 @@ impl Tray {
     pub(super) async fn serve_as(
         conn: &Connection,
         name: Option<String>,
+        app_id: &str,
         report: impl Fn(Event) + Send + Sync + 'static,
     ) -> zbus::Result<Self> {
-        let (shown, report, item, menu) = Self::interfaces(report);
+        let (shown, report, item, menu) = Self::interfaces(app_id, report);
         let server = conn.object_server();
         server.at(ITEM_PATH, item).await?;
         server.at(MENU_PATH, menu).await?;
@@ -603,9 +614,10 @@ impl Tray {
     #[cfg(test)]
     pub(crate) async fn build(
         builder: zbus::connection::Builder<'_>,
+        app_id: &str,
         report: impl Fn(Event) + Send + Sync + 'static,
     ) -> zbus::Result<Self> {
-        let (shown, report, item, menu) = Self::interfaces(report);
+        let (shown, report, item, menu) = Self::interfaces(app_id, report);
         let conn = builder
             .serve_at(ITEM_PATH, item)
             .serve_at(MENU_PATH, menu)
@@ -620,10 +632,14 @@ impl Tray {
         })
     }
 
-    fn interfaces(report: impl Fn(Event) + Send + Sync + 'static) -> (Shared, Report, Item, Menu) {
+    fn interfaces(
+        app_id: &str,
+        report: impl Fn(Event) + Send + Sync + 'static,
+    ) -> (Shared, Report, Item, Menu) {
         let shown: Shared = Arc::default();
         let report: Report = Arc::new(report);
         let item = Item {
+            app_id: app_id.to_owned(),
             shown: Arc::clone(&shown),
             report: Arc::clone(&report),
         };

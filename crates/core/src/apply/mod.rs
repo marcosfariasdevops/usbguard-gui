@@ -17,7 +17,7 @@
 //! 4. delete the journal.
 //!
 //! [`plan`] is the dry run: it reads, and tells the caller how many prompts the change costs
-//! and which lock-outs the [guard](crate::guard) sees. [`apply`] does it. A journal left behind
+//! and which lock-outs the [guard] sees. [`apply`] does it. A journal left behind
 //! (the app died, a prompt was refused, the daemon went away) is found with [`pending`] on the
 //! next start and settled with [`resolve`]: put the old set back, or finish the target.
 //!
@@ -59,7 +59,10 @@
 //! may prompt (the sets parse and are within the caps, Paused is off, the live rules are the ones the
 //! caller journaled, the plan computed here, the guard), [`recheck`] the same again after (the plan
 //! must not have changed while the prompt was open), and
-//! [`write`] the writes, whose failure says whether anything was written.
+//! [`write()`] the writes, whose failure says whether anything was written.
+
+// why: the root helper runs this module; a panic there is a denial of service
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod checked;
 mod journal;
@@ -401,14 +404,17 @@ fn steps(live: &[PolicyRule], to: &[Rule]) -> (Vec<PolicyRule>, Vec<Rule>) {
         .zip(&to_keys)
         .take_while(|(l, t)| l == t)
         .count();
-    let (tail, wanted) = (&live_keys[prefix..], &to_keys[prefix..]);
+    let tail = live_keys.get(prefix..).unwrap_or_default();
+    let wanted = to_keys.get(prefix..).unwrap_or_default();
     let kept = (0..=tail.len().min(wanted.len()))
         .rev()
-        .find(|&j| tail[tail.len() - j..] == wanted[..j])
+        .find(|&j| tail.get(tail.len() - j..) == wanted.get(..j))
         .unwrap_or(0);
     (
-        live[prefix..live.len() - kept].to_vec(),
-        to[prefix + kept..].to_vec(),
+        live.get(prefix..live.len() - kept)
+            .unwrap_or_default()
+            .to_vec(),
+        to.get(prefix + kept..).unwrap_or_default().to_vec(),
     )
 }
 
@@ -691,7 +697,7 @@ async fn write_all<D: Daemon>(
 /// password prompt.
 pub trait Helper {
     /// Moves the live rules from `expected` to `target`, as [`check`], [`recheck`] and
-    /// [`write`] say, and returns what it did. `label` names the change in the prompt.
+    /// [`write()`] say, and returns what it did. `label` names the change in the prompt.
     ///
     /// # Errors
     /// [`ApplyError::Daemon`] with [`Left::Unchanged`] when nothing was written (a refusal, a
@@ -787,7 +793,10 @@ pub async fn apply_via<D: Daemon, H: Helper>(
 }
 
 /// [`resolve`] through the helper: one call, with the live rules as the ones expected and the
-/// journal's old set or target as the target.
+/// journal's old set or target as the target. Finishing an apply of the saved preset `preset`
+/// goes as `ApplyPreset`, whose prompt names the preset and which makes it the active one
+/// (ADR 0025); anything else goes as `ApplyRules`, named `label` in the prompt. When there is
+/// nothing to write the helper is not called, so a preset is not made active.
 ///
 /// # Errors
 /// As [`resolve`].
@@ -797,7 +806,7 @@ pub async fn resolve_through<D: Daemon, H: Helper>(
     store: &Store,
     journal: &Journal,
     resolution: Resolution,
-    label: &str,
+    (label, preset): (&str, Option<&str>),
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
     let interrupted = |cause| ApplyError::Daemon {
@@ -817,11 +826,23 @@ pub async fn resolve_through<D: Daemon, H: Helper>(
         return Ok(Outcome::default());
     }
     let live: Vec<Rule> = snapshot.live.into_iter().map(|r| r.rule).collect();
-    let to = match resolution {
-        Resolution::FinishTarget => &journal.target,
-        Resolution::RestoreOld => &journal.old,
+    let result = match (resolution, preset) {
+        (Resolution::FinishTarget, Some(id)) => {
+            helper
+                .apply_preset(id, &live, &journal.target, options)
+                .await
+        }
+        (Resolution::FinishTarget, None) => {
+            helper
+                .apply_rules(label, &live, &journal.target, options)
+                .await
+        }
+        (Resolution::RestoreOld, _) => {
+            helper
+                .apply_rules(label, &live, &journal.old, options)
+                .await
+        }
     };
-    let result = helper.apply_rules(label, &live, to, options).await;
     settle_journal(store, result, false)
 }
 

@@ -2,6 +2,8 @@
 profile = "rust-kirigami"
 name = "usbguard-gui"
 title = "USBGuard"
-app_id = "dev.marcosfarias.UsbguardGui"
+app_id = "dev.marcosfarias.UsbguardGui.Kde"
 description = "A KDE (Kirigami) GUI for USBGuard: review, allow and block USB devices and edit the rules policy."
 date = "2026-12-02"
+frontends = ["kde"]
+own = ["AGENTS.md:setup", "AGENTS.md:stack", "scripts/README.md:table", ".forgejo/workflows/ci.yml:rust-steps"]

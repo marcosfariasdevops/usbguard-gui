@@ -69,7 +69,7 @@ const fn is_blank(c: char) -> bool {
 
 impl<'a> Parser<'a> {
     fn rest(&self) -> &'a str {
-        &self.src[self.pos..]
+        self.src.get(self.pos..).unwrap_or_default()
     }
 
     fn peek(&self) -> Option<char> {
@@ -77,8 +77,11 @@ impl<'a> Parser<'a> {
     }
 
     fn fail<T>(&self, at: usize, message: impl Into<String>) -> Res<T> {
-        let before = &self.src[..at];
-        let token: String = self.src[at..]
+        let before = self.src.get(..at).unwrap_or_default();
+        let token: String = self
+            .src
+            .get(at..)
+            .unwrap_or_default()
             .split(is_blank)
             .next()
             .unwrap_or_default()
@@ -108,7 +111,7 @@ impl<'a> Parser<'a> {
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
             .unwrap_or(rest.len());
         self.pos += len;
-        &rest[..len]
+        rest.get(..len).unwrap_or_default()
     }
 
     fn rule(&mut self) -> Res<Rule> {
@@ -238,7 +241,7 @@ impl<'a> Parser<'a> {
             .find(|c: char| is_blank(c) || c == '}' || c == '#')
             .unwrap_or(rest.len());
         self.pos += len;
-        (start, &rest[..len])
+        (start, rest.get(..len).unwrap_or_default())
     }
 
     /// A device id, its digits kept as written: the daemon compares them as text.
@@ -358,9 +361,9 @@ impl<'a> Parser<'a> {
         let mut argument = None;
         if self.peek() == Some('(') {
             let inner = self.pos + 1;
-            match super::condition::scan_argument(&self.src[inner..]) {
+            match super::condition::scan_argument(self.src.get(inner..).unwrap_or_default()) {
                 Ok(len) => {
-                    argument = Some(&self.src[inner..inner + len]);
+                    argument = self.src.get(inner..inner + len);
                     self.pos = inner + len + 1;
                 }
                 Err((offset, message)) => return self.fail(inner + offset, message),

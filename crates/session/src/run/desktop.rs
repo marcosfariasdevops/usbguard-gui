@@ -1,0 +1,264 @@
+//! The session thread's side of the desktop seam: what the parts heard, what the frontend asks
+//! them to show, the settings, the screen lock joined with "Locked while the screen is locked" for
+//! the keeper, and the window's rules with the background part they depend on.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use usbguard_gui_core::store::{File, Problem, Settings};
+
+use super::Inner;
+use super::notes::Notes;
+use super::tray::Tray;
+use crate::Event;
+use crate::desktop::{Desktop, Heard, Note, Report};
+use crate::settings::{self, Setting, SettingsView};
+use crate::window::{Order, Window};
+
+/// What the session thread keeps of the desktop and the settings.
+pub struct Outside {
+    /// The rules of the window, and what they go by.
+    pub(super) window: Window,
+    /// How long the start waits for a status icon.
+    icon_wait: Duration,
+    /// When that wait is over, while it runs.
+    icon_at: Option<Instant>,
+    /// The parts of the desktop the session runs with.
+    desktop: Desktop,
+    /// Where they report, for the parts started when this app takes over the background part.
+    report: Report,
+    /// What the status icon shows and offers.
+    pub(super) tray: Tray,
+    /// The notifications shown and the devices acted on from them.
+    pub(super) notes: Notes,
+    settings: File<Settings>,
+    /// The settings as last sent, for a frontend that asks before the event arrives.
+    view: Arc<Mutex<SettingsView>>,
+    /// Whether the screen is locked, as the screen lock part last said.
+    screen_locked: bool,
+}
+
+impl Outside {
+    pub fn new(
+        window: Window,
+        icon_wait: Duration,
+        desktop: Desktop,
+        report: Report,
+        settings: File<Settings>,
+        view: Arc<Mutex<SettingsView>>,
+    ) -> Self {
+        Self {
+            window,
+            icon_wait,
+            icon_at: None,
+            desktop,
+            report,
+            tray: Tray::default(),
+            notes: Notes::default(),
+            settings,
+            view,
+            screen_locked: false,
+        }
+    }
+
+    /// When the wait for a status icon is over, while it runs.
+    pub const fn icon_due(&self) -> Option<Instant> {
+        self.icon_at
+    }
+
+    /// Whether the screen is locked, as the screen lock part last said.
+    pub const fn screen_locked(&self) -> bool {
+        self.screen_locked
+    }
+}
+
+impl Inner {
+    /// The first run writes the default settings and turns autostart on; then the settings are
+    /// shown, the keeper learns whether Locked follows the screen lock, and the window shows or,
+    /// started with the session to stay out of sight, waits for a status icon.
+    pub(super) fn start_desktop(&mut self) {
+        let opened = self.outside.settings.problem().cloned();
+        if opened.is_none() && !self.outside.settings.existed() {
+            let defaults = self.outside.settings.value().clone();
+            let saved = self.outside.settings.save(defaults);
+            self.autostart(self.outside.settings.value().autostart);
+            self.show_settings(saved.err());
+        } else {
+            self.show_settings(opened);
+        }
+        self.screen();
+        if !self.outside.window.background() {
+            // another app deals with what Paused let in; this one only shows the state
+            let notices = self.keeper.background(false, self.clock.now());
+            self.kept(notices);
+        }
+        let minimized = self.outside.settings.value().start_minimized;
+        if let Some(order) = self.outside.window.start(minimized) {
+            self.order(order);
+        }
+        if self.outside.window.waiting() {
+            self.outside.icon_at = Some(Instant::now() + self.outside.icon_wait);
+        }
+    }
+
+    /// Tells the frontend what to do with its window or the app.
+    pub(super) fn order(&self, order: Order) {
+        self.emit(Event::Window(order));
+    }
+
+    /// The wait for a status icon is over at `now`: with none shown, the window shows after all.
+    pub(super) fn icon_waited(&mut self, now: Instant) {
+        if self.outside.icon_at.is_some_and(|at| at <= now) {
+            self.outside.icon_at = None;
+            if let Some(order) = self.outside.window.waited() {
+                log::info!("no status icon appeared: showing the window");
+                self.order(order);
+            }
+        }
+    }
+
+    /// The bus gave this app the background name: it starts the status icon, the notifications
+    /// and the screen lock, and the close rule follows them from now on.
+    fn take_over(&mut self) {
+        if self.outside.window.background() {
+            return;
+        }
+        log::info!("the app that ran in the background quit: this one does now");
+        self.outside.window.acquired();
+        let report = Arc::clone(&self.outside.report);
+        self.outside.desktop.start_background(&report);
+        // the icon shows the state now, not a blank one
+        self.outside.tray.taken_over();
+        self.show_tray();
+        self.emit(Event::Background);
+        // an ended hold no app dealt with is dealt with now, as at a start (ADR 0025)
+        let notices = self.keeper.background(true, self.clock.now());
+        self.kept(notices);
+    }
+
+    /// Takes in what a part of the desktop heard.
+    pub(super) fn heard(&mut self, heard: Heard) {
+        match heard {
+            Heard::StatusIconShown(shown) => {
+                log::info!(
+                    "status icon {}",
+                    if shown { "shown" } else { "not available" }
+                );
+                self.outside.window.icon(shown);
+                self.emit(Event::StatusIcon(shown));
+            }
+            Heard::StatusIconClicked => {
+                let order = self.outside.window.toggle();
+                self.order(order);
+            }
+            Heard::MenuChosen(key) => self.menu_chosen(&key),
+            Heard::NotificationAction { key, action } => self.note_action(&key, &action),
+            Heard::ScreenLocked(locked) => {
+                self.outside.screen_locked = locked;
+                // the frontend hears it before what the keeper makes of it
+                self.emit(Event::ScreenLocked(locked));
+                self.screen();
+            }
+            Heard::Raise(token) => self.order(Order::Raise { token }),
+            Heard::BackgroundAcquired => self.take_over(),
+        }
+    }
+
+    /// Tells the keeper whether the screen is locked and whether Locked follows it (#16).
+    fn screen(&mut self) {
+        let enabled = self.outside.settings.value().lock_on_screen_lock;
+        let notices = self
+            .keeper
+            .screen(self.outside.screen_locked, enabled, self.clock.now());
+        self.kept(notices);
+    }
+
+    pub(super) fn change_setting(&mut self, setting: Setting, on: bool) {
+        let mut value = self.outside.settings.value().clone();
+        settings::change(&mut value, setting, on);
+        if setting == Setting::Autostart {
+            self.autostart(on);
+        }
+        let saved = self.outside.settings.save(value);
+        self.show_settings(saved.err());
+        self.screen();
+    }
+
+    /// Sends the settings this run uses, and why the file is not used, if it is not.
+    fn show_settings(&self, problem: Option<Problem>) {
+        if let Some(problem) = &problem {
+            log::warn!(
+                "settings not saved: {}: {}",
+                problem.key(),
+                problem.detail()
+            );
+        }
+        let view = SettingsView::of(&self.outside.settings, problem);
+        *self
+            .outside
+            .view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = view.clone();
+        self.emit(Event::Settings(view));
+    }
+
+    /// Starts with the session or stops, on a thread of its own: the part may block.
+    fn autostart(&self, on: bool) {
+        let Some(autostart) = self.outside.desktop.autostart.as_ref().map(Arc::clone) else {
+            return;
+        };
+        let spawned = thread::Builder::new()
+            .name("usbguard-autostart".to_owned())
+            .spawn(move || match autostart.set(on) {
+                Ok(()) => log::info!("autostart {}", if on { "on" } else { "off" }),
+                Err(error) => log::warn!("cannot change autostart: {error}"),
+            });
+        if let Err(error) = spawned {
+            log::warn!("cannot change autostart: {error}");
+        }
+    }
+
+    /// Whether this app shows the status icon and the notifications: it runs the background part.
+    pub(super) const fn runs_background(&self) -> bool {
+        self.outside.window.background()
+    }
+
+    /// `message` as the frontend writes it.
+    pub(super) fn say(&self, message: &usbguard_gui_core::text::Message) -> String {
+        self.outside.desktop.say(message)
+    }
+
+    /// Shows a notification, from the app that runs in the background only: another one shows it.
+    pub(super) fn notify(&mut self, key: &str, note: Note) {
+        if !self.runs_background() {
+            return;
+        }
+        if let Some(notifications) = &mut self.outside.desktop.notifications {
+            notifications.show(key, note);
+        }
+    }
+
+    pub(super) fn withdraw(&mut self, key: &str) {
+        if !self.runs_background() {
+            return;
+        }
+        if let Some(notifications) = &mut self.outside.desktop.notifications {
+            notifications.withdraw(key);
+        }
+    }
+
+    /// Shows the status icon as `look` with `menu`, from the app that runs in the background only.
+    pub(super) fn show_status_icon(
+        &mut self,
+        look: usbguard_gui_core::desktop::Look,
+        menu: Vec<usbguard_gui_core::desktop::MenuItem>,
+    ) {
+        if !self.runs_background() {
+            return;
+        }
+        if let Some(icon) = &mut self.outside.desktop.status_icon {
+            icon.show(look, menu);
+        }
+    }
+}
