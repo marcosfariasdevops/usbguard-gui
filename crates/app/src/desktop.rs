@@ -1,6 +1,7 @@
 //! The desktop around the window as a `QObject`: the tray icon and its menu, notifications and the
-//! screen lock, from `usbguard_gui_core::desktop` on its own thread, its events queued onto the GUI
-//! thread. The QML writes every text and hands it over as JSON (ADR 0006, ADR 0008); this file only
+//! screen lock, which the session reaches through its desktop seam (ADR 0024); what the desktop
+//! heard comes back as the session's events, queued onto the GUI thread. The QML writes the tray's
+//! look and menu and the notifications and hands them over as JSON (ADR 0008); this file only
 //! converts and forwards.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
@@ -10,14 +11,14 @@
 )]
 
 use core::pin::Pin;
-use std::sync::Mutex;
 
-use cxx_qt::{CxxQtType, Threading};
+use cxx_qt::Threading;
 use cxx_qt_lib::QString;
-use usbguard_gui_core::desktop::{self, Desktop, Event, autostart, instance::Owner};
+use usbguard_gui_core::desktop::{self, autostart};
+use usbguard_gui_session::Event;
 
-use crate::platform;
 use crate::text as words;
+use crate::{platform, session};
 use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::text::Message;
 
@@ -38,17 +39,6 @@ fn shown_state(key: &str) -> Shown {
         "failed" => Shown::Failed,
         _ => Shown::NotConnected,
     }
-}
-
-/// The session bus connection that owns the app id, from `main` to the object that serves on it.
-static INSTANCE: Mutex<Option<Owner>> = Mutex::new(None);
-
-/// Keeps the connection that owns the app id (see `desktop::instance::claim`) for the desktop thread.
-pub fn keep(owner: Owner) {
-    // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
-    *INSTANCE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(owner);
 }
 
 #[cxx_qt::bridge]
@@ -130,7 +120,6 @@ pub struct DesktopShellRust {
     tray_available: bool,
     screen_locked: bool,
     autostarted: bool,
-    desktop: Option<Desktop>,
 }
 
 impl Default for DesktopShellRust {
@@ -139,29 +128,34 @@ impl Default for DesktopShellRust {
             tray_available: false,
             screen_locked: false,
             autostarted: std::env::args().any(|arg| arg == autostart::FLAG),
-            desktop: None,
         }
     }
 }
 
 impl ffi::DesktopShell {
+    // why: a QML invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
+    )]
     fn set_tray(&self, look: &QString, menu: &QString) {
-        let (Some(desktop), Ok(look), Ok(menu)) = (
-            self.rust().desktop.as_ref(),
+        let (Ok(look), Ok(menu)) = (
             desktop::parse_look(&look.to_string()).map_err(|e| log::error!("tray look: {e}")),
             desktop::parse_menu(&menu.to_string()).map_err(|e| log::error!("tray menu: {e}")),
         ) else {
             return;
         };
-        desktop.tray(look, menu);
+        session::with(|session| session.show_status_icon(look, menu));
     }
 
+    // why: as in set_tray
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
+    )]
     fn notify(&self, key: &QString, note: &QString) {
-        let Some(desktop) = self.rust().desktop.as_ref() else {
-            return;
-        };
         match desktop::parse_note(&note.to_string()) {
-            Ok(note) => desktop.notify(&key.to_string(), note),
+            Ok(note) => session::with(|session| session.notify(&key.to_string(), note)),
             Err(error) => log::error!("notification: {error}"),
         }
     }
@@ -224,21 +218,21 @@ impl ffi::DesktopShell {
         QString::from(words::show(&Message::PausedEnded { late }).as_str())
     }
 
+    // why: as in set_tray
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
+    )]
     fn close_notification(&self, key: &QString) {
-        if let Some(desktop) = self.rust().desktop.as_ref() {
-            desktop.close(&key.to_string());
-        }
+        session::with(|session| session.withdraw(&key.to_string()));
     }
 
-    /// Runs on the GUI thread, queued by the desktop thread.
+    /// Runs on the GUI thread: one of the session's events about the desktop.
     fn heard(self: Pin<&mut Self>, event: Event) {
         match event {
-            Event::TrayAvailable(shown) => {
-                log::info!("tray {}", if shown { "shown" } else { "not available" });
-                self.set_tray_available(shown);
-            }
-            Event::Activated => self.activated(),
-            Event::Triggered(key) => self.triggered(&QString::from(key.as_str())),
+            Event::StatusIcon(shown) => self.set_tray_available(shown),
+            Event::StatusIconClicked => self.activated(),
+            Event::MenuChosen(key) => self.triggered(&QString::from(key.as_str())),
             Event::NotificationAction { key, action } => {
                 self.notification_action(
                     &QString::from(key.as_str()),
@@ -246,28 +240,41 @@ impl ffi::DesktopShell {
                 );
             }
             Event::ScreenLocked(locked) => self.set_screen_locked(locked),
-            Event::Raise(token) => {
-                if !token.is_empty() {
+            Event::Raise { token } => {
+                // the token is the frontend's to apply: Qt hands it to the compositor
+                if let Some(token) = token {
                     platform::set_activation_token(&token);
                 }
                 self.raise_requested();
             }
+            _ => {}
         }
     }
 }
 
+/// Whether the shell takes `event`.
+const fn heard(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::StatusIcon(_)
+            | Event::StatusIconClicked
+            | Event::MenuChosen(_)
+            | Event::NotificationAction { .. }
+            | Event::ScreenLocked(_)
+            | Event::Raise { .. }
+    )
+}
+
 impl cxx_qt::Initialize for ffi::DesktopShell {
-    fn initialize(mut self: Pin<&mut Self>) {
-        let gui = self.qt_thread();
-        // why: as in keep
-        let owner = INSTANCE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        let desktop = Desktop::start(owner, move |event| {
-            // why: a failed queue means the object is gone, and nobody is left to tell
-            gui.queue(move |object| object.heard(event)).ok();
+    fn initialize(self: Pin<&mut Self>) {
+        let object = self.qt_thread();
+        session::listen(move |event| {
+            if heard(event) {
+                let event = event.clone();
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                object.queue(move |object| object.heard(event)).ok();
+            }
         });
-        self.as_mut().rust_mut().desktop = Some(desktop);
+        session::start(self.qt_thread());
     }
 }

@@ -115,6 +115,8 @@ pub fn portal_payload(note: &Note) -> HashMap<&'static str, Variant<'static>> {
 pub struct Notifier {
     conn: Connection,
     portal: bool,
+    /// The app id, as the desktop entry the notifications come from.
+    app_id: String,
     /// Whether the server reads markup in the body (its `body-markup` capability).
     markup: bool,
     /// The server's id for each key shown.
@@ -122,10 +124,11 @@ pub struct Notifier {
 }
 
 impl Notifier {
-    pub async fn new(conn: Connection, portal: bool) -> Self {
+    pub async fn new(conn: Connection, portal: bool, app_id: &str) -> Self {
         let mut notifier = Self {
             conn,
             portal,
+            app_id: app_id.to_owned(),
             markup: false,
             ids: HashMap::new(),
         };
@@ -204,7 +207,7 @@ impl Notifier {
             note.body.clone()
         };
         let mut hints: HashMap<&str, Variant<'_>> = HashMap::new();
-        hints.insert("desktop-entry", Variant::from(about::APP_ID));
+        hints.insert("desktop-entry", Variant::from(self.app_id.as_str()));
         hints.insert(
             "urgency",
             Variant::from(if note.urgent { 2_u8 } else { 1_u8 }),

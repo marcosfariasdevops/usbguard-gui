@@ -3,6 +3,10 @@
 //! one channel, keeps the keeper, the rows, the tickets, the ports and the activity log, and wakes
 //! by itself for its clocks.
 
+mod desktop;
+
+pub use desktop::Outside;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,7 +25,9 @@ use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal};
 use usbguard_gui_core::store::File;
 
+use crate::desktop::{Heard, Look, MenuItem, Note};
 use crate::helper::Ask;
+use crate::settings::Setting;
 use crate::{ActivityView, Clock, Event, Job, PortCorrection, PortsView, ProtectionView, Rules};
 
 /// What reaches the session thread.
@@ -41,10 +47,11 @@ pub enum Input {
     },
     Pause(u64),
     CheckLockOut,
-    Screen {
-        locked: bool,
-        enabled: bool,
-    },
+    Desktop(Heard),
+    StatusIcon(Look, Vec<MenuItem>),
+    Notify(String, Note),
+    Withdraw(String),
+    Setting(Setting, bool),
     RefreshRules,
     WindowActive(bool),
     RemoveRule {
@@ -84,6 +91,7 @@ pub struct Setup {
     pub activity_file: Option<PathBuf>,
     pub tick: Duration,
     pub listing_every: Duration,
+    pub outside: Outside,
 }
 
 /// What the loop says beside the state.
@@ -131,10 +139,13 @@ pub struct Inner {
     listing_every: Duration,
     next_tick: Option<Instant>,
     next_listing: Option<Instant>,
+    /// The desktop's parts and the settings.
+    outside: Outside,
 }
 
 /// Runs the session thread until the session is stopped.
 pub fn run(mut inner: Inner, inbox: &Receiver<Input>) {
+    inner.start_desktop();
     inner.show_activity();
     inner.refresh_ports();
     inner.show_protection();
@@ -196,6 +207,7 @@ impl Inner {
             listing_every: setup.listing_every,
             next_tick: None,
             next_listing: None,
+            outside: setup.outside,
         }
     }
 
@@ -275,10 +287,11 @@ impl Inner {
             } => self.protect(wanted, confirmed, unattended),
             Input::Pause(minutes) => self.pause(minutes),
             Input::CheckLockOut => self.check_lock_out(),
-            Input::Screen { locked, enabled } => {
-                let notices = self.keeper.screen(locked, enabled, self.clock.now());
-                self.kept(notices);
-            }
+            Input::Desktop(heard) => self.heard(heard),
+            Input::StatusIcon(look, menu) => self.show_status_icon(look, menu),
+            Input::Notify(key, note) => self.notify(&key, note),
+            Input::Withdraw(key) => self.withdraw(&key),
+            Input::Setting(setting, on) => self.change_setting(setting, on),
             Input::RefreshRules => {
                 self.send(Command::Refresh);
             }

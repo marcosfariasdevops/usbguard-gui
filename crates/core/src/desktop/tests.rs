@@ -18,6 +18,8 @@ use crate::daemon::call_on;
 
 mod fake;
 
+/// The app id the tests serve under.
+const APP_ID: &str = "dev.marcosfarias.UsbguardGui";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
@@ -52,7 +54,7 @@ fn serve() -> (Tray, Connection, Arc<Mutex<Vec<Event>>>) {
         .p2p();
     let client = connection::Builder::unix_stream(client_end).p2p();
     let heard = Arc::clone(&seen);
-    let tray = Tray::build(server, move |e| heard.lock().unwrap().push(e));
+    let tray = Tray::build(server, APP_ID, move |e| heard.lock().unwrap().push(e));
     let (tray, client) = block_on(async { futures_util::try_join!(tray, client.build()) }).unwrap();
     (tray, client, seen)
 }
@@ -367,7 +369,7 @@ fn a_notification_button_is_mapped_back_to_its_key_until_it_closes() {
     })
     .unwrap()
     .1;
-    let mut notifier = block_on(notify::Notifier::new(conn, true));
+    let mut notifier = block_on(notify::Notifier::new(conn, true, APP_ID));
     assert_eq!(
         notifier.invoked(Signal::PortalInvoked {
             key: "device-3".to_owned(),
@@ -618,7 +620,7 @@ fn blocked() -> Note {
 fn a_notification_button_counts_only_from_the_server() {
     block_on(async {
         let (desk, conn) = Desk::serve(State::default()).await;
-        let mut notifier = notify::Notifier::new(conn, false).await;
+        let mut notifier = notify::Notifier::new(conn, false, APP_ID).await;
         let mut signals = notifier.signals().await;
         notifier.notify("device-3", &blocked()).await;
         let id = desk.state().last_id;
@@ -672,7 +674,7 @@ fn a_notification_button_counts_only_from_the_server() {
 fn a_new_notification_server_starts_with_no_ids() {
     block_on(async {
         let (desk, conn) = Desk::serve(State::default()).await;
-        let mut notifier = notify::Notifier::new(conn, false).await;
+        let mut notifier = notify::Notifier::new(conn, false, APP_ID).await;
         let mut signals = notifier.signals().await;
         notifier.notify("device-3", &blocked()).await;
         let id = desk.state().last_id;
@@ -709,7 +711,7 @@ fn a_new_notification_server_starts_with_no_ids() {
 fn a_portal_notification_button_counts_only_from_the_portal() {
     block_on(async {
         let (desk, conn) = Desk::serve(State::default()).await;
-        let notifier = notify::Notifier::new(conn, true).await;
+        let notifier = notify::Notifier::new(conn, true, APP_ID).await;
         let mut signals = notifier.signals().await;
         let interface = "org.freedesktop.portal.Notification";
         let nothing: Vec<zbus::Variant<'_>> = Vec::new();
@@ -775,7 +777,7 @@ async fn tray_on(
     let seen = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&seen);
     let name = Some(fake::APP.to_owned());
-    let mut tray = Tray::serve_as(&conn, name, move |e| heard.lock().unwrap().push(e))
+    let mut tray = Tray::serve_as(&conn, name, APP_ID, move |e| heard.lock().unwrap().push(e))
         .await
         .unwrap();
     let watcher = tray::watcher(&conn).await.unwrap();
@@ -895,7 +897,7 @@ fn a_watcher_that_did_not_take_the_item_is_asked_again_when_a_host_comes() {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let heard = Arc::clone(&seen);
         let name = Some(fake::APP.to_owned());
-        let mut tray = Tray::serve_as(&conn, name, move |e| heard.lock().unwrap().push(e))
+        let mut tray = Tray::serve_as(&conn, name, APP_ID, move |e| heard.lock().unwrap().push(e))
             .await
             .unwrap();
         let mut watcher = tray::watcher(&conn).await.unwrap();
@@ -999,9 +1001,9 @@ fn a_bad_menu_is_reported_not_shown() {
 
 #[test]
 fn the_autostart_entry_starts_the_app_with_the_flag() {
-    let entry = autostart::entry();
+    let entry = autostart::entry(APP_ID);
     assert!(entry.contains("Exec=usbguard-gui --autostart\n"), "{entry}");
-    let path = autostart::entry_path(None, Some("/home/u".into()));
+    let path = autostart::entry_path(APP_ID, None, Some("/home/u".into()));
     assert_eq!(
         path,
         Some(std::path::PathBuf::from(
@@ -1014,13 +1016,32 @@ fn the_autostart_entry_starts_the_app_with_the_flag() {
 fn the_autostart_entry_is_written_and_removed() {
     let dir = std::env::temp_dir().join(format!("usbguard-gui-autostart-{}", std::process::id()));
     let path = dir.join("autostart").join("x.desktop");
-    autostart::set_entry(&path, true).unwrap();
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), autostart::entry());
-    autostart::set_entry(&path, false).unwrap();
+    autostart::set_entry(APP_ID, &path, true).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        autostart::entry(APP_ID)
+    );
+    autostart::set_entry(APP_ID, &path, false).unwrap();
     assert!(!path.exists());
     // removing it again is fine
-    autostart::set_entry(&path, false).unwrap();
+    autostart::set_entry(APP_ID, &path, false).unwrap();
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_object_path_follows_from_the_app_id() {
+    assert_eq!(
+        instance::object_path(APP_ID),
+        "/dev/marcosfarias/UsbguardGui"
+    );
+    assert_eq!(
+        instance::object_path("dev.marcosfarias.UsbguardGui.Kde"),
+        "/dev/marcosfarias/UsbguardGui/Kde"
+    );
+    assert_eq!(
+        instance::object_path("org.example.my-app"),
+        "/org/example/my_app"
+    );
 }
 
 #[test]
@@ -1035,21 +1056,21 @@ fn a_second_launch_raises_the_first_with_its_token() {
     let server = connection::Builder::unix_stream(a)
         .server(zbus::Guid::generate())
         .p2p()
-        .serve_at(instance::OBJECT_PATH, application);
+        .serve_at(instance::object_path(APP_ID), application);
     let peer = connection::Builder::unix_stream(b).p2p();
     let (_server, peer) =
         block_on(async { futures_util::try_join!(server.build(), peer.build()) }).unwrap();
     let data = HashMap::from([("activation-token", zbus::Variant::from("tok-1"))]);
     let () = call(
         &peer,
-        instance::OBJECT_PATH,
+        &instance::object_path(APP_ID),
         "org.freedesktop.Application",
         "Activate",
         &(data,),
     );
     let () = call(
         &peer,
-        instance::OBJECT_PATH,
+        &instance::object_path(APP_ID),
         "org.freedesktop.Application",
         "Activate",
         &(HashMap::<&str, zbus::Variant<'_>>::new(),),
@@ -1076,14 +1097,14 @@ fn a_launch_before_the_app_is_ready_is_answered_and_reported_once_it_is() {
     let server = connection::Builder::unix_stream(a)
         .server(zbus::Guid::generate())
         .p2p()
-        .serve_at(instance::OBJECT_PATH, application);
+        .serve_at(instance::object_path(APP_ID), application);
     let peer = connection::Builder::unix_stream(b).p2p();
     let (_server, peer) =
         block_on(async { futures_util::try_join!(server.build(), peer.build()) }).unwrap();
     let data = HashMap::from([("activation-token", zbus::Variant::from("early"))]);
     let () = call(
         &peer,
-        instance::OBJECT_PATH,
+        &instance::object_path(APP_ID),
         "org.freedesktop.Application",
         "Activate",
         &(data,),
@@ -1096,7 +1117,7 @@ fn a_launch_before_the_app_is_ready_is_answered_and_reported_once_it_is() {
     assert_eq!(*heard.lock().unwrap(), [Event::Raise("early".to_owned())]);
     let () = call(
         &peer,
-        instance::OBJECT_PATH,
+        &instance::object_path(APP_ID),
         "org.freedesktop.Application",
         "Activate",
         &(HashMap::<&str, zbus::Variant<'_>>::new(),),
@@ -1118,6 +1139,7 @@ fn a_second_launch_gives_up_on_a_first_that_never_answers() {
     let started = std::time::Instant::now();
     let asked = block_on(instance::activate(
         &peer,
+        APP_ID,
         &data,
         std::time::Duration::from_millis(200),
     ));

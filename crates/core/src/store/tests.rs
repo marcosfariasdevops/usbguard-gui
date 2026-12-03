@@ -118,18 +118,54 @@ fn state_keeps_what_is_one_users() {
 
 #[test]
 fn the_directories_follow_xdg_then_home() {
-    let dir = app_dir(Some("/x/config".into()), Some("/home/u".into()), ".config");
+    let dir = app_dir(
+        Some("/x/config".into()),
+        Some("/home/u".into()),
+        ".config",
+        "usbguard-gui",
+    );
     assert_eq!(dir, Some(PathBuf::from("/x/config/usbguard-gui")));
     let relative = app_dir(
         Some("relative".into()),
         Some("/home/u".into()),
         ".local/state",
+        "usbguard-gui",
     );
     assert_eq!(
         relative,
         Some(PathBuf::from("/home/u/.local/state/usbguard-gui"))
     );
-    assert_eq!(app_dir(None, None, ".config"), None);
+    assert_eq!(app_dir(None, None, ".config", "usbguard-gui"), None);
+}
+
+#[test]
+fn each_frontend_names_its_own_directories() {
+    let dirs = Dirs::under(
+        [Some("/x/config".into()), None, Some("rel".into())],
+        Some("/home/u".into()),
+        "usbguard-gui-kde",
+    );
+    assert_eq!(
+        dirs.settings(),
+        Some(PathBuf::from("/x/config/usbguard-gui-kde/settings.toml"))
+    );
+    assert_eq!(
+        dirs.ports(),
+        Some(PathBuf::from("/x/config/usbguard-gui-kde/ports.toml"))
+    );
+    assert_eq!(
+        dirs.state(),
+        Some(PathBuf::from(
+            "/home/u/.local/state/usbguard-gui-kde/state.toml"
+        ))
+    );
+    assert_eq!(
+        dirs.data,
+        Some(PathBuf::from("/home/u/.local/share/usbguard-gui-kde"))
+    );
+    let homeless = Dirs::under([None, None, None], None, "usbguard-gui-kde");
+    assert_eq!(homeless, Dirs::default());
+    assert_eq!(homeless.settings(), None);
 }
 
 #[test]

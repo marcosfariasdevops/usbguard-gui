@@ -11,7 +11,6 @@ use std::time::Duration;
 use usbguard_gui_core::daemon::Error;
 use usbguard_gui_core::presets::{Presets, Saved, StoreError, presets_dir};
 use usbguard_gui_core::protect;
-use usbguard_gui_core::store::state_path;
 use zbus::connection;
 
 /// How long a call that never prompts may take before the store counts as unreadable.
@@ -91,10 +90,13 @@ pub fn problem() -> (&'static str, String) {
 /// While the store is not known nothing is saved, so nothing can be applied or saved.
 pub fn open() -> Presets {
     let current = known().clone();
+    let dirs = crate::session::dirs();
     match current {
-        Known::NoStore => Presets::open(presets_dir()),
-        Known::Saved(saved) => Presets::open_with(presets_dir(), Some(saved), state_path()),
-        Known::Loading | Known::Unreadable(_) => Presets::open_unknown(presets_dir(), state_path()),
+        Known::NoStore => Presets::open(presets_dir(&dirs)),
+        Known::Saved(saved) => Presets::open_with(presets_dir(&dirs), Some(saved), dirs.state()),
+        Known::Loading | Known::Unreadable(_) => {
+            Presets::open_unknown(presets_dir(&dirs), dirs.state())
+        }
     }
 }
 
