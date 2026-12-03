@@ -496,8 +496,10 @@ fn the_rules_are_listed_on_focus_and_a_removal_is_answered() {
     ui.until("Allow always ended", |event| {
         (*event == Event::AllowAlwaysEnded { changed: true }).then_some(())
     });
-    let id = ui.until("the rule listed", |event| match event {
-        Event::Rules(Rules::Listed { rows, .. }) => rows.first().map(|row| row.id),
+    let (id, listed_label) = ui.until("the rule listed", |event| match event {
+        Event::Rules(Rules::Listed { rows, .. }) => {
+            rows.first().map(|row| (row.id, row.label().to_owned()))
+        }
         _ => None,
     });
     ui.mark();
@@ -505,11 +507,13 @@ fn the_rules_are_listed_on_focus_and_a_removal_is_answered() {
     ui.until("the removal busy", |event| {
         (*event == Event::RulesBusy(true)).then_some(())
     });
-    let key = ui.until("the removal to end", |event| match event {
-        Event::RuleRemoved { outcome, .. } => Some(outcome.key()),
+    let (key, label) = ui.until("the removal to end", |event| match event {
+        Event::RuleRemoved { outcome, label, .. } => Some((outcome.key(), label.clone())),
         _ => None,
     });
     assert_eq!(key, "done");
+    // the sentence names the rule as it was listed, though it is gone by now
+    assert_eq!(label, listed_label);
     ui.until("the empty listing", |event| match event {
         Event::Rules(Rules::Listed { rows, .. }) if rows.is_empty() => Some(()),
         _ => None,

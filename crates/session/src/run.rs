@@ -119,6 +119,8 @@ pub struct Inner {
     busy: bool,
     /// A rule removal waits.
     rules_busy: bool,
+    /// How the rule being removed is named, from the listing it was asked from.
+    removing: String,
     /// The ticket of the lock-out check in flight, if one is.
     lock_check: Option<u64>,
     /// What the loop last said beside the state.
@@ -183,6 +185,7 @@ impl Inner {
             asked: HashMap::new(),
             busy: false,
             rules_busy: false,
+            removing: String::new(),
             lock_check: None,
             reported: Reported {
                 helper: false,
@@ -330,7 +333,12 @@ impl Inner {
                 log::info!("rule removal: {}", outcome.key());
                 self.rules_busy = false;
                 self.emit(Event::RulesBusy(false));
-                self.emit(Event::RuleRemoved { removal, outcome });
+                let label = std::mem::take(&mut self.removing);
+                self.emit(Event::RuleRemoved {
+                    removal,
+                    outcome,
+                    label,
+                });
             }
             Update::Finished { request, outcome } => self.finish(&request, outcome),
             Update::Protection {
@@ -642,11 +650,11 @@ impl Inner {
         if self.rules_busy {
             return;
         }
-        let Some(text) = self
+        let Some((text, label)) = self
             .rule_rows
             .iter()
             .find(|row| row.id == id)
-            .map(|row| row.raw.clone())
+            .map(|row| (row.raw.clone(), row.label().to_owned()))
         else {
             return;
         };
@@ -658,6 +666,7 @@ impl Inner {
             confirmed,
         };
         if self.send(Command::Remove(removal)) {
+            self.removing = label;
             self.rules_busy = true;
             self.emit(Event::RulesBusy(true));
         }

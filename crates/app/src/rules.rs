@@ -153,7 +153,7 @@ mod ffi {
 
         /// Delete the rule with this id. `confirmed`: the user has seen the lock-out warning.
         #[qinvokable]
-        fn remove_rule(self: Pin<&mut RulesModel>, rule_id: i32, confirmed: bool);
+        fn remove_rule(self: &RulesModel, rule_id: i32, confirmed: bool);
     }
 
     impl cxx_qt::Threading for RulesModel {}
@@ -167,8 +167,6 @@ pub struct RulesModelRust {
     problem_text: QString,
     rule_count: i32,
     busy: bool,
-    /// How the rule being deleted is named in a sentence.
-    removing: String,
     rows: Vec<Row>,
 }
 
@@ -242,19 +240,15 @@ impl ffi::RulesModel {
         session::with(Session::refresh_rules);
     }
 
-    fn remove_rule(mut self: Pin<&mut Self>, rule_id: i32, confirmed: bool) {
-        let Ok(id) = u32::try_from(rule_id) else {
-            return;
-        };
-        // how the sentence that ends the removal names the rule
-        let label = self
-            .rust()
-            .rows
-            .iter()
-            .find(|row| row.id.0 == id)
-            .map_or_else(String::new, |row| row.label().to_owned());
-        self.as_mut().rust_mut().removing = label;
-        session::with(|session| session.remove_rule(RuleId(id), confirmed));
+    // why: a Qt invokable has to take self; the session it asks is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it asks is the frontend's one"
+    )]
+    fn remove_rule(&self, rule_id: i32, confirmed: bool) {
+        if let Ok(id) = u32::try_from(rule_id) {
+            session::with(|session| session.remove_rule(RuleId(id), confirmed));
+        }
     }
 
     /// Runs on the GUI thread: shows one event of the session's.
@@ -269,7 +263,11 @@ impl ffi::RulesModel {
             Event::Rules(Rules::Failed(error)) => self.failed(&error),
             Event::Rules(Rules::Cleared) => self.clear(),
             Event::RulesBusy(busy) => self.set_busy(busy),
-            Event::RuleRemoved { removal, outcome } => self.finish(&removal, &outcome),
+            Event::RuleRemoved {
+                removal,
+                outcome,
+                label,
+            } => self.finish(&removal, &outcome, &label),
             _ => {}
         }
     }
@@ -338,15 +336,15 @@ impl ffi::RulesModel {
         }
     }
 
-    fn finish(self: Pin<&mut Self>, removal: &Removal, outcome: &RemoveOutcome) {
+    fn finish(self: Pin<&mut Self>, removal: &Removal, outcome: &RemoveOutcome, label: &str) {
         let names = match outcome {
             RemoveOutcome::NeedsConfirmation { names, .. } => names.join("\n"),
             _ => String::new(),
         };
-        let rule = if self.rust().removing.is_empty() {
+        let rule = if label.is_empty() {
             words::show(&Message::RuleWithoutName)
         } else {
-            self.rust().removing.clone()
+            label.to_owned()
         };
         let text = Message::removal_outcome(&rule, outcome)
             .map_or_else(String::new, |message| words::show(&message));

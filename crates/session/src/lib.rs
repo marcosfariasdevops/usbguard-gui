@@ -225,10 +225,12 @@ pub enum Event {
     Rules(Rules),
     /// A rule removal waits for its password prompt.
     RulesBusy(bool),
-    /// A rule removal ended.
+    /// A rule removal ended. `label` names the rule as the listing it was removed from showed it
+    /// (`rules_view::Row::label`), so a sentence can name a rule that is gone since.
     RuleRemoved {
         removal: Removal,
         outcome: RemoveOutcome,
+        label: String,
     },
     /// The ports, read again after the devices changed, a correction, or [`Session::refresh_ports`].
     Ports(PortsView),
