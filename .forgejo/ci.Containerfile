@@ -22,6 +22,10 @@ RUN curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/rel
 # standard:end base
 # standard:begin rust
 RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gcc mold && dnf clean all
+# why: sccache, the compiler cache CI's jobs share on the runner's cache volume (RUSTC_WRAPPER in .forgejo/workflows/ci.yml): it keys
+# on the content of the sources and compiler flags, so two pull requests' runs reuse each other's crates without sharing a target dir.
+# The dev box does not use it
+RUN dnf install -y --setopt=install_weak_deps=False sccache && dnf clean all
 # standard:end rust
 # why: gettext (xgettext for scripts/i18n/extract.sh, msgfmt for scripts/package/catalog.sh) for the translatable strings, see ADR 0026
 RUN dnf install -y --setopt=install_weak_deps=False gettext && dnf clean all
@@ -35,10 +39,6 @@ RUN dnf install -y --setopt=install_weak_deps=False llvm cargo-cyclonedx \
 ENV LLVM_COV=/usr/bin/llvm-cov LLVM_PROFDATA=/usr/bin/llvm-profdata
 # why: cargo deny (deny.toml, a CI step) audits the crates for advisories, licences and sources
 RUN dnf install -y --setopt=install_weak_deps=False cargo-deny && dnf clean all
-# why: sccache, the compiler cache CI's jobs share on the runner's cache volume (RUSTC_WRAPPER in .forgejo/workflows/ci.yml, ADR 0027):
-# it keys on the content of the sources and compiler flags, so two pull requests' runs reuse each other's crates without sharing a
-# target dir. The dev box does not use it
-RUN dnf install -y --setopt=install_weak_deps=False sccache && dnf clean all
 # why: the Flathub build, see ADR 0003. flatpak-builder runs the manifest, appstream and desktop-file-utils validate the
 # metainfo and desktop file, and flatpak-builder-lint is Flathub's own linter (a pinned commit, newer than v3.0.0, which
 # does not work with appstream 1.1; its dependencies come from dnf and pip, with a hash on the pip one). The cargo
