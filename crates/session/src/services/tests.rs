@@ -327,6 +327,47 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
 }
 
 #[test]
+fn applying_a_preset_equal_to_the_live_rules_makes_it_active() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-desk",
+        "Desk",
+        "allow id 046d:c31c\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved preset", |view| {
+        view.presets.is_saved("saved-desk")
+    });
+    // the Helper is known before the apply, as it is to a user who has the window open
+    if !ui
+        .seen
+        .iter()
+        .any(|event| matches!(event, Event::Helper(Some(_))))
+    {
+        ui.until("the Helper", |event| {
+            matches!(event, Event::Helper(Some(_))).then_some(())
+        });
+    }
+
+    ui.mark();
+    ui.session.apply_preset("saved-desk".to_owned(), false);
+    let (answer, _) = ui.applied();
+    assert_eq!(answer.key, "done", "{answer:?}");
+    assert_eq!(ui.live_rules(), ["allow id 046d:c31c"]);
+    // nothing was written, so the Helper was not asked to apply: the session names the preset
+    let active = ui.active("the preset active", |view| {
+        view.id.as_deref() == Some("saved-desk") && view.status == Status::Active
+    });
+    assert_eq!(active.name, "Desk");
+    ui.run_for(Duration::from_millis(200));
+    assert_eq!(*ui.named.lock().unwrap(), ["saved-desk"]);
+    assert_eq!(
+        bus.held.lock().unwrap().state.active_preset.as_deref(),
+        Some("saved-desk")
+    );
+}
+
+#[test]
 fn a_draft_is_saved_through_the_helper() {
     let bus = bus_with_keyboard(true);
     let store = Arc::new(FakeStore::with(&[]));

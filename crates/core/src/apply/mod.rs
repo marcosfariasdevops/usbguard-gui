@@ -198,7 +198,9 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    const fn changed(&self) -> bool {
+    /// Whether any rule or device was written.
+    #[must_use]
+    pub const fn changed(&self) -> bool {
         self.appended + self.removed + self.devices_updated > 0
     }
 }

@@ -539,6 +539,15 @@ impl Tracker {
         equal && self.name(Some(id.to_owned())).is_some()
     }
 
+    /// An apply of the preset `id` found the live rules equal to it and wrote nothing, so the
+    /// Helper was not asked and has not made it the active preset. Like [`Tracker::adopt`]: the id to
+    /// name to the Helper (`SetActivePreset`), shown as active until its state is read again. Without
+    /// the Helper there is none.
+    #[must_use]
+    pub fn applied_unchanged(&mut self, id: &str) -> Option<String> {
+        self.name(Some(id.to_owned()))
+    }
+
     /// `id` is to be the active preset; it is, as far as this run shows, with the Helper. The id to
     /// name to the Helper, if any.
     fn name(&mut self, id: Option<String>) -> Option<String> {

@@ -238,12 +238,26 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     let via: Vec<String> = entry.port.via_ports().map(str::to_owned).collect();
     assert_ne!(via.len(), 0);
 
-    // the saved preset is the active one: the Helper names it, as it equals the live rules
+    // the saved preset equals the live rules: applying it writes nothing and still makes it the
+    // active one (#289)
     app.library("the saved preset", |view| {
         view.presets.is_saved("saved-desk")
     });
+    // the Helper is known before the apply, as it is to a user who has the window open
+    if !app
+        .ui
+        .seen()
+        .iter()
+        .any(|event| matches!(event, Event::Helper(Some(_))))
+    {
+        app.until("the Helper", |event| {
+            matches!(event, Event::Helper(Some(_))).then_some(())
+        });
+    }
     app.ui.mark();
-    app.ui.session().set_active_preset("saved-desk".to_owned());
+    app.ui
+        .session()
+        .apply_preset("saved-desk".to_owned(), false);
     app.until("the preset active", |event| match event {
         Event::Presets(PresetsEvent::Active(view))
             if view.id.as_deref() == Some("saved-desk") && view.status == Status::Active =>
