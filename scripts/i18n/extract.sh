@@ -1,7 +1,7 @@
 #!/bin/sh
 # Extracts the translatable strings into the one template po/<name>.pot (ADR 0026): the messages of the shared code's text
 # module and of the frontends' Rust (xgettext --language=Rust, the constructors tr and trn). No QML is read: the pages show
-# the shared code's messages. Merges the new template into every po/<lang>.po that exists. The template has no creation
+# the shared code's messages. Merges the new template into every po/<lang>.po that exists and drops the entries that left it. The template has no creation
 # date, so it only changes with the strings.
 # Run it in the dev box after adding or changing a string: sh scripts/dev/box sh scripts/i18n/extract.sh [outfile]
 # With an outfile, writes the template there and merges nothing (scripts/check/i18n.sh uses it). Without one, it also writes
@@ -35,4 +35,6 @@ sh scripts/i18n/words.sh
 for po in po/*.po; do
     [ -e "$po" ] || continue
     msgmerge --quiet --update --backup=none "$po" "$out"
+    # why: a message that left the template stays in the po as an obsolete entry (#~) unless it is dropped here
+    msgattrib --no-obsolete --output-file="$po" "$po"
 done

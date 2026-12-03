@@ -3,6 +3,8 @@
 # runs it in Breeze Dark on a virtual X display against scripts/package/fake-usbguard.py on a private bus, and grabs the
 # devices, rules and settings pages.
 #   sh scripts/dev/box sh scripts/package/screenshots.sh
+# SCREENSHOTS_DIR writes them elsewhere; with LC_ALL, LANG and USBGUARD_GUI_LOCALEDIR (a catalog built by scripts/package/catalog.sh)
+# they show a translation, for a look at it (the committed screenshots are English).
 set -eu
 cd "$(dirname "$0")/../.."
 # why: the whole run sits in a session bus of its own, which dies with it; the app and the tools below use that one
@@ -12,7 +14,7 @@ trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 cargo build --release --locked -p usbguard-gui-kde
 app=$PWD/${CARGO_TARGET_DIR:-target}/release/usbguard-gui-kde
 case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/release/usbguard-gui-kde ;; esac
-shots=$PWD/packaging/screenshots
+shots=${SCREENSHOTS_DIR:-$PWD/packaging/screenshots}
 mkdir -p "$shots" "$work/state" "$work/run" && chmod 700 "$work/run"
 export HOME="$work" XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/run"
 # why: the screenshots show Breeze Dark; the KDE platform theme reads the scheme's colours from kdeglobals
