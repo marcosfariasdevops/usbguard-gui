@@ -350,12 +350,6 @@ impl Tracker {
         self.active = id.filter(|_| helper);
     }
 
-    /// Whether the Helper keeps the active preset.
-    #[must_use]
-    pub const fn helper(&self) -> bool {
-        self.helper
-    }
-
     /// The active preset's id as the Helper says, if there is one, whether or not it can be read.
     #[must_use]
     pub fn active(&self) -> Option<&str> {
