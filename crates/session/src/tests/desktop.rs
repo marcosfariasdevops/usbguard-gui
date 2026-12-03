@@ -177,7 +177,7 @@ fn a_later_run_reads_the_settings_and_leaves_autostart_alone() {
     assert!(!settings.autostart);
     assert_eq!(problem, None);
     ui.run_for(std::time::Duration::from_millis(100));
-    assert!(autostart(&desktop.shown()).is_empty());
+    assert_eq!(autostart(&desktop.shown()), Vec::<bool>::new());
 }
 
 #[test]

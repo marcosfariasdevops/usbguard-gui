@@ -98,9 +98,14 @@ pub struct Window {
     paused_left: Option<u64>,
     /// Out of sight at the start, waiting for a status icon to appear.
     waiting: bool,
-    /// The window is on screen, as the frontend last said.
+    /// Where the window is, as the frontend last said.
+    seen: Seen,
+}
+
+/// Whether the window is on screen and has the focus, as the frontend last said.
+#[derive(Clone, Copy, Debug, Default)]
+struct Seen {
     shown: bool,
-    /// The window has the focus, as the frontend last said.
     active: bool,
 }
 
@@ -111,30 +116,32 @@ impl Window {
             icon: false,
             paused_left: None,
             waiting: false,
-            shown: false,
-            active: false,
+            seen: Seen {
+                shown: false,
+                active: false,
+            },
         }
     }
 
     /// Whether the window is on screen, as the frontend says.
     pub const fn shown(&mut self, shown: bool) {
-        self.shown = shown;
+        self.seen.shown = shown;
     }
 
     /// Whether the window has the focus, as the frontend says.
     pub const fn active(&mut self, active: bool) {
-        self.active = active;
+        self.seen.active = active;
     }
 
     /// Whether the window is on screen.
     pub const fn on_screen(&self) -> bool {
-        self.shown
+        self.seen.shown
     }
 
     /// The status icon was clicked, or its Open chosen: hide the window when it is in front, else
     /// bring it there.
     pub const fn toggle(&self) -> Order {
-        if self.shown && self.active {
+        if self.seen.shown && self.seen.active {
             Order::Hide
         } else {
             Order::Show

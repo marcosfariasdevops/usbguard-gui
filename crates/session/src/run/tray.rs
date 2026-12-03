@@ -125,8 +125,7 @@ impl Inner {
         self.shown
             .as_ref()
             .and_then(crate::ProtectionView::left)
-            .map(|left| self.say(&left))
-            .unwrap_or_default()
+            .map_or_else(String::new, |left| self.say(&left))
     }
 
     fn tray_look(&self, shown: Shown, left: &str) -> Look {
