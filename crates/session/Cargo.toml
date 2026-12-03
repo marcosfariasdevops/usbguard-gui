@@ -13,5 +13,9 @@ futures-util.workspace = true
 log.workspace = true
 zbus.workspace = true
 
+[dev-dependencies]
+# why: the session's tests drive it against the fake bus and Helper
+usbguard-gui-core = { path = "../core", features = ["fake"] }
+
 [lints]
 workspace = true

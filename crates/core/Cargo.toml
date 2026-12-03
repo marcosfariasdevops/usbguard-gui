@@ -9,6 +9,8 @@ publish.workspace = true
 # why: the reader of the gettext catalogs (ADR 0026); the Helper shows no text and builds without it
 default = ["catalog"]
 catalog = []
+# why: the fake bus and Helper (connection::fake) for the tests of the crates above core; no release build enables it
+fake = []
 
 [dependencies]
 futures-channel.workspace = true
