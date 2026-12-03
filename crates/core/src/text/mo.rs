@@ -91,7 +91,7 @@ impl Catalog {
         };
         if let Some(kind) = field("Content-Type")
             && let Some((_, charset)) = kind.split_once("charset=")
-            && !charset.trim().eq_ignore_ascii_case("UTF-8")
+            && !is_utf8(charset)
         {
             return Err(Error::NotUtf8);
         }
@@ -117,6 +117,16 @@ impl Catalog {
             .map(String::as_str)
             .filter(|text| !text.is_empty())
     }
+}
+
+/// Whether a charset name is UTF-8, however it is spelt: `UTF-8`, `utf8`, `UTF_8`.
+fn is_utf8(charset: &str) -> bool {
+    charset
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_'))
+        .collect::<String>()
+        .eq_ignore_ascii_case("utf8")
 }
 
 /// Builds the bytes of a `.mo` file, as `msgfmt` would, for tests: each entry is the context, the id, the plural
@@ -239,11 +249,29 @@ mod tests {
     }
 
     #[test]
+    fn reads_utf8_however_the_header_spells_it() {
+        for charset in ["UTF-8", "utf-8", "utf8", "UTF8", "utf_8", " Utf-8 "] {
+            let bytes = build(
+                &format!("Content-Type: text/plain; charset={charset}\n"),
+                &[("@info", "Yes", "", &["Tak"])],
+            );
+            let catalog = Catalog::parse(&bytes).expect("a catalog");
+            assert_eq!(
+                catalog.get("@info", "Yes", None),
+                Some("Tak"),
+                "{charset:?}"
+            );
+        }
+    }
+
+    #[test]
     fn refuses_what_is_not_a_utf8_catalog() {
         assert_eq!(Catalog::parse(b"").err(), Some(Error::Malformed));
         assert_eq!(Catalog::parse(&[0u8; 28]).err(), Some(Error::Malformed));
         let latin = build("Content-Type: text/plain; charset=ISO-8859-1\n", &[]);
         assert_eq!(Catalog::parse(&latin).err(), Some(Error::NotUtf8));
+        let other = build("Content-Type: text/plain; charset=UTF-16\n", &[]);
+        assert_eq!(Catalog::parse(&other).err(), Some(Error::NotUtf8));
         let mut cut = build(HEADER, &[("c", "a", "", &["b"])]);
         cut.truncate(cut.len() - 3);
         assert_eq!(Catalog::parse(&cut).err(), Some(Error::Malformed));
