@@ -29,6 +29,54 @@ pub enum Message {
     // (names: variants above this line)
 
     // The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
+    /// The title of the question before blocking a device that may be the last keyboard or mouse.
+    LockoutBlockTitle(crate::guard::Certainty),
+    /// Why blocking a device is risky.
+    LockoutBlockWhy {
+        certainty: crate::guard::Certainty,
+        device: String,
+    },
+    /// The question before blocking: why, and the devices that would stop working.
+    LockoutBlock {
+        certainty: crate::guard::Certainty,
+        device: String,
+        names: Vec<String>,
+    },
+    /// The title of the question before deleting the rule of a device that may be the last keyboard or mouse.
+    LockoutDeleteTitle(crate::guard::Certainty),
+    /// Why deleting a device's rule is risky.
+    LockoutDeleteWhy {
+        certainty: crate::guard::Certainty,
+        device: String,
+    },
+    /// The question before deleting a rule: why, and the devices that would stop working.
+    LockoutDelete {
+        certainty: crate::guard::Certainty,
+        device: String,
+        names: Vec<String>,
+    },
+    /// The title of the question before a change to a preset's rule that leaves no keyboard or mouse.
+    LockoutChangeTitle(lockout::RuleChange),
+    /// The question before a change to the rule for a device in a preset.
+    LockoutChange { device: String, names: Vec<String> },
+    /// The title of the question before saving the text of a preset that leaves no keyboard or mouse.
+    LockoutPresetTextTitle,
+    /// The question before saving the text of a preset.
+    LockoutPresetText { names: Vec<String> },
+    /// The title of the question before writing a port template that leaves no keyboard or mouse.
+    LockoutTemplateTitle,
+    /// The question before writing a port template.
+    LockoutTemplate { names: Vec<String> },
+    /// The title of the question before settling an interrupted change that leaves no keyboard or mouse.
+    LockoutSettleTitle { restore: bool },
+    /// The question before settling an interrupted change.
+    LockoutSettle { names: Vec<String> },
+    /// The short warning on the way out of an interrupted change.
+    LockoutNextRestart,
+    /// The warning in the review before applying a preset.
+    LockoutApply { names: Vec<String> },
+    /// The warning in the first-run review of the rules to write.
+    LockoutGenerate { names: Vec<String> },
     // (lockout: variants above this line)
 
     // Errors and outcomes of the presets: applying, saving, importing, exporting, the store, damaged files, the rule editor.
@@ -124,6 +172,43 @@ impl Message {
             // (names: arms above this line)
 
             // lockout
+            Self::LockoutBlockTitle(certainty) => lockout::block_title(*certainty),
+            Self::LockoutBlockWhy { certainty, device } => lockout::block_why(*certainty, device),
+            Self::LockoutBlock {
+                certainty,
+                device,
+                names,
+            } => lockout::block(
+                Self::LockoutBlockWhy {
+                    certainty: *certainty,
+                    device: device.clone(),
+                },
+                names,
+            ),
+            Self::LockoutDeleteTitle(certainty) => lockout::delete_title(*certainty),
+            Self::LockoutDeleteWhy { certainty, device } => lockout::delete_why(*certainty, device),
+            Self::LockoutDelete {
+                certainty,
+                device,
+                names,
+            } => lockout::delete(
+                Self::LockoutDeleteWhy {
+                    certainty: *certainty,
+                    device: device.clone(),
+                },
+                names,
+            ),
+            Self::LockoutChangeTitle(change) => lockout::change_title(*change),
+            Self::LockoutChange { device, names } => lockout::change(device, names),
+            Self::LockoutPresetTextTitle => lockout::preset_text_title(),
+            Self::LockoutPresetText { names } => lockout::preset_text(names),
+            Self::LockoutTemplateTitle => lockout::template_title(),
+            Self::LockoutTemplate { names } => lockout::template(names),
+            Self::LockoutSettleTitle { restore } => lockout::settle_title(*restore),
+            Self::LockoutSettle { names } => lockout::settle(names),
+            Self::LockoutNextRestart => lockout::next_restart(),
+            Self::LockoutApply { names } => lockout::apply(names),
+            Self::LockoutGenerate { names } => lockout::generate(names),
             // (lockout: arms above this line)
 
             // presets
