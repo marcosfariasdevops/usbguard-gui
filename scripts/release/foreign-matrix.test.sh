@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 m=scripts/release/foreign-matrix.sh
 fail() { echo "foreign-matrix.test: $*" >&2; exit 1; }
 . packaging/package.env
-FRONTENDS=$(sh scripts/frontends.sh)
+FRONTENDS=$(sh scripts/frontends.sh --packaged)
 count() { printf '%s' "$1" | grep -o '"target"' | wc -l; }
 # why: an entry per target, architecture and frontend
 f=$(echo "$FRONTENDS" | wc -w)

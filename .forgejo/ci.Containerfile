@@ -2,6 +2,7 @@
 # - base: no Qt and no GTK. The shared crates, the Helper and the headless frontend build and are tested here, and every check that
 #   needs no toolkit runs here, so the image itself holds the frontend boundary.
 # - kde: base with Qt and Kirigami, where the KDE frontend's job runs. A new frontend is a stage FROM base.
+# - gnome: base with GTK 4, libadwaita and blueprint-compiler, where the GNOME frontend's job runs (ADR 0030).
 # - box: the last stage, built from every frontend's stage, the dev toolbox's; it keeps running everything.
 # scripts/ci/image.sh builds each on the runner's host under the tag .forgejo/workflows/ci.yml names for it
 # (localhost/usbguard-gui-ci-<stage>:<n>, the box localhost/usbguard-gui-ci:<n>); bump <n> in every workflow with any change here.
@@ -72,5 +73,16 @@ RUN dnf install -y --setopt=install_weak_deps=False plasma-breeze-common && dnf 
 # why: a virtual X display, input and a grab for scripts/package/screenshots.sh
 RUN dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xdotool ImageMagick && dnf clean all
 
+FROM base AS gnome
+# why: the GNOME frontend (ADR 0030): GTK 4 and libadwaita to link, blueprint-compiler for its .blp files (the build and
+# scripts/check/blueprint.sh), glib2-devel for glib-compile-resources; Xvfb and Mesa so its tests create its windows under a display
+RUN dnf install -y --setopt=install_weak_deps=False gtk4-devel libadwaita-devel blueprint-compiler glib2-devel \
+      xorg-x11-server-Xvfb mesa-dri-drivers \
+ && dnf clean all
+
 # why: the dev toolbox, built from every frontend's stage: each new frontend's toolkit is installed here too
 FROM kde AS box
+# why: the gnome stage's packages, the GNOME frontend's toolkit
+RUN dnf install -y --setopt=install_weak_deps=False gtk4-devel libadwaita-devel blueprint-compiler glib2-devel \
+      xorg-x11-server-Xvfb mesa-dri-drivers \
+ && dnf clean all
