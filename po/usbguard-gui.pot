@@ -79,14 +79,12 @@ msgid "%1, %2, %3"
 msgstr ""
 
 #: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
 msgctxt "@title"
 msgid "Devices"
 msgstr ""
 
 #: crates/frontend-kde/qml/DevicesPage.qml
 #: crates/frontend-kde/qml/GeneratePolicyPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
 msgctxt "@item device without a name"
 msgid "Unnamed device"
 msgstr ""
@@ -226,19 +224,16 @@ msgid "Allow Always: any device of this model"
 msgstr ""
 
 #: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
 msgctxt "@action:button"
 msgid "Allow"
 msgstr ""
 
 #: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
 msgctxt "@action:button"
 msgid "Block"
 msgstr ""
 
 #: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
 msgctxt "@action:button"
 msgid "Allow Always…"
 msgstr ""
@@ -591,517 +586,6 @@ msgid ""
 "show why:"
 msgstr ""
 
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info %1 is a preset's name"
-msgid "The template was written into “%1”. Apply the preset to make it work."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info %1 is the reason"
-msgid "The template was not written: %1"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title"
-msgid "Ports"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:intoolbar"
-msgid "Show as Tree"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:intoolbar"
-msgid "New Layout…"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:intoolbar"
-msgid "Duplicate Layout…"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:intoolbar"
-msgid "Rename Layout…"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:intoolbar"
-msgid "Delete Layout…"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:intoolbar"
-msgid "Reset All to Firmware"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:intoolbar"
-msgid "Refresh"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label port state"
-msgid "Empty"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label %1 is a device name, %2 how many more devices"
-msgid "%1 and %2 more"
-msgid_plural "%1 and %2 more"
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label %1 is the kernel's names for a USB port, such as 1-2"
-msgid "Port %1"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@item a port layout the user did not name"
-msgid "Unnamed layout"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-#: crates/frontend-kde/qml/PresetsPage.qml
-msgctxt "@action:button"
-msgid "Create"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-#: crates/frontend-kde/qml/PresetsPage.qml
-msgctxt "@action:button"
-msgid "Rename"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info %1 is a layout's name"
-msgid "The new layout starts with the corrections of “%1”."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "The new layout starts with the ports where the firmware puts them."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "A name such as “Laptop alone” or “Laptop + dock”."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "No template: the preset's other rules decide what this port lets in."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "Blocks every device in this port."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "Allows %1 listed device in this port and blocks the rest."
-msgid_plural "Allows %1 listed devices in this port and blocks the rest."
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info %1 is a kind of device, as the list of kinds names it"
-msgid "Allows one kind of device in this port and blocks the rest: %1."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "This port's template rules were changed by hand."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt ""
-"@info accessible name of a port: %1 its name, %2 what is in it, %3 its state"
-msgid "%1: %2, %3"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label %1 is the user's name for a port, %2 what is in it"
-msgid "%1: %2"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info:tooltip %1 is a port's name, %2 its state"
-msgid "%1 · %2"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label a port wired inside the computer"
-msgid "Internal"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label a port on a dock or another hub that can be unplugged"
-msgid "On a hub"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label a port the user hid from the outline"
-msgid "Hidden"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label"
-msgid "USB 3"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid ""
-"Changes to the ports last until the app quits: they could not be saved. %1"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Go to Presets"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label:listbox"
-msgid "Layout:"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@item:inlistbox no port layout yet"
-msgid "As the firmware says"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label"
-msgid "Port layout"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "New Layout…"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "No USB ports were found"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"The computer shows no USB controller, or its list of ports could not be read."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Back"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Left"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label the outline of the computer"
-msgid "This computer"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Right"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Front"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title the ports the outline cannot place"
-msgid "Other Ports"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"The computer's firmware does not say where its ports are, so they are listed "
-"here."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title"
-msgid "Ports on a Hub or Dock"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "%1 port is hidden. Show as Tree to see it."
-msgid_plural "%1 ports are hidden. Show as Tree to see them."
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title %1 is where the USB controller is in the computer"
-msgid "USB controller %1"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title:window"
-msgid "Only Devices I List"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Write Template"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"The devices you tick are allowed in this port, each matched as Allow always "
-"matches it; every other device in this port is blocked. They need to be "
-"plugged in now, in any port."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@option:check %1 is a device name, %2 the port it is in"
-msgid "%1 (port %2)"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title:window"
-msgid "Only a Kind of Device"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"A device is allowed in this port only when everything it is belongs to the "
-"kind; every other device in this port is blocked."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label"
-msgid "Kind of device"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"A device that attacks the computer (BadUSB) shows up as a keyboard, so this "
-"lets it in through this port. Safer: Only Devices I List, with your own "
-"keyboard or mouse."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Write Anyway"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title:window"
-msgid "Rename Layout"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title:window"
-msgid "Duplicate Layout"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title:window"
-msgid "New Layout"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-#: crates/frontend-kde/qml/PresetsPage.qml
-msgctxt "@label:textbox"
-msgid "Name"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info:placeholder"
-msgid "For example, Laptop + dock"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title:window %1 is a layout's name"
-msgid "Delete “%1”?"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "Its corrections to the ports are lost. Nothing in USBGuard changes."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-#: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/PresetsPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@action:button"
-msgid "Delete"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title:window"
-msgid "Port"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-#: crates/frontend-kde/qml/PresetsPage.qml
-msgctxt "@label:textbox"
-msgid "Name:"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info:placeholder"
-msgid "For example, left USB-C"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label:listbox"
-msgid "Side:"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label:listbox"
-msgid "Side"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@item:inlistbox %1 is the side the firmware gives"
-msgid "As the firmware says (%1)"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@item:inlistbox"
-msgid "As the firmware says (none)"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@label"
-msgid "Place along the side:"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button move a port along its side"
-msgid "Move Left"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button move a port along its side"
-msgid "Move Up"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button move a port along its side"
-msgid "Move Down"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button move a port along its side"
-msgid "Move Right"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@option:check"
-msgid "Hide this port"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info:tooltip"
-msgid ""
-"For a port inside the computer, such as the webcam's. A hidden port stays in "
-"the tree."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Reset to Firmware"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title"
-msgid "Rule Template"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"A template is written into the active preset, and there is none. Apply a "
-"preset first, or save the rules USBGuard has now as one."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"The computer names this port differently since the template was written, so "
-"the template no longer matches it."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Regenerate"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Block Everything"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Only Devices I List…"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Only a Kind of Device…"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Remove Template"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info %1 is a preset's name"
-msgid ""
-"Written first in “%1”, so it decides before the preset's other rules. "
-"Nothing changes until the preset is applied."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid "Nothing is plugged into this port."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info accessible name of a device: %1 name, %2 state"
-msgid "%1, %2"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title"
-msgid "Rules for This Port"
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info"
-msgid ""
-"No rule names this port. Rules that match a device in any port still apply "
-"to it."
-msgstr ""
-
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@info %1 is Allow, Block or Reject, %2 the device or the rule's text"
-msgid "%1: %2"
-msgstr ""
-
 #: crates/frontend-kde/qml/PresetRulesPage.qml
 #: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@title"
@@ -1224,6 +708,13 @@ msgctxt "@info %1 is a device name"
 msgid ""
 "The rule for “%1” is removed from the preset. The rules USBGuard has now do "
 "not change until the preset is applied."
+msgstr ""
+
+#: crates/frontend-kde/qml/PresetRulesPage.qml
+#: crates/frontend-kde/qml/PresetsPage.qml
+#: crates/frontend-kde/qml/RulesPage.qml
+msgctxt "@action:button"
+msgid "Delete"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
@@ -1585,7 +1076,17 @@ msgstr ""
 
 #: crates/frontend-kde/qml/PresetsPage.qml
 msgctxt "@action:button"
+msgid "Rename"
+msgstr ""
+
+#: crates/frontend-kde/qml/PresetsPage.qml
+msgctxt "@action:button"
 msgid "Duplicate"
+msgstr ""
+
+#: crates/frontend-kde/qml/PresetsPage.qml
+msgctxt "@action:button"
+msgid "Create"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetsPage.qml
@@ -1688,6 +1189,16 @@ msgctxt "@info"
 msgid ""
 "The preset gets one rule for each USB device that is allowed now. Devices "
 "that are blocked now get none."
+msgstr ""
+
+#: crates/frontend-kde/qml/PresetsPage.qml
+msgctxt "@label:textbox"
+msgid "Name:"
+msgstr ""
+
+#: crates/frontend-kde/qml/PresetsPage.qml
+msgctxt "@label:textbox"
+msgid "Name"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetsPage.qml
@@ -2080,61 +1591,6 @@ msgstr ""
 #: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@title a rule this app cannot read"
 msgid "Rule not understood"
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@title"
-msgid "Settings"
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@title:group"
-msgid "Startup:"
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@option:check"
-msgid "Start with the session"
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@option:check"
-msgid "Start minimized to the tray"
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@info"
-msgid ""
-"The tray icon and the notifications about blocked devices only work while "
-"the app runs. Opening the app from the menu always shows the window."
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@title:group"
-msgid "Screen lock:"
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@option:check"
-msgid "Locked while the screen is locked"
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@info"
-msgid ""
-"Every USB device plugged in while the screen is locked is blocked, and "
-"Paused ends. When you unlock, protection goes back to Protected and the "
-"devices blocked meanwhile are listed. A state you chose yourself is left as "
-"it is."
-msgstr ""
-
-#: crates/frontend-kde/qml/SettingsPage.qml
-msgctxt "@info %1 is a list of device names, one per line"
-msgid ""
-"These are the only keyboard or mouse that work:\n"
-"%1\n"
-"If one reconnects while the screen is locked, as some do after suspend, it "
-"is blocked at the lock screen and you cannot type your password to unlock."
 msgstr ""
 
 #: crates/core/src/text/message/desktop.rs
@@ -2747,6 +2203,12 @@ msgid "Not listed by USBGuard"
 msgstr ""
 
 #: crates/core/src/text/message/names.rs
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label port state"
+msgid "Empty"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
 msgctxt "@label port state"
 msgid "Allowed"
 msgstr ""
@@ -2759,6 +2221,26 @@ msgstr ""
 #: crates/core/src/text/message/names.rs
 msgctxt "@label port state"
 msgid "Not listed by USBGuard"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label side of the computer"
+msgid "Left"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label side of the computer"
+msgid "Right"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label side of the computer"
+msgid "Back"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label side of the computer"
+msgid "Front"
 msgstr ""
 
 #: crates/core/src/text/message/names.rs
@@ -3499,6 +2981,546 @@ msgid "and {count} more broad rule"
 msgid_plural "and {count} more broad rules"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title"
+msgid "Ports"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Show as tree"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "New layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Duplicate layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Rename layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Delete layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Reset all to firmware"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Refresh"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@item a port layout the user did not name"
+msgid "Unnamed layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "The new layout starts with the ports where the firmware puts them."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "A name such as “Laptop alone” or “Laptop + dock”."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "No template: the preset's other rules decide what this port lets in."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "Blocks every device in this port."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "This port's template rules were changed by hand."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label a port wired inside the computer"
+msgid "Internal"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label a port on a dock or another hub that can be unplugged"
+msgid "On a hub"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label a port the user hid from the outline"
+msgid "Hidden"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label"
+msgid "USB 3"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Go to presets"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label:listbox"
+msgid "Layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@item:inlistbox no port layout yet"
+msgid "As the firmware says"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label"
+msgid "Port layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "No USB ports were found"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"The computer shows no USB controller, or its list of ports could not be read."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label the outline of the computer"
+msgid "This computer"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title the ports the outline cannot place"
+msgid "Other ports"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"The computer's firmware does not say where its ports are, so they are listed "
+"here."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title"
+msgid "Ports on a hub or dock"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title:window"
+msgid "Only devices I list"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Write template"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"The devices you tick are allowed in this port, each matched as Allow always "
+"matches it; every other device in this port is blocked. They need to be "
+"plugged in now, in any port."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title:window"
+msgid "Only a kind of device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"A device is allowed in this port only when everything it is belongs to the "
+"kind; every other device in this port is blocked."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label"
+msgid "Kind of device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"A device that attacks the computer (BadUSB) shows up as a keyboard, so this "
+"lets it in through this port. Safer: Only Devices I List, with your own "
+"keyboard or mouse."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Write anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title:window"
+msgid "Rename layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title:window"
+msgid "Duplicate layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title:window"
+msgid "New layout"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info:accessible the name of a layout or a port"
+msgid "Name"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info:placeholder"
+msgid "For example, Laptop + dock"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "Its corrections to the ports are lost. Nothing in USBGuard changes."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title:window"
+msgid "Port"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info:placeholder"
+msgid "For example, left USB-C"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label:listbox"
+msgid "Side"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info:accessible the side of the computer a port is on"
+msgid "Side"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@item:inlistbox"
+msgid "As the firmware says (none)"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label:chooser the buttons that move a port along its side"
+msgid "Place along the side"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button move a port along its side"
+msgid "Move left"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button move a port along its side"
+msgid "Move up"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button move a port along its side"
+msgid "Move right"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button move a port along its side"
+msgid "Move down"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@option:check"
+msgid "Hide this port"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info:tooltip"
+msgid ""
+"For a port inside the computer, such as the webcam's. A hidden port stays in "
+"the tree."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Reset to firmware"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title"
+msgid "Rule template"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"A template is written into the active preset, and there is none. Apply a "
+"preset first, or save the rules USBGuard has now as one."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"The computer names this port differently since the template was written, so "
+"the template no longer matches it."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Regenerate"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Block everything"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Only devices I list"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Only a kind of device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Remove template"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid "Nothing is plugged into this port."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@action:button"
+msgid "Allow always"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title"
+msgid "Rules for this port"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"No rule names this port. Rules that match a device in any port still apply "
+"to it."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@title"
+msgid "Settings"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label:group the options about starting the app"
+msgid "Startup"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@option:check"
+msgid "Start with the session"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@option:check"
+msgid "Start minimized to the tray"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"The tray icon and the notifications about blocked devices only work while "
+"the app runs. Opening the app from the menu always shows the window."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@label:group the options about the lock screen"
+msgid "Screen lock"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@option:check"
+msgid "Locked while the screen is locked"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"Every USB device plugged in while the screen is locked is blocked, and "
+"Paused ends. When you unlock, protection goes back to Protected and the "
+"devices blocked meanwhile are listed. A state you chose yourself is left as "
+"it is."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {preset} is a preset's name"
+msgid ""
+"The template was written into “{preset}”. Apply the preset to make it work."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {reason} is the reason"
+msgid "The template was not written: {reason}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@label {first} is a device name, {count} how many more devices"
+msgid "{first} and {count} more"
+msgid_plural "{first} and {count} more"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@label {names} is the kernel's names for a USB port, such as 1-2"
+msgid "Port {names}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {layout} is a layout's name"
+msgid "The new layout starts with the corrections of “{layout}”."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {count} is a number of devices"
+msgid "Allows {count} listed device in this port and blocks the rest."
+msgid_plural "Allows {count} listed devices in this port and blocks the rest."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {kind} is a kind of device, as the list of kinds names it"
+msgid "Allows one kind of device in this port and blocks the rest: {kind}."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt ""
+"@info:accessible a port: {name} its name, {contents} what is in it, {state} "
+"its state"
+msgid "{name}: {contents}, {state}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@label {name} is the user's name for a port, {contents} what is in it"
+msgid "{name}: {contents}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info:tooltip {name} is a port's name, {state} its state"
+msgid "{name} · {state}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {detail} is the system's error message"
+msgid ""
+"Changes to the ports last until the app quits: they could not be saved. "
+"{detail}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt ""
+"@info {count} is a number of ports; Show as Tree is the action of this page"
+msgid "{count} port is hidden. Show as Tree to see it."
+msgid_plural "{count} ports are hidden. Show as Tree to see them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info:heading {place} is where the USB controller is in the computer"
+msgid "USB controller {place}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info:heading the title of a question, {layout} is a layout's name"
+msgid "Delete “{layout}”?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@option:check {device} is a device name, {port} the port it is in"
+msgid "{device} (port {port})"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@item:inlistbox {side} is the side the firmware gives"
+msgid "As the firmware says ({side})"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {preset} is a preset's name"
+msgid ""
+"Written first in “{preset}”, so it decides before the preset's other rules. "
+"Nothing changes until the preset is applied."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info:accessible a device: {name} its name, {state} its state"
+msgid "{name}, {state}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt ""
+"@info {target} is Allow, Block or Reject, {rule} the device or the rule's "
+"text"
+msgid "{target}: {rule}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info {names} is a list of device names, one per line"
+msgid ""
+"These are the only keyboard or mouse that work:\n"
+"{names}\n"
+"If one reconnects while the screen is locked, as some do after suspend, it "
+"is blocked at the lock screen and you cannot type your password to unlock."
+msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
