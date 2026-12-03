@@ -55,23 +55,10 @@ QtObject {
         return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
     }
 
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        default:
-            return i18nc("@label kind of USB device", "USB device");
-        }
-    }
-
     // What a notification says of a device: its name, maker, kind and port.
     function describe(device) {
         const name = notes.name(device.label);
-        return device.vendor.length > 0 ? i18nc("@info %1 is a device name, %2 its maker, %3 the kind of device, %4 a port", "“%1” by %2 (%3), in port %4", name, device.vendor, notes.kindLabel(device.kind), device.port) : i18nc("@info %1 is a device name, %2 the kind of device, %3 a port", "“%1” (%2), in port %3", name, notes.kindLabel(device.kind), device.port);
+        return device.vendor.length > 0 ? i18nc("@info %1 is a device name, %2 its maker, %3 the kind of device, %4 a port", "“%1” by %2 (%3), in port %4", name, device.vendor, device.kindName, device.port) : i18nc("@info %1 is a device name, %2 the kind of device, %3 a port", "“%1” (%2), in port %3", name, device.kindName, device.port);
     }
 
     // Two paragraphs, or the first alone when the second is empty.

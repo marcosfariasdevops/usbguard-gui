@@ -80,39 +80,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "input":
-            return i18nc("@label kind of USB device", "Input device");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        case "hub":
-            return i18nc("@label kind of USB device", "Hub");
-        case "bluetooth":
-            return i18nc("@label kind of USB device", "Bluetooth adapter");
-        case "audio":
-            return i18nc("@label kind of USB device", "Audio");
-        case "camera":
-            return i18nc("@label kind of USB device", "Camera");
-        case "printer":
-            return i18nc("@label kind of USB device", "Printer");
-        case "network":
-            return i18nc("@label kind of USB device", "Network or modem");
-        case "smartCard":
-            return i18nc("@label kind of USB device", "Smart card reader");
-        default:
-            return i18nc("@label kind of USB device", "Other device");
-        }
-    }
-
-    function kindsLabel(keys) {
-        return keys.split(",").filter(key => key.length > 0).map(key => page.kindLabel(key)).join(", ");
-    }
-
     function nameOf(label) {
         return label.length > 0 ? label : i18nc("@item a rule that names no device", "this rule");
     }
@@ -517,7 +484,7 @@ Kirigami.ScrollablePage {
             required property string deviceId
             required property string reach
             required property string port
-            required property string kinds
+            required property string kindsText
             required property bool conditional
             required property string comment
             required property string label
@@ -541,8 +508,8 @@ Kirigami.ScrollablePage {
                 if (port.length > 0) {
                     parts.push(i18nc("@info %1 is a port name", "Port %1", port));
                 }
-                if (kinds.length > 0) {
-                    parts.push(page.kindsLabel(kinds));
+                if (kindsText.length > 0) {
+                    parts.push(kindsText);
                 }
                 if (conditional) {
                     parts.push(i18nc("@info the rule has an if clause", "Only under a condition"));

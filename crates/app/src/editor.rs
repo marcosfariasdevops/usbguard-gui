@@ -8,8 +8,10 @@
 //! When `USBGuard` cannot be reached the edit is saved without the guard: a preset is only a file,
 //! and applying it runs the guard again.
 
+use crate::text as words;
 use core::pin::Pin;
 use std::thread;
+use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
@@ -43,7 +45,7 @@ const ROLES: [&str; 14] = [
     "deviceId",
     "reach",
     "port",
-    "kinds",
+    "kindsText",
     "conditional",
     "comment",
     "label",
@@ -177,10 +179,14 @@ mod ffi {
             confirmed: bool,
         );
 
-        /// The template the port has in the preset, as JSON `{template, kind, devices, stale}`
-        /// (`usbguard_gui_core::ports::templates::Applied`), or "" for none.
+        /// The template the port has in the preset, as JSON `{template, kind, kindName, devices, stale}`
+        /// (`usbguard_gui_core::ports::templates::Applied`, with the kind's name in words), or "" for none.
         #[qinvokable]
         fn port_template_of(self: &PresetRules, port_id: &QString, via_ports: &QString) -> QString;
+
+        /// The kinds a port template can keep a port for, as JSON `[{key, name}]` in the order to offer them.
+        #[qinvokable]
+        fn port_kinds(self: &PresetRules) -> QString;
 
         /// Adds the rule Allow always writes for a connected device, in any port unless `only_port`.
         #[qinvokable]
@@ -316,6 +322,7 @@ fn applied_json(applied: &Applied) -> String {
     serde_json::json!({
         "template": applied.template,
         "kind": applied.kind.map_or("", Kind::key),
+        "kindName": applied.kind.map_or_else(String::new, |kind| words::show(&Message::PortKind(kind))),
         "devices": applied.devices,
         "stale": applied.stale,
     })
@@ -351,13 +358,13 @@ impl ffi::PresetRules {
             6 => text(&row.device_id),
             7 => text(row.reach.key()),
             8 => text(&row.port),
-            9 => text(
+            9 => text(&words::list(
                 &row.kinds
                     .iter()
-                    .map(|kind| kind.key())
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
+                    .copied()
+                    .map(Message::DeviceKind)
+                    .collect::<Vec<_>>(),
+            )),
             10 => QVariant::from(&row.conditional),
             11 => text(&row.comment),
             12 => text(row.label()),
@@ -502,6 +509,19 @@ impl ffi::PresetRules {
             expected,
             confirmed,
         );
+    }
+
+    // why: the kinds are a fixed list of core, the same for every preset
+    #[expect(
+        clippy::unused_self,
+        reason = "the kinds are a fixed list of core, the same for every preset"
+    )]
+    fn port_kinds(&self) -> QString {
+        let kinds: Vec<serde_json::Value> = Kind::ALL
+            .into_iter()
+            .map(|kind| serde_json::json!({"key": kind.key(), "name": words::show(&Message::PortKind(kind))}))
+            .collect();
+        QString::from(serde_json::Value::from(kinds).to_string().as_str())
     }
 
     fn port_template_of(&self, port_id: &QString, via_ports: &QString) -> QString {

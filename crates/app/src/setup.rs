@@ -8,10 +8,12 @@
 //! runs one. A change goes through the helper, one password prompt, whenever it is installed, and
 //! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
 
+use crate::text as words;
 use core::future::Future;
 use core::pin::Pin;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::thread;
+use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
@@ -28,7 +30,7 @@ const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
 const ROLES: [&str; 13] = [
-    "handle", "label", "vendor", "product", "deviceId", "kind", "kindIcon", "port", "external",
+    "handle", "label", "vendor", "product", "deviceId", "kindName", "kindIcon", "port", "external",
     "storage", "always", "chosen", "rule",
 ];
 
@@ -261,7 +263,7 @@ impl ffi::PolicySetup {
             2 => text(&c.row.vendor),
             3 => text(&c.row.product),
             4 => text(&c.row.id),
-            5 => text(c.row.kinds[0].key()),
+            5 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
             6 => text(c.row.kinds[0].icon()),
             7 => text(&c.row.port),
             8 => QVariant::from(&c.external),

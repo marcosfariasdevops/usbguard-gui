@@ -47,39 +47,6 @@ Kirigami.ScrollablePage {
         elide: Text.ElideRight
     }
 
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "input":
-            return i18nc("@label kind of USB device", "Input device");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        case "hub":
-            return i18nc("@label kind of USB device", "Hub");
-        case "bluetooth":
-            return i18nc("@label kind of USB device", "Bluetooth adapter");
-        case "audio":
-            return i18nc("@label kind of USB device", "Audio");
-        case "camera":
-            return i18nc("@label kind of USB device", "Camera");
-        case "printer":
-            return i18nc("@label kind of USB device", "Printer");
-        case "network":
-            return i18nc("@label kind of USB device", "Network or modem");
-        case "smartCard":
-            return i18nc("@label kind of USB device", "Smart card reader");
-        default:
-            return i18nc("@label kind of USB device", "Other device");
-        }
-    }
-
-    function alsoLabel(keys) {
-        return keys.split(",").map(key => page.kindLabel(key)).join(", ");
-    }
-
     // How a device reaches the computer, in words; empty when the daemon does not say.
     function linkLabel(key, hub) {
         switch (key) {
@@ -443,9 +410,8 @@ Kirigami.ScrollablePage {
             required property string vendor
             required property string product
             required property string deviceId
-            required property string kind
+            required property string kindText
             required property string kindIcon
-            required property string alsoKinds
             required property string port
             required property string deviceState
             required property string scope
@@ -461,7 +427,6 @@ Kirigami.ScrollablePage {
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
             readonly property string linkText: page.linkLabel(link, hubName)
-            readonly property string kindText: alsoKinds.length > 0 ? i18nc("@info %1 is the kind of device, %2 more kinds", "%1, also %2", page.kindLabel(kind), page.alsoLabel(alsoKinds)) : page.kindLabel(kind)
 
             width: ListView.view.width
             hoverEnabled: false

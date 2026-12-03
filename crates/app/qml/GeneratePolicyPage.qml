@@ -41,35 +41,6 @@ Kirigami.ScrollablePage {
         }
     ]
 
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "input":
-            return i18nc("@label kind of USB device", "Input device");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        case "hub":
-            return i18nc("@label kind of USB device", "Hub");
-        case "bluetooth":
-            return i18nc("@label kind of USB device", "Bluetooth adapter");
-        case "audio":
-            return i18nc("@label kind of USB device", "Audio");
-        case "camera":
-            return i18nc("@label kind of USB device", "Camera");
-        case "printer":
-            return i18nc("@label kind of USB device", "Printer");
-        case "network":
-            return i18nc("@label kind of USB device", "Network or modem");
-        case "smartCard":
-            return i18nc("@label kind of USB device", "Smart card reader");
-        default:
-            return i18nc("@label kind of USB device", "Other device");
-        }
-    }
-
     function nameOf(label) {
         return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
     }
@@ -242,7 +213,7 @@ Kirigami.ScrollablePage {
             required property string vendor
             required property string product
             required property string deviceId
-            required property string kind
+            required property string kindName
             required property string kindIcon
             required property string port
             required property bool external
@@ -277,7 +248,7 @@ Kirigami.ScrollablePage {
             Accessible.role: Accessible.CheckBox
             Accessible.checkable: true
             Accessible.checked: row.chosen
-            Accessible.name: row.callOut.length > 0 ? i18nc("@info accessible name of a device to allow: %1 name, %2 kind, %3 port, %4 what is called out", "%1, %2, port %3, %4", title, page.kindLabel(kind), port, callOut) : i18nc("@info accessible name of a device to allow: %1 name, %2 kind, %3 port", "%1, %2, port %3", title, page.kindLabel(kind), port)
+            Accessible.name: row.callOut.length > 0 ? i18nc("@info accessible name of a device to allow: %1 name, %2 kind, %3 port, %4 what is called out", "%1, %2, port %3, %4", title, kindName, port, callOut) : i18nc("@info accessible name of a device to allow: %1 name, %2 kind, %3 port", "%1, %2, port %3", title, kindName, port)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -322,7 +293,7 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", page.kindLabel(row.kind), row.port)
+                        text: i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindName, row.port)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor

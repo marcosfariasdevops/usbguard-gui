@@ -264,6 +264,47 @@ fn every_context_names_a_role() {
 }
 
 #[test]
+fn a_value_can_be_another_message_finished_in_the_same_language() {
+    use super::Message;
+    use crate::devices::Kind;
+    let kinds = Message::DeviceKinds {
+        kind: Kind::Keyboard,
+        also: vec![Kind::Storage, Kind::Audio],
+    };
+    assert_eq!(
+        Text::english().show(&kinds).text,
+        "Keyboard, also Storage, Audio"
+    );
+    let dir = directory(&[(
+        "de",
+        build(
+            GERMAN,
+            &[
+                ("@label kind of USB device", "Keyboard", "", &["Tastatur"]),
+                ("@label kind of USB device", "Storage", "", &["Speicher"]),
+                (
+                    "@info what separates the items of a list in running text",
+                    ", ",
+                    "",
+                    &[" und "],
+                ),
+                (
+                    "@info {kind} is the kind of device, {also} a list of more kinds",
+                    "{kind}, also {also}",
+                    "",
+                    &["{kind}, auch {also}"],
+                ),
+            ],
+        ),
+    )]);
+    let german = Text::load(vec!["de".into()], &[dir]);
+    assert_eq!(
+        german.show(&kinds).text,
+        "Tastatur, auch Speicher und Audio"
+    );
+}
+
+#[test]
 fn reads_placeholders() {
     assert_eq!(
         placeholders("{a} and {b} {{c}} {a} {} {not a name}"),

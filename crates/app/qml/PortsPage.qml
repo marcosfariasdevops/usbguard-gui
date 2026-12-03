@@ -267,29 +267,6 @@ Kirigami.ScrollablePage {
         templateMessage.visible = true;
     }
 
-    function kindLabel(key) {
-        switch (key) {
-        case "input":
-            return i18nc("@item:inlistbox kind of USB device", "Keyboards, mice and other input devices");
-        case "storage":
-            return i18nc("@item:inlistbox kind of USB device", "Storage");
-        case "audio":
-            return i18nc("@item:inlistbox kind of USB device", "Audio");
-        case "camera":
-            return i18nc("@item:inlistbox kind of USB device", "Cameras");
-        case "printer":
-            return i18nc("@item:inlistbox kind of USB device", "Printers");
-        case "network":
-            return i18nc("@item:inlistbox kind of USB device", "Network adapters and modems");
-        case "smartCard":
-            return i18nc("@item:inlistbox kind of USB device", "Smart card readers");
-        case "hub":
-            return i18nc("@item:inlistbox kind of USB device", "Hubs and docks");
-        default:
-            return i18nc("@item:inlistbox kind of USB device", "Bluetooth adapters");
-        }
-    }
-
     // What the port's template does, in a sentence.
     function templateText() {
         const t = page.template;
@@ -302,7 +279,7 @@ Kirigami.ScrollablePage {
         case "devices":
             return i18ncp("@info", "Allows %1 listed device in this port and blocks the rest.", "Allows %1 listed devices in this port and blocks the rest.", t.devices);
         case "kind":
-            return i18nc("@info %1 is a kind of device, as the list of kinds names it", "Allows one kind of device in this port and blocks the rest: %1.", page.kindLabel(t.kind));
+            return i18nc("@info %1 is a kind of device, as the list of kinds names it", "Allows one kind of device in this port and blocks the rest: %1.", t.kindName);
         default:
             return i18nc("@info", "This port's template rules were changed by hand.");
         }
@@ -776,8 +753,8 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: kindDialog
 
-        readonly property var kinds: ["input", "storage", "audio", "camera", "printer", "network", "smartCard", "hub", "bluetooth"]
-        readonly property string picked: kindDialog.kinds[kindBox.currentIndex]
+        readonly property var kinds: JSON.parse(templateRules.portKinds())
+        readonly property string picked: kindDialog.kinds[kindBox.currentIndex].key
 
         title: i18nc("@title:window", "Only a Kind of Device")
         padding: Kirigami.Units.largeSpacing
@@ -807,13 +784,13 @@ Kirigami.ScrollablePage {
                 id: kindBox
 
                 Layout.fillWidth: true
-                model: kindDialog.kinds.map(key => page.kindLabel(key))
+                model: kindDialog.kinds.map(kind => kind.name)
                 Accessible.name: i18nc("@label", "Kind of device")
             }
 
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                visible: kindDialog.picked === kindDialog.kinds[0]
+                visible: kindDialog.picked === kindDialog.kinds[0].key
                 type: Kirigami.MessageType.Warning
                 text: i18nc("@info", "A device that attacks the computer (BadUSB) shows up as a keyboard, so this lets it in through this port. Safer: Only Devices I List, with your own keyboard or mouse.")
             }

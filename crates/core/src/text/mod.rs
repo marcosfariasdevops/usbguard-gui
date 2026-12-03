@@ -103,7 +103,34 @@ pub struct Entry {
     /// The plural id and the count that picks the form.
     pub plural: Option<(&'static str, u64)>,
     /// The values of the placeholders, by name.
-    pub values: Vec<(&'static str, String)>,
+    pub values: Vec<(&'static str, Value)>,
+}
+
+/// What fills a placeholder: text inserted as it is, or another message (or a list of them) finished in the same
+/// language first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Plain(String),
+    Message(Box<Message>),
+    List(Vec<Message>),
+}
+
+impl From<String> for Value {
+    fn from(value: String) -> Self {
+        Self::Plain(value)
+    }
+}
+
+impl From<&str> for Value {
+    fn from(value: &str) -> Self {
+        Self::Plain(value.to_owned())
+    }
+}
+
+impl From<Message> for Value {
+    fn from(message: Message) -> Self {
+        Self::Message(Box::new(message))
+    }
 }
 
 /// A message without a plural. The context is the role and what the words stand for.
@@ -129,14 +156,14 @@ pub fn trn(
         context,
         id: singular,
         plural: Some((plural, count)),
-        values: vec![("count", count.to_string())],
+        values: vec![("count", Value::Plain(count.to_string()))],
     }
 }
 
 impl Entry {
     /// Fills the placeholder `{name}` with `value`, inserted as it is.
     #[must_use]
-    pub fn with(mut self, name: &'static str, value: impl Into<String>) -> Self {
+    pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
         self.values.push((name, value.into()));
         self
     }
@@ -303,6 +330,25 @@ impl Text {
         self.finish(&message.entry())
     }
 
+    /// The messages as a list in running text, each finished, with the language's separator between them.
+    #[must_use]
+    pub fn list(&self, items: &[Message]) -> String {
+        let separator = self.show(&Message::ListSeparator).text;
+        items
+            .iter()
+            .map(|item| self.show(item).text)
+            .collect::<Vec<_>>()
+            .join(&separator)
+    }
+
+    fn value(&self, value: &Value) -> String {
+        match value {
+            Value::Plain(text) => text.clone(),
+            Value::Message(message) => self.show(message).text,
+            Value::List(items) => self.list(items),
+        }
+    }
+
     fn finish(&self, entry: &Entry) -> Shown {
         let role = Role::of_context(entry.context).unwrap_or(Role::Sentence);
         let count = entry.plural.map(|(_, n)| n);
@@ -315,9 +361,14 @@ impl Text {
             Some((other, n)) if n != 1 => other,
             _ => entry.id,
         };
+        let values: Vec<(&'static str, String)> = entry
+            .values
+            .iter()
+            .map(|(name, value)| (*name, self.value(value)))
+            .collect();
         let (text, mnemonic) = render(
             translation.unwrap_or(english),
-            &entry.values,
+            &values,
             role.takes_mnemonic(),
         );
         Shown {

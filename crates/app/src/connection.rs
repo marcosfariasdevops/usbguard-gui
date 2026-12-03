@@ -35,21 +35,32 @@ use usbguard_gui_core::ports::{self, Layout, Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::store::{File, State as Stored, ports_path, state_path};
 
+use crate::text as words;
 use crate::{active, activity, rules};
+use usbguard_gui_core::devices::Kind;
+use usbguard_gui_core::text::Message;
+
+/// What a notification says of a device ([`describe_row`]), with the name of its kind in words.
+fn described(row: &Row) -> String {
+    let mut device: serde_json::Value =
+        serde_json::from_str(&describe_row(row)).unwrap_or_default();
+    let kind = row.kinds.first().copied().unwrap_or(Kind::Other);
+    device["kindName"] = words::show(&Message::DeviceKind(kind)).into();
+    device.to_string()
+}
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 16] = [
+const ROLES: [&str; 15] = [
     "handle",
     "deviceName",
     "vendor",
     "product",
     "deviceId",
-    "kind",
+    "kindText",
     "kindIcon",
-    "alsoKinds",
     "port",
     "deviceState",
     "scope",
@@ -447,23 +458,19 @@ impl ffi::DaemonConnection {
             2 => text(&row.vendor),
             3 => text(&row.product),
             4 => text(&row.id),
-            5 => text(row.kinds[0].key()),
+            5 => text(&words::show(&Message::DeviceKinds {
+                kind: row.kinds[0],
+                also: row.kinds[1..].to_vec(),
+            })),
             6 => text(row.kinds[0].icon()),
-            7 => text(
-                &row.kinds[1..]
-                    .iter()
-                    .map(|kind| kind.key())
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
-            8 => text(&row.port),
-            9 => text(row.state_key()),
-            10 => text(row.scope_key()),
-            11 => QVariant::from(&row.input),
-            12 => text(row.label()),
-            13 => QVariant::from(&row.unreadable),
-            14 => text(row.link.key()),
-            15 => text(row.link.hub()),
+            7 => text(&row.port),
+            8 => text(row.state_key()),
+            9 => text(row.scope_key()),
+            10 => QVariant::from(&row.input),
+            11 => text(row.label()),
+            12 => QVariant::from(&row.unreadable),
+            13 => text(row.link.key()),
+            14 => text(row.link.hub()),
             _ => QVariant::default(),
         }
     }
@@ -985,7 +992,7 @@ impl ffi::DaemonConnection {
         let row = u32::try_from(handle)
             .ok()
             .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
-        QString::from(row.map_or_else(|| "{}".to_owned(), describe_row).as_str())
+        QString::from(row.map_or_else(|| "{}".to_owned(), described).as_str())
     }
 
     /// Plays the changes from the rows now to `new` into the model, so a view keeps its place.

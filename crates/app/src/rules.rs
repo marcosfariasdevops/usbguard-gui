@@ -13,8 +13,10 @@
     reason = "cxx-qt generates the boxed Rust struct of the QObject"
 )]
 
+use crate::text as words;
 use core::pin::Pin;
 use std::sync::Mutex;
+use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{
@@ -40,7 +42,7 @@ const ROLES: [&str; 15] = [
     "deviceId",
     "reach",
     "port",
-    "kinds",
+    "kindsText",
     "conditional",
     "comment",
     "reason",
@@ -247,13 +249,13 @@ impl ffi::RulesModel {
             6 => text(&row.device_id),
             7 => text(row.reach.key()),
             8 => text(&row.port),
-            9 => text(
+            9 => text(&words::list(
                 &row.kinds
                     .iter()
-                    .map(|kind| kind.key())
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
+                    .copied()
+                    .map(Message::DeviceKind)
+                    .collect::<Vec<_>>(),
+            )),
             10 => QVariant::from(&row.conditional),
             11 => text(&row.comment),
             12 => text(&row.problem),
