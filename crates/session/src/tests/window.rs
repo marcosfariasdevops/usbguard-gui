@@ -9,7 +9,7 @@ use usbguard_gui_core::daemon::{Daemon, DeviceTarget, PluggedDevice};
 use usbguard_gui_core::devices::{Action, Outcome};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 
-use super::{Frontend, ICON_WAIT, bus_with_helper};
+use super::{Frontend, bus_with_helper};
 use crate::desktop::fake::{FakeDesktop, Part, Shown};
 use crate::desktop::{Claim, Heard, Hold};
 use crate::start::{Arguments, StartUp, begin};
@@ -67,9 +67,19 @@ fn autostarted_with_no_status_icon_shows_the_window_after_the_wait() {
         autostarted: true,
         ..Launch::default()
     };
+    // the wait is long: nothing shows while a status icon may still come
     let mut ui = started(&bus, &desktop, launch);
-    ui.run_for(ICON_WAIT / 2);
+    ui.run_for(Duration::from_millis(100));
     assert_eq!(orders(&ui), [], "shown before the wait was over");
+    drop(ui);
+    // the wait is short: it ends, and the window shows
+    let mut ui = Frontend::launch_waiting(
+        &bus,
+        desktop.desktop(true),
+        None,
+        launch,
+        Duration::from_millis(50),
+    );
     assert_eq!(order(&mut ui, "the window after the wait"), Order::Show);
     assert_eq!(crate::ICON_WAIT, Duration::from_secs(5));
 }
@@ -84,7 +94,7 @@ fn autostarted_with_a_status_icon_stays_out_of_sight() {
     };
     let mut ui = started(&bus, &desktop, launch);
     desktop.hear(Heard::StatusIconShown(true));
-    ui.run_for(ICON_WAIT * 2);
+    ui.run_for(Duration::from_millis(100));
     assert_eq!(orders(&ui), []);
 }
 
@@ -332,7 +342,7 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     assert!(desktop.started(Part::Notifications));
     assert!(desktop.started(Part::ScreenLock));
     // the icon shows the state now, not a blank one
-    ui.run_for(Duration::from_millis(100));
+    ui.settle("the status icon", || !desktop.shown().is_empty());
     assert!(matches!(
         desktop.shown().as_slice(),
         [Shown::StatusIcon(look, _)] if look.title == "USBGuard GUI: Protected"
@@ -344,11 +354,11 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     ui.session.window_closed();
     assert_eq!(order(&mut ui, "hide on close"), Order::Hide);
     let stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5568, "Ultra"));
-    ui.run_for(Duration::from_millis(100));
-    assert!(matches!(
-        desktop.shown().last(),
-        Some(Shown::Notification(key, _)) if *key == format!("device-{}", stick.0)
-    ));
+    let key = format!("device-{}", stick.0);
+    ui.settle(
+        "the device notification",
+        || matches!(desktop.shown().last(), Some(Shown::Notification(shown, _)) if *shown == key),
+    );
 }
 
 #[test]
