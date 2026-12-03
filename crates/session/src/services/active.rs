@@ -253,7 +253,7 @@ impl Services {
         }
         match result {
             // the Helper was not asked, as the live rules were the preset's already: name it
-            Ok(outcome) if outcome.prompts == 0 && !outcome.changed() => {
+            Ok(outcome) if outcome.wrote_nothing() => {
                 if let Some(id) = self.active.tracker.applied_unchanged(&id) {
                     self.ask(run::Input::SetActivePreset(id));
                 }

@@ -165,6 +165,19 @@ impl Frontend {
         }
     }
 
+    /// Waits until the Helper is known, as it is to a user who has the window open.
+    fn helper_known(&mut self) {
+        if !self
+            .seen
+            .iter()
+            .any(|event| matches!(event, Event::Helper(Some(_))))
+        {
+            self.until("the Helper", |event| {
+                matches!(event, Event::Helper(Some(_))).then_some(())
+            });
+        }
+    }
+
     fn mark(&mut self) {
         self.since = self.seen.len();
     }
@@ -307,6 +320,11 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
         ["allow id 046d:c31c"],
         "nothing was written"
     );
+    ui.run_for(Duration::from_millis(200));
+    assert!(
+        ui.named.lock().unwrap().is_empty(),
+        "a refused apply names no preset"
+    );
 
     ui.mark();
     ui.session.apply_preset("saved-stick".to_owned(), true);
@@ -338,16 +356,7 @@ fn applying_a_preset_equal_to_the_live_rules_makes_it_active() {
     ui.library("the saved preset", |view| {
         view.presets.is_saved("saved-desk")
     });
-    // the Helper is known before the apply, as it is to a user who has the window open
-    if !ui
-        .seen
-        .iter()
-        .any(|event| matches!(event, Event::Helper(Some(_))))
-    {
-        ui.until("the Helper", |event| {
-            matches!(event, Event::Helper(Some(_))).then_some(())
-        });
-    }
+    ui.helper_known();
 
     ui.mark();
     ui.session.apply_preset("saved-desk".to_owned(), false);
@@ -364,6 +373,33 @@ fn applying_a_preset_equal_to_the_live_rules_makes_it_active() {
     assert_eq!(
         bus.held.lock().unwrap().state.active_preset.as_deref(),
         Some("saved-desk")
+    );
+}
+
+#[test]
+fn without_the_helper_applying_a_preset_equal_to_the_live_rules_names_nothing() {
+    let bus = bus_with_keyboard(false);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-desk",
+        "Desk",
+        "allow id 046d:c31c\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved preset", |view| {
+        view.presets.is_saved("saved-desk")
+    });
+    ui.until("no Helper", |event| {
+        (*event == Event::Helper(None)).then_some(())
+    });
+
+    ui.mark();
+    ui.session.apply_preset("saved-desk".to_owned(), false);
+    let (answer, _) = ui.applied();
+    assert_eq!(answer.key, "done", "{answer:?}");
+    ui.run_for(Duration::from_millis(200));
+    assert!(
+        ui.named.lock().unwrap().is_empty(),
+        "no Helper to name it to"
     );
 }
 

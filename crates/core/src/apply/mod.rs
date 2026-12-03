@@ -198,10 +198,15 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// Whether any rule or device was written.
-    #[must_use]
-    pub const fn changed(&self) -> bool {
+    const fn changed(&self) -> bool {
         self.appended + self.removed + self.devices_updated > 0
+    }
+
+    /// Whether nothing was written and nobody was prompted: the change had nothing to do, so the
+    /// Helper was not called.
+    #[must_use]
+    pub const fn wrote_nothing(&self) -> bool {
+        self.prompts == 0 && !self.changed()
     }
 }
 
@@ -752,7 +757,7 @@ pub async fn apply_through<D: Daemon, H: Helper>(
 }
 
 /// [`apply_through`] as `via` says: under a label, or to a saved preset whose enabled rules are
-/// `target`.
+/// `target`. With nothing to write the Helper is not called; the caller names the preset.
 ///
 /// # Errors
 /// As [`apply`].

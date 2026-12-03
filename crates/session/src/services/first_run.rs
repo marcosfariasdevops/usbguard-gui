@@ -474,7 +474,7 @@ impl Services {
             Ok(outcome) => {
                 log::info!("the interrupted rule change was settled");
                 // with nothing to write the Helper was not called, and is told the active preset
-                self.change_settled(resolution, through_preset && outcome != Outcome::default());
+                self.change_settled(resolution, through_preset && !outcome.wrote_nothing());
                 self.first_run(FirstRunEvent::Settled {
                     answer: Answer::new("done", None),
                     names: Vec::new(),
