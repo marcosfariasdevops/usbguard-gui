@@ -49,8 +49,8 @@ fn german() -> Vec<u8> {
                 SAVED.0,
                 SAVED.1,
                 &[
-                    "{count} Voreinstellung ist gespeichert.",
-                    "{count} Voreinstellungen sind gespeichert.",
+                    "{count} Voreinstellung wurde gespeichert.",
+                    "{count} Voreinstellungen wurden gespeichert.",
                 ],
             ),
             (
@@ -58,8 +58,8 @@ fn german() -> Vec<u8> {
                 REMOVED.0,
                 REMOVED.1,
                 &[
-                    "Eine Regel von „{preset}“ ist entfernt.",
-                    "{count} Regeln von „{preset}“ sind entfernt.",
+                    "Eine Regel von „{preset}“ wurde entfernt.",
+                    "{count} Regeln von „{preset}“ wurden entfernt.",
                 ],
             ),
             ("@action:button", "_Block", "", &["_Sperren"]),
@@ -144,11 +144,11 @@ fn picks_the_plural_form_by_each_languages_rule() {
     let german = text(&["de"]);
     assert_eq!(
         shown(&german, &saved(1)),
-        "1 Voreinstellung ist gespeichert."
+        "1 Voreinstellung wurde gespeichert."
     );
     assert_eq!(
         shown(&german, &saved(0)),
-        "0 Voreinstellungen sind gespeichert."
+        "0 Voreinstellungen wurden gespeichert."
     );
     assert_eq!(shown(&Text::english(), &saved(1)), "1 preset is saved.");
     assert_eq!(shown(&Text::english(), &saved(2)), "2 presets are saved.");
@@ -160,11 +160,11 @@ fn a_plural_form_may_leave_out_the_count_but_nothing_else() {
     let german = text(&["de"]);
     assert_eq!(
         shown(&german, &removed(1)),
-        "Eine Regel von „Home“ ist entfernt."
+        "Eine Regel von „Home“ wurde entfernt."
     );
     assert_eq!(
         shown(&german, &removed(4)),
-        "4 Regeln von „Home“ sind entfernt."
+        "4 Regeln von „Home“ wurden entfernt."
     );
     // a translation with a name the message lacks, or without one it has, is not used
     assert_eq!(
@@ -184,7 +184,7 @@ fn a_plural_form_may_leave_out_the_count_but_nothing_else() {
 fn falls_back_language_by_language_then_to_english() {
     let both = text(&["pl", "de"]);
     let removed = trn("@info", REMOVED.0, REMOVED.1, 2).with("preset", "Home");
-    assert_eq!(shown(&both, &removed), "2 Regeln von „Home“ sind entfernt.");
+    assert_eq!(shown(&both, &removed), "2 Regeln von „Home“ wurden entfernt.");
     assert!(!both.finish(&tr("@info", "Untranslated")).translated);
     assert_eq!(text(&["fr"]).languages(), ["fr"]);
     assert_eq!(
