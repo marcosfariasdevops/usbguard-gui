@@ -13,7 +13,6 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::text::Message;
-use usbguard_gui_core::text::pages::{Fixed, ports_settings};
 use usbguard_gui_session::{Event, Session, Setting, SettingsView};
 
 use crate::session;
@@ -28,14 +27,14 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// The options of the Settings page. `screenLockUnavailable` is empty, or says why Locked while the screen is locked cannot work on this desktop (ADR 0029). `problem` is empty, or `unreadable`, `newer` or
+        /// The options of the Settings page. `screenLockAvailable` is false when the desktop does not tell of the screen lock, so Locked while the screen is locked cannot work (ADR 0029). `problem` is empty, or `unreadable`, `newer` or
         /// `unwritable` when the settings file is not used (`problemText` says why, in words).
         #[qobject]
         #[qml_element]
         #[qproperty(bool, autostart, READ, NOTIFY)]
         #[qproperty(bool, start_minimized, READ, NOTIFY)]
         #[qproperty(bool, lock_on_screen_lock, READ, NOTIFY)]
-        #[qproperty(QString, screen_lock_unavailable, READ, NOTIFY)]
+        #[qproperty(bool, screen_lock_available, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
         #[qproperty(QString, problem_text, READ, NOTIFY)]
         type AppSettings = super::AppSettingsRust;
@@ -49,12 +48,17 @@ mod ffi {
     impl cxx_qt::Initialize for AppSettings {}
 }
 
+// why: one flag per option of the page, as the QObject's properties are
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each option of the Settings page is a property of the QObject"
+)]
 #[derive(Default)]
 pub struct AppSettingsRust {
     autostart: bool,
     start_minimized: bool,
     lock_on_screen_lock: bool,
-    screen_lock_unavailable: QString,
+    screen_lock_available: bool,
     problem: QString,
     problem_text: QString,
 }
@@ -100,19 +104,13 @@ impl ffi::AppSettings {
         rust.autostart = view.settings.autostart;
         rust.start_minimized = view.settings.start_minimized;
         rust.lock_on_screen_lock = view.settings.lock_on_screen_lock;
-        rust.screen_lock_unavailable = if view.screen_lock_available {
-            QString::default()
-        } else {
-            let reason =
-                Message::Fixed(Fixed::PortsSettings(ports_settings::Fixed::LockUnavailable));
-            QString::from(words::show(&reason).as_str())
-        };
+        rust.screen_lock_available = view.screen_lock_available;
         rust.problem = key;
         rust.problem_text = text;
         self.as_mut().autostart_changed();
         self.as_mut().start_minimized_changed();
         self.as_mut().lock_on_screen_lock_changed();
-        self.as_mut().screen_lock_unavailable_changed();
+        self.as_mut().screen_lock_available_changed();
         self.as_mut().problem_changed();
         self.problem_text_changed();
     }

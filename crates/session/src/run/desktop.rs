@@ -90,6 +90,10 @@ impl Inner {
         } else {
             self.show_settings(opened);
         }
+        // a part that does not run tells nothing of the lock: it is not offered
+        self.outside.screen_lock_available =
+            self.outside.desktop.screen_lock.is_some() && self.outside.window.background();
+        self.set_screen_lock_available();
         self.screen();
         if !self.outside.window.background() {
             // another app deals with what Paused let in; this one only shows the state
@@ -131,6 +135,8 @@ impl Inner {
         self.outside.window.acquired();
         let report = Arc::clone(&self.outside.report);
         self.outside.desktop.start_background(&report);
+        self.outside.screen_lock_available = self.outside.desktop.screen_lock.is_some();
+        self.set_screen_lock_available();
         // the icon shows the state now, not a blank one
         self.outside.tray.taken_over();
         self.show_tray();
@@ -164,18 +170,31 @@ impl Inner {
                 self.screen();
             }
             Heard::ScreenLockAvailable(available) => {
-                self.outside.screen_lock_available = available;
-                let mut view = self
-                    .outside
-                    .view
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                view.screen_lock_available = available;
-                let view = view.clone();
-                self.emit(Event::Settings(view));
+                // a lock that is not followed does not count as a part that runs
+                self.outside.screen_lock_available =
+                    available && self.outside.desktop.screen_lock.is_some();
+                self.set_screen_lock_available();
             }
             Heard::Raise(token) => self.order(Order::Raise { token }),
             Heard::BackgroundAcquired => self.take_over(),
+        }
+    }
+
+    /// Sends the settings again with whether the screen lock is available, when that changed.
+    fn set_screen_lock_available(&self) {
+        let available = self.outside.screen_lock_available;
+        let changed = {
+            let mut view = self
+                .outside
+                .view
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let changed = view.screen_lock_available != available;
+            view.screen_lock_available = available;
+            changed.then(|| view.clone())
+        };
+        if let Some(view) = changed {
+            self.emit(Event::Settings(view));
         }
     }
 

@@ -233,6 +233,20 @@ fn the_settings_say_whether_the_desktop_tells_of_the_screen_lock() {
 }
 
 #[test]
+fn without_a_screen_lock_part_the_setting_is_unavailable() {
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut parts = desktop.desktop(true);
+    parts.screen_lock = None;
+    let mut ui = Frontend::start_with(&bus, parts, None);
+    ui.until("the setting unavailable", |event| match event {
+        Event::Settings(view) if !view.screen_lock_available => Some(()),
+        _ => None,
+    });
+    assert!(!ui.session.settings().screen_lock_available);
+}
+
+#[test]
 fn the_screen_lock_leaves_protection_alone_when_the_setting_is_off() {
     let bus = bus_with_helper();
     let desktop = FakeDesktop::default();

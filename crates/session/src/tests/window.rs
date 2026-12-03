@@ -291,6 +291,33 @@ fn an_autostart_while_another_app_runs_in_the_background_exits_with_code_0() {
 }
 
 #[test]
+fn an_app_that_does_not_run_the_background_part_does_not_offer_the_screen_lock() {
+    let desktop = FakeDesktop::default();
+    desktop.set_hold(Hold::Queued);
+    let StartUp::Run(run) = begin(
+        &IDENTITY,
+        desktop.desktop(true),
+        arguments(false),
+        None,
+        false,
+    ) else {
+        panic!("a launch from the menu does not run");
+    };
+    let bus = bus_with_helper();
+    let mut ui = Frontend::launch(&bus, run.desktop, None, run.launch);
+    ui.until("the setting unavailable", |event| match event {
+        Event::Settings(view) if !view.screen_lock_available => Some(()),
+        _ => None,
+    });
+    // and offered once this app takes over the part
+    desktop.hear(Heard::BackgroundAcquired);
+    ui.until("the setting available", |event| match event {
+        Event::Settings(view) if view.screen_lock_available => Some(()),
+        _ => None,
+    });
+}
+
+#[test]
 fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_takes_over_later() {
     let desktop = FakeDesktop::default();
     desktop.set_hold(Hold::Queued);

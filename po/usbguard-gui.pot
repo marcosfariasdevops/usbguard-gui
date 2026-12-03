@@ -2593,7 +2593,8 @@ msgstr ""
 msgctxt "@info why the option about the lock screen cannot be used"
 msgid ""
 "This desktop does not tell the app when the screen is locked, so Locked "
-"while the screen is locked has nothing to follow."
+"while the screen is locked cannot follow it. A lock the app already holds "
+"stays until the screen locker is back or you turn this off."
 msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
