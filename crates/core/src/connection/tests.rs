@@ -2,418 +2,26 @@
 //! and itself.
 
 use std::cell::RefCell;
-use std::future::{Future, pending, ready};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_executor::LocalPool;
 use futures_util::task::LocalSpawnExt;
 
+use super::fake::{FakeBus, Fault};
 use super::*;
-use crate::daemon::{DeviceHandle, FakeDaemon, InsertedDevicePolicy, PluggedDevice};
-
-#[derive(PartialEq)]
-enum Fault {
-    None,
-    /// There is no system bus to connect to.
-    BusDown,
-    /// Asking the bus whether the service runs never gets an answer.
-    Hangs,
-}
-
-pub(crate) struct Bus {
-    installed: bool,
-    running: bool,
-    fault: Fault,
-    incompatible: Option<String>,
-    pub(crate) other_inputs: usize,
-    /// The helper of ADR 0007: `None` when it is not installed, else whether polkit allows the caller.
-    pub(crate) helper: Option<bool>,
-    /// Every wait the loop asked for. None takes any time, unless `sleep_parks`.
-    pub(crate) slept: Vec<Duration>,
-    /// A wait lasts until [`TestBus::wake`], or until something else wakes the loop.
-    pub(crate) sleep_parks: bool,
-    sleepers: Vec<futures_channel::oneshot::Sender<()>>,
-    subscribers: Vec<UnboundedSender<Event>>,
-}
-
-/// A system bus with one `org.usbguard1` that comes and goes.
-#[derive(Clone)]
-pub(crate) struct TestBus {
-    pub(crate) fake: FakeDaemon,
-    bus: Arc<Mutex<Bus>>,
-    /// What the Helper keeps; it can keep a deadline.
-    pub(crate) held: Arc<Mutex<Held>>,
-}
-
-impl TestBus {
-    pub(crate) fn new(installed: bool, running: bool) -> Self {
-        let fake = FakeDaemon::new();
-        if !running {
-            fake.stop();
-        }
-        Self {
-            fake,
-            bus: Arc::new(Mutex::new(Bus {
-                installed,
-                running,
-                fault: Fault::None,
-                incompatible: None,
-                other_inputs: 0,
-                helper: None,
-                slept: Vec::new(),
-                sleep_parks: false,
-                sleepers: Vec::new(),
-                subscribers: Vec::new(),
-            })),
-            held: Arc::new(Mutex::new(Held {
-                state: crate::protect::HelperState {
-                    can_pause: true,
-                    ..crate::protect::HelperState::default()
-                },
-                now: 0,
-            })),
-        }
-    }
-
-    /// The Helper as root sees it, as its timer reaches it.
-    pub(crate) fn root_helper(&self) -> FakeHelper {
-        FakeHelper {
-            fake: self.fake.clone(),
-            allowed: true,
-            held: Arc::clone(&self.held),
-        }
-    }
-
-    pub(crate) fn bus(&self) -> std::sync::MutexGuard<'_, Bus> {
-        self.bus.lock().unwrap()
-    }
-
-    fn announce(&self, event: &Event) {
-        for subscriber in &self.bus().subscribers {
-            subscriber.unbounded_send(event.clone()).unwrap();
-        }
-    }
-
-    pub(crate) fn stop(&self) {
-        self.fake.stop();
-        self.bus().running = false;
-        self.announce(&Event::DaemonStopped);
-    }
-
-    /// Ends the waits of [`Bus::sleep_parks`].
-    pub(crate) fn wake(&self) {
-        for sleeper in self.bus().sleepers.drain(..) {
-            let _ = sleeper.send(());
-        }
-    }
-
-    pub(crate) fn start(&self) {
-        self.fake.start();
-        let mut bus = self.bus();
-        bus.installed = true;
-        bus.running = true;
-        drop(bus);
-        self.announce(&Event::DaemonStarted);
-    }
-}
-
-/// What the fake Helper keeps (ADR 0025), and the time it goes by.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Held {
-    pub(crate) state: crate::protect::HelperState,
-    pub(crate) now: u64,
-}
-
-impl Held {
-    /// A running Paused is over: the hold notes when, as the Helper's does.
-    fn ended(&mut self) {
-        let now = self.now;
-        if let Some(hold) = self.state.hold.as_mut().filter(|h| h.paused()) {
-            hold.paused_until = None;
-            hold.ended = Some(now);
-            hold.end_failed = false;
-        }
-    }
-
-    /// Forgets an ended hold, as `Settle` does.
-    pub(crate) fn settle(&mut self) {
-        if let Some(hold) = self.state.hold.as_mut()
-            && hold.ended.is_some()
-        {
-            hold.ended = None;
-            hold.present.clear();
-            hold.end_failed = false;
-        }
-        self.drop_empty();
-    }
-
-    /// A hold that holds nothing any more goes.
-    fn drop_empty(&mut self) {
-        if self
-            .state
-            .hold
-            .as_ref()
-            .is_some_and(|h| !h.paused() && !h.screen_lock && h.ended.is_none())
-        {
-            self.state.hold = None;
-        }
-    }
-}
-
-/// The helper, in front of the fake daemon: it sets only protective values, as ADR 0007 says, and
-/// keeps the hold as ADR 0025 says.
-pub(crate) struct FakeHelper {
-    pub(crate) fake: FakeDaemon,
-    pub(crate) allowed: bool,
-    pub(crate) held: Arc<Mutex<Held>>,
-}
-
-impl FakeHelper {
-    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
-        self.held.lock().unwrap()
-    }
-
-    /// Ends a running Paused as the Helper does: back to the baseline, the hold ended.
-    pub(crate) async fn end(&self) -> Result<(), Error> {
-        let hold = self.held().state.hold.clone();
-        let Some(hold) = hold.filter(Hold::paused) else {
-            return Ok(());
-        };
-        let baseline = values_of(&hold).expect("a hold the fake made");
-        self.fake
-            .set_parameter(Parameter::ImplicitPolicyTarget(baseline.implicit))
-            .await?;
-        self.held().ended();
-        Ok(())
-    }
-
-    fn check(&self) -> Result<(), Error> {
-        if self.allowed {
-            Ok(())
-        } else {
-            Err(Error::NotAuthorized)
-        }
-    }
-}
-
-impl crate::protect::Tightener for FakeHelper {
-    async fn set(&self, change: Parameter) -> Result<Parameter, Error> {
-        self.check()?;
-        let Parameter::ImplicitPolicyTarget(implicit) = self
-            .fake
-            .get_parameter(ParameterName::ImplicitPolicyTarget)
-            .await?
-        else {
-            unreachable!("asked for ImplicitPolicyTarget");
-        };
-        if !crate::protect::protective(change, implicit) {
-            return Err(Error::Refused("would loosen protection".to_owned()));
-        }
-        let old = self.fake.set_parameter(change).await?;
-        if matches!(change, Parameter::ImplicitPolicyTarget(_)) {
-            self.held().ended();
-        }
-        Ok(old)
-    }
-
-    async fn block(&self, device: crate::daemon::DeviceHandle) -> Result<(), Error> {
-        self.check()?;
-        let rules: Vec<crate::rule::Rule> = self
-            .fake
-            .list_rules(None)
-            .await?
-            .into_iter()
-            .map(|r| r.rule)
-            .collect();
-        let Parameter::ImplicitPolicyTarget(implicit) = self
-            .fake
-            .get_parameter(ParameterName::ImplicitPolicyTarget)
-            .await?
-        else {
-            unreachable!("asked for ImplicitPolicyTarget");
-        };
-        let found = self
-            .fake
-            .list_devices(&crate::rule::Rule::new(crate::rule::Target::Match))
-            .await?
-            .into_iter()
-            .find(|d| d.handle == device)
-            .ok_or_else(|| Error::Refused("gone".to_owned()))?;
-        if !crate::protect::blockable(&found, &rules, implicit) {
-            return Err(Error::Refused("the policy may let it in".to_owned()));
-        }
-        self.fake
-            .apply_device_policy(device, crate::daemon::DeviceTarget::Block, false)
-            .await
-            .map(|_| ())
-    }
-
-    async fn pause(&self, minutes: u64) -> Result<u64, Error> {
-        if !crate::protection::PAUSE_CHOICES.contains(&minutes) {
-            return Err(Error::Refused("not a length on offer".to_owned()));
-        }
-        if !self.held().state.can_pause {
-            return Err(Error::Refused("no timer".to_owned()));
-        }
-        self.check()?;
-        let values = read_values(&self.fake).await?;
-        let (running, until) = {
-            let held = self.held();
-            (held.state.hold.clone(), held.now + minutes * 60)
-        };
-        if values.implicit == DeviceTarget::Allow && !running.as_ref().is_some_and(Hold::paused) {
-            return Err(Error::Refused(
-                "the baseline lets them in already".to_owned(),
-            ));
-        }
-        let mut hold = running.unwrap_or_else(|| crate::protection::hold_for(values, None, false));
-        if !hold.paused() && hold.ended.is_none() {
-            hold.present = self
-                .fake
-                .list_devices(&crate::rule::Rule::new(crate::rule::Target::Match))
-                .await?
-                .iter()
-                .map(|d| d.handle.0)
-                .collect();
-        }
-        hold.paused_until = Some(until);
-        hold.ended = None;
-        hold.end_failed = false;
-        self.held().state.hold = Some(hold);
-        self.fake
-            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow))
-            .await?;
-        Ok(until)
-    }
-
-    async fn end_paused(&self) -> Result<(), Error> {
-        self.check()?;
-        self.end().await
-    }
-
-    async fn lock_for_screen(&self) -> Result<(), Error> {
-        self.check()?;
-        self.end().await?;
-        let values = read_values(&self.fake).await?;
-        let by_screen = self
-            .held()
-            .state
-            .hold
-            .as_ref()
-            .is_some_and(|h| h.screen_lock);
-        if values.inserted == InsertedDevicePolicy::Block && !by_screen {
-            // a Locked the user chose
-            return Ok(());
-        }
-        self.fake
-            .set_parameter(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block))
-            .await?;
-        let mut kept = self.held();
-        match kept.state.hold.as_mut() {
-            Some(hold) => hold.screen_lock = true,
-            None => kept.state.hold = Some(crate::protection::hold_for(values, None, true)),
-        }
-        Ok(())
-    }
-
-    async fn unlock_for_screen(&self) -> Result<(), Error> {
-        self.check()?;
-        let hold = self.held().state.hold.clone();
-        let Some(hold) = hold.filter(|h| h.screen_lock) else {
-            return Ok(());
-        };
-        let baseline = values_of(&hold).expect("a hold the fake made");
-        self.fake
-            .set_parameter(Parameter::InsertedDevicePolicy(baseline.inserted))
-            .await?;
-        let mut kept = self.held();
-        if let Some(screen) = kept.state.hold.as_mut() {
-            screen.screen_lock = false;
-        }
-        kept.drop_empty();
-        Ok(())
-    }
-}
-
-impl Connector for TestBus {
-    type Daemon = FakeDaemon;
-    type Helper = FakeHelper;
-
-    fn helper(&self) -> impl Future<Output = Option<FakeHelper>> {
-        ready(self.bus().helper.map(|allowed| FakeHelper {
-            fake: self.fake.clone(),
-            allowed,
-            held: Arc::clone(&self.held),
-        }))
-    }
-
-    async fn availability(&self) -> Result<Availability, Error> {
-        if self.bus().fault == Fault::Hangs {
-            pending::<()>().await;
-        }
-        let bus = self.bus();
-        Ok(if bus.running {
-            Availability::Running
-        } else if bus.installed {
-            Availability::Stopped
-        } else {
-            Availability::NotInstalled
-        })
-    }
-
-    fn other_inputs(&self) -> usize {
-        self.bus().other_inputs
-    }
-
-    fn sleep(&self, time: Duration) -> impl Future<Output = ()> + Send {
-        let mut bus = self.bus();
-        bus.slept.push(time);
-        let parked = bus.sleep_parks.then(|| {
-            let (wake, parked) = futures_channel::oneshot::channel();
-            bus.sleepers.push(wake);
-            parked
-        });
-        async move {
-            if let Some(parked) = parked {
-                let _ = parked.await;
-            }
-        }
-    }
-
-    fn connect(&self) -> impl Future<Output = Result<FakeDaemon, Error>> {
-        let bus = self.bus();
-        ready(if !bus.running {
-            Err(Error::NotRunning)
-        } else if let Some(why) = &bus.incompatible {
-            Err(Error::Incompatible(why.clone()))
-        } else {
-            Ok(self.fake.clone())
-        })
-    }
-
-    fn owner_events(&self) -> impl Future<Output = Result<Events, Error>> {
-        let mut bus = self.bus();
-        if bus.fault == Fault::BusDown {
-            return ready(Err(Error::Other("no system bus".to_owned())));
-        }
-        let (tx, rx) = unbounded();
-        bus.subscribers.push(tx);
-        ready(Ok(Box::pin(rx)))
-    }
-}
+use crate::daemon::{DeviceHandle, PluggedDevice};
 
 struct Harness {
     pool: LocalPool,
-    bus: TestBus,
+    bus: FakeBus,
     commands: UnboundedSender<Command>,
     states: Rc<RefCell<Vec<State>>>,
 }
 
 impl Harness {
-    fn new(bus: &TestBus) -> Self {
+    fn new(bus: &FakeBus) -> Self {
         let mut pool = LocalPool::new();
         let (commands, receiver) = unbounded();
         let states = Rc::new(RefCell::new(Vec::new()));
@@ -450,7 +58,7 @@ fn devices(state: &State) -> &[Device] {
     }
 }
 
-fn keyboard(bus: &TestBus) -> DeviceHandle {
+fn keyboard(bus: &FakeBus) -> DeviceHandle {
     bus.fake
         .plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"))
 }
@@ -477,7 +85,7 @@ fn every_state_has_a_distinct_key() {
 
 #[test]
 fn connects_and_lists_the_devices() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     let handle = keyboard(&bus);
     let mut h = Harness::new(&bus);
     let states = h.states();
@@ -488,7 +96,7 @@ fn connects_and_lists_the_devices() {
 
 #[test]
 fn a_service_that_is_not_installed_is_reported_and_found_when_it_starts() {
-    let bus = TestBus::new(false, false);
+    let bus = FakeBus::new(false, false);
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Connecting, State::NotInstalled]);
     h.bus.start();
@@ -499,7 +107,7 @@ fn a_service_that_is_not_installed_is_reported_and_found_when_it_starts() {
 
 #[test]
 fn a_stopped_service_is_not_connected_to_and_is_found_when_it_starts() {
-    let bus = TestBus::new(true, false);
+    let bus = FakeBus::new(true, false);
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
     h.bus.start();
@@ -508,7 +116,7 @@ fn a_stopped_service_is_not_connected_to_and_is_found_when_it_starts() {
 
 #[test]
 fn losing_the_daemon_and_getting_it_back_lists_the_devices_again() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     let old = keyboard(&bus);
     let mut h = Harness::new(&bus);
     assert_eq!(devices(&h.states()[1])[0].handle, old);
@@ -526,7 +134,7 @@ fn losing_the_daemon_and_getting_it_back_lists_the_devices_again() {
 
 #[test]
 fn an_incompatible_service_is_reported_until_retry_finds_it_fixed() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     bus.bus().incompatible = Some("no listDevices".to_owned());
     let mut h = Harness::new(&bus);
     assert_eq!(
@@ -543,7 +151,7 @@ fn an_incompatible_service_is_reported_until_retry_finds_it_fixed() {
 
 #[test]
 fn a_missing_system_bus_is_an_error_that_retry_recovers_from() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     bus.bus().fault = Fault::BusDown;
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Error("no system bus".to_owned())]);
@@ -555,7 +163,7 @@ fn a_missing_system_bus_is_an_error_that_retry_recovers_from() {
 
 #[test]
 fn a_call_that_never_answers_leaves_the_loop_free_to_react() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     bus.bus().fault = Fault::Hangs;
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Connecting]);
@@ -572,7 +180,7 @@ fn a_call_that_never_answers_leaves_the_loop_free_to_react() {
 fn denied_reads_are_their_own_state_not_a_crash() {
     use crate::daemon::{Call, Failure};
     for call in [Call::ListDevices, Call::ListRules] {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         bus.fake.fail_next(call, Failure::PolkitDenied);
         let mut h = Harness::new(&bus);
         assert_eq!(h.states(), [State::Connecting, State::ReadsDenied]);
@@ -585,9 +193,9 @@ fn denied_reads_are_their_own_state_not_a_crash() {
 // #128: what the daemon lists and this app cannot read is shown as such, not a reason to stop
 #[test]
 fn a_rule_and_a_device_that_cannot_be_read_do_not_stop_the_app() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     let fake = bus.fake.clone().with_unparsed_rule("allow frobnicate 3");
-    let bus = TestBus { fake, ..bus };
+    let bus = bus.with_fake(fake);
     let keyboard = keyboard(&bus);
     let odd = bus.fake.plug_described("id 1234:5679 frobnicate 3");
 
@@ -619,7 +227,7 @@ fn a_rule_and_a_device_that_cannot_be_read_do_not_stop_the_app() {
 // nothing when it does
 #[test]
 fn a_bridge_that_is_not_ready_yet_is_asked_again_until_it_is() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     let mut h = Harness::new(&bus);
     assert!(matches!(h.states()[1], State::Connected { .. }));
     assert_eq!(h.bus.bus().slept, []);
@@ -641,7 +249,7 @@ fn a_bridge_that_is_not_ready_yet_is_asked_again_until_it_is() {
 
 #[test]
 fn a_bridge_that_never_gets_ready_is_not_running_after_the_bound_and_retry_still_works() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     bus.fake.set_bridge_connected(false);
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
@@ -664,7 +272,7 @@ fn a_bridge_that_never_gets_ready_is_not_running_after_the_bound_and_retry_still
 
 #[test]
 fn a_stopped_service_is_not_running_at_once() {
-    let bus = TestBus::new(true, false);
+    let bus = FakeBus::new(true, false);
     let mut h = Harness::new(&bus);
     assert_eq!(h.states(), [State::Connecting, State::NotRunning]);
     assert_eq!(
@@ -676,7 +284,7 @@ fn a_stopped_service_is_not_running_at_once() {
 
 #[test]
 fn the_wait_for_a_bridge_gives_way_to_a_trigger() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     bus.bus().sleep_parks = true;
     bus.fake.set_bridge_connected(false);
     let mut h = Harness::new(&bus);
@@ -695,7 +303,7 @@ fn a_bridge_restart_that_is_slow_to_get_ready_keeps_the_holds_baseline() {
     use crate::daemon::DeviceTarget;
     use crate::protection::{Protection, Values, hold_for};
 
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     futures_executor::block_on(
         bus.fake
             .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)),
@@ -742,14 +350,14 @@ fn a_bridge_restart_that_is_slow_to_get_ready_keeps_the_holds_baseline() {
 /// The loop with everything it reports, for the tests of what the bus does not announce.
 struct Loop {
     pool: LocalPool,
-    bus: TestBus,
+    bus: FakeBus,
     commands: UnboundedSender<Command>,
     updates: Rc<RefCell<Vec<Update>>>,
 }
 
 impl Loop {
     /// Connected, with the updates of connecting read.
-    fn new(bus: &TestBus, hold: Option<Hold>) -> Self {
+    fn new(bus: &FakeBus, hold: Option<Hold>) -> Self {
         let mut pool = LocalPool::new();
         let (commands, receiver) = unbounded();
         let updates = Rc::new(RefCell::new(Vec::new()));
@@ -815,7 +423,7 @@ mod retry_during_a_request {
     use super::*;
     use crate::daemon::{Call, DeviceTarget};
 
-    fn target(bus: &TestBus, device: DeviceHandle) -> DeviceTarget {
+    fn target(bus: &FakeBus, device: DeviceHandle) -> DeviceTarget {
         let query = crate::rule::Rule::new(crate::rule::Target::Match);
         futures_executor::block_on(bus.fake.list_devices(&query))
             .unwrap()
@@ -827,7 +435,7 @@ mod retry_during_a_request {
 
     #[test]
     fn retry_waits_for_the_request_and_reports_its_real_outcome_first() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let device = keyboard(&bus);
         let mut watch = Loop::new(&bus, None);
         // the request waits at its password prompt
@@ -859,7 +467,7 @@ mod retry_during_a_request {
 
     #[test]
     fn retry_with_no_request_in_flight_connects_again_at_once() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let mut watch = Loop::new(&bus, None);
         watch.send(Command::Retry);
         assert_eq!(keys(&watch.updates()), ["connecting", "connected"]);
@@ -867,7 +475,7 @@ mod retry_during_a_request {
 
     #[test]
     fn an_owner_change_during_a_request_still_answers_it_not_running() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let device = keyboard(&bus);
         let mut watch = Loop::new(&bus, None);
         watch.bus.fake.hold_next(Call::ApplyDevicePolicy);
@@ -888,7 +496,7 @@ mod retry_during_a_request {
 // #128: a device plugged in while connected comes as signals, with the same description
 #[test]
 fn a_device_plugged_in_that_cannot_be_read_is_listed_and_reported_blocked() {
-    let bus = TestBus::new(true, true);
+    let bus = FakeBus::new(true, true);
     let mut watch = Loop::new(&bus, None);
     let odd = bus.fake.plug_described("id 1234:5679 frobnicate 3");
     let updates = watch.updates();
@@ -952,7 +560,7 @@ mod behind_the_bridge {
 
     #[test]
     fn a_daemon_that_went_away_is_noticed_at_the_next_refresh_and_found_again_by_itself() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let old = keyboard(&bus);
         let mut watch = Loop::new(&bus, None);
         watch.bus.bus().sleep_parks = true;
@@ -987,7 +595,7 @@ mod behind_the_bridge {
 
     #[test]
     fn a_request_that_finds_the_daemon_gone_says_so_and_ends_the_session() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let device = keyboard(&bus);
         let mut watch = Loop::new(&bus, None);
         watch.bus.fake.set_bridge_connected(false);
@@ -1005,7 +613,7 @@ mod behind_the_bridge {
 
     #[test]
     fn a_request_in_flight_is_answered_when_a_refresh_finds_the_daemon_gone() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let device = keyboard(&bus);
         let mut watch = Loop::new(&bus, None);
         watch.bus.bus().sleep_parks = true;
@@ -1021,12 +629,12 @@ mod behind_the_bridge {
     }
 
     /// Paused, by a hold over a baseline that is not the daemon's configuration.
-    fn paused() -> (TestBus, Values, Hold) {
+    fn paused() -> (FakeBus, Values, Hold) {
         let baseline = Values {
             inserted: InsertedDevicePolicy::Reject,
             implicit: DeviceTarget::Block,
         };
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         for change in [
             Parameter::InsertedDevicePolicy(baseline.inserted),
             Parameter::ImplicitPolicyTarget(DeviceTarget::Allow),
@@ -1080,13 +688,13 @@ mod live {
 
     struct Live {
         pool: LocalPool,
-        bus: TestBus,
+        bus: FakeBus,
         commands: UnboundedSender<Command>,
         updates: Rc<RefCell<Vec<Update>>>,
     }
 
     impl Live {
-        fn new(bus: &TestBus) -> Self {
+        fn new(bus: &FakeBus) -> Self {
             let mut pool = LocalPool::new();
             let (commands, receiver) = unbounded();
             let updates = Rc::new(RefCell::new(Vec::new()));
@@ -1144,7 +752,7 @@ mod live {
 
     #[test]
     fn plugging_and_unplugging_updates_the_list_without_asking() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let mut live = Live::new(&bus);
         live.updates();
         let handle = keyboard(&bus);
@@ -1157,7 +765,7 @@ mod live {
 
     #[test]
     fn a_request_runs_and_the_list_follows_the_daemon() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let handle = keyboard(&bus);
         let mut live = Live::new(&bus);
         live.updates();
@@ -1169,7 +777,7 @@ mod live {
 
     #[test]
     fn a_denied_request_ends_with_the_denial_and_the_list_is_unchanged() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let handle = keyboard(&bus);
         let mut live = Live::new(&bus);
         live.updates();
@@ -1192,7 +800,7 @@ mod live {
 
     #[test]
     fn a_request_without_a_daemon_is_answered_not_dropped() {
-        let bus = TestBus::new(true, false);
+        let bus = FakeBus::new(true, false);
         let mut live = Live::new(&bus);
         live.updates();
         live.act(3, DeviceHandle(1), Action::Allow, false);
@@ -1215,7 +823,7 @@ mod live {
 
     #[test]
     fn restarting_the_daemon_lists_again_with_new_handles() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let old = keyboard(&bus);
         let mut live = Live::new(&bus);
         live.updates();
@@ -1245,7 +853,7 @@ mod live {
 
     #[test]
     fn an_empty_policy_is_reported_just_before_the_connected_state() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let mut live = Live::new(&bus);
         let updates = live.updates();
         assert_eq!(policy_updates(&updates), [true]);
@@ -1258,7 +866,7 @@ mod live {
 
     #[test]
     fn a_policy_with_rules_is_not_empty_and_retry_reads_it_again() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let mut live = Live::new(&bus);
         assert_eq!(policy_updates(&live.updates()), [true]);
         let rule = crate::rule::parse_rule("allow id 046d:c31c").unwrap();
@@ -1274,7 +882,7 @@ mod live {
 
     #[test]
     fn a_stopped_daemon_is_never_asked_for_its_policy() {
-        let bus = TestBus::new(true, false);
+        let bus = FakeBus::new(true, false);
         let mut live = Live::new(&bus);
         assert_eq!(policy_updates(&live.updates()).len(), 0);
     }
@@ -1290,13 +898,13 @@ mod rules {
 
     pub(super) struct Watch {
         pool: LocalPool,
-        bus: TestBus,
+        bus: FakeBus,
         commands: UnboundedSender<Command>,
         updates: Rc<RefCell<Vec<Update>>>,
     }
 
     impl Watch {
-        pub(super) fn new(bus: &TestBus) -> Self {
+        pub(super) fn new(bus: &FakeBus) -> Self {
             let pool = LocalPool::new();
             let (commands, receiver) = unbounded();
             let updates = Rc::new(RefCell::new(Vec::new()));
@@ -1315,7 +923,7 @@ mod rules {
         }
 
         /// Connected and listed, with those updates read.
-        fn settled(bus: &TestBus) -> Self {
+        fn settled(bus: &FakeBus) -> Self {
             let mut watch = Self::new(bus);
             watch.updates();
             watch
@@ -1359,17 +967,17 @@ mod rules {
         }
     }
 
-    fn lines(bus: &TestBus) -> Vec<RuleLine> {
+    fn lines(bus: &FakeBus) -> Vec<RuleLine> {
         block_on(bus.fake.list_rule_lines(None)).unwrap()
     }
 
-    fn bus_with_rules() -> TestBus {
-        let bus = TestBus::new(true, true);
+    fn bus_with_rules() -> FakeBus {
+        let bus = FakeBus::new(true, true);
         let fake = bus.fake.clone().with_rule_file(vec![
             parse_rule("block id dead:beef").unwrap(),
             parse_rule("allow id 1234:5678").unwrap(),
         ]);
-        TestBus { fake, ..bus }
+        bus.with_fake(fake)
     }
 
     #[test]
@@ -1413,7 +1021,7 @@ mod rules {
     }
 
     fn block_keyboard(other_inputs: usize) -> Outcome {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         bus.bus().other_inputs = other_inputs;
         let handle = keyboard(&bus);
         block_on(
@@ -1449,7 +1057,7 @@ mod rules {
 
     #[test]
     fn a_device_request_that_ends_lists_the_rules_again() {
-        let bus = TestBus::new(true, true);
+        let bus = FakeBus::new(true, true);
         let handle = keyboard(&bus);
         let mut watch = Watch::settled(&bus);
         watch.send(Command::Act(Request {
@@ -1533,7 +1141,7 @@ mod rules {
 
     #[test]
     fn without_a_daemon_a_removal_is_answered_and_a_refresh_is_ignored() {
-        let bus = TestBus::new(true, false);
+        let bus = FakeBus::new(true, false);
         let mut watch = Watch::settled(&bus);
         watch.send(Command::Refresh);
         watch.send(Command::Remove(Removal {
@@ -1613,13 +1221,13 @@ mod active {
     const RULES: [&str; 2] = ["block id dead:beef", "allow id 1234:5678"];
 
     /// A connected loop over a daemon with RULES, and a preset of RULES that is active.
-    fn setup(dir: &Dir) -> (TestBus, Watch, Presets, Tracker) {
-        let bus = TestBus::new(true, true);
+    fn setup(dir: &Dir) -> (FakeBus, Watch, Presets, Tracker) {
+        let bus = FakeBus::new(true, true);
         let fake = bus
             .fake
             .clone()
             .with_rule_file(RULES.iter().map(|r| parse_rule(r).unwrap()).collect());
-        let bus = TestBus { fake, ..bus };
+        let bus = bus.with_fake(fake);
         let mut presets = Presets::open(Some(dir.0.join("presets")));
         let id = presets.create("Desk", &RULES.join("\n")).unwrap();
         let mut tracker = Tracker::new(File::<Stored>::open(Some(dir.0.join("state.toml"))));
@@ -1737,13 +1345,13 @@ mod protection {
 
     struct Watch {
         pool: LocalPool,
-        bus: TestBus,
+        bus: FakeBus,
         commands: UnboundedSender<Command>,
         updates: Rc<RefCell<Vec<Update>>>,
     }
 
     impl Watch {
-        fn new(bus: &TestBus) -> Self {
+        fn new(bus: &FakeBus) -> Self {
             let mut pool = LocalPool::new();
             let (commands, receiver) = unbounded();
             let updates = Rc::new(RefCell::new(Vec::new()));
@@ -1813,8 +1421,8 @@ mod protection {
         }
     }
 
-    fn bus(helper: Option<bool>) -> TestBus {
-        let bus = TestBus::new(true, true);
+    fn bus(helper: Option<bool>) -> FakeBus {
+        let bus = FakeBus::new(true, true);
         bus.bus().helper = helper;
         bus
     }
@@ -1840,7 +1448,7 @@ mod protection {
             .expect("the request ended")
     }
 
-    fn values(bus: &TestBus) -> Values {
+    fn values(bus: &FakeBus) -> Values {
         futures_executor::block_on(super::super::read_values(&bus.fake)).unwrap()
     }
 

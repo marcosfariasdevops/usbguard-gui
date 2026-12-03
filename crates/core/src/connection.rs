@@ -1072,5 +1072,6 @@ pub(crate) async fn read_values<D: Daemon>(daemon: &D) -> Result<Values, Error> 
     Ok(Values { inserted, implicit })
 }
 
+pub mod fake;
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
