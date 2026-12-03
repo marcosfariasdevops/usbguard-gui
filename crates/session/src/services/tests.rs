@@ -14,7 +14,6 @@ use usbguard_gui_core::connection::fake::FakeBus;
 use usbguard_gui_core::daemon::{Daemon, Error, FakeDaemon, PluggedDevice};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor::Edit;
-use usbguard_gui_core::presets::{Preset, Saved};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::{Rule, Target, parse_rule};
 use usbguard_gui_core::store::{File, State};
@@ -22,103 +21,15 @@ use usbguard_gui_core::text::Message;
 
 use super::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, PresetAction, PresetsEvent,
-    PresetsView, SavedStore, ServiceParts, StoreState,
+    PresetsView, ServiceParts, StoreState,
 };
+use crate::fake::FakeStore;
 use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Session};
 
 const WAIT: Duration = Duration::from_secs(5);
 
-/// The services of a test that does not look at them: no files, no store, no journal.
-pub fn without_files(bus: &FakeBus) -> ServiceParts<FakeBus> {
-    let bus = bus.clone();
-    ServiceParts {
-        bus: Box::new(move || bus.clone()),
-        store: Arc::new(FakeStore::default()),
-        presets_dir: None,
-        state_file: None,
-        journal: None,
-    }
-}
-
 fn rule(text: &str) -> Rule {
     parse_rule(text).unwrap_or_else(|e| panic!("{text}: {e}"))
-}
-
-/// The Helper's store, kept in memory: `None` is no store at all.
-#[derive(Default)]
-struct FakeStore {
-    /// Each saved preset's id, name and text.
-    saved: Mutex<Option<Vec<(String, String, String)>>>,
-    next: AtomicU32,
-}
-
-impl FakeStore {
-    fn with(presets: &[(&str, &str, &str)]) -> Self {
-        let saved = presets
-            .iter()
-            .map(|(id, name, text)| ((*id).to_owned(), (*name).to_owned(), (*text).to_owned()))
-            .collect();
-        Self {
-            saved: Mutex::new(Some(saved)),
-            next: AtomicU32::new(0),
-        }
-    }
-
-    fn names(&self) -> Vec<String> {
-        self.saved
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .flatten()
-            .map(|(_, name, _)| name.clone())
-            .collect()
-    }
-}
-
-impl SavedStore for FakeStore {
-    fn read(&self) -> Result<Option<Saved>, Error> {
-        let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(saved.as_ref().map(|list| {
-            let mut presets: Vec<Preset> = list
-                .iter()
-                .map(|(id, name, text)| Preset::from_text(id, name, text))
-                .collect();
-            presets.sort_by(|a, b| a.name().cmp(b.name()));
-            Saved {
-                presets,
-                damaged: Vec::new(),
-            }
-        }))
-    }
-
-    fn save(&self, id: &str, name: &str, text: &str) -> Result<String, Error> {
-        let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
-        let list = saved.as_mut().ok_or(Error::NotRunning)?;
-        let id = if id.is_empty() {
-            format!("saved-{}", self.next.fetch_add(1, Ordering::Relaxed) + 1)
-        } else {
-            id.to_owned()
-        };
-        list.retain(|(kept, _, _)| *kept != id);
-        list.push((id.clone(), name.to_owned(), text.to_owned()));
-        Ok(id)
-    }
-
-    fn rename(&self, id: &str, name: &str) -> Result<(), Error> {
-        let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
-        let list = saved.as_mut().ok_or(Error::NotRunning)?;
-        for entry in list.iter_mut().filter(|(kept, _, _)| kept == id) {
-            name.clone_into(&mut entry.1);
-        }
-        Ok(())
-    }
-
-    fn delete(&self, id: &str) -> Result<(), Error> {
-        let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
-        let list = saved.as_mut().ok_or(Error::NotRunning)?;
-        list.retain(|(kept, _, _)| kept != id);
-        Ok(())
-    }
 }
 
 /// `ReadState` over the fake Helper's hold; no `StateChanged`: the session reads it when it asks.

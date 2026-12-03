@@ -24,6 +24,8 @@
 //! session made them; the session never names a toolkit or a bus interface of the desktop.
 
 pub mod desktop;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
 mod helper;
 mod identity;
 mod logging;
