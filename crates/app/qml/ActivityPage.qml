@@ -73,16 +73,7 @@ Kirigami.ScrollablePage {
             visible: page.log.problem.length > 0
             position: Kirigami.InlineMessage.Position.Header
             type: Kirigami.MessageType.Warning
-            text: {
-                switch (page.log.problem) {
-                case "newer":
-                    return i18nc("@info %1 is a file path", "The activity in %1 was saved by a newer version of the app. It is left as it is; what is recorded now lasts until the app quits.", page.log.path);
-                case "unwritable":
-                    return i18nc("@info %1 is the system's error message", "The activity cannot be saved: %1. What is recorded now lasts until the app quits.", page.log.problemDetail);
-                default:
-                    return i18nc("@info %1 is a file path, %2 the system's error message", "The activity in %1 cannot be read (%2). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again.", page.log.path, page.log.problemDetail);
-                }
-            }
+            text: page.log.problemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }

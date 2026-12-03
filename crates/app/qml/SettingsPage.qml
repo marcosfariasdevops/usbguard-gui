@@ -28,16 +28,7 @@ Kirigami.ScrollablePage {
             visible: page.settings.problem.length > 0
             position: Kirigami.InlineMessage.Position.Header
             type: Kirigami.MessageType.Warning
-            text: {
-                switch (page.settings.problem) {
-                case "newer":
-                    return i18nc("@info %1 is a file path", "The settings in %1 were saved by a newer version of the app. They are left as they are; changes made here last until the app quits.", page.settings.path);
-                case "unwritable":
-                    return i18nc("@info %1 is the system's error message", "The settings cannot be saved: %1. Changes made here last until the app quits.", page.settings.problemDetail);
-                default:
-                    return i18nc("@info %1 is a file path, %2 the system's error message", "The settings in %1 cannot be read (%2). The file is left as it is and the defaults are used; changes made here last until the app quits. Fix or remove the file to save settings again.", page.settings.path, page.settings.problemDetail);
-                }
-            }
+            text: page.settings.problemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -48,16 +39,7 @@ Kirigami.ScrollablePage {
             visible: page.connection.stateProblem.length > 0
             position: Kirigami.InlineMessage.Position.Header
             type: Kirigami.MessageType.Warning
-            text: {
-                switch (page.connection.stateProblem) {
-                case "newer":
-                    return i18nc("@info %1 is a file path", "The state in %1 was saved by a newer version of the app. It is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends.", page.connection.statePath);
-                case "unwritable":
-                    return i18nc("@info %1 is the system's error message", "The app's state cannot be saved: %1. Paused is not offered: the app could not keep a record of when Paused ends.", page.connection.stateProblemDetail);
-                default:
-                    return i18nc("@info %1 is a file path, %2 the system's error message", "The state in %1 cannot be read (%2). The file is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends. Fix or remove the file, then start the app again.", page.connection.statePath, page.connection.stateProblemDetail);
-                }
-            }
+            text: page.connection.stateProblemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }

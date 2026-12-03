@@ -21,6 +21,9 @@ use std::thread;
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::activity::{Entry, Log, activity_path};
+use usbguard_gui_core::text::Message as Words;
+
+use crate::text as words;
 
 static LINK: Mutex<Option<CxxQtThread<ffi::ActivityLog>>> = Mutex::new(None);
 static WRITER: OnceLock<Sender<Message>> = OnceLock::new();
@@ -37,23 +40,25 @@ struct Snapshot {
     entries: String,
     count: i32,
     problem: String,
-    problem_detail: String,
-    path: String,
+    problem_text: String,
 }
 
 impl Snapshot {
     fn of(log: &Log) -> Self {
-        let (problem, problem_detail) = log
-            .problem()
-            .map_or_else(Default::default, |p| (p.key().to_owned(), p.detail()));
+        let path = log
+            .path()
+            .map_or_else(String::new, |p| p.display().to_string());
+        let (problem, problem_text) = log.problem().map_or_else(Default::default, |p| {
+            (
+                p.key().to_owned(),
+                words::show(&Words::activity_problem(p, &path)),
+            )
+        });
         Self {
             entries: log.to_json(),
             count: i32::try_from(log.entries().len()).unwrap_or(i32::MAX),
             problem,
-            problem_detail,
-            path: log
-                .path()
-                .map_or_else(String::new, |p| p.display().to_string()),
+            problem_text,
         }
     }
 }
@@ -125,14 +130,13 @@ mod ffi {
         /// The recent activity, newest first, as JSON `[{time, device, port, event}]`
         /// (`usbguard_gui_core::activity::Log::to_json`); `count` is how many there are.
         /// `problem` is empty, or `unreadable`, `newer` or `unwritable` when the file is not used
-        /// (`problemDetail` says why, `path` where).
+        /// (`problemText` says why, in words).
         #[qobject]
         #[qml_element]
         #[qproperty(QString, entries, READ, NOTIFY)]
         #[qproperty(i32, count, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
-        #[qproperty(QString, problem_detail, READ, NOTIFY)]
-        #[qproperty(QString, path, READ, NOTIFY)]
+        #[qproperty(QString, problem_text, READ, NOTIFY)]
         type ActivityLog = super::ActivityLogRust;
 
         /// Forgets every entry.
@@ -148,8 +152,7 @@ pub struct ActivityLogRust {
     entries: QString,
     count: i32,
     problem: QString,
-    problem_detail: QString,
-    path: QString,
+    problem_text: QString,
 }
 
 impl Default for ActivityLogRust {
@@ -158,8 +161,7 @@ impl Default for ActivityLogRust {
             entries: QString::from("[]"),
             count: 0,
             problem: QString::default(),
-            problem_detail: QString::default(),
-            path: QString::default(),
+            problem_text: QString::default(),
         }
     }
 }
@@ -180,13 +182,11 @@ impl ffi::ActivityLog {
         rust.entries = QString::from(snapshot.entries.as_str());
         rust.count = snapshot.count;
         rust.problem = QString::from(snapshot.problem.as_str());
-        rust.problem_detail = QString::from(snapshot.problem_detail.as_str());
-        rust.path = QString::from(snapshot.path.as_str());
+        rust.problem_text = QString::from(snapshot.problem_text.as_str());
         self.as_mut().entries_changed();
         self.as_mut().count_changed();
         self.as_mut().problem_changed();
-        self.as_mut().problem_detail_changed();
-        self.path_changed();
+        self.problem_text_changed();
     }
 }
 

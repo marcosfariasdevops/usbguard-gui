@@ -125,14 +125,14 @@ mod ffi {
     unsafe extern "RustQt" {
         /// The rules of the policy in the daemon's order. `loaded`: a listing has arrived since the
         /// daemon was reached. `problem` is empty, or `denied`, `notRunning` or `error` when the last
-        /// listing failed, with the system's text in `problem_detail`. `busy` is true while a delete
+        /// listing failed, in words in `problem_text`. `busy` is true while a delete
         /// waits for its password prompt.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
         #[qproperty(bool, loaded)]
         #[qproperty(QString, problem)]
-        #[qproperty(QString, problem_detail)]
+        #[qproperty(QString, problem_text)]
         #[qproperty(i32, rule_count)]
         #[qproperty(bool, busy)]
         type RulesModel = super::RulesModelRust;
@@ -189,7 +189,8 @@ mod ffi {
         /// A delete ended. `result` is `done`, `denied`, `notRunning`, `error`, `changed` (the rule
         /// is no longer what the list showed; nothing was removed), `busy`, or `confirmCertain` and
         /// `confirmPossible` when removing it would lock the user out (nothing was changed; `names`
-        /// are the input devices that would stop working, one per line).
+        /// are the input devices that would stop working, one per line). `text` says in words what
+        /// happened, for the outcomes that have a sentence; empty for the others.
         #[qsignal]
         fn removal_finished(
             self: Pin<&mut RulesModel>,
@@ -197,6 +198,7 @@ mod ffi {
             result: &QString,
             detail: &QString,
             names: &QString,
+            text: &QString,
         );
 
         /// List the rules again now. They are also listed after every change the app makes.
@@ -216,9 +218,11 @@ mod ffi {
 pub struct RulesModelRust {
     loaded: bool,
     problem: QString,
-    problem_detail: QString,
+    problem_text: QString,
     rule_count: i32,
     busy: bool,
+    /// How the rule being deleted is named in a sentence.
+    removing: String,
     rows: Vec<Row>,
     next_ticket: u64,
 }
@@ -301,15 +305,16 @@ impl ffi::RulesModel {
         if *self.busy() {
             return;
         }
-        let Some(raw) = self
+        let Some((raw, label)) = self
             .rust()
             .rows
             .iter()
             .find(|row| row.id.0 == id)
-            .map(|row| row.raw.clone())
+            .map(|row| (row.raw.clone(), row.label().to_owned()))
         else {
             return;
         };
+        self.as_mut().rust_mut().removing = label;
         let ticket = self.rust().next_ticket + 1;
         self.as_mut().rust_mut().next_ticket = ticket;
         let removal = Removal {
@@ -334,14 +339,16 @@ impl ffi::RulesModel {
                 // Counts only: a rule can hold a device serial, which is never logged.
                 log::info!("{} rules listed", new.len());
                 self.as_mut().set_problem(QString::default());
-                self.as_mut().set_problem_detail(QString::default());
+                self.as_mut().set_problem_text(QString::default());
                 self.as_mut().replace(new);
                 self.set_loaded(true);
             }
             Err(error) => {
                 log::warn!("listing the rules failed: {error}");
                 self.as_mut().set_problem(QString::from(error_key(&error)));
-                self.set_problem_detail(QString::from(error.to_string().as_str()));
+                self.set_problem_text(QString::from(
+                    words::show(&Message::rules_not_listed_because(&error)).as_str(),
+                ));
             }
         }
     }
@@ -350,7 +357,7 @@ impl ffi::RulesModel {
     fn clear(mut self: Pin<&mut Self>) {
         self.as_mut().set_loaded(false);
         self.as_mut().set_problem(QString::default());
-        self.as_mut().set_problem_detail(QString::default());
+        self.as_mut().set_problem_text(QString::default());
         self.replace(Vec::new());
     }
 
@@ -409,11 +416,19 @@ impl ffi::RulesModel {
             RemoveOutcome::NeedsConfirmation { names, .. } => names.join("\n"),
             _ => String::new(),
         };
+        let rule = if self.rust().removing.is_empty() {
+            words::show(&Message::RuleWithoutName)
+        } else {
+            self.rust().removing.clone()
+        };
+        let text = Message::removal_outcome(&rule, outcome)
+            .map_or_else(String::new, |message| words::show(&message));
         self.removal_finished(
             i32::try_from(removal.id.0).unwrap_or(i32::MAX),
             &QString::from(outcome.key()),
             &QString::from(outcome.detail().as_str()),
             &QString::from(names.as_str()),
+            &QString::from(text.as_str()),
         );
     }
 }

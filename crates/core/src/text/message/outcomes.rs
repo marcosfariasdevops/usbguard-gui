@@ -145,6 +145,32 @@ impl Message {
         }
     }
 
+    /// Why the settings file is not used.
+    #[must_use]
+    pub fn settings_problem(problem: &Problem, path: &str) -> Self {
+        Self::file_problem(AppFile::Settings, problem, path)
+    }
+
+    /// Why the state file is not used, which is why Paused is not offered.
+    #[must_use]
+    pub fn state_problem(problem: &Problem, path: &str) -> Self {
+        Self::file_problem(AppFile::State, problem, path)
+    }
+
+    /// Why the activity file is not used.
+    #[must_use]
+    pub fn activity_problem(problem: &Problem, path: &str) -> Self {
+        Self::file_problem(AppFile::Activity, problem, path)
+    }
+
+    fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Self {
+        Self::FileProblem {
+            file,
+            problem: problem.clone(),
+            path: path.to_owned(),
+        }
+    }
+
     /// Why the record of an unfinished change cannot be read; `None` for any other failure of looking for it.
     #[must_use]
     pub fn journal_unreadable_because(failure: &Failure) -> Option<Self> {
@@ -445,4 +471,103 @@ pub fn samples() -> Vec<Message> {
         }
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::Text;
+
+    fn said(message: Option<Message>) -> String {
+        message.map_or_else(String::new, |m| Text::english().show(&m).text)
+    }
+
+    #[test]
+    fn a_device_outcome_says_what_happened_to_the_device() {
+        let failed = |error, policy_changed| Outcome::Failed {
+            error,
+            policy_changed,
+        };
+        let say = |outcome: &Outcome| said(Message::device_outcome("Stick", outcome));
+        assert_eq!(say(&Outcome::Done), "");
+        assert_eq!(say(&Outcome::Busy), "");
+        assert_eq!(
+            say(&Outcome::Gone),
+            "“Stick” is no longer connected, so nothing was changed."
+        );
+        assert_eq!(
+            say(&failed(Error::NotAuthorized, false)),
+            "“Stick” was not changed: the password prompt was refused or cancelled."
+        );
+        assert!(
+            say(&failed(Error::NotAuthorized, true)).starts_with("The rule for “Stick” was added")
+        );
+        assert_eq!(
+            say(&failed(Error::NotReady, false)),
+            "“Stick” was not changed: the USBGuard service is not running."
+        );
+    }
+
+    #[test]
+    fn a_stopped_service_is_said_even_when_the_change_is_unfinished() {
+        let stopped = |unfinished| Failure::Daemon {
+            error: Error::NotRunning,
+            unfinished,
+        };
+        let denied = |unfinished| Failure::Daemon {
+            error: Error::NotAuthorized,
+            unfinished,
+        };
+        assert!(
+            said(Message::write_failed_because(&stopped(true)))
+                .starts_with("The USBGuard service stopped")
+        );
+        assert_eq!(said(Message::write_failed_because(&denied(true))), "");
+        assert!(said(Message::write_failed_because(&denied(false))).contains("password prompt"));
+        assert_eq!(said(Message::write_failed_because(&Failure::NotEmpty)), "");
+        assert_eq!(
+            said(Message::write_failed_because(&Failure::Lockout(vec![
+                "A".into(),
+                "B".into()
+            ]))),
+            "Nothing was changed: no keyboard or mouse would work after the next restart. These would stop working:\nA\nB"
+        );
+    }
+
+    #[test]
+    fn settling_leaves_the_lock_out_to_its_question() {
+        assert_eq!(
+            said(Message::settle_failed_because(
+                &Failure::Lockout(Vec::new())
+            )),
+            ""
+        );
+        assert_eq!(
+            said(Message::settle_failed_because(&Failure::Journal(
+                "x".into()
+            ))),
+            "The change is still unfinished: x"
+        );
+    }
+
+    #[test]
+    fn a_file_problem_names_the_file_and_what_follows() {
+        let text = Text::english();
+        let shown = |file, problem| {
+            text.show(&Message::FileProblem {
+                file,
+                problem,
+                path: "/a/b".into(),
+            })
+            .text
+        };
+        assert_eq!(
+            shown(AppFile::State, Problem::Newer(2)),
+            "The state in /a/b was saved by a newer version of the app. It is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends."
+        );
+        assert_eq!(
+            shown(AppFile::Activity, Problem::Unreadable("bad".into())),
+            "The activity in /a/b cannot be read (bad). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again."
+        );
+    }
 }

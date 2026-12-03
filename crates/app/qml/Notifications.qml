@@ -283,7 +283,7 @@ QtObject {
             notes.letInBlocked(results);
         }
 
-        function onActionFinished(handle, result, detail, names, policyChanged) {
+        function onActionFinished(handle, result, detail, names, text) {
             notes.failed(handle, result, detail);
         }
     }

@@ -40,6 +40,18 @@ use crate::{active, activity, rules};
 use usbguard_gui_core::devices::Kind;
 use usbguard_gui_core::text::Message;
 
+/// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
+fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
+    let device = row.map_or("", Row::label);
+    let device = if device.is_empty() {
+        words::show(&Message::DeviceWithoutName)
+    } else {
+        device.to_owned()
+    };
+    Message::device_outcome(&device, outcome)
+        .map_or_else(String::new, |message| words::show(&message))
+}
+
 /// What a notification says of a device ([`describe_row`]), with the name of its kind in words.
 fn described(row: &Row) -> String {
     let mut device: serde_json::Value =
@@ -102,7 +114,7 @@ mod ffi {
         /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
         /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         /// `stateProblem` is empty, or `unreadable`, `newer` or `unwritable` when the state file
-        /// cannot keep Paused (`stateProblemDetail` says why, `statePath` where); Paused is not
+        /// cannot keep Paused (`stateProblemText` says why, in words); Paused is not
         /// offered then (ADR 0009, ADR 0010). `portMap` is the computer's USB ports with what is in
         /// them, as JSON (`usbguard_gui_core::ports::Outline::to_json`), read again whenever the
         /// devices change (ADR 0013) and when `refreshPorts` asks, with the user's corrections from
@@ -124,8 +136,7 @@ mod ffi {
         #[qproperty(i64, screen_retry_at)]
         #[qproperty(QString, device_menu)]
         #[qproperty(QString, state_problem)]
-        #[qproperty(QString, state_problem_detail)]
-        #[qproperty(QString, state_path)]
+        #[qproperty(QString, state_problem_text)]
         #[qproperty(QString, port_map)]
         #[qproperty(QString, ports_problem)]
         #[qproperty(QString, port_layouts)]
@@ -182,7 +193,7 @@ mod ffi {
         /// A device action ended. `result` is `done`, `denied`, `notRunning`, `error`, `gone`, `busy`,
         /// `shadowed`, or `confirmCertain` and `confirmPossible` when blocking would lock the user out
         /// (nothing was changed; `names` are the input devices that would stop working, one per line).
-        /// `policyChanged`: an Allow always wrote its rule before it failed.
+        /// `text` says in words what happened, for the outcomes that have a sentence; empty for the others.
         #[qsignal]
         fn action_finished(
             self: Pin<&mut DaemonConnection>,
@@ -190,7 +201,7 @@ mod ffi {
             result: &QString,
             detail: &QString,
             names: &QString,
-            policy_changed: bool,
+            text: &QString,
         );
 
         /// A change of state ended. `wanted` is `protected`, `locked` or `paused`; `result` is
@@ -372,8 +383,7 @@ pub struct DaemonConnectionRust {
     screen_retry_at: i64,
     device_menu: QString,
     state_problem: QString,
-    state_problem_detail: QString,
-    state_path: QString,
+    state_problem_text: QString,
     port_map: QString,
     ports_problem: QString,
     port_layouts: QString,
@@ -406,8 +416,7 @@ impl Default for DaemonConnectionRust {
             screen_retry_at: 0,
             device_menu: QString::from("[]"),
             state_problem: QString::default(),
-            state_problem_detail: QString::default(),
-            state_path: QString::default(),
+            state_problem_text: QString::default(),
             port_map: QString::from(Outline::default().to_json().as_str()),
             ports_problem: QString::default(),
             port_layouts: QString::from(Layouts::default().to_json().as_str()),
@@ -667,17 +676,15 @@ impl ffi::DaemonConnection {
 
     /// Shows why the state file cannot keep Paused, if it cannot.
     fn show_state_problem(mut self: Pin<&mut Self>) {
-        let (key, detail, path) = self.rust().keeper.as_ref().map_or_default(|keeper| {
+        let (key, text) = self.rust().keeper.as_ref().map_or_default(|keeper| {
             let path = keeper.path().map_or_default(|p| p.display().to_string());
-            keeper.problem().map_or_else(
-                || (String::new(), String::new(), path.clone()),
-                |p| (p.key().to_owned(), p.detail(), path.clone()),
-            )
+            keeper.problem().map_or_else(Default::default, |problem| {
+                let message = Message::state_problem(problem, &path);
+                (problem.key().to_owned(), words::show(&message))
+            })
         });
         self.as_mut().set_state_problem(QString::from(key.as_str()));
-        self.as_mut()
-            .set_state_problem_detail(QString::from(detail.as_str()));
-        self.set_state_path(QString::from(path.as_str()));
+        self.set_state_problem_text(QString::from(text.as_str()));
     }
 
     fn tick(mut self: Pin<&mut Self>) {
@@ -862,7 +869,7 @@ impl ffi::DaemonConnection {
                 &QString::from(result),
                 &QString::default(),
                 &QString::default(),
-                false,
+                &QString::default(),
             );
             return;
         }
@@ -1035,6 +1042,7 @@ impl ffi::DaemonConnection {
     fn finish(mut self: Pin<&mut Self>, request: &Request, outcome: &Outcome) {
         log::info!("device action {:?}: {}", request.action, outcome.key());
         let asked = self.as_mut().rust_mut().asked.remove(&request.ticket);
+        let text = outcome_text(asked.as_ref(), outcome);
         if let Some(row) = asked
             && let Some(event) = Event::for_outcome(request.action, outcome)
         {
@@ -1045,19 +1053,12 @@ impl ffi::DaemonConnection {
             Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
             _ => String::new(),
         };
-        let policy_changed = matches!(
-            outcome,
-            Outcome::Failed {
-                policy_changed: true,
-                ..
-            }
-        );
         self.action_finished(
             i32::try_from(request.device.0).unwrap_or(i32::MAX),
             &QString::from(outcome.key()),
             &QString::from(outcome.detail().as_str()),
             &QString::from(names.as_str()),
-            policy_changed,
+            &QString::from(text.as_str()),
         );
     }
 }

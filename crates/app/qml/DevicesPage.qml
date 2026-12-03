@@ -140,7 +140,7 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function finished(handle, result, detail, names, policyChanged) {
+    function finished(handle, result, names, text) {
         const device = page.known[handle] === undefined ? "" : page.known[handle].label;
         switch (result) {
         case "done":
@@ -154,30 +154,23 @@ Kirigami.ScrollablePage {
             lockoutDialog.label = device;
             lockoutDialog.open();
             break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, policyChanged ? i18nc("@info %1 is a device name", "The rule for “%1” was added, but it was not allowed to work now: the password prompt was refused or cancelled. It is still blocked.", device) : i18nc("@info %1 is a device name", "“%1” was not changed: the password prompt was refused or cancelled.", device));
-            break;
-        case "notRunning":
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name", "“%1” was not changed: the USBGuard service is not running.", device));
-            break;
         case "gone":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info %1 is a device name", "“%1” is no longer connected, so nothing was changed.", device));
-            break;
         case "shadowed":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info %1 is a device name", "“%1” is allowed now, but an earlier rule still blocks it when it is plugged in again. Review the rules.", device));
+            page.show(Kirigami.MessageType.Warning, text);
             break;
         case "busy":
             break;
         default:
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name, %2 the system's error message", "“%1” was not changed: %2", device, detail));
+            // denied, notRunning and any other failure
+            page.show(Kirigami.MessageType.Error, text);
         }
     }
 
     Connections {
         target: page.connection
 
-        function onActionFinished(handle, result, detail, names, policyChanged) {
-            page.finished(handle, result, detail, names, policyChanged);
+        function onActionFinished(handle, result, detail, names, text) {
+            page.finished(handle, result, names, text);
         }
 
         function onRowsRemoved() {

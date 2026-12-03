@@ -51,7 +51,7 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function loaded(result, detail) {
+    function loaded(result, text) {
         switch (result) {
         case "ok":
             message.visible = false;
@@ -60,18 +60,12 @@ Kirigami.ScrollablePage {
             // someone else made a policy meanwhile
             page.connection.retry();
             break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, i18nc("@info", "The system refused to list the USB devices."));
-            break;
-        case "notRunning":
-            page.show(Kirigami.MessageType.Error, i18nc("@info", "The USBGuard service is not running."));
-            break;
         default:
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is the system's error message", "The USB devices could not be listed: %1", detail));
+            page.show(Kirigami.MessageType.Error, text);
         }
     }
 
-    function generated(result, detail, names, unfinished, prompts) {
+    function generated(result, text, unfinished, prompts) {
         page.applying = false;
         switch (result) {
         case "done":
@@ -85,20 +79,18 @@ Kirigami.ScrollablePage {
             page.setup.checkPending();
             break;
         case "lockout":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info %1 is a list of device names, one per line", "Nothing was changed: no keyboard or mouse would work after the next restart. These would stop working:\n%1", names));
-            break;
         case "nothingChosen":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info", "Nothing was changed: there is no device to allow."));
+            page.show(Kirigami.MessageType.Warning, text);
             break;
         case "denied":
             if (unfinished) {
                 page.setup.checkPending();
             } else {
-                page.show(Kirigami.MessageType.Error, i18nc("@info", "Nothing was changed: the password prompt was refused or cancelled."));
+                page.show(Kirigami.MessageType.Error, text);
             }
             break;
         case "notRunning":
-            page.show(unfinished ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, i18nc("@info", "The USBGuard service stopped. Nothing more was changed."));
+            page.show(unfinished ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
             if (unfinished) {
                 page.setup.checkPending();
             }
@@ -107,7 +99,7 @@ Kirigami.ScrollablePage {
             if (unfinished) {
                 page.setup.checkPending();
             } else {
-                page.show(Kirigami.MessageType.Error, i18nc("@info %1 is the system's error message", "Nothing was changed: %1", detail));
+                page.show(Kirigami.MessageType.Error, text);
             }
         }
     }
@@ -117,18 +109,18 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.setup
 
-        function onLoadDone(result, detail) {
-            page.loaded(result, detail);
+        function onLoadDone(result, text) {
+            page.loaded(result, text);
         }
 
-        function onReviewDone(result, detail) {
+        function onReviewDone(result, text) {
             if (result !== "ok") {
-                page.loaded(result, detail);
+                page.loaded(result, text);
             }
         }
 
-        function onGenerateDone(result, detail, names, unfinished, prompts) {
-            page.generated(result, detail, names, unfinished, prompts);
+        function onGenerateDone(result, text, unfinished, prompts) {
+            page.generated(result, text, unfinished, prompts);
         }
     }
 

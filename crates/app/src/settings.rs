@@ -10,6 +10,9 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use usbguard_gui_core::desktop::autostart;
 use usbguard_gui_core::store::{File, Problem, Settings, settings_path};
+use usbguard_gui_core::text::Message;
+
+use crate::text as words;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -21,15 +24,14 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// The options of the Settings page. `problem` is empty, or `unreadable`, `newer` or
-        /// `unwritable` when the settings file is not used (`problemDetail` says why, `path` where).
+        /// `unwritable` when the settings file is not used (`problemText` says why, in words).
         #[qobject]
         #[qml_element]
         #[qproperty(bool, autostart, READ, NOTIFY)]
         #[qproperty(bool, start_minimized, READ, NOTIFY)]
         #[qproperty(bool, lock_on_screen_lock, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
-        #[qproperty(QString, problem_detail, READ, NOTIFY)]
-        #[qproperty(QString, path, READ, CONSTANT)]
+        #[qproperty(QString, problem_text, READ, NOTIFY)]
         type AppSettings = super::AppSettingsRust;
 
         /// Changes one option, by its property name, and saves it.
@@ -45,8 +47,7 @@ pub struct AppSettingsRust {
     start_minimized: bool,
     lock_on_screen_lock: bool,
     problem: QString,
-    problem_detail: QString,
-    path: QString,
+    problem_text: QString,
     file: File<Settings>,
 }
 
@@ -59,12 +60,7 @@ impl Default for AppSettingsRust {
             start_minimized: value.start_minimized,
             lock_on_screen_lock: value.lock_on_screen_lock,
             problem: QString::default(),
-            problem_detail: QString::default(),
-            path: QString::from(
-                file.path()
-                    .map_or_default(|p| p.display().to_string())
-                    .as_str(),
-            ),
+            problem_text: QString::default(),
             file,
         }
     }
@@ -112,21 +108,29 @@ impl ffi::AppSettings {
                 problem.detail()
             );
         }
-        let (key, detail) = problem.map_or_else(
+        let path = self
+            .rust()
+            .file
+            .path()
+            .map_or_default(|p| p.display().to_string());
+        let (key, text) = problem.map_or_else(
             || (QString::default(), QString::default()),
-            |p| (QString::from(p.key()), QString::from(p.detail().as_str())),
+            |p| {
+                let words = words::show(&Message::settings_problem(&p, &path));
+                (QString::from(p.key()), QString::from(words.as_str()))
+            },
         );
         let mut rust = self.as_mut().rust_mut();
         rust.autostart = value.autostart;
         rust.start_minimized = value.start_minimized;
         rust.lock_on_screen_lock = value.lock_on_screen_lock;
         rust.problem = key;
-        rust.problem_detail = detail;
+        rust.problem_text = text;
         self.as_mut().autostart_changed();
         self.as_mut().start_minimized_changed();
         self.as_mut().lock_on_screen_lock_changed();
         self.as_mut().problem_changed();
-        self.problem_detail_changed();
+        self.problem_text_changed();
     }
 }
 

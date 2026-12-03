@@ -10,7 +10,7 @@ use super::{Entry, Value, tr};
 use crate::devices::Kind;
 use crate::ports::templates::Kind as PortKind;
 use crate::store::Problem;
-pub use outcomes::AppFile;
+use outcomes::AppFile;
 
 /// What a frontend shows, by a typed id: a variant per message, its values as fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub enum Message {
     DeviceRuleAddedNotAllowed { device: String },
     /// The password prompt for a change to a device was refused or cancelled.
     DeviceDenied { device: String },
-    /// A device was not changed because USBGuard is not running.
+    /// A device was not changed because `USBGuard` is not running.
     DeviceNotRunning { device: String },
     /// A device is no longer connected.
     DeviceGone { device: String },
@@ -53,7 +53,7 @@ pub enum Message {
     DeviceFailed { device: String, detail: String },
     /// The password prompt for deleting a rule was refused or cancelled.
     RuleDenied { rule: String },
-    /// A rule was not deleted because USBGuard is not running.
+    /// A rule was not deleted because `USBGuard` is not running.
     RuleNotRunning { rule: String },
     /// A rule was not deleted because the rules changed while the list was open.
     RuleChanged { rule: String },
@@ -65,7 +65,7 @@ pub enum Message {
     RulesNotListed { detail: String },
     /// The system refused to list the USB devices of the first run.
     DevicesNotListedDenied,
-    /// The USBGuard service is not running.
+    /// The `USBGuard` service is not running.
     ServiceNotRunning,
     /// The USB devices of the first run could not be listed, for the reason the system gives.
     DevicesNotListed { detail: String },

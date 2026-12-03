@@ -83,13 +83,6 @@ Kirigami.ScrollablePage {
         return label.length > 0 ? label : i18nc("@item a rule that names no device", "this rule");
     }
 
-    function problemText() {
-        if (page.rules.problem === "denied") {
-            return i18nc("@info", "The rules cannot be listed: the system refused to show them.");
-        }
-        return i18nc("@info %1 is the system's error message", "The rules cannot be listed: %1", page.rules.problemDetail);
-    }
-
     function begin(ruleId, label) {
         message.visible = false;
         page.actingId = ruleId;
@@ -107,8 +100,7 @@ Kirigami.ScrollablePage {
         return i18nc("@info %1 is why deleting is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
     }
 
-    function finished(ruleId, result, detail, names) {
-        const rule = page.actingLabel;
+    function finished(ruleId, result, detail, names, text) {
         switch (result) {
         case "done":
             message.visible = false;
@@ -119,19 +111,14 @@ Kirigami.ScrollablePage {
             page.lockoutNames = names;
             lockoutDialog.open();
             break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name", "The rule for “%1” was not deleted: the password prompt was refused or cancelled.", rule));
-            break;
-        case "notRunning":
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name", "The rule for “%1” was not deleted: the USBGuard service is not running.", rule));
-            break;
         case "changed":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info %1 is a device name", "The rules changed while the list was open, so the rule for “%1” was not deleted. The list is up to date now; delete it again if you still want to.", rule));
+            page.show(Kirigami.MessageType.Warning, text);
             break;
         case "busy":
             break;
         default:
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name, %2 the system's error message", "The rule for “%1” was not deleted: %2", rule, detail));
+            // denied, notRunning and any other failure
+            page.show(Kirigami.MessageType.Error, text);
         }
     }
 
@@ -140,8 +127,8 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.rules
 
-        function onRemovalFinished(ruleId, result, detail, names) {
-            page.finished(ruleId, result, detail, names);
+        function onRemovalFinished(ruleId, result, detail, names, text) {
+            page.finished(ruleId, result, detail, names, text);
         }
     }
 
@@ -180,7 +167,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.rules.problem.length > 0
             type: Kirigami.MessageType.Error
-            text: page.problemText()
+            text: page.rules.problemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
             actions: [

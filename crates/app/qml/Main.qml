@@ -222,8 +222,8 @@ Kirigami.ApplicationWindow {
     Connections {
         target: appSetup
 
-        function onPendingChecked(result, detail) {
-            root.journalError = result === "journal" ? detail : "";
+        function onPendingChecked(result, text) {
+            root.journalError = result === "journal" ? text : "";
             root.journalKnown = true;
         }
     }
@@ -374,7 +374,7 @@ Kirigami.ApplicationWindow {
 
         // Block from a notification runs with the window hidden: a question about locking the user out
         // needs the window.
-        function onActionFinished(handle, result, detail, names, policyChanged) {
+        function onActionFinished(handle, result, detail, names, text) {
             if (result === "confirmCertain" || result === "confirmPossible") {
                 root.raiseWindow();
             }
