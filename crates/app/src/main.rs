@@ -11,6 +11,7 @@ mod activity;
 mod connection;
 mod desktop;
 mod editor;
+mod helper;
 mod identity;
 mod localization;
 mod logging;
