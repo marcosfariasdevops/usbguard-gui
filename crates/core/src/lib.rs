@@ -20,6 +20,8 @@ pub mod protection;
 pub mod rule;
 pub mod rules_view;
 pub mod store;
+#[cfg(feature = "text")]
+pub mod text;
 
 /// The app's identity, shared by the window, the desktop file and the settings.
 pub mod about {

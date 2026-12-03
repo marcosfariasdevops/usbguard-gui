@@ -1,0 +1,283 @@
+//! The text module against catalogs built here, in two languages with different plural rules.
+
+use super::mo::build;
+use super::{Entry, Role, Shown, Text, placeholders, render, title_case, tr, trn};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const GERMAN: &str =
+    "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=2; plural=(n != 1);\n";
+const POLISH: &str = "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n";
+
+const NOT_CHANGED: &str = "“{device}” was not changed: the USBGuard service is not running.";
+const SAVED: (&str, &str) = ("{count} preset is saved.", "{count} presets are saved.");
+const REMOVED: (&str, &str) = (
+    "{count} rule of “{preset}” is removed.",
+    "{count} rules of “{preset}” are removed.",
+);
+
+/// A directory of its own under the system's temporary one, holding `<lang>/LC_MESSAGES/usbguard-gui.mo` for each
+/// catalog given.
+fn directory(catalogs: &[(&str, Vec<u8>)]) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "usbguard-gui-text-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    for (language, bytes) in catalogs {
+        let messages = dir.join(language).join("LC_MESSAGES");
+        std::fs::create_dir_all(&messages).unwrap();
+        std::fs::write(messages.join("usbguard-gui.mo"), bytes).unwrap();
+    }
+    dir
+}
+
+fn german() -> Vec<u8> {
+    build(
+        GERMAN,
+        &[
+            (
+                "@info",
+                NOT_CHANGED,
+                "",
+                &["„{device}“ wurde nicht geändert: Der USBGuard-Dienst läuft nicht."],
+            ),
+            (
+                "@info",
+                SAVED.0,
+                SAVED.1,
+                &[
+                    "{count} Voreinstellung ist gespeichert.",
+                    "{count} Voreinstellungen sind gespeichert.",
+                ],
+            ),
+            (
+                "@info",
+                REMOVED.0,
+                REMOVED.1,
+                &[
+                    "Eine Regel von „{preset}“ ist entfernt.",
+                    "{count} Regeln von „{preset}“ sind entfernt.",
+                ],
+            ),
+            ("@action:button", "_Block", "", &["_Sperren"]),
+            ("@action:button", "_Allow", "", &["Zulassen"]),
+            ("@info", "Hello {device}", "", &["Hallo {gerät}"]),
+            ("@info", "Hello {name}", "", &["Hallo"]),
+        ],
+    )
+}
+
+fn polish() -> Vec<u8> {
+    build(
+        POLISH,
+        &[
+            (
+                "@info",
+                NOT_CHANGED,
+                "",
+                &["Nie zmieniono „{device}”: usługa USBGuard nie działa."],
+            ),
+            (
+                "@info",
+                SAVED.0,
+                SAVED.1,
+                &[
+                    "Zapisano {count} ustawienie.",
+                    "Zapisano {count} ustawienia.",
+                    "Zapisano {count} ustawień.",
+                ],
+            ),
+        ],
+    )
+}
+
+fn text(languages: &[&str]) -> Text {
+    let dir = directory(&[("de", german()), ("pl", polish())]);
+    Text::load(
+        languages.iter().map(|l| (*l).to_owned()).collect(),
+        &[PathBuf::from("/nonexistent"), dir],
+    )
+}
+
+fn shown(text: &Text, entry: &Entry) -> String {
+    text.finish(entry).text
+}
+
+#[test]
+fn fills_named_placeholders_after_translation_in_each_language() {
+    let entry = tr("@info", NOT_CHANGED).with("device", "Stick {count} _X");
+    assert_eq!(
+        shown(&text(&["de"]), &entry),
+        "„Stick {count} _X“ wurde nicht geändert: Der USBGuard-Dienst läuft nicht."
+    );
+    assert_eq!(
+        shown(&text(&["pl"]), &entry),
+        "Nie zmieniono „Stick {count} _X”: usługa USBGuard nie działa."
+    );
+    assert_eq!(
+        shown(&Text::english(), &entry),
+        "“Stick {count} _X” was not changed: the USBGuard service is not running."
+    );
+}
+
+#[test]
+fn picks_the_plural_form_by_each_languages_rule() {
+    let saved = |n| trn("@info", SAVED.0, SAVED.1, n);
+    let polish = text(&["pl"]);
+    let forms: Vec<String> = [1, 3, 5, 22, 25]
+        .into_iter()
+        .map(|n| shown(&polish, &saved(n)))
+        .collect();
+    assert_eq!(
+        forms,
+        [
+            "Zapisano 1 ustawienie.",
+            "Zapisano 3 ustawienia.",
+            "Zapisano 5 ustawień.",
+            "Zapisano 22 ustawienia.",
+            "Zapisano 25 ustawień."
+        ]
+    );
+    let german = text(&["de"]);
+    assert_eq!(
+        shown(&german, &saved(1)),
+        "1 Voreinstellung ist gespeichert."
+    );
+    assert_eq!(
+        shown(&german, &saved(0)),
+        "0 Voreinstellungen sind gespeichert."
+    );
+    assert_eq!(shown(&Text::english(), &saved(1)), "1 preset is saved.");
+    assert_eq!(shown(&Text::english(), &saved(2)), "2 presets are saved.");
+}
+
+#[test]
+fn a_plural_form_may_leave_out_the_count_but_nothing_else() {
+    let removed = |n| trn("@info", REMOVED.0, REMOVED.1, n).with("preset", "Home");
+    let german = text(&["de"]);
+    assert_eq!(
+        shown(&german, &removed(1)),
+        "Eine Regel von „Home“ ist entfernt."
+    );
+    assert_eq!(
+        shown(&german, &removed(4)),
+        "4 Regeln von „Home“ sind entfernt."
+    );
+    // a translation with a name the message lacks, or without one it has, is not used
+    assert_eq!(
+        shown(
+            &german,
+            &tr("@info", "Hello {device}").with("device", "Stick")
+        ),
+        "Hello Stick"
+    );
+    assert_eq!(
+        shown(&german, &tr("@info", "Hello {name}").with("name", "Stick")),
+        "Hello Stick"
+    );
+}
+
+#[test]
+fn falls_back_language_by_language_then_to_english() {
+    let both = text(&["pl", "de"]);
+    let removed = trn("@info", REMOVED.0, REMOVED.1, 2).with("preset", "Home");
+    assert_eq!(shown(&both, &removed), "2 Regeln von „Home“ sind entfernt.");
+    assert!(!both.finish(&tr("@info", "Untranslated")).translated);
+    assert_eq!(text(&["fr"]).languages(), ["fr"]);
+    assert_eq!(
+        shown(&text(&["fr"]), &tr("@info", "Untranslated")),
+        "Untranslated"
+    );
+}
+
+#[test]
+fn reports_the_mnemonic_and_keeps_a_translation_only_with_one() {
+    let german = text(&["de"]);
+    assert_eq!(
+        german.finish(&tr("@action:button", "_Block")),
+        Shown {
+            text: "Sperren".into(),
+            role: Role::Button,
+            mnemonic: Some(0),
+            translated: true
+        }
+    );
+    // the translation lost its mnemonic, so the English is shown
+    assert_eq!(german.finish(&tr("@action:button", "_Allow")).text, "Allow");
+    assert_eq!(render("Save _All", &[], true), ("Save All".into(), Some(5)));
+    assert_eq!(
+        render("snake__case _Now", &[], true),
+        ("snake_case Now".into(), Some(11))
+    );
+    assert_eq!(
+        render("_Name {x}", &[("x", "_y".into())], false),
+        ("_Name _y".into(), None)
+    );
+    assert_eq!(
+        render("{{literal}} {missing} }}", &[], false),
+        ("{literal} {missing} }".into(), None)
+    );
+}
+
+#[test]
+fn every_context_names_a_role() {
+    let cases = [
+        ("@title", Role::Title),
+        ("@title:window", Role::Title),
+        ("@title:group", Role::Heading),
+        ("@title:notification", Role::NotificationTitle),
+        ("@action:button", Role::Button),
+        ("@action:inmenu", Role::MenuItem),
+        ("@label:textbox", Role::FormLabel),
+        ("@label kind of USB device", Role::Sentence),
+        ("@option:check", Role::Option),
+        ("@info:placeholder", Role::Placeholder),
+        ("@info:tooltip", Role::Tooltip),
+        ("@info %1 is", Role::Sentence),
+        ("@item", Role::Sentence),
+    ];
+    for (context, role) in cases {
+        assert_eq!(Role::of_context(context), Some(role), "{context}");
+    }
+    assert_eq!(Role::of_context("info"), None);
+    assert_eq!(Role::of_context("@option"), None);
+    for message in super::message::samples() {
+        let entry = message.entry();
+        assert!(
+            Role::of_context(entry.context).is_some(),
+            "{message:?}: {}",
+            entry.context
+        );
+        assert!(
+            entry.context.contains(' ') || entry.values.is_empty(),
+            "{message:?}: say what its placeholders stand for"
+        );
+        let names = entry.names();
+        let filled: Vec<&str> = entry.values.iter().map(|(n, _)| *n).collect();
+        assert!(
+            names.iter().all(|n| filled.contains(&n.as_str())),
+            "{message:?}: a placeholder without a value"
+        );
+    }
+}
+
+#[test]
+fn reads_placeholders() {
+    assert_eq!(
+        placeholders("{a} and {b} {{c}} {a} {} {not a name}"),
+        ["a", "b"]
+    );
+}
+
+#[test]
+fn title_case_is_for_english() {
+    assert_eq!(title_case("allow always"), "Allow Always");
+    assert_eq!(
+        title_case("end paused for the USB devices"),
+        "End Paused for the USB Devices"
+    );
+    assert_eq!(title_case("save into preset"), "Save into Preset");
+    assert_eq!(title_case("open in USBGuard"), "Open in USBGuard");
+}

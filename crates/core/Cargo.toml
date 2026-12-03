@@ -5,6 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# why: the catalog reader and the messages (ADR 0026); the Helper shows no text and builds without them
+default = ["text"]
+text = []
+
 [dependencies]
 futures-channel.workspace = true
 futures-executor.workspace = true
