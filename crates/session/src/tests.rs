@@ -24,9 +24,12 @@ use usbguard_gui_core::keeper::LetIn;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 
 const START: u64 = 1_800_000_000;
-const WAIT: Duration = Duration::from_secs(5);
-/// The wait for a status icon in the tests: long enough for a fake to show one first.
-const ICON_WAIT: Duration = Duration::from_millis(300);
+/// How long a test waits for what it awaits: only a guard against a hang, never the rule under
+/// test, so it is far longer than a loaded machine needs.
+const WAIT: Duration = Duration::from_secs(60);
+/// The wait for a status icon in the tests: far longer than any test runs, so it ends only in a
+/// test that asks for a short one ([`Frontend::launch_waiting`]).
+const ICON_WAIT: Duration = Duration::from_mins(1);
 
 /// A frontend with no toolkit: it runs what the session hands its UI thread and keeps the events.
 struct Frontend {
@@ -59,6 +62,17 @@ impl Frontend {
         settings_file: Option<PathBuf>,
         launch: Launch,
     ) -> Self {
+        Self::launch_waiting(bus, desktop, settings_file, launch, ICON_WAIT)
+    }
+
+    /// [`Self::launch`] with the wait for a status icon set to `icon_wait`.
+    fn launch_waiting(
+        bus: &FakeBus,
+        desktop: Desktop,
+        settings_file: Option<PathBuf>,
+        launch: Launch,
+        icon_wait: Duration,
+    ) -> Self {
         let (helper, state_changed) = FakeLink::new(bus);
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
@@ -73,7 +87,7 @@ impl Frontend {
             settings_file,
             desktop,
             launch,
-            icon_wait: ICON_WAIT,
+            icon_wait,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
             services: crate::fake::without_files(bus),
@@ -122,6 +136,19 @@ impl Frontend {
         }
     }
 
+    /// Runs the UI thread until `done` holds, for what the session does without telling the
+    /// frontend; it fails only at the hang guard.
+    fn settle(&mut self, what: &str, mut done: impl FnMut() -> bool) {
+        let end = Instant::now() + WAIT;
+        while !done() {
+            assert!(
+                Instant::now() < end,
+                "{what} did not happen within {WAIT:?}"
+            );
+            self.run_for(Duration::from_millis(10));
+        }
+    }
+
     /// Runs the UI thread for `time`, and returns the events it got.
     fn run_for(&mut self, time: Duration) -> Vec<Event> {
         let end = Instant::now() + time;
@@ -150,11 +177,21 @@ impl Frontend {
         })
     }
 
+    /// Waits for the connected state, and for the Helper's state when the bus has a Helper: it
+    /// comes on a thread of its own, and a request to the Helper before it has would find none.
     fn connected(&mut self) -> usize {
-        self.until("the connected state", |event| match event {
+        let devices = self.until("the connected state", |event| match event {
             Event::Connection(State::Connected { devices }) => Some(devices.len()),
             _ => None,
-        })
+        });
+        if self.bus.bus().helper == Some(true) {
+            let since = std::mem::take(&mut self.since);
+            self.until("the Helper's state", |event| {
+                matches!(event, Event::Helper(Some(_))).then_some(())
+            });
+            self.since = since;
+        }
+        devices
     }
 
     fn set_now(&self, now: u64) {
@@ -333,8 +370,9 @@ fn paused_ends_by_the_helper_alone(ui: &mut Frontend, bus: &FakeBus) {
         _ => None,
     });
     assert_eq!(blocked, [(mouse, LetIn::Blocked)]);
-    ui.run_for(Duration::from_millis(100));
-    assert_eq!(bus.held.lock().unwrap().state.hold, None, "settled");
+    ui.settle("the hold settled", || {
+        bus.held.lock().unwrap().state.hold.is_none()
+    });
 }
 
 /// The daemon stops and starts again: not running, then connected again with new handles.
