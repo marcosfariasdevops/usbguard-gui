@@ -83,13 +83,15 @@ jobs:
       - name: rust
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
         # why: runs of different pull requests share one CARGO_TARGET_DIR on the runner's cache volume and may overlap; the lock keeps two
-        # rust.sh from running each other's test binaries or reading each other's target/cxxqt QML module
-        run: flock "$CARGO_TARGET_DIR.lock" sh scripts/check/rust.sh
+        # rust.sh from running each other's test binaries or reading each other's target/cxxqt QML module. The checkout happened before the
+        # lock, so another branch may have built since: the tracked files take the current time once the lock is held, or cargo would
+        # judge this branch's sources by their mtime and reuse that branch's build
+        run: flock "$CARGO_TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && sh scripts/check/rust.sh'
       # standard:end rust-steps
       # why: line coverage of crates/core with a floor (docs/testing.md); the same lock as rust, for the shared target dir
       - name: coverage
         if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: flock "$CARGO_TARGET_DIR.lock" sh scripts/check/coverage.sh
+        run: flock "$CARGO_TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && sh scripts/check/coverage.sh'
       # why: the frontend boundary of ADR 0024 in both directions: no toolkit in the shared crates and the Helper, no D-Bus, thread,
       # executor or user file in a frontend (docs/frontends.md)
       - name: boundary
