@@ -242,5 +242,35 @@ if command -v msgen >/dev/null && command -v perl >/dev/null; then
   done
 fi
 
+# boundary.sh: passes on the tree, and fails on a copy of the workspace with one breach each: a thread and a D-Bus call in the KDE
+# frontend, zbus among its dependencies, a Qt crate in a shared crate, the session in the Helper's tree
+if command -v cargo >/dev/null; then
+  expect 'boundary: the tree holds it' ok '' sh scripts/check/boundary.sh
+  # a copy of the workspace with <text> added to <file> (to a manifest's [dependencies]), its lock file brought up to date
+  # (offline: every crate it names is in the lock already)
+  breach() {
+    ws=$tmp/boundary
+    rm -rf "$ws"
+    mkdir -p "$ws"
+    cp "$root/Cargo.toml" "$root/Cargo.lock" "$ws/"
+    cp -R "$root/crates" "$ws/"
+    case $1 in
+      *Cargo.toml) printf '/^\\[dependencies\\]$/a\\\n%s\n' "$2" > "$tmp/breach.sed"; sed -i -f "$tmp/breach.sed" "$ws/$1" ;;
+      *) printf '%s\n' "$2" >> "$ws/$1" ;;
+    esac
+    (cd "$ws" && cargo metadata --offline --format-version 1 >/dev/null)
+  }
+  breach crates/frontend-kde/src/text.rs 'pub fn spawned() { std::thread::spawn(|| {}); }'
+  expect 'boundary: a thread in the frontend' fail 'a thread; the session owns the threads' sh scripts/check/boundary.sh "$ws"
+  breach crates/frontend-kde/src/text.rs 'pub async fn bus() { let _ = zbus::Connection::session().await; }'
+  expect 'boundary: a D-Bus call in the frontend' fail 'a D-Bus call' sh scripts/check/boundary.sh "$ws"
+  breach crates/frontend-kde/Cargo.toml 'zbus.workspace = true'
+  expect 'boundary: zbus in the frontend'"'"'s dependencies' fail 'usbguard-gui depends on zbus' sh scripts/check/boundary.sh "$ws"
+  breach crates/core/Cargo.toml 'cxx-qt.workspace = true'
+  expect 'boundary: Qt in a shared crate' fail 'usbguard-gui-core has the toolkit crate cxx-qt' sh scripts/check/boundary.sh "$ws"
+  breach crates/helper/Cargo.toml 'usbguard-gui-session = { path = "../session" }'
+  expect 'boundary: the session in the helper' fail 'the helper depends on usbguard-gui-session' sh scripts/check/boundary.sh "$ws"
+fi
+
 [ "$fails" = 0 ] || { echo "$fails script checks failed" >&2; exit 1; }
 echo "script checks passed"
