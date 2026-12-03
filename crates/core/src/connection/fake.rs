@@ -368,6 +368,48 @@ impl crate::protect::Tightener for FakeHelper {
     }
 }
 
+/// The Helper's `ApplyRules` and `ApplyPreset` (ADR 0015, ADR 0020) on the fake daemon: the checks
+/// and the writes of the real one, with polkit's answer `allowed` and no prompt; `ApplyPreset`
+/// makes the preset the active one (ADR 0025).
+impl crate::apply::Helper for FakeHelper {
+    async fn apply_rules(
+        &self,
+        _label: &str,
+        expected: &[crate::rule::Rule],
+        target: &[crate::rule::Rule],
+        options: crate::apply::Options,
+    ) -> Result<crate::apply::Outcome, crate::apply::ApplyError> {
+        self.check()
+            .map_err(|cause| crate::apply::ApplyError::Daemon {
+                cause,
+                left: crate::apply::Left::Unchanged,
+                prompts: 0,
+            })?;
+        let request = crate::apply::Request {
+            expected: expected.to_vec(),
+            target: target.to_vec(),
+            options,
+        };
+        let plan = crate::apply::check(&self.fake, &request).await?;
+        if plan.is_empty() {
+            return Ok(crate::apply::Outcome::default());
+        }
+        crate::apply::write(&self.fake, &plan).await
+    }
+
+    async fn apply_preset(
+        &self,
+        id: &str,
+        expected: &[crate::rule::Rule],
+        target: &[crate::rule::Rule],
+        options: crate::apply::Options,
+    ) -> Result<crate::apply::Outcome, crate::apply::ApplyError> {
+        let outcome = self.apply_rules(id, expected, target, options).await?;
+        self.held().state.active_preset = Some(id.to_owned());
+        Ok(outcome)
+    }
+}
+
 impl Connector for FakeBus {
     type Daemon = FakeDaemon;
     type Helper = FakeHelper;

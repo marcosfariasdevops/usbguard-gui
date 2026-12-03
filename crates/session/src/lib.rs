@@ -16,6 +16,7 @@
 
 mod helper;
 mod run;
+mod services;
 #[cfg(test)]
 mod tests;
 
@@ -39,6 +40,11 @@ use usbguard_gui_core::store::{Problem, ports_path};
 
 pub use helper::{Changes, HelperLink, SystemHelper};
 use run::{Inner, Input};
+pub use services::{
+    ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, PresetAction,
+    PresetRules, PresetsEvent, PresetsView, Reach, SavedStore, ServiceParts, StoreState,
+    SystemStore,
+};
 
 /// A closure for the frontend's UI thread.
 pub type Job = Box<dyn FnOnce() + Send>;
@@ -78,6 +84,8 @@ pub struct Parts<C, L> {
     pub tick: Duration,
     /// How often the rules are listed while connected: the daemon has no signal for them.
     pub listing_every: Duration,
+    /// What the preset services and the first run run on (#233).
+    pub services: ServiceParts<C>,
 }
 
 /// The tick of a real session: the time left changes once a second.
@@ -99,6 +107,7 @@ impl Parts<SystemBus, SystemHelper> {
             activity_file: activity_path(),
             tick: TICK,
             listing_every: LISTING_EVERY,
+            services: ServiceParts::system(),
         }
     }
 }
@@ -243,6 +252,12 @@ pub enum Event {
     /// An Allow always ended, before the listing that follows it; `changed`: it may have written
     /// to the policy.
     AllowAlwaysEnded { changed: bool },
+    /// The presets, the active preset and the rule editor (#233).
+    Presets(PresetsEvent),
+    /// The first-run assistant (#233).
+    FirstRun(FirstRunEvent),
+    /// The first-run page the state calls for, whenever it changes.
+    Guide(Guide),
 }
 
 /// A correction of the ports (ADR 0016), saved to `ports.toml` at once.
@@ -287,6 +302,7 @@ pub enum PortCorrection {
 #[derive(Clone)]
 pub struct Session {
     inbox: Sender<Input>,
+    services: Sender<services::Input>,
 }
 
 impl Session {
@@ -299,6 +315,7 @@ impl Session {
     ) -> Self
     where
         C: Connector + Send + 'static,
+        C::Helper: usbguard_gui_core::apply::Helper,
         L: HelperLink,
     {
         let (inbox, receiver) = channel();
@@ -314,7 +331,9 @@ impl Session {
             activity_file,
             tick,
             listing_every,
+            services: service_parts,
         } = parts;
+        let (services, services_inbox) = channel();
         let (ids_out, ids_in) = channel();
         let updates = inbox.clone();
         spawn("usbguard-connection", move || {
@@ -340,11 +359,39 @@ impl Session {
         });
         let ui: Arc<dyn Fn(Job) + Send + Sync> = Arc::new(ui);
         let handler: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(handler);
+        let setup = services::Setup {
+            out: run::Out {
+                ui: Arc::clone(&ui),
+                handler: Arc::clone(&handler),
+                tap: None,
+            },
+            session: inbox.clone(),
+            me: services.clone(),
+            jobs: Arc::new(services::Reach::new(service_parts.bus)),
+            store: service_parts.store,
+            ids: UsbIds::default(),
+            presets_dir: service_parts.presets_dir,
+            state_file: service_parts.state_file,
+            journal: service_parts.journal,
+        };
+        spawn("usbguard-services", move || {
+            // read here, off the UI thread, for the names in the editor and the first run
+            let setup = services::Setup {
+                ids: usb_ids(),
+                ..setup
+            };
+            services::run(setup, &services_inbox);
+        });
+        let tap = services.clone();
         spawn("usbguard-session", move || {
             // the names arrive before the first update, which is sent after them
             let ids = ids_in.recv().unwrap_or_default();
             let inner = Inner::new(
-                run::Out { ui, handler },
+                run::Out {
+                    ui,
+                    handler,
+                    tap: Some(tap),
+                },
                 run::Setup {
                     commands,
                     asks,
@@ -359,7 +406,7 @@ impl Session {
             );
             run::run(inner, &receiver);
         });
-        Self { inbox }
+        Self { inbox, services }
     }
 
     fn send(&self, input: Input) {
@@ -370,6 +417,8 @@ impl Session {
     /// Ends the session's threads. A session the frontend keeps until it quits needs no call.
     pub fn stop(&self) {
         self.send(Input::Stop);
+        // why: as above
+        self.services.send(services::Input::Stop).ok();
     }
 
     /// Connects again now.

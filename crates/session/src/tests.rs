@@ -103,6 +103,7 @@ impl Frontend {
             activity_file: None,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
+            services: crate::services::tests::without_files(bus),
         };
         let session = Session::start(
             parts,
