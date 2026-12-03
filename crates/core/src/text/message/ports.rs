@@ -25,7 +25,7 @@ fn page(page: ports_settings::Page) -> Message {
 #[must_use]
 pub fn device_name_in(text: &Text, label: &str) -> String {
     if label.is_empty() {
-        text.show(&fixed(ports_settings::Fixed::UnnamedDevice)).text
+        text.show(&page(ports_settings::Page::UnnamedDevice)).text
     } else {
         label.to_owned()
     }
@@ -35,7 +35,7 @@ pub fn device_name_in(text: &Text, label: &str) -> String {
 #[must_use]
 pub fn layout_name_in(text: &Text, name: &str) -> String {
     if name.is_empty() {
-        text.show(&fixed(ports_settings::Fixed::UnnamedLayout)).text
+        text.show(&page(ports_settings::Page::UnnamedLayout)).text
     } else {
         name.to_owned()
     }
@@ -45,7 +45,7 @@ pub fn layout_name_in(text: &Text, name: &str) -> String {
 #[must_use]
 pub fn port_contents_in(text: &Text, entry: &Entry) -> String {
     match entry.contents() {
-        Contents::Empty => text.show(&fixed(ports_settings::Fixed::Empty)).text,
+        Contents::Empty => text.show(&page(ports_settings::Page::Empty)).text,
         Contents::One(label) => device_name_in(text, label),
         Contents::More { first, others } => {
             text.show(&page(ports_settings::Page::Contents {

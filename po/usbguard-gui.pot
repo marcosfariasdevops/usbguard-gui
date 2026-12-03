@@ -2154,11 +2154,6 @@ msgid "Refresh"
 msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-msgctxt "@item a port layout the user did not name"
-msgid "Unnamed layout"
-msgstr ""
-
-#: crates/core/src/text/message/pages/ports_settings.rs
 #: crates/core/src/text/message/pages/presets.rs
 msgctxt "@action:button"
 msgid "Rename"
@@ -2537,6 +2532,11 @@ msgstr ""
 #, rust-format
 msgctxt "@info {reason} is the reason"
 msgid "The template was not written: {reason}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@item a port layout the user did not name"
+msgid "Unnamed layout"
 msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
