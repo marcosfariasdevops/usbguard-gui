@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use usbguard_gui_core::connection::fake::FakeBus;
 use usbguard_gui_core::daemon::{Daemon, DeviceTarget, PluggedDevice};
-use usbguard_gui_core::desktop::{Look, MenuItem, Note};
 use usbguard_gui_core::devices::{Action, Outcome};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 
@@ -29,7 +28,7 @@ const fn arguments(autostart: bool) -> Arguments {
 }
 
 /// The orders the session gave since the last mark, in order.
-fn orders(ui: &Frontend) -> Vec<Order> {
+pub(super) fn orders(ui: &Frontend) -> Vec<Order> {
     ui.seen[ui.since..]
         .iter()
         .filter_map(|event| match event {
@@ -39,7 +38,7 @@ fn orders(ui: &Frontend) -> Vec<Order> {
         .collect()
 }
 
-fn order(ui: &mut Frontend, what: &str) -> Order {
+pub(super) fn order(ui: &mut Frontend, what: &str) -> Order {
     ui.until(what, |event| match event {
         Event::Window(order) => Some(order.clone()),
         _ => None,
@@ -303,21 +302,11 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     assert!(!desktop.started(Part::Notifications));
     assert!(!desktop.started(Part::ScreenLock));
     assert!(desktop.started(Part::Instance));
-    ui.session.notify("busy", Note::default());
-    let look = Look {
-        icon: "security-high".to_owned(),
-        title: "USBGuard".to_owned(),
-        tooltip: "Protected".to_owned(),
-        attention: false,
-    };
-    let menu = vec![MenuItem {
-        key: "open".to_owned(),
-        label: "Open".to_owned(),
-        ..MenuItem::default()
-    }];
-    ui.session
-        .show_status_icon(Look::default(), vec![MenuItem::default()]);
-    ui.session.show_status_icon(look.clone(), menu.clone());
+    ui.connected();
+    let _stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5567, "Cruzer"));
+    ui.until("the device blocked", |event| {
+        matches!(event, Event::DeviceBlocked { .. }).then_some(())
+    });
     ui.mark();
     ui.session.window_closed();
     assert_eq!(order(&mut ui, "quit on close"), Order::Quit { code: 0 });
@@ -342,21 +331,24 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     assert!(desktop.started(Part::StatusIcon));
     assert!(desktop.started(Part::Notifications));
     assert!(desktop.started(Part::ScreenLock));
-    // the icon shows the last look and menu asked for while queued, not a blank one
-    assert_eq!(desktop.shown(), [Shown::StatusIcon(look, menu)]);
+    // the icon shows the state now, not a blank one
+    ui.run_for(Duration::from_millis(100));
+    assert!(matches!(
+        desktop.shown().as_slice(),
+        [Shown::StatusIcon(look, _)] if look.title == "USBGuard GUI: Protected"
+    ));
     desktop.hear(Heard::StatusIconShown(true));
     ui.until("the status icon", |event| {
         (*event == Event::StatusIcon(true)).then_some(())
     });
     ui.session.window_closed();
     assert_eq!(order(&mut ui, "hide on close"), Order::Hide);
-    ui.session.notify("busy", Note::default());
+    let stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5568, "Ultra"));
     ui.run_for(Duration::from_millis(100));
-    assert_eq!(
+    assert!(matches!(
         desktop.shown().last(),
-        Some(&Shown::Notification("busy".to_owned(), Note::default()))
-    );
-    assert_eq!(desktop.shown().len(), 2);
+        Some(Shown::Notification(key, _)) if *key == format!("device-{}", stick.0)
+    ));
 }
 
 #[test]

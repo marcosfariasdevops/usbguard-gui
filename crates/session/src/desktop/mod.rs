@@ -15,6 +15,8 @@ mod system;
 
 use std::sync::Arc;
 
+use usbguard_gui_core::text::{self, Message};
+
 pub use system::system;
 pub use usbguard_gui_core::desktop::{Look, MenuItem, Note, NoteAction};
 
@@ -121,10 +123,17 @@ pub enum Claim {
     Alone,
 }
 
+/// How a frontend writes a message for its desktop: its adapter (ADR 0026), which gives the words
+/// of the status icon's menu and of the notifications the form its guidelines ask of each role.
+pub type Words = fn(&Message) -> String;
+
 /// The parts of the desktop a session runs with; a part that is `None` is not there (no status
 /// icon, say), as on a desktop that does not offer it.
 #[derive(Default)]
 pub struct Desktop {
+    /// The frontend's adapter for the words the session shows through the parts; `None` shows each
+    /// message as the catalog finishes it.
+    pub words: Option<Words>,
     pub status_icon: Option<Box<dyn StatusIcon>>,
     pub notifications: Option<Box<dyn Notifications>>,
     pub screen_lock: Option<Box<dyn ScreenLock>>,
@@ -134,6 +143,12 @@ pub struct Desktop {
 }
 
 impl Desktop {
+    /// `message` as the frontend writes it ([`Desktop::words`]).
+    pub(crate) fn say(&self, message: &Message) -> String {
+        self.words
+            .map_or_else(|| text::show(message).text, |words| words(message))
+    }
+
     /// Claims the single instance ([`Instance::claim`]); [`Claim::Alone`] without that part.
     pub fn claim(&mut self, token: Option<&str>) -> Claim {
         self.instance

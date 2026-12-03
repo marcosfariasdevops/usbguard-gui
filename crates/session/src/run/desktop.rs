@@ -9,8 +9,10 @@ use std::time::{Duration, Instant};
 use usbguard_gui_core::store::{File, Problem, Settings};
 
 use super::Inner;
+use super::notes::Notes;
+use super::tray::Tray;
 use crate::Event;
-use crate::desktop::{Desktop, Heard, Look, MenuItem, Note, Report};
+use crate::desktop::{Desktop, Heard, Note, Report};
 use crate::settings::{self, Setting, SettingsView};
 use crate::window::{Order, Window};
 
@@ -26,8 +28,10 @@ pub struct Outside {
     desktop: Desktop,
     /// Where they report, for the parts started when this app takes over the background part.
     report: Report,
-    /// What the status icon was last asked to show, kept while queued for the take-over.
-    icon_shown: Option<(Look, Vec<MenuItem>)>,
+    /// What the status icon shows and offers.
+    pub(super) tray: Tray,
+    /// The notifications shown and the devices acted on from them.
+    pub(super) notes: Notes,
     settings: File<Settings>,
     /// The settings as last sent, for a frontend that asks before the event arrives.
     view: Arc<Mutex<SettingsView>>,
@@ -36,7 +40,7 @@ pub struct Outside {
 }
 
 impl Outside {
-    pub const fn new(
+    pub fn new(
         window: Window,
         icon_wait: Duration,
         desktop: Desktop,
@@ -50,7 +54,8 @@ impl Outside {
             icon_at: None,
             desktop,
             report,
-            icon_shown: None,
+            tray: Tray::default(),
+            notes: Notes::default(),
             settings,
             view,
             screen_locked: false,
@@ -60,6 +65,11 @@ impl Outside {
     /// When the wait for a status icon is over, while it runs.
     pub const fn icon_due(&self) -> Option<Instant> {
         self.icon_at
+    }
+
+    /// Whether the screen is locked, as the screen lock part last said.
+    pub const fn screen_locked(&self) -> bool {
+        self.screen_locked
     }
 }
 
@@ -78,6 +88,11 @@ impl Inner {
             self.show_settings(opened);
         }
         self.screen();
+        if !self.outside.window.background() {
+            // another app deals with what Paused let in; this one only shows the state
+            let notices = self.keeper.background(false, self.clock.now());
+            self.kept(notices);
+        }
         let minimized = self.outside.settings.value().start_minimized;
         if let Some(order) = self.outside.window.start(minimized) {
             self.order(order);
@@ -113,13 +128,13 @@ impl Inner {
         self.outside.window.acquired();
         let report = Arc::clone(&self.outside.report);
         self.outside.desktop.start_background(&report);
-        // the icon shows what the frontend asked for while this app waited, not a blank one
-        if let Some((look, menu)) = self.outside.icon_shown.take()
-            && let Some(icon) = &mut self.outside.desktop.status_icon
-        {
-            icon.show(look, menu);
-        }
+        // the icon shows the state now, not a blank one
+        self.outside.tray.taken_over();
+        self.show_tray();
         self.emit(Event::Background);
+        // an ended hold no app dealt with is dealt with now, as at a start (ADR 0025)
+        let notices = self.keeper.background(true, self.clock.now());
+        self.kept(notices);
     }
 
     /// Takes in what a part of the desktop heard.
@@ -133,11 +148,12 @@ impl Inner {
                 self.outside.window.icon(shown);
                 self.emit(Event::StatusIcon(shown));
             }
-            Heard::StatusIconClicked => self.emit(Event::StatusIconClicked),
-            Heard::MenuChosen(key) => self.emit(Event::MenuChosen(key)),
-            Heard::NotificationAction { key, action } => {
-                self.emit(Event::NotificationAction { key, action });
+            Heard::StatusIconClicked => {
+                let order = self.outside.window.toggle();
+                self.order(order);
             }
+            Heard::MenuChosen(key) => self.menu_chosen(&key),
+            Heard::NotificationAction { key, action } => self.note_action(&key, &action),
             Heard::ScreenLocked(locked) => {
                 self.outside.screen_locked = locked;
                 // the frontend hears it before what the keeper makes of it
@@ -203,21 +219,19 @@ impl Inner {
         }
     }
 
-    /// Shows the status icon, from the app that runs in the background only; another one keeps
-    /// what it would show, for when it takes over.
-    pub(super) fn show_status_icon(&mut self, look: Look, menu: Vec<MenuItem>) {
-        if !self.outside.window.background() {
-            self.outside.icon_shown = Some((look, menu));
-            return;
-        }
-        if let Some(icon) = &mut self.outside.desktop.status_icon {
-            icon.show(look, menu);
-        }
+    /// Whether this app shows the status icon and the notifications: it runs the background part.
+    pub(super) const fn runs_background(&self) -> bool {
+        self.outside.window.background()
+    }
+
+    /// `message` as the frontend writes it.
+    pub(super) fn say(&self, message: &usbguard_gui_core::text::Message) -> String {
+        self.outside.desktop.say(message)
     }
 
     /// Shows a notification, from the app that runs in the background only: another one shows it.
     pub(super) fn notify(&mut self, key: &str, note: Note) {
-        if !self.outside.window.background() {
+        if !self.runs_background() {
             return;
         }
         if let Some(notifications) = &mut self.outside.desktop.notifications {
@@ -226,11 +240,25 @@ impl Inner {
     }
 
     pub(super) fn withdraw(&mut self, key: &str) {
-        if !self.outside.window.background() {
+        if !self.runs_background() {
             return;
         }
         if let Some(notifications) = &mut self.outside.desktop.notifications {
             notifications.withdraw(key);
+        }
+    }
+
+    /// Shows the status icon as `look` with `menu`, from the app that runs in the background only.
+    pub(super) fn show_status_icon(
+        &mut self,
+        look: usbguard_gui_core::desktop::Look,
+        menu: Vec<usbguard_gui_core::desktop::MenuItem>,
+    ) {
+        if !self.runs_background() {
+            return;
+        }
+        if let Some(icon) = &mut self.outside.desktop.status_icon {
+            icon.show(look, menu);
         }
     }
 }

@@ -288,6 +288,7 @@ pub fn system(identity: &Identity) -> Desktop {
         kind,
     };
     Desktop {
+        words: None,
         status_icon: Some(Box::new(part(Kind::StatusIcon))),
         notifications: Some(Box::new(part(Kind::Notifications))),
         screen_lock: Some(Box::new(part(Kind::ScreenLock))),

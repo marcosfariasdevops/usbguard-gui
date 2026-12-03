@@ -13,7 +13,10 @@
 //! A frontend's `main` calls [`start_up`] before it creates its application: the logger, the
 //! arguments, the single instance and the background name, and whether to run at all. The session
 //! then decides what the window does ([`Order`]): whether it shows at the start, whether closing it
-//! keeps the app running, what Quit asks.
+//! keeps the app running, what Quit asks. In the app that runs the background part it also decides
+//! what the user is told outside the window (ADR 0008, ADR 0011): it makes the status icon's look and
+//! menu and every notification from its own values, in the words of the frontend's adapter, and acts
+//! on what is chosen in them.
 //!
 //! The frontend gives the session a way to run a closure on its UI thread ([`Session::start`]'s
 //! `ui`), its [`Identity`], and the parts of the desktop it has ([`desktop::Desktop`], the seam of
@@ -42,7 +45,6 @@ use futures_channel::mpsc::unbounded;
 use usbguard_gui_core::activity::{Entry, activity_path};
 use usbguard_gui_core::connection::{Connector, State};
 use usbguard_gui_core::daemon::{DeviceHandle, Error, RuleId, RuleLine, SystemBus};
-use usbguard_gui_core::desktop::{Look, MenuItem, Note};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row, UsbIds};
 use usbguard_gui_core::keeper::LetIn;
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
@@ -63,7 +65,7 @@ pub use services::{
 pub use settings::{Setting, SettingsView};
 pub use start::{Arguments, Launch, StartUp, Started, start_up};
 use window::Window;
-pub use window::{ICON_WAIT, Order, QuitReason, ui_failed};
+pub use window::{DeviceAsk, ICON_WAIT, Order, QuitReason, ui_failed};
 
 /// A closure for the frontend's UI thread.
 pub type Job = Box<dyn FnOnce() + Send>;
@@ -173,6 +175,29 @@ pub struct ProtectionView {
     pub block_let_in_at: Option<u64>,
     /// When a switch for the screen lock that failed is asked again (#68).
     pub screen_retry_at: Option<u64>,
+}
+
+impl ProtectionView {
+    /// How long Paused has left, in words, while it is shown with a deadline.
+    #[must_use]
+    pub fn left(&self) -> Option<usbguard_gui_core::text::Message> {
+        self.paused_left
+            .map(|left| usbguard_gui_core::text::Message::PausedLeft {
+                minutes: left.div_ceil(60),
+            })
+    }
+}
+
+/// What the user chose for a device outside its own row: from a notification, from the status
+/// icon's menu, or from another page of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceChoice {
+    /// Show the device.
+    Show,
+    Allow,
+    Block,
+    /// Allow always, which asks its question in the window first.
+    AllowAlways,
 }
 
 /// The ports with what is in them (ADR 0013) and the user's layouts (ADR 0016).
@@ -296,12 +321,6 @@ pub enum Event {
     Settings(SettingsView),
     /// Whether a status icon is shown; never sent without a status icon part.
     StatusIcon(bool),
-    /// The status icon was clicked.
-    StatusIconClicked,
-    /// An item of the status icon's menu was chosen, by its key.
-    MenuChosen(String),
-    /// A notification's button (or its body, as `default`) was chosen.
-    NotificationAction { key: String, action: String },
     /// Whether the screen is locked now; the keeper has it already.
     ScreenLocked(bool),
     /// What to do with the window or the app (ADR 0024): the answer to what the frontend reported,
@@ -580,19 +599,17 @@ impl Session {
         self.send(Input::Setting(setting, on));
     }
 
-    /// Shows the status icon as `look` with `menu`, when there is one.
-    pub fn show_status_icon(&self, look: Look, menu: Vec<MenuItem>) {
-        self.send(Input::StatusIcon(look, menu));
+    /// The user chose `choice` for the device `handle` outside its own row. The session acts, and
+    /// asks the window only for what needs it ([`Order::ShowDevice`]): the device to look at, the
+    /// question of Allow always, a lock-out warning.
+    pub fn choose_device(&self, handle: DeviceHandle, choice: DeviceChoice) {
+        self.send(Input::Choose(handle, choice));
     }
 
-    /// Shows `note` as the notification `key`, replacing an earlier one with that key.
-    pub fn notify(&self, key: &str, note: Note) {
-        self.send(Input::Notify(key.to_owned(), note));
-    }
-
-    /// Withdraws the notification `key`, if it is still shown.
-    pub fn withdraw(&self, key: &str) {
-        self.send(Input::Withdraw(key.to_owned()));
+    /// The window came on screen (`true`) or went out of sight. While it is out of sight, a device
+    /// action from a notification that fails is told by a notification of its own.
+    pub fn window_shown(&self, shown: bool) {
+        self.send(Input::WindowShown(shown));
     }
 
     /// Lists the rules again now.
