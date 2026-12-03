@@ -10,19 +10,23 @@
 //! connected, and when the window gains focus) and, while Paused or a change the keeper waits on
 //! runs, a tick once a second that refreshes the time left and lets the keeper act on its times.
 //!
-//! The frontend gives the session one thing: a way to run a closure on its UI thread
-//! ([`Session::start`]'s `ui`). Every event reaches the frontend's handler through it, in the order
-//! the session made them; the session never names a toolkit.
+//! The frontend gives the session a way to run a closure on its UI thread ([`Session::start`]'s
+//! `ui`), its [`Identity`], and the parts of the desktop it has ([`desktop::Desktop`], the seam of
+//! ADR 0024). Every event reaches the frontend's handler through the closure, in the order the
+//! session made them; the session never names a toolkit or a bus interface of the desktop.
 
+pub mod desktop;
 mod helper;
+mod identity;
 mod run;
 mod services;
+mod settings;
 #[cfg(test)]
 mod tests;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -30,21 +34,25 @@ use futures_channel::mpsc::unbounded;
 use usbguard_gui_core::activity::{Entry, activity_path};
 use usbguard_gui_core::connection::{Connector, State};
 use usbguard_gui_core::daemon::{DeviceHandle, Error, RuleId, RuleLine, SystemBus};
+use usbguard_gui_core::desktop::{Look, MenuItem, Note};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row, UsbIds};
 use usbguard_gui_core::keeper::LetIn;
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal, RemoveOutcome};
-use usbguard_gui_core::store::{Problem, ports_path};
+use usbguard_gui_core::store::{File, Problem};
 
+use desktop::{Desktop, Heard, Report};
 pub use helper::{Changes, HelperLink, SystemHelper};
+pub use identity::Identity;
 use run::{Inner, Input};
 pub use services::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, PresetAction,
     PresetRules, PresetsEvent, PresetsView, Reach, SavedStore, ServiceParts, StoreState,
     SystemStore,
 };
+pub use settings::{Setting, SettingsView};
 
 /// A closure for the frontend's UI thread.
 pub type Job = Box<dyn FnOnce() + Send>;
@@ -80,6 +88,10 @@ pub struct Parts<C, L> {
     pub ports_file: Option<PathBuf>,
     /// The activity log (#27); `None` keeps it in memory.
     pub activity_file: Option<PathBuf>,
+    /// `settings.toml` (ADR 0009); `None` keeps the settings in memory.
+    pub settings_file: Option<PathBuf>,
+    /// The parts of the desktop there are.
+    pub desktop: Desktop,
     /// How often the clock looks while something waits on it: the time left while Paused.
     pub tick: Duration,
     /// How often the rules are listed while connected: the daemon has no signal for them.
@@ -94,20 +106,24 @@ pub const TICK: Duration = Duration::from_secs(1);
 pub const LISTING_EVERY: Duration = Duration::from_mins(3);
 
 impl Parts<SystemBus, SystemHelper> {
-    /// The system bus, the computer's clock, `/sys` and the files in this user's directories.
+    /// The system bus, the computer's clock, `/sys`, the files in the directories of the frontend
+    /// `identity` and the desktop's parts `desktop`.
     #[must_use]
-    pub fn system() -> Self {
+    pub fn system(identity: &Identity, desktop: Desktop) -> Self {
+        let dirs = identity.dirs();
         Self {
             connector: SystemBus::new(),
             helper: SystemHelper::default(),
             clock: Box::new(SystemClock),
             usb_ids: UsbIds::load,
             sys: PathBuf::from("/sys"),
-            ports_file: ports_path(),
-            activity_file: activity_path(),
+            ports_file: dirs.ports(),
+            activity_file: activity_path(&dirs),
+            settings_file: dirs.settings(),
+            desktop,
             tick: TICK,
             listing_every: LISTING_EVERY,
-            services: ServiceParts::system(),
+            services: ServiceParts::system(&dirs),
         }
     }
 }
@@ -258,6 +274,21 @@ pub enum Event {
     FirstRun(FirstRunEvent),
     /// The first-run page the state calls for, whenever it changes.
     Guide(Guide),
+    /// The settings, after each change and once at the start.
+    Settings(SettingsView),
+    /// Whether a status icon is shown; never sent without a status icon part.
+    StatusIcon(bool),
+    /// The status icon was clicked.
+    StatusIconClicked,
+    /// An item of the status icon's menu was chosen, by its key.
+    MenuChosen(String),
+    /// A notification's button (or its body, as `default`) was chosen.
+    NotificationAction { key: String, action: String },
+    /// Whether the screen is locked now; the keeper has it already.
+    ScreenLocked(bool),
+    /// Another launch asked for the window; the frontend raises it with `token`, the activation
+    /// token that launch was given, when there is one.
+    Raise { token: Option<String> },
 }
 
 /// A correction of the ports (ADR 0016), saved to `ports.toml` at once.
@@ -303,6 +334,43 @@ pub enum PortCorrection {
 pub struct Session {
     inbox: Sender<Input>,
     services: Sender<services::Input>,
+    settings: Arc<Mutex<SettingsView>>,
+}
+
+/// Starts the thread of the preset services and the first run, which answers `me`'s inbox and
+/// reaches the session thread through `session`.
+fn start_services<C>(
+    parts: ServiceParts<C>,
+    out: run::Out,
+    (session, me, inbox): (
+        Sender<Input>,
+        Sender<services::Input>,
+        std::sync::mpsc::Receiver<services::Input>,
+    ),
+    usb_ids: fn() -> UsbIds,
+) where
+    C: Connector + Send + 'static,
+    C::Helper: usbguard_gui_core::apply::Helper,
+{
+    let setup = services::Setup {
+        out,
+        session,
+        me,
+        jobs: Arc::new(services::Reach::new(parts.bus)),
+        store: parts.store,
+        ids: UsbIds::default(),
+        presets_dir: parts.presets_dir,
+        state_file: parts.state_file,
+        journal: parts.journal,
+    };
+    spawn("usbguard-services", move || {
+        // read here, off the UI thread, for the names in the editor and the first run
+        let setup = services::Setup {
+            ids: usb_ids(),
+            ..setup
+        };
+        services::run(setup, &inbox);
+    });
 }
 
 impl Session {
@@ -329,11 +397,24 @@ impl Session {
             sys,
             ports_file,
             activity_file,
+            settings_file,
+            mut desktop,
             tick,
             listing_every,
             services: service_parts,
         } = parts;
         let (services, services_inbox) = channel();
+        let settings_file = File::open(settings_file);
+        let settings = Arc::new(Mutex::new(SettingsView::of(
+            &settings_file,
+            settings_file.problem().cloned(),
+        )));
+        let heard = inbox.clone();
+        let report: Report = Arc::new(move |part: Heard| {
+            // why: a failed send means the session thread has ended, and nobody is left to tell
+            heard.send(Input::Desktop(part)).ok();
+        });
+        desktop.start(&report);
         let (ids_out, ids_in) = channel();
         let updates = inbox.clone();
         spawn("usbguard-connection", move || {
@@ -359,30 +440,18 @@ impl Session {
         });
         let ui: Arc<dyn Fn(Job) + Send + Sync> = Arc::new(ui);
         let handler: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(handler);
-        let setup = services::Setup {
-            out: run::Out {
+        start_services(
+            service_parts,
+            run::Out {
                 ui: Arc::clone(&ui),
                 handler: Arc::clone(&handler),
                 tap: None,
             },
-            session: inbox.clone(),
-            me: services.clone(),
-            jobs: Arc::new(services::Reach::new(service_parts.bus)),
-            store: service_parts.store,
-            ids: UsbIds::default(),
-            presets_dir: service_parts.presets_dir,
-            state_file: service_parts.state_file,
-            journal: service_parts.journal,
-        };
-        spawn("usbguard-services", move || {
-            // read here, off the UI thread, for the names in the editor and the first run
-            let setup = services::Setup {
-                ids: usb_ids(),
-                ..setup
-            };
-            services::run(setup, &services_inbox);
-        });
+            (inbox.clone(), services.clone(), services_inbox),
+            usb_ids,
+        );
         let tap = services.clone();
+        let settings_view = Arc::clone(&settings);
         spawn("usbguard-session", move || {
             // the names arrive before the first update, which is sent after them
             let ids = ids_in.recv().unwrap_or_default();
@@ -402,11 +471,16 @@ impl Session {
                     activity_file,
                     tick,
                     listing_every,
+                    outside: run::Outside::new(desktop, settings_file, settings_view),
                 },
             );
             run::run(inner, &receiver);
         });
-        Self { inbox, services }
+        Self {
+            inbox,
+            services,
+            settings,
+        }
     }
 
     fn send(&self, input: Input) {
@@ -460,11 +534,34 @@ impl Session {
         self.send(Input::CheckLockOut);
     }
 
-    /// Whether the screen is locked now, and whether Locked while it is locked is on (#16). The
-    /// desktop seam of #234 is to supply it; until then the frontend reports both whenever either
-    /// changes.
-    pub fn screen(&self, locked: bool, enabled: bool) {
-        self.send(Input::Screen { locked, enabled });
+    /// The settings as the session last sent them ([`Event::Settings`]), for a frontend that needs
+    /// them before the first event arrives.
+    #[must_use]
+    pub fn settings(&self) -> SettingsView {
+        self.settings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Changes one setting and saves it; answered by [`Event::Settings`].
+    pub fn set(&self, setting: Setting, on: bool) {
+        self.send(Input::Setting(setting, on));
+    }
+
+    /// Shows the status icon as `look` with `menu`, when there is one.
+    pub fn show_status_icon(&self, look: Look, menu: Vec<MenuItem>) {
+        self.send(Input::StatusIcon(look, menu));
+    }
+
+    /// Shows `note` as the notification `key`, replacing an earlier one with that key.
+    pub fn notify(&self, key: &str, note: Note) {
+        self.send(Input::Notify(key.to_owned(), note));
+    }
+
+    /// Withdraws the notification `key`, if it is still shown.
+    pub fn withdraw(&self, key: &str) {
+        self.send(Input::Withdraw(key.to_owned()));
     }
 
     /// Lists the rules again now.

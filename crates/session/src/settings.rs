@@ -1,0 +1,46 @@
+//! The app's settings (ADR 0009), read and written by the session: a frontend shows them and asks
+//! for a change; the session saves it, turns autostart on or off through the desktop seam, and
+//! joins "Locked while the screen is locked" with the screen lock it hears.
+
+use std::path::PathBuf;
+
+use usbguard_gui_core::store::{File, Problem, Settings};
+
+/// One setting a frontend changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    /// Start with the session.
+    Autostart,
+    /// When started with the session, stay out of sight.
+    StartMinimized,
+    /// Switch to Locked while the screen is locked.
+    LockOnScreenLock,
+}
+
+/// The settings this run uses, and why the file is not used, if it is not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsView {
+    pub settings: Settings,
+    pub problem: Option<Problem>,
+    /// The settings file, for a sentence that names it.
+    pub path: Option<PathBuf>,
+}
+
+impl SettingsView {
+    pub(crate) fn of(file: &File<Settings>, problem: Option<Problem>) -> Self {
+        Self {
+            settings: file.value().clone(),
+            problem,
+            path: file.path().map(std::path::Path::to_path_buf),
+        }
+    }
+}
+
+/// `settings` with `setting` turned `on` or off.
+pub(crate) const fn change(settings: &mut Settings, setting: Setting, on: bool) {
+    match setting {
+        Setting::Autostart => settings.autostart = on,
+        Setting::StartMinimized => settings.start_minimized = on,
+        Setting::LockOnScreenLock => settings.lock_on_screen_lock = on,
+    }
+}

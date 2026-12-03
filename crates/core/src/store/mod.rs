@@ -25,8 +25,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::about;
-
 /// The settings file's name in the app's config directory.
 pub const SETTINGS_FILE: &str = "settings.toml";
 /// The state file's name in the app's state directory.
@@ -34,10 +32,15 @@ pub const STATE_FILE: &str = "state.toml";
 /// The port corrections' file in the app's config directory (ADR 0016).
 pub const PORTS_FILE: &str = "ports.toml";
 
-/// The app's directory under an XDG base directory: `xdg` when it is an absolute path, else
+/// The directory `name` under an XDG base directory: `xdg` when it is an absolute path, else
 /// `home/fallback`; `None` when neither is usable.
 #[must_use]
-pub fn app_dir(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) -> Option<PathBuf> {
+pub fn app_dir(
+    xdg: Option<OsString>,
+    home: Option<OsString>,
+    fallback: &str,
+    name: &str,
+) -> Option<PathBuf> {
     let base = xdg
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -46,35 +49,67 @@ pub fn app_dir(xdg: Option<OsString>, home: Option<OsString>, fallback: &str) ->
                 .filter(|p| p.is_absolute())
                 .map(|h| h.join(fallback))
         })?;
-    Some(base.join(about::NAME))
+    Some(base.join(name))
 }
 
-/// `settings.toml` in this user's config directory.
-#[must_use]
-pub fn settings_path() -> Option<PathBuf> {
-    app_dir(
-        std::env::var_os("XDG_CONFIG_HOME"),
-        std::env::var_os("HOME"),
-        ".config",
-    )
-    .map(|dir| dir.join(SETTINGS_FILE))
+/// One app's directories for this user (ADR 0009, ADR 0024): each frontend names its own, so the
+/// name comes from the frontend's identity. `None` where neither the XDG variable nor `HOME` is
+/// usable.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dirs {
+    /// The settings and the port corrections.
+    pub config: Option<PathBuf>,
+    /// The state, the activity and the journal of a rule-set change.
+    pub state: Option<PathBuf>,
+    /// The presets' drafts.
+    pub data: Option<PathBuf>,
 }
 
-/// `ports.toml` in this user's config directory.
-#[must_use]
-pub fn ports_path() -> Option<PathBuf> {
-    settings_path().map(|path| path.with_file_name(PORTS_FILE))
-}
+impl Dirs {
+    /// The directories named `name` under this user's XDG base directories, from the environment.
+    #[must_use]
+    pub fn of(name: &str) -> Self {
+        let var = std::env::var_os;
+        Self::under(
+            [
+                var("XDG_CONFIG_HOME"),
+                var("XDG_STATE_HOME"),
+                var("XDG_DATA_HOME"),
+            ],
+            var("HOME"),
+            name,
+        )
+    }
 
-/// `state.toml` in this user's state directory.
-#[must_use]
-pub fn state_path() -> Option<PathBuf> {
-    app_dir(
-        std::env::var_os("XDG_STATE_HOME"),
-        std::env::var_os("HOME"),
-        ".local/state",
-    )
-    .map(|dir| dir.join(STATE_FILE))
+    /// The directories named `name` under `xdg` (`XDG_CONFIG_HOME`, `XDG_STATE_HOME` and
+    /// `XDG_DATA_HOME`, in that order), each falling back to its place under `home`.
+    #[must_use]
+    pub fn under(xdg: [Option<OsString>; 3], home: Option<OsString>, name: &str) -> Self {
+        let [config, state, data] = xdg;
+        Self {
+            config: app_dir(config, home.clone(), ".config", name),
+            state: app_dir(state, home.clone(), ".local/state", name),
+            data: app_dir(data, home, ".local/share", name),
+        }
+    }
+
+    /// `settings.toml` in the config directory.
+    #[must_use]
+    pub fn settings(&self) -> Option<PathBuf> {
+        self.config.as_ref().map(|dir| dir.join(SETTINGS_FILE))
+    }
+
+    /// `ports.toml` in the config directory.
+    #[must_use]
+    pub fn ports(&self) -> Option<PathBuf> {
+        self.config.as_ref().map(|dir| dir.join(PORTS_FILE))
+    }
+
+    /// `state.toml` in the state directory.
+    #[must_use]
+    pub fn state(&self) -> Option<PathBuf> {
+        self.state.as_ref().map(|dir| dir.join(STATE_FILE))
+    }
 }
 
 /// A kind of file the store keeps.

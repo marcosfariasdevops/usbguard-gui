@@ -1,8 +1,10 @@
 //! The KDE frontend's side of the session (ADR 0024): it starts the one [`Session`] and hands its
 //! events to the bridges that listen.
 //!
-//! The session runs every closure it has for the UI thread through the queue of the object that
-//! started it ([`start`]); there each event goes to every listener ([`listen`]). The listeners,
+//! The frontend's identity ([`IDENTITY`]) and the desktop's parts `main` claimed the single
+//! instance with ([`keep`]) go to the session as it starts. The session runs every closure it has
+//! for the UI thread through the queue of the object that started it ([`start`]); there each event
+//! goes to every listener ([`listen`]). The listeners,
 //! the session's handle and the last value of the events that are snapshots live on the UI thread
 //! alone, so no lock and nothing shared between threads holds them. A bridge QML creates after a
 //! snapshot was sent gets it as it starts listening; a rule listing reaches it as a whole list.
@@ -10,7 +12,15 @@
 use std::cell::RefCell;
 
 use cxx_qt::{CxxQtThread, Threading};
-use usbguard_gui_session::{Event, Parts, PresetsEvent, Rules, Session};
+use usbguard_gui_core::about;
+use usbguard_gui_session::desktop::Desktop;
+use usbguard_gui_session::{Event, Identity, Parts, PresetsEvent, Rules, Session};
+
+/// The KDE frontend: today's app id and directory, until it gets its own (#243).
+pub const IDENTITY: Identity = Identity {
+    app_id: about::APP_ID,
+    dir_name: "usbguard-gui",
+};
 
 /// A bridge that takes the session's events.
 type Listener = Box<dyn Fn(&Event)>;
@@ -19,6 +29,8 @@ type Listener = Box<dyn Fn(&Event)>;
 #[derive(Default)]
 struct Hub {
     session: Option<Session>,
+    /// The desktop's parts, from `main` until the session starts.
+    desktop: Option<Desktop>,
     listeners: Vec<Listener>,
     /// The last activity, Helper state, rule listing, presets, active preset and first-run page, for
     /// a listener that comes later.
@@ -29,13 +41,21 @@ thread_local! {
     static HUB: RefCell<Hub> = RefCell::new(Hub::default());
 }
 
+/// Keeps the desktop's parts `main` claimed the single instance with, for the session.
+pub fn keep(desktop: Desktop) {
+    HUB.with(|hub| hub.borrow_mut().desktop = Some(desktop));
+}
+
 /// Starts the session, once; every closure it has for the UI thread is queued on `object`'s.
 pub fn start<T: Threading + 'static>(object: CxxQtThread<T>) {
     if HUB.with(|hub| hub.borrow().session.is_some()) {
         return;
     }
+    let desktop = HUB
+        .with(|hub| hub.borrow_mut().desktop.take())
+        .unwrap_or_default();
     let session = Session::start(
-        Parts::system(),
+        Parts::system(&IDENTITY, desktop),
         move |job| {
             // why: a failed queue means the object is gone, and with it the window
             object.queue(move |_| job()).ok();
@@ -99,6 +119,9 @@ fn snapshot(event: &Event) -> Option<Event> {
         | Event::Helper(_)
         | Event::Guide(_)
         | Event::Presets(PresetsEvent::Library(_) | PresetsEvent::Active(_))
+        | Event::Settings(_)
+        | Event::StatusIcon(_)
+        | Event::ScreenLocked(_)
         | Event::Rules(Rules::Cleared | Rules::Failed(_)) => Some(event.clone()),
         // a listing that comes later replaces the rows it has, which may be none
         Event::Rules(Rules::Listed { lines, rows, .. }) => Some(Event::Rules(Rules::Listed {

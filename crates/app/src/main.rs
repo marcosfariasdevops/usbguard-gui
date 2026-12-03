@@ -4,7 +4,7 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use cxx_qt_lib_extras::QApplication;
 use usbguard_gui_core::about;
-use usbguard_gui_core::desktop::instance::{self, Claim};
+use usbguard_gui_session::desktop::{self as seam, Claim};
 
 mod active;
 mod activity;
@@ -30,7 +30,8 @@ fn main() {
 
     // one app per session: a second launch shows the first one's window and ends here
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
-    match instance::claim(token.as_deref()) {
+    let mut desktop = seam::system(&session::IDENTITY);
+    match desktop.claim(token.as_deref()) {
         Claim::Raised => {
             log::info!("already running; asked it to show its window");
             return;
@@ -41,9 +42,10 @@ fn main() {
             );
             std::process::exit(1);
         }
-        Claim::First(owner) => desktop::keep(owner),
+        Claim::First => {}
         Claim::Alone => log::info!("no session bus: running without the single-instance guard"),
     }
+    session::keep(desktop);
 
     // why: a QApplication, not a QGuiApplication: the Plasma platform theme picks the org.kde.desktop QtQuick Controls style only
     // for one, and that style draws with QStyle (ADR 0018)
@@ -56,7 +58,7 @@ fn main() {
         app.as_mut()
             .set_application_version(&QString::from(about::VERSION));
     }
-    QGuiApplication::set_desktop_file_name(&QString::from(about::APP_ID));
+    QGuiApplication::set_desktop_file_name(&QString::from(session::IDENTITY.app_id));
 
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {

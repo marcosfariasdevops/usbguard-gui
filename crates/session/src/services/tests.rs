@@ -213,6 +213,8 @@ impl Frontend {
             sys: "/nonexistent".into(),
             ports_file: None,
             activity_file: None,
+            settings_file: None,
+            desktop: crate::desktop::Desktop::default(),
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
             services: ServiceParts {

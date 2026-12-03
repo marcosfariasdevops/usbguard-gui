@@ -28,7 +28,7 @@ use usbguard_gui_core::apply::Store;
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::presets::presets_dir;
-use usbguard_gui_core::store::state_path;
+use usbguard_gui_core::store::Dirs;
 use usbguard_gui_core::text::Message;
 
 use crate::run::{self, Out};
@@ -59,16 +59,13 @@ pub struct ServiceParts<C> {
 impl ServiceParts<SystemBus> {
     /// The system bus, the Helper's store on it and the files in this user's directories.
     #[must_use]
-    pub fn system() -> Self {
+    pub fn system(dirs: &Dirs) -> Self {
         Self {
             bus: Box::new(SystemBus::new),
             store: Arc::new(SystemStore),
-            presets_dir: presets_dir(),
-            state_file: state_path(),
-            journal: Store::in_state_home(
-                std::env::var_os("XDG_STATE_HOME"),
-                std::env::var_os("HOME"),
-            ),
+            presets_dir: presets_dir(dirs),
+            state_file: dirs.state(),
+            journal: Store::in_state_dir(dirs),
         }
     }
 }

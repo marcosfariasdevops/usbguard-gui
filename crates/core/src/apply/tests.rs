@@ -706,8 +706,12 @@ mod journal {
     #[test]
     fn the_state_directory_follows_the_xdg_rules() {
         let at = |xdg: Option<&str>, home: Option<&str>| {
-            Store::in_state_home(xdg.map(Into::into), home.map(Into::into))
-                .map(|s| s.path().to_owned())
+            let dirs = crate::store::Dirs::under(
+                [None, xdg.map(Into::into), None],
+                home.map(Into::into),
+                "usbguard-gui",
+            );
+            Store::in_state_dir(&dirs).map(|s| s.path().to_owned())
         };
         let file = |dir: &str| PathBuf::from(dir).join("usbguard-gui").join(FILE_NAME);
         assert_eq!(at(Some("/s"), Some("/h")), Some(file("/s")));
