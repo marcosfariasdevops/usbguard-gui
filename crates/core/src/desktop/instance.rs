@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, Variant, connection, interface};
 
 use super::Event;
-use crate::daemon::call_on;
+use super::proxy::ApplicationProxy;
+use crate::daemon::wire;
 
 /// Where the running app `app_id` answers `org.freedesktop.Application`: the id with its dots as
 /// slashes (and a `-`, which a path cannot hold, as `_`), as `GApplication` makes it.
@@ -144,17 +144,11 @@ pub(crate) async fn activate(
     data: &HashMap<&str, Variant<'_>>,
     within: Duration,
 ) -> Result<(), String> {
-    let body = (data,);
     let path = object_path(app_id);
-    let call = call_on::<_, ()>(
-        conn,
-        app_id,
-        &path,
-        "org.freedesktop.Application",
-        "Activate",
-        MethodFlags::empty(),
-        &body,
-    );
+    let call = async {
+        let app = wire(ApplicationProxy::new(conn, app_id, path.as_str()).await)?;
+        wire(app.activate(data).await)
+    };
     match super::within(within, call).await {
         Some(answer) => answer.map_err(|e| e.to_string()),
         None => Err(format!("no answer in {within:?}")),

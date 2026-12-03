@@ -12,10 +12,8 @@ use futures_util::StreamExt;
 use futures_util::future;
 use futures_util::stream::{self, BoxStream, PollNext, Stream};
 use zbus::message::Type as MessageType;
-use zbus::proxy::MethodFlags;
+use zbus::names::BusName;
 use zbus::{Connection, MatchRule, Message, MessageStream};
-
-use crate::daemon::call_on;
 
 const BUS: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";
@@ -133,20 +131,15 @@ pub async fn follow(
     // both are listened to before the owner is asked for, so no change after the answer is missed
     let signals = MessageStream::for_match_rule(rule, conn, None).await?;
     let changes = MessageStream::for_match_rule(owners, conn, None).await?;
-    let owner: crate::daemon::Result<String> = call_on(
-        conn,
-        BUS,
-        BUS_PATH,
-        BUS,
-        "GetNameOwner",
-        MethodFlags::empty(),
-        &(name,),
-    )
-    .await;
+    let owner = async {
+        let bus = crate::daemon::bus(conn).await.ok()?;
+        let owner = bus.get_name_owner(BusName::try_from(name).ok()?).await;
+        owner.ok().map(|owner| owner.to_string())
+    };
     Ok(guard(
         name,
         // a name nobody owns yet: its first owner comes as a change
-        owner.ok(),
+        owner.await,
         changes.filter_map(|message| future::ready(message.ok())),
         signals.filter_map(|message| future::ready(message.ok())),
     ))

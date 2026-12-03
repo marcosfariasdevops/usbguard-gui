@@ -17,6 +17,8 @@ pub mod ports;
 pub mod presets;
 pub mod protect;
 pub mod protection;
+#[cfg(test)]
+mod recorder;
 pub mod rule;
 pub mod rules_view;
 pub mod store;

@@ -61,7 +61,9 @@ impl Drop for Bus {
 }
 
 fn unique(conn: &Connection) -> String {
-    conn.unique_name().expect("a bus connection has a name").to_string()
+    conn.unique_name()
+        .expect("a bus connection has a name")
+        .to_string()
 }
 
 /// Sends `ActiveChanged(locked)` from `from`, to `to` alone or broadcast, and waits until the bus has
@@ -73,7 +75,9 @@ fn active_changed(from: &Connection, to: Option<&str>, locked: bool) {
             Some(to) => message.destination(to),
             None => message,
         };
-        from.send(&message.build(&(locked,)).unwrap()).await.unwrap();
+        from.send(&message.build(&(locked,)).unwrap())
+            .await
+            .unwrap();
         settle(from).await;
     });
 }
@@ -144,8 +148,16 @@ fn a_signal_sent_straight_to_the_app_by_another_process_is_dropped() {
     active_changed(&stranger, Some(&to), true);
     active_changed(&stranger, None, true);
     active_changed(&owner, None, false);
-    assert_eq!(next(&mut zbus), Some(false), "zbus took the stranger's signal");
-    assert_eq!(next(&mut guarded), Some(false), "the guard took the stranger's signal");
+    assert_eq!(
+        next(&mut zbus),
+        Some(false),
+        "zbus took the stranger's signal"
+    );
+    assert_eq!(
+        next(&mut guarded),
+        Some(false),
+        "the guard took the stranger's signal"
+    );
 }
 
 #[test]
@@ -166,8 +178,16 @@ fn a_name_that_changes_owner_is_believed_from_its_new_owner_only() {
     active_changed(&first, Some(&to), true);
     active_changed(&first, None, true);
     active_changed(&second, None, false);
-    assert_eq!(next(&mut zbus), Some(false), "zbus took the old owner's signal");
-    assert_eq!(next(&mut guarded), Some(false), "the guard took the old owner's signal");
+    assert_eq!(
+        next(&mut zbus),
+        Some(false),
+        "zbus took the old owner's signal"
+    );
+    assert_eq!(
+        next(&mut guarded),
+        Some(false),
+        "the guard took the old owner's signal"
+    );
 }
 
 #[test]
@@ -195,7 +215,9 @@ fn a_forged_change_of_owner_is_not_believed() {
     let delivered = block_on(within(WAIT, async {
         while let Some(Ok(message)) = everything.next().await {
             let header = message.header();
-            if header.member().is_some_and(|m| m.as_str() == "NameOwnerChanged")
+            if header
+                .member()
+                .is_some_and(|m| m.as_str() == "NameOwnerChanged")
                 && header.sender().map(ToString::to_string) == from_stranger
             {
                 return true;
@@ -206,7 +228,11 @@ fn a_forged_change_of_owner_is_not_believed() {
     assert_eq!(delivered, Some(true), "the bus did not deliver the forgery");
     active_changed(&stranger, Some(&to), true);
     active_changed(&owner, None, false);
-    assert_eq!(next(&mut guarded), Some(false), "the guard believed a forged owner");
+    assert_eq!(
+        next(&mut guarded),
+        Some(false),
+        "the guard believed a forged owner"
+    );
     // zbus 6 reads `sender='org.freedesktop.DBus'` in a match rule as the bus's own unique name,
     // so a `NameOwnerChanged` from anyone else never reaches its stream's owner tracking
     assert_eq!(next(&mut zbus), Some(false), "zbus believed a forged owner");

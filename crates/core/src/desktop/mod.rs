@@ -15,6 +15,7 @@ pub mod background;
 pub mod instance;
 mod notify;
 mod owner;
+mod proxy;
 mod screen;
 #[cfg(test)]
 mod tests;
