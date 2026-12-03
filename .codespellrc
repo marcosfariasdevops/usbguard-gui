@@ -1,3 +1,4 @@
-# why: crates/core/tests/data holds rules files with deliberately mangled words (a fuzz corpus for the parser)
+# why: crates/core/tests/data holds rules files with deliberately mangled words (a fuzz corpus for the parser); the po files
+# are in other languages than the dictionary's
 [codespell]
-skip = crates/core/tests/data/*
+skip = crates/core/tests/data/*,po/*.po
