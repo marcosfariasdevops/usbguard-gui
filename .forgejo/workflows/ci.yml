@@ -13,7 +13,7 @@ on:
     - cron: '17 4 * * *'
 
 # why: a newer push or retitle makes the running job's result stale, so it cancels the older run of the same pull request (or, for a
-# push, of the same branch: dev, master). Pull requests run side by side; the rust step holds a lock on the shared target dir. A body
+# push, of the same branch: dev, master). Pull requests run side by side, each job in a build directory of its own (scripts/ci/target.sh). A body
 # edit starts a run whose jobs are all skipped (see the jobs' if): it takes its own group, so it never cancels a real run. A second push
 # to dev cancels the first push's post-merge run (if pushes to dev trigger a run at all): the newer commit contains the older.
 # A schedule has no pull request and its github.ref is the default branch, the push group's: it gets its own, so it never cancels a
@@ -21,10 +21,6 @@ on:
 concurrency:
   group: ci-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title.from && '-body' || '' }}
   cancel-in-progress: true
-
-# why: the jobs read the repository and nothing else; a job that writes asks for it itself
-permissions:
-  contents: read
 
 jobs:
   # why: the shared crates (core, the session, the Helper, the headless frontend) and every check that needs no toolkit, in the base
@@ -40,12 +36,21 @@ jobs:
       # why: the base stage of .forgejo/ci.Containerfile, built on the runner's host by scripts/ci/image.sh with every other stage and
       # the dev toolbox's image. Bump the one number of every localhost/usbguard-gui-ci-* tag with any change to that file (here, in
       # the kde job and in release.yml)
-      image: localhost/usbguard-gui-ci-base:11
+      image: localhost/usbguard-gui-ci-base:12
     env:
       # standard:begin rust-env
-      # why: the runner's cache volume keeps the registry and the build between jobs; one target dir per repo
+      # why: the runner's cache volume keeps the registry and the compiler cache between jobs, and each job's build of each pull request
+      # (or branch) in a directory of its own, TARGET_DIR, which the target step links to /ci-target (scripts/ci/target.sh, ADR 0027)
       CARGO_HOME: /ci-cache/cargo-home
-      CARGO_TARGET_DIR: /ci-cache/target/usbguard-gui
+      TARGET_DIR: /ci-cache/usbguard-gui/target/${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}-check
+      # why: sccache (in the image) caches the compiled crates across pull requests on the volume, capped. It serves this job alone on a
+      # socket in the container: the job containers share the host's network, where its default TCP port would be one server for all.
+      # It cannot cache an incremental build, and a fresh checkout rebuilds the workspace crates anyway
+      RUSTC_WRAPPER: sccache
+      SCCACHE_DIR: /ci-cache/usbguard-gui/sccache
+      SCCACHE_CACHE_SIZE: 4G
+      SCCACHE_SERVER_UDS: /tmp/sccache.sock
+      CARGO_INCREMENTAL: '0'
       # standard:end rust-env
     steps:
       # standard:begin common-steps
@@ -82,19 +87,30 @@ jobs:
       - name: docs
         run: sh scripts/check/docs.sh
       # standard:end common-steps
+      # why: a change to the documentation alone builds nothing (scripts/ci/changes.sh); the lint and docs checks above have run on it
+      - name: changes
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if sh scripts/ci/changes.sh check shared "$EVENT" "$BASE_REF"; then echo run=true >> "$GITHUB_OUTPUT"; else echo run=false >> "$GITHUB_OUTPUT"; fi
+      - name: target
+        id: target
+        if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
+        run: sh scripts/ci/target.sh "$TARGET_DIR"
       # standard:begin rust-steps
       - name: rust
-        if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
-        # why: runs of different pull requests share one CARGO_TARGET_DIR on the runner's cache volume and may overlap; the lock keeps two
-        # rust.sh from running each other's test binaries or reading each other's target/cxxqt QML module. The checkout happened before the
-        # lock, so another branch may have built since: the tracked files take the current time once the lock is held, or cargo would
-        # judge this branch's sources by their mtime and reuse that branch's build
-        run: flock "$CARGO_TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && sh scripts/check/rust.sh shared'
+        if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
+        # why: the runner's runner.envs sets CARGO_TARGET_DIR and wins over a job's env:, so the command sets it. The tests run once, in
+        # the tests step
+        run: NO_TESTS=1 CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh shared
       # standard:end rust-steps
-      # why: line coverage of crates/core with a floor (docs/testing.md); the same lock as rust, for the shared target dir
-      - name: coverage
-        if: ${{ !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: flock "$CARGO_TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && sh scripts/check/coverage.sh'
+      # why: the shared crates' tests, once, under coverage: pass or fail, and the line coverage of crates/core with its floor
+      # (docs/testing.md)
+      - name: tests
+        if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
+        run: CARGO_TARGET_DIR=/ci-target sh scripts/check/coverage.sh
       # why: the frontend boundary of ADR 0024 in both directions: no toolkit in the shared crates and the Helper, no D-Bus, thread,
       # executor or user file in a frontend (docs/frontends.md)
       - name: boundary
@@ -115,19 +131,30 @@ jobs:
       # why: advisories, licences and sources of the crates (deny.toml); the root helper ships with them
       - name: deps
         run: cargo deny --locked check
+      # why: the compiler cache's hits and misses, to read how much a run reused
+      - name: cache
+        if: ${{ always() && steps.target.outcome == 'success' }}
+        run: sccache --show-stats
 
   # why: one job per frontend, in its own image (the base with that toolkit): its crate's clippy, tests, rustdoc and QML checks. A pull
-  # request that changes only another frontend's crate skips it (scripts/ci/changes.sh); it still runs, so its check can be required
+  # request that changes only documentation or another frontend's crate skips its steps (scripts/ci/changes.sh); a change to the shared
+  # crates runs them, since the frontend is built on them. The job still runs, so its check can be required
   kde:
     if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || github.event.changes.title.from) }}
     runs-on: light
     timeout-minutes: 20
     container:
       # why: the kde stage of .forgejo/ci.Containerfile (see the check job's image)
-      image: localhost/usbguard-gui-ci-kde:11
+      image: localhost/usbguard-gui-ci-kde:12
+    # why: as the check job's (the same compiler, so the same cache)
     env:
       CARGO_HOME: /ci-cache/cargo-home
-      CARGO_TARGET_DIR: /ci-cache/target/usbguard-gui
+      TARGET_DIR: /ci-cache/usbguard-gui/target/${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}-kde
+      RUSTC_WRAPPER: sccache
+      SCCACHE_DIR: /ci-cache/usbguard-gui/sccache
+      SCCACHE_CACHE_SIZE: 4G
+      SCCACHE_SERVER_UDS: /tmp/sccache.sock
+      CARGO_INCREMENTAL: '0'
     steps:
       - name: checkout
         # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
@@ -149,10 +176,17 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if sh scripts/ci/changes.sh check kde "$EVENT" "$BASE_REF"; then echo run=true >> "$GITHUB_OUTPUT"; else echo run=false >> "$GITHUB_OUTPUT"; fi
+      - name: target
+        id: target
+        if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
+        run: sh scripts/ci/target.sh "$TARGET_DIR"
+      # why: CARGO_TARGET_DIR in the command, as in the check job
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
-        # why: the same lock and fresh mtimes as the check job's rust step, for the shared target dir
-        run: flock "$CARGO_TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && sh scripts/check/rust.sh kde'
+        run: CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh kde
+      - name: cache
+        if: ${{ always() && steps.target.outcome == 'success' }}
+        run: sccache --show-stats
 
   # why: the schedule's only job (see on:): advisories change without a commit, the other checks do not
   advisories:
@@ -160,7 +194,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci-base:11
+      image: localhost/usbguard-gui-ci-base:12
     env:
       CARGO_HOME: /ci-cache/cargo-home
     steps:
@@ -179,6 +213,30 @@ jobs:
       - name: advisories
         run: cargo deny --locked check advisories
 
+  # why: the build directories of pull requests no job has used for two days (scripts/ci/target.sh prunes them too, but only when some
+  # job runs), so the cache volume does not fill with the builds of merged and closed pull requests
+  prune:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: light
+    timeout-minutes: 10
+    container:
+      image: localhost/usbguard-gui-ci-base:12
+    steps:
+      - name: checkout
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: prune
+        run: sh scripts/ci/target.sh --prune /ci-cache/usbguard-gui/target
+
   # why: parser input the root helper reads (#189): the property tests in cargo test run on every pull request, this runs each cargo-fuzz
   # target for two minutes, on the schedule only. It needs a nightly toolchain, which the image does not carry: scripts/fuzz/run.sh
   # installs rustup, the nightly and cargo-fuzz under /ci-cache/fuzz on the first run and reuses them. GitHub does not run it
@@ -187,7 +245,7 @@ jobs:
     runs-on: light
     timeout-minutes: 30
     container:
-      image: localhost/usbguard-gui-ci-base:11
+      image: localhost/usbguard-gui-ci-base:12
     steps:
       - name: checkout
         env:
@@ -218,10 +276,10 @@ jobs:
       fail-fast: false
       matrix:
         # why: image is Fedora 45 with git and the build dependencies scripts/package/deps.sh lists for the frontend, built on the runner's
-        # host by scripts/package/ci-image.sh <frontend> from .forgejo/package-build.Containerfile. Bump its tag with any change to that file
-        # or to deps.sh (build.sh fails on a stale image). package-try below stays on the bare image
+        # host by scripts/package/ci-image.sh build <frontend> from .forgejo/package-build.Containerfile. Bump its tag with any change to
+        # that file or to deps.sh (build.sh fails on a stale image)
         include:
-          - { frontend: kde, image: 'localhost/usbguard-gui-package-build-kde:4' }
+          - { frontend: kde, image: 'localhost/usbguard-gui-package-build-kde:5' }
     container:
       image: ${{ matrix.image }}
     env:
@@ -266,12 +324,15 @@ jobs:
           rm -rf "$PACKAGE_DIR"
           APP_VERSION=0.0.0-ci sh scripts/package/build.sh "$PACKAGE_DIR" "$FRONTEND"
 
-  # why: a bare distro image, where build.sh never ran, so an undeclared runtime dependency fails the try (ADR 0003). The unpinned
-  # fedora:45 is on purpose: the try follows the distro as users get it, where the build image is pinned for a stable build
+  # why: an image where build.sh never ran, with only the runtime dependencies scripts/package/deps.sh declares, installed when the image
+  # was built (ADR 0027): the packages install from it without a repository, so a dependency they need and deps.sh forgets fails the
+  # try, and the job downloads nothing
   # why: it runs on every pull request that is not WIP, so its checks can be required in branch protection without a skipped job
-  # blocking the merge (a skipped required check may not count as passed); when no package was built (its directory is not there) it
-  # only says so
+  # blocking the merge (Forgejo reports a skipped job's check as skipped, not as passed); when no package was built (its directory is
+  # not there) it only says so
   package-try:
+    # why: a stable check name per frontend, as in package-build
+    name: package-try (${{ matrix.frontend }})
     needs: package-build
     if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
     runs-on: docker
@@ -279,9 +340,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        frontend: [kde]
+        # why: image is .forgejo/package-try.Containerfile for the frontend, built on the runner's host by scripts/package/ci-image.sh try
+        # <frontend>. Bump its tag with any change to that file or to deps.sh's runtime lists (try.sh fails on a stale image)
+        include:
+          - { frontend: kde, image: 'localhost/usbguard-gui-package-try-kde:1' }
     container:
-      image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
+      image: ${{ matrix.image }}
     env:
       PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/fedora-45-x86_64-ci/dist/${{ github.run_id }}-${{ matrix.frontend }}
       FRONTEND: ${{ matrix.frontend }}
@@ -290,9 +354,6 @@ jobs:
         id: built
         run: |
           if [ -d "$PACKAGE_DIR" ]; then echo run=true >> "$GITHUB_OUTPUT"; else echo run=false >> "$GITHUB_OUTPUT"; echo "no $FRONTEND package was built, nothing to try"; fi
-      - name: tools
-        if: ${{ steps.built.outputs.run == 'true' }}
-        run: dnf install -y -q git
       - name: checkout
         if: ${{ steps.built.outputs.run == 'true' }}
         # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
