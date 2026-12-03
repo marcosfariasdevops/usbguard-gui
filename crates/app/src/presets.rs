@@ -510,6 +510,7 @@ impl ffi::PresetLibrary {
             Ok(false) => log::info!("presets: edited while saving; the newer edits stay a draft"),
             Err(error) => log::warn!("presets: the saved draft stays: {}", error.key()),
         }
+        crate::helper::saved(old, new);
         if old != new
             && let Err(problem) = rust.state.update(|state| state.moved(old, new))
         {

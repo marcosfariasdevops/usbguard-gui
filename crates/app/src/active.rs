@@ -574,6 +574,8 @@ impl ffi::ActivePreset {
         };
         let result = rust.presets.create(&name.to_string(), &text).map(|id| {
             if rust.tracker.adopt(&rust.presets, &id) {
+                // with the Helper's store the new preset is a draft until it is saved
+                helper::adopt_when_saved(id.clone());
                 helper::ask(Ask::SetActivePreset(id));
             }
         });
