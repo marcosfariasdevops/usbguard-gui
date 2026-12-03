@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fails on words in the QML that do not come from the shared code, and while po/<name>.pot is not what
-# scripts/i18n/extract.sh extracts now. For the Rust messages (ADR 0026) it also fails on a message without a context, on a
+# Fails on words in the QML that do not come from the shared code, while po/<name>.pot is not what
+# scripts/i18n/extract.sh extracts now, and on a po/<lang>.po that is not complete and in step with it (see below). For the Rust messages (ADR 0026) it also fails on a message without a context, on a
 # glossary term spelled otherwise than docs/glossary.md spells it, on a translation in po/<lang>.po whose placeholders are
 # not the message's or that lost the message's mnemonic, on a tr() or trn() whose context or words are not literals (which
 # extraction leaves out), and on a string literal in the Rust that reads like a sentence for the user but does not go
@@ -111,6 +111,23 @@ find crates/core/src crates/session/src crates/frontend-*/src -name '*.rs' -not 
 
 sh scripts/i18n/extract.sh "$pot"
 cmp -s "$pot" "po/$name.pot" || echo "po/$name.pot: out of date, run sh scripts/i18n/extract.sh" >> "$misses"
+
+# Each translation is in step with the template and complete: msgfmt --check (header, plural forms, format strings), no
+# message the template lacks or that it has and the translation lacks, none fuzzy, untranslated or obsolete, and the
+# header's Language is the file's name.
+find po -name '*.po' | LC_ALL=C sort | while IFS= read -r po; do
+    lang=$(basename "$po" .po)
+    msgfmt --check --output-file=/dev/null "$po" 2>&1 | sed "s|^|$po: |" >> "$misses" || true
+    msgcmp "$po" "$pot" 2>&1 | sed "s|^|$po: |" >> "$misses" || true
+    msgcmp --use-untranslated "$pot" "$po" 2>&1 | sed "s|^|$po: |" >> "$misses" || true
+    for kind in untranslated only-fuzzy only-obsolete; do
+        left=$(msgattrib --$kind --no-wrap "$po" | grep -c '^msgid ' || true)
+        # why: msgattrib always prints the header entry, which has an empty msgid
+        left=$((left > 0 ? left - 1 : 0))
+        [ "$left" -eq 0 ] || echo "$po: $left messages $kind; run sh scripts/i18n/extract.sh and translate them" >> "$misses"
+    done
+    grep -q "^\"Language: $lang\\\\n\"$" "$po" || echo "$po: the header's Language is not $lang" >> "$misses"
+done
 
 # The catalog's Rust messages: contexts and glossary spelling in the template, placeholders and mnemonics in each language.
 # why: python3 (in the box's image) reads the .po format; a message is the Rust's when a reference names a .rs file

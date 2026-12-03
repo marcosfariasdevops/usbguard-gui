@@ -19,6 +19,14 @@ sh scripts/dev/box sh scripts/check/rust.sh   # the checks CI runs
 
 [`docs/testing.md`](docs/testing.md) says what to test and where; the logic and its tests live in `crates/core`, which has no Qt. Every tool runs with its full rule set and the tree holds zero findings: fix a finding rather than suppress it.
 
+## Translating
+
+A translation is one file, `po/<lang>.po` (`pt_BR.po` is the first), for the one template `po/usbguard-gui.pot`. To add a language, run `msginit --no-translator --locale=<lang> --input=po/usbguard-gui.pot --output=po/<lang>.po` in the box, set `Plural-Forms` in its header to the language's rule, translate every message, and write each glossary term as the section of [`docs/glossary.md`](docs/glossary.md) for the language says (add the section for a new language). A message's context says where the words appear and its placeholders (`{device}`) and mnemonics (`_`) stay as they are in the translation.
+
+The template follows the code: after a message changes, `sh scripts/dev/box sh scripts/i18n/extract.sh` writes it again and merges it into every `.po`, which marks a changed message fuzzy and adds a new one untranslated. Translate those, remove the `fuzzy` flag, and run `sh scripts/dev/box sh scripts/check/i18n.sh`: it fails on a `.po` with a message that is untranslated, fuzzy, obsolete or missing, on one that `msgfmt --check` refuses, and on a translation that loses a placeholder or a mnemonic. CI runs it, so a pull request that changes a message brings the translations up to date.
+
+`usbguard-gui-common` installs each `po/<lang>.po` as `/usr/share/locale/<lang>/LC_MESSAGES/usbguard-gui.mo`, and the Flatpak bundles it under `/app/share/locale` (`scripts/package/catalog.sh`). To see a translation on screen without a package, build the catalog and run the app with its locale: `sh scripts/dev/box sh scripts/package/catalog.sh target/locale`, then `LANG=pt_BR.UTF-8 USBGUARD_GUI_LOCALEDIR=$PWD/target/locale sh scripts/dev/box cargo run -p usbguard-gui-kde`.
+
 ## Commits and pull requests
 
 - Branch from `dev` and open the pull request into `dev`, not `master`.
