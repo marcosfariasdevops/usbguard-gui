@@ -614,6 +614,9 @@ fn decode_signal(signal: &str, message: &Message) -> Result<Event> {
 }
 
 #[cfg(test)]
+mod bus_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

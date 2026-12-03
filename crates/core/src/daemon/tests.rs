@@ -402,6 +402,62 @@ fn a_service_without_the_interfaces_is_incompatible() {
     });
 }
 
+/// The client's own flags pass (every behaviour test above); these show that the served fake would
+/// catch a call that lacks `NO_AUTO_START`, a write that lacks `ALLOW_INTERACTIVE_AUTH` and a read
+/// that carries it.
+#[test]
+fn the_served_daemon_refuses_a_call_with_the_wrong_flags() {
+    use zbus::proxy::MethodFlags;
+    block_on(async {
+        let fake = FakeDaemon::new();
+        let conn = peer::serve(&fake, true).await.unwrap();
+        let read = |flags| {
+            call_on::<_, String>(
+                &conn,
+                "org.usbguard1",
+                "/org/usbguard1",
+                "org.usbguard1",
+                "getParameter",
+                flags,
+                &("InsertedDevicePolicy",),
+            )
+        };
+        assert!(read(MethodFlags::NO_AUTO_START).await.is_ok());
+        assert!(matches!(
+            read(MethodFlags::empty()).await,
+            Err(Error::Refused(m)) if m.contains("NO_AUTO_START")
+        ));
+        assert!(matches!(
+            read(MethodFlags::NO_AUTO_START | MethodFlags::ALLOW_INTERACTIVE_AUTH).await,
+            Err(Error::Refused(m)) if m.contains("interactive")
+        ));
+        let write = |flags| {
+            call_on::<_, u32>(
+                &conn,
+                "org.usbguard1",
+                "/org/usbguard1/Policy",
+                "org.usbguard.Policy1",
+                "appendRule",
+                flags,
+                &("allow", u32::MAX - 2, true),
+            )
+        };
+        assert_eq!(
+            write(MethodFlags::NO_AUTO_START).await,
+            Err(Error::NotAuthorized)
+        );
+        assert!(matches!(
+            write(MethodFlags::ALLOW_INTERACTIVE_AUTH).await,
+            Err(Error::Refused(m)) if m.contains("NO_AUTO_START")
+        ));
+        assert!(
+            write(MethodFlags::NO_AUTO_START | MethodFlags::ALLOW_INTERACTIVE_AUTH)
+                .await
+                .is_ok()
+        );
+    });
+}
+
 // -- What only the fake promises --
 
 /// A root hub as `usbguard list-devices` 1.1.4 printed it on a machine (after the `4: `): the

@@ -1,4 +1,8 @@
 //! `usbguard-dbus` on a socket pair, backed by a [`FakeDaemon`].
+//!
+//! Stricter than the daemon about the flags a call carries (ADR 0004), so every behaviour test
+//! checks them on every call: a call without `NO_AUTO_START` fails (on the system bus it could start
+//! the daemon), and so does a read that carries `ALLOW_INTERACTIVE_AUTH`.
 
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
@@ -24,17 +28,29 @@ fn error(e: Error) -> fdo::Error {
     }
 }
 
-/// `USBGuard` 1.1.3 and newer ask polkit to prompt only when the caller allows it; with no prompt a
-/// call that needs authentication is denied.
-fn require_interactive(header: &Header<'_>) -> fdo::Result<()> {
-    if header
-        .primary()
-        .flags()
-        .contains(Flags::ALLOW_INTERACTIVE_AUTH)
-    {
-        Ok(())
-    } else {
-        Err(fdo::Error::AccessDenied("Not authorized.".to_owned()))
+/// What a call is to the daemon's polkit actions.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Write,
+}
+
+/// Every call must carry `NO_AUTO_START`. A write must carry `ALLOW_INTERACTIVE_AUTH`: `USBGuard`
+/// 1.1.3 and newer ask polkit to prompt only when the caller allows it, and with no prompt a call
+/// that needs authentication is denied. A read must not carry it.
+fn check_flags(header: &Header<'_>, access: Access) -> fdo::Result<()> {
+    let flags = header.primary().flags();
+    if !flags.contains(Flags::NO_AUTO_START) {
+        return Err(fdo::Error::Failed(
+            "a call without NO_AUTO_START, which could start the daemon".to_owned(),
+        ));
+    }
+    match (access, flags.contains(Flags::ALLOW_INTERACTIVE_AUTH)) {
+        (Access::Write, false) => Err(fdo::Error::AccessDenied("Not authorized.".to_owned())),
+        (Access::Read, true) => Err(fdo::Error::Failed(
+            "a read that asks for interactive authorization".to_owned(),
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -47,7 +63,12 @@ struct Root(FakeDaemon);
 #[interface(name = "org.usbguard1")]
 impl Root {
     #[zbus(name = "getParameter")]
-    async fn get_parameter(&self, name: String) -> fdo::Result<String> {
+    async fn get_parameter(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        name: String,
+    ) -> fdo::Result<String> {
+        check_flags(&header, Access::Read)?;
         let name = ParameterName::from_name(&name)
             .ok_or_else(|| fdo::Error::Failed("unknown parameter".to_owned()))?;
         Ok(self
@@ -66,7 +87,7 @@ impl Root {
         name: String,
         value: String,
     ) -> fdo::Result<String> {
-        require_interactive(&header)?;
+        check_flags(&header, Access::Write)?;
         let name = ParameterName::from_name(&name)
             .ok_or_else(|| fdo::Error::Failed("unknown parameter".to_owned()))?;
         let value = Parameter::parse(name, &value)
@@ -103,7 +124,12 @@ struct Policy(FakeDaemon);
 #[interface(name = "org.usbguard.Policy1")]
 impl Policy {
     #[zbus(name = "listRules")]
-    async fn list_rules(&self, label: String) -> fdo::Result<Vec<(u32, String)>> {
+    async fn list_rules(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        label: String,
+    ) -> fdo::Result<Vec<(u32, String)>> {
+        check_flags(&header, Access::Read)?;
         let rules = self.0.list_rule_lines(Some(&label)).await.map_err(error)?;
         Ok(rules.into_iter().map(|r| (r.id.0, r.text)).collect())
     }
@@ -116,7 +142,7 @@ impl Policy {
         parent_id: u32,
         temporary: bool,
     ) -> fdo::Result<u32> {
-        require_interactive(&header)?;
+        check_flags(&header, Access::Write)?;
         let position = if parent_id == u32::MAX - 2 {
             Position::Last
         } else {
@@ -131,7 +157,7 @@ impl Policy {
 
     #[zbus(name = "removeRule")]
     async fn remove_rule(&self, #[zbus(header)] header: Header<'_>, id: u32) -> fdo::Result<()> {
-        require_interactive(&header)?;
+        check_flags(&header, Access::Write)?;
         self.0.remove_rule(RuleId(id)).await.map_err(error)
     }
 }
@@ -141,7 +167,12 @@ struct Devices(FakeDaemon);
 #[interface(name = "org.usbguard.Devices1")]
 impl Devices {
     #[zbus(name = "listDevices")]
-    async fn list_devices(&self, query: String) -> fdo::Result<Vec<(u32, String)>> {
+    async fn list_devices(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        query: String,
+    ) -> fdo::Result<Vec<(u32, String)>> {
+        check_flags(&header, Access::Read)?;
         let devices = self.0.list_devices(&parse(&query)?).await.map_err(error)?;
         Ok(devices
             .into_iter()
@@ -160,7 +191,7 @@ impl Devices {
         target: u32,
         permanent: bool,
     ) -> fdo::Result<u32> {
-        require_interactive(&header)?;
+        check_flags(&header, Access::Write)?;
         let target = DeviceTarget::from_code(target)
             .ok_or_else(|| fdo::Error::Failed("invalid target".to_owned()))?;
         let rule = self
@@ -204,7 +235,7 @@ impl Devices {
 }
 
 /// Serves `fake` on one end of a socket pair and returns the client end.
-async fn serve(fake: &FakeDaemon, all: bool) -> zbus::Result<Connection> {
+pub async fn serve(fake: &FakeDaemon, all: bool) -> zbus::Result<Connection> {
     let (server_end, client_end) = UnixStream::pair()?;
     let guid = zbus::Guid::generate();
     let server = connection::Builder::unix_stream(server_end)
