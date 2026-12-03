@@ -1436,6 +1436,8 @@ dependencies = [
  "glib-build-tools",
  "gtk4",
  "libadwaita",
+ "usbguard-gui-core",
+ "usbguard-gui-session",
 ]
 
 [[package]]

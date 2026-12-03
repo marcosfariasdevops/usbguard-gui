@@ -2,5 +2,7 @@
 <gresources>
   <gresource prefix="/dev/marcosfarias/UsbguardGui/Gnome">
     <file preprocess="xml-stripblanks">window.ui</file>
+    <file preprocess="xml-stripblanks">guide_page.ui</file>
+    <file preprocess="xml-stripblanks">command_box.ui</file>
   </gresource>
 </gresources>

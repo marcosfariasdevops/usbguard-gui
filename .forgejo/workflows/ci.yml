@@ -236,7 +236,8 @@ jobs:
       # why: CARGO_TARGET_DIR in the command, the lock and the touch, as in the check job's rust step
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
-        run: flock -o "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target sh scripts/check/rust.sh gnome'
+        # why: the GNOME frontend's tests create its windows (ADR 0030), so they run under a virtual X display
+        run: flock -o "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target xvfb-run -a sh scripts/check/rust.sh gnome'
       # why: the counterpart of qmllint for the GNOME frontend's UI: blueprint-compiler over every .blp file (ADR 0030)
       - name: blueprint
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}

@@ -244,7 +244,8 @@ jobs:
           fi
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' }}
-        run: docker exec box sh scripts/check/rust.sh gnome
+        # why: the GNOME frontend's tests create its windows, under a virtual X display (ADR 0030)
+        run: docker exec box xvfb-run -a sh scripts/check/rust.sh gnome
       # why: the counterpart of qmllint for the GNOME frontend's UI (ADR 0030)
       - name: blueprint
         if: ${{ steps.changes.outputs.run == 'true' }}
