@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 
 use futures_util::StreamExt;
+use std::time::Duration;
+
 use futures_util::future;
 use futures_util::stream::{self, BoxStream};
 use zbus::message::Type as MessageType;
@@ -15,6 +17,7 @@ use super::owner::{self, Guarded};
 use super::proxy::{
     GnomeScreenSaverProxy, InhibitProxy, LoginPropertiesProxy, LoginProxy, ScreenSaverProxy,
 };
+use super::within;
 use crate::daemon::wire;
 
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
@@ -96,6 +99,15 @@ pub(super) enum Saver {
     Gnome,
 }
 
+/// What a saver's `GetActive` came to.
+enum Answer {
+    Active(bool),
+    /// An inhibit-only server's answer: no locker behind it.
+    NotSupported,
+    /// Any other failure (no answer in time, no such object): nothing is learned.
+    Failed,
+}
+
 impl Saver {
     const fn name(self) -> &'static str {
         match self {
@@ -109,34 +121,51 @@ impl Saver {
         owner::rule(self.name(), self.name(), Some("ActiveChanged"))
     }
 
-    /// Whether the saver running now says the screen is locked.
-    async fn active(self, conn: &Connection) -> Option<bool> {
-        match self {
-            Self::Freedesktop => ScreenSaverProxy::new(conn).await.ok()?.get_active().await,
-            Self::Gnome => {
-                GnomeScreenSaverProxy::new(conn)
-                    .await
-                    .ok()?
-                    .get_active()
-                    .await
+    /// What the saver running now says of the lock.
+    async fn active(self, conn: &Connection) -> Answer {
+        let said = match self {
+            Self::Freedesktop => match ScreenSaverProxy::new(conn).await {
+                Ok(saver) => saver.get_active().await,
+                Err(error) => Err(error),
+            },
+            Self::Gnome => match GnomeScreenSaverProxy::new(conn).await {
+                Ok(saver) => saver.get_active().await,
+                Err(error) => Err(error),
+            },
+        };
+        match said {
+            Ok(locked) => Answer::Active(locked),
+            Err(zbus::Error::FDO(error)) if matches!(*error, zbus::fdo::Error::NotSupported(_)) => {
+                Answer::NotSupported
             }
+            Err(zbus::Error::MethodError(name, ..)) if name.as_str().ends_with(".NotSupported") => {
+                Answer::NotSupported
+            }
+            Err(_) => Answer::Failed,
         }
-        .ok()
     }
 
-    /// What the saver says when asked afresh. `owned`: its name has an owner. A locker is
-    /// evidenced by an answer to `GetActive` for `org.freedesktop.ScreenSaver`, whose
-    /// inhibit-only servers answer an error, and by an owner for `org.gnome.ScreenSaver`.
-    async fn asked(self, conn: &Connection, owned: bool) -> Source {
-        let active = self.active(conn).await;
-        match self {
-            Self::Freedesktop => Source {
-                evidenced: active.is_some(),
-                locked: active.unwrap_or(false),
+    /// What the saver says when asked afresh, given what it said `kept`. `owned`: its name has an
+    /// owner. A locker is evidenced by an answer to `GetActive` for `org.freedesktop.ScreenSaver`,
+    /// whose inhibit-only servers answer `NotSupported`, and by an owner for
+    /// `org.gnome.ScreenSaver`. A failed question keeps what was said before: a lock is dropped
+    /// only by an answer.
+    async fn asked(self, conn: &Connection, owned: bool, kept: Source) -> Source {
+        let answer = self.active(conn).await;
+        match (self, answer) {
+            (Self::Freedesktop, Answer::Active(locked)) => Source {
+                evidenced: true,
+                locked,
             },
-            Self::Gnome => Source {
+            (Self::Freedesktop, Answer::NotSupported) => Source::default(),
+            (Self::Freedesktop, Answer::Failed) => kept,
+            (Self::Gnome, Answer::Active(locked)) => Source {
                 evidenced: owned,
-                locked: owned && active.unwrap_or(false),
+                locked,
+            },
+            (Self::Gnome, _) => Source {
+                evidenced: owned,
+                locked: kept.locked,
             },
         }
     }
@@ -175,18 +204,17 @@ impl Sources {
 /// listened to before it is asked.
 async fn saver(conn: &Connection, which: Saver) -> (Source, BoxStream<'static, Source>) {
     let followed = match which.rule() {
-        Ok(rule) => owner::follow(conn, which.name(), rule).await,
+        Ok(rule) => owner::follow_owned(conn, which.name(), rule).await,
         Err(error) => Err(error),
     };
-    let changes = match followed {
-        Ok(changes) => changes,
+    let (owner, changes) = match followed {
+        Ok(followed) => followed,
         Err(error) => {
             log::info!("{} cannot be followed: {error}", which.name());
             return (Source::default(), stream::pending().boxed());
         }
     };
-    let owned = owner::owner_of(conn, which.name()).await.is_some();
-    let first = which.asked(conn, owned).await;
+    let first = which.asked(conn, owner.is_some(), Source::default()).await;
     let later = stream::unfold(
         (changes, first, conn.clone()),
         move |(mut changes, kept, conn)| async move {
@@ -200,7 +228,7 @@ async fn saver(conn: &Connection, which: Saver) -> (Source, BoxStream<'static, S
                             locked,
                         })
                 }
-                Guarded::Owner(true) => which.asked(&conn, true).await,
+                Guarded::Owner(true) => which.asked(&conn, true, kept).await,
                 Guarded::Owner(false) => Source {
                     evidenced: false,
                     ..kept
@@ -211,6 +239,10 @@ async fn saver(conn: &Connection, which: Saver) -> (Source, BoxStream<'static, S
     );
     (first, later.boxed())
 }
+
+/// How long a call on the system bus is waited for: logind answers at once, and a bus that does
+/// not must not hold the start.
+const SYSTEM_WAIT: Duration = Duration::from_secs(2);
 
 /// The path of logind's session of this process: asked for by the process id, else found through
 /// the `auto` session's id.
@@ -258,17 +290,14 @@ fn hint_changed(message: &Message) -> Option<Result<bool, ()>> {
         .then_some(Err(()))
 }
 
-/// logind's hint: what it says now, and after each change, on the system bus at the session's real
-/// path, from logind's owner alone. Absent (no system bus, no logind, a refused call) it is false
-/// and silent. It keeps its last state while logind has no owner, and is read again when one comes.
-async fn hint(system: Option<&Connection>) -> (bool, BoxStream<'static, bool>) {
-    let absent = || (false, stream::pending().boxed());
-    let Some(system) = system else {
-        return absent();
-    };
+/// What opening the hint found: the session's path, the changes to follow and the hint now.
+type OpenedHint = (OwnedObjectPath, BoxStream<'static, Guarded>, bool);
+
+/// Finds the session, listens to logind's changes of it and reads the hint, in that order.
+async fn open_hint(system: &Connection) -> Option<OpenedHint> {
     let Some(path) = session_path(system).await else {
         log::info!("logind does not know this session: its lock hint is not followed");
-        return absent();
+        return None;
     };
     let rule = MatchRule::builder()
         .msg_type(MessageType::Signal)
@@ -286,29 +315,56 @@ async fn hint(system: Option<&Connection>) -> (bool, BoxStream<'static, bool>) {
         Ok(changes) => changes,
         Err(error) => {
             log::info!("logind cannot be followed: {error}");
-            return absent();
+            return None;
         }
     };
     let Some(first) = locked_hint(system, &path).await else {
         log::info!("logind has no lock hint: it is not followed");
-        return absent();
+        return None;
     };
-    let later = stream::unfold(
-        (changes, first, system.clone(), path),
-        move |(mut changes, kept, system, path)| async move {
-            let next = match changes.next().await? {
-                Guarded::Signal(message) => match hint_changed(&message) {
-                    Some(Ok(hint)) => hint,
-                    Some(Err(())) => locked_hint(&system, &path).await.unwrap_or(kept),
-                    None => kept,
-                },
-                Guarded::Owner(true) => locked_hint(&system, &path).await.unwrap_or(kept),
-                Guarded::Owner(false) => kept,
-            };
-            Some((next, (changes, next, system, path)))
-        },
-    );
-    (first, later.boxed())
+    Some((path, changes, first))
+}
+
+/// logind's hint, once it is read and after each change: on the system bus at the session's real
+/// path, from logind's owner alone. It is opened in the background, so a slow system bus holds
+/// nothing else; absent (no system bus, no logind, a refused call, no answer in time) it says
+/// nothing and is not tried again. It keeps its last state while logind has no owner or the
+/// connection is gone, and is read again when an owner comes.
+fn hint(system: Option<Connection>) -> BoxStream<'static, bool> {
+    let opened = async move {
+        let Some(system) = system else {
+            return stream::pending().boxed();
+        };
+        let Some(Some((path, changes, first))) = within(SYSTEM_WAIT, open_hint(&system)).await
+        else {
+            return stream::pending().boxed();
+        };
+        let later = stream::unfold(
+            (changes, first, system, path),
+            move |(mut changes, kept, system, path)| async move {
+                let next = match changes.next().await? {
+                    Guarded::Signal(message) => match hint_changed(&message) {
+                        Some(Ok(hint)) => hint,
+                        Some(Err(())) => read_again(&system, &path, kept).await,
+                        None => kept,
+                    },
+                    Guarded::Owner(true) => read_again(&system, &path, kept).await,
+                    Guarded::Owner(false) => kept,
+                };
+                Some((next, (changes, next, system, path)))
+            },
+        );
+        stream::once(future::ready(first)).chain(later).boxed()
+    };
+    stream::once(opened).flatten().boxed()
+}
+
+/// The hint read again, `kept` when it cannot be.
+async fn read_again(system: &Connection, path: &OwnedObjectPath, kept: bool) -> bool {
+    within(SYSTEM_WAIT, locked_hint(system, path))
+        .await
+        .flatten()
+        .unwrap_or(kept)
 }
 
 /// What a source said.
@@ -318,17 +374,17 @@ enum Update {
     Hint(bool),
 }
 
-/// The three sources together: the state now, then the parts of it that change.
+/// The sources together: the state now, then the parts of it that change. The hint is not waited
+/// for: it comes as an update when it is read.
 async fn native(session: &Connection, system: Option<&Connection>) -> BoxStream<'static, Screen> {
-    let (saver, gnome, hint) = futures_util::join!(
+    let (saver, gnome) = futures_util::join!(
         saver(session, Saver::Freedesktop),
-        saver(session, Saver::Gnome),
-        hint(system)
+        saver(session, Saver::Gnome)
     );
     let now = Sources {
         saver: saver.0,
         gnome: gnome.0,
-        hint: hint.0,
+        hint: false,
     };
     let shown = now.now();
     log::info!(
@@ -339,7 +395,7 @@ async fn native(session: &Connection, system: Option<&Connection>) -> BoxStream<
     let updates = stream::select_all([
         saver.1.map(Update::Saver).boxed(),
         gnome.1.map(Update::Gnome).boxed(),
-        hint.1.map(Update::Hint).boxed(),
+        hint(system.cloned()).map(Update::Hint).boxed(),
     ]);
     let later = updates
         .scan((now, shown), |(sources, shown), update| {
@@ -366,6 +422,7 @@ async fn native(session: &Connection, system: Option<&Connection>) -> BoxStream<
 }
 
 /// The Inhibit portal's monitor, offered or not: the lock it tells, after whether it is offered.
+/// A monitor that cannot be made makes the setting unavailable.
 pub(super) async fn portal_screen(
     conn: &Connection,
     unique: Option<&str>,
@@ -382,8 +439,8 @@ pub(super) async fn portal_screen(
         Err(zbus::Error::Unsupported)
     };
     match followed {
-        Ok(locks) => stream::once(future::ready(Screen::Available(true)))
-            .chain(locks.map(Screen::Locked))
+        Ok(screen) => stream::once(future::ready(Screen::Available(true)))
+            .chain(screen)
             .boxed(),
         Err(error) => {
             log::info!("the screen lock cannot be followed: {error}");
@@ -410,7 +467,7 @@ pub fn session_handle(unique: &str, token: &str) -> String {
 pub(super) async fn portal_as(
     conn: &Connection,
     unique: &str,
-) -> zbus::Result<BoxStream<'static, bool>> {
+) -> zbus::Result<BoxStream<'static, Screen>> {
     let handle = session_handle(unique, SESSION_TOKEN);
     // only the portal's own signals: another session process cannot fake a lock change
     let rule = owner::rule(PORTAL, INHIBIT, Some("StateChanged"))?;
@@ -423,14 +480,19 @@ pub(super) async fn portal_as(
             let handle = handle.clone();
             async move {
                 match guarded {
-                    Guarded::Signal(message) => monitored(&conn, &handle, &message).await,
+                    Guarded::Signal(message) => monitored(&conn, &handle, &message)
+                        .await
+                        .map(Screen::Locked),
                     Guarded::Owner(true) => {
                         // a portal that came knows no session of the one before: the monitor is
                         // made again, under the same token and so the same handle
-                        if let Err(error) = create_monitor(&conn).await {
-                            log::warn!("cannot follow the screen lock again: {error}");
+                        match create_monitor(&conn).await {
+                            Ok(()) => Some(Screen::Available(true)),
+                            Err(error) => {
+                                log::warn!("cannot follow the screen lock again: {error}");
+                                Some(Screen::Available(false))
+                            }
                         }
-                        None
                     }
                     Guarded::Owner(false) => None,
                 }

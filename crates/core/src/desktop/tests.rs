@@ -466,7 +466,7 @@ fn a_session_that_asks_to_end_is_answered_once() {
             &(&mine, &locked),
         )
         .await;
-        assert_eq!(within(locks.next()).await, Some(true));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(true)));
         desk.round_trip(&conn).await;
         assert_eq!(desk.state().answered, [""; 0]);
         let asked = monitor_state(false, 2);
@@ -488,8 +488,8 @@ fn a_session_that_asks_to_end_is_answered_once() {
         )
         .await;
         // the lock state is told as before
-        assert_eq!(within(locks.next()).await, Some(false));
-        assert_eq!(within(locks.next()).await, Some(false));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(false)));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(false)));
         within(async {
             while desk.state().answered.is_empty() {
                 desk.round_trip(&conn).await;
@@ -978,10 +978,26 @@ fn a_portal_that_restarts_is_asked_for_the_monitor_again() {
         )
         .await;
         // the stream makes the monitor again on its way to the new portal's first word
-        assert_eq!(within(locks.next()).await, Some(true));
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(true)));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(true)));
         let monitors = desk.state().monitors.clone();
         assert_eq!(monitors.len(), 2);
         assert_eq!(monitors[0], monitors[1]);
+    });
+}
+
+#[test]
+fn a_portal_that_restarts_and_cannot_make_the_monitor_makes_the_setting_unavailable() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let mut locks = screen::portal_as(&conn, fake::APP).await.unwrap();
+        desk.state().refusal = fake::Refusal::Monitor;
+        desk.owner_changed(PORTAL, ":1.50").await;
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(false)));
+        // and available again when the next portal makes it
+        desk.state().refusal = fake::Refusal::Nothing;
+        desk.owner_changed(PORTAL, ":1.51").await;
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(true)));
     });
 }
 

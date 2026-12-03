@@ -22,24 +22,65 @@ struct Rig {
     session: Desk,
     system: Desk,
     _conn: Connection,
+    _system_conn: Connection,
+    /// What came while the hint was being read, before a test asked.
+    pending: std::collections::VecDeque<Screen>,
     screen: BoxStream<'static, Screen>,
 }
 
 impl Rig {
     /// The app on the desktops `session` and `system` describe.
     async fn new(session: State, system: State) -> Self {
+        let hint_follows = system.hint.is_some() && system.refusal != Refusal::LogindRefuses;
         let (session, conn) = Desk::serve(session).await;
         let (system, system_conn) = Desk::serve(system).await;
         let screen = screen::follow(&conn, Some(&system_conn), false, None).await;
-        Self {
+        let mut rig = Self {
             session,
             system,
             _conn: conn,
+            _system_conn: system_conn,
+            pending: std::collections::VecDeque::new(),
             screen,
+        };
+        if hint_follows {
+            rig.read_hint().await;
         }
+        rig
+    }
+
+    /// Takes what comes until the hint, which is read in the background as the stream is polled,
+    /// is read and nothing more comes: it is listened to by then.
+    async fn read_hint(&mut self) {
+        within(async {
+            loop {
+                let more = crate::desktop::within(
+                    std::time::Duration::from_millis(100),
+                    self.screen.next(),
+                )
+                .await;
+                match more {
+                    Some(Some(item)) => self.pending.push_back(item),
+                    _ if self.system.state().reads > 0 => break,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+    }
+
+    /// Whether anything comes within a moment.
+    async fn quiet(&mut self) -> bool {
+        self.pending.is_empty()
+            && crate::desktop::within(std::time::Duration::from_millis(300), self.screen.next())
+                .await
+                .is_none()
     }
 
     async fn next(&mut self) -> Screen {
+        if let Some(item) = self.pending.pop_front() {
+            return item;
+        }
         within(self.screen.next()).await.expect("the stream ended")
     }
 
@@ -56,13 +97,18 @@ impl Rig {
 
     /// logind's owner says the hint is `locked` now.
     async fn hint(&self, sender: &str, locked: bool) {
+        self.hint_at(sender, SESSION, locked).await;
+    }
+
+    /// `sender` says the hint of the session at `path` is `locked` now.
+    async fn hint_at(&self, sender: &str, path: &str, locked: bool) {
         let changed =
             std::collections::HashMap::from([("LockedHint", zbus::Variant::from(locked))]);
         let none: Vec<&str> = Vec::new();
         self.system
             .signal(
                 sender,
-                SESSION,
+                path,
                 PROPERTIES,
                 "PropertiesChanged",
                 &(SESSION_INTERFACE, changed, none),
@@ -216,15 +262,73 @@ fn gnomes_saver_that_loses_its_owner_keeps_its_state_too() {
 fn logind_that_loses_its_owner_keeps_the_hint_until_it_returns() {
     block_on(async {
         let mut rig = Rig::new(gnome(), hint(true)).await;
-        assert_eq!(rig.start().await, (true, true));
+        assert_eq!(rig.start().await, (true, false));
+        // the hint is read in the background
+        assert_eq!(rig.next().await, Screen::Locked(true));
         rig.system.owner_changed(LOGIND, "").await;
+        // the lock is not dropped with its source
+        assert!(rig.quiet().await);
         rig.system.state().hint = Some(false);
-        // still locked: asked again only when logind is back
+        // asked again when logind is back
         rig.system.owner_changed(LOGIND, ":1.50").await;
         assert_eq!(rig.next().await, Screen::Locked(false));
         rig.hint(OWNER, true).await;
         rig.hint(":1.50", true).await;
         assert_eq!(rig.next().await, Screen::Locked(true));
+    });
+}
+
+#[test]
+fn a_hint_of_another_session_is_not_the_hint() {
+    block_on(async {
+        let mut rig = Rig::new(gnome(), hint(false)).await;
+        assert_eq!(rig.start().await, (true, false));
+        // the `auto` path is an alias, and another session's lock is not this one's
+        rig.hint_at(OWNER, "/org/freedesktop/login1/session/auto", true)
+            .await;
+        rig.hint_at(OWNER, "/org/freedesktop/login1/session/_99", true)
+            .await;
+        rig.hint(OWNER, true).await;
+        assert_eq!(rig.next().await, Screen::Locked(true));
+    });
+}
+
+#[test]
+fn a_saver_that_returns_and_cannot_answer_keeps_its_lock() {
+    block_on(async {
+        let state = State {
+            locked: true,
+            ..plasma()
+        };
+        let mut rig = Rig::new(state, State::default()).await;
+        assert_eq!(rig.start().await, (true, true));
+        rig.session.owner_changed(SAVER, "").await;
+        assert_eq!(rig.next().await, Screen::Available(false));
+        // the new owner does not answer yet: nothing is learned, and the lock stays
+        rig.session.state().refusal = Refusal::SaverBroken;
+        let next = ":1.50";
+        rig.session.owner_changed(SAVER, next).await;
+        assert!(rig.quiet().await);
+        // an answer is what drops it
+        rig.session.state().refusal = Refusal::Nothing;
+        rig.session
+            .signal(next, SAVER_PATH, SAVER, "ActiveChanged", &(false,))
+            .await;
+        assert_eq!(rig.next().await, Screen::Available(true));
+        assert_eq!(rig.next().await, Screen::Locked(false));
+    });
+}
+
+#[test]
+fn a_saver_that_returns_inhibit_only_is_no_locker() {
+    block_on(async {
+        let mut rig = Rig::new(plasma(), State::default()).await;
+        assert_eq!(rig.start().await, (true, false));
+        rig.session.owner_changed(SAVER, "").await;
+        assert_eq!(rig.next().await, Screen::Available(false));
+        rig.session.state().refusal = Refusal::SaverInhibitOnly;
+        rig.session.owner_changed(SAVER, ":1.50").await;
+        assert!(rig.quiet().await);
     });
 }
 
@@ -350,7 +454,8 @@ fn the_session_is_found_through_the_auto_one_when_the_process_is_not_known() {
             ..hint(true)
         };
         let mut rig = Rig::new(gnome(), system).await;
-        assert_eq!(rig.start().await, (true, true));
+        assert_eq!(rig.start().await, (true, false));
+        assert_eq!(rig.next().await, Screen::Locked(true));
     });
 }
 

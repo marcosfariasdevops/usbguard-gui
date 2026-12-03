@@ -125,7 +125,7 @@ fixed! {
     LockedWhileLocked => tr("@option:check", "Locked while the screen is locked"),
     LockUnavailable => tr(
         "@info why the option about the lock screen cannot be used",
-        "This desktop does not tell the app when the screen is locked, so Locked while the screen is locked has nothing to follow.",
+        "This desktop does not tell the app when the screen is locked, so Locked while the screen is locked cannot follow it. A lock the app already holds stays until the screen locker is back or you turn this off.",
     ),
     LockNote => tr(
         "@info",

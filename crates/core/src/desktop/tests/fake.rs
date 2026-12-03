@@ -31,6 +31,8 @@ pub struct State {
     pub absent: Vec<String>,
     /// logind's `LockedHint`; `None` for a logind without the property.
     pub hint: Option<bool>,
+    /// How many times `LockedHint` was read.
+    pub reads: u32,
     /// What the fake refuses to do, besides the watcher taking items.
     pub refusal: Refusal,
     /// The items the watcher was asked to take.
@@ -52,6 +54,8 @@ pub enum Refusal {
     Nothing,
     /// The screen saver's `GetActive` answers an error, as an inhibit-only server's does.
     SaverInhibitOnly,
+    /// The screen saver's `GetActive` fails in some other way than an inhibit-only server's.
+    SaverBroken,
     /// logind does not know the app's process, so its session is found through the `auto` one.
     LogindKnowsNoProcess,
     /// logind refuses to say which session is the app's.
@@ -129,6 +133,9 @@ impl ScreenSaver {
         if state.refusal == Refusal::SaverInhibitOnly {
             return Err(fdo::Error::NotSupported("inhibit only".to_owned()));
         }
+        if state.refusal == Refusal::SaverBroken {
+            return Err(fdo::Error::Failed("not ready".to_owned()));
+        }
         Ok(state.locked)
     }
 }
@@ -181,7 +188,9 @@ struct Session(Shared);
 impl Session {
     #[zbus(property)]
     fn locked_hint(&self) -> fdo::Result<bool> {
-        lock(&self.0)
+        let mut state = lock(&self.0);
+        state.reads += 1;
+        state
             .hint
             .ok_or_else(|| fdo::Error::UnknownProperty("no such property".to_owned()))
     }

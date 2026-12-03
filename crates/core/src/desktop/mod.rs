@@ -121,13 +121,19 @@ impl Desktop {
     ) -> Self {
         let (requests, receiver) = unbounded();
         let app_id = app_id.to_owned();
+        let events: std::sync::Arc<dyn Fn(Event) + Send + Sync> = std::sync::Arc::new(events);
+        let told = std::sync::Arc::clone(&events);
         let spawned = thread::Builder::new()
             .name("usbguard-desktop".to_owned())
             .spawn(move || {
-                futures_executor::block_on(run(owner, &app_id, tray, receiver, events));
+                futures_executor::block_on(run(owner, &app_id, tray, receiver, move |event| {
+                    told(event);
+                }));
             });
         if let Err(error) = spawned {
             log::error!("cannot start the desktop thread: {error}");
+            // nothing follows the lock then
+            events(Event::ScreenLockAvailable(false));
         }
         Self { requests }
     }
@@ -336,6 +342,7 @@ async fn run(
             Ok(conn) => (conn, None),
             Err(error) => {
                 log::warn!("no session bus, so no tray or notifications: {error}");
+                events(Event::ScreenLockAvailable(false));
                 // keep taking requests so senders never fail, and do nothing with them
                 while requests.next().await.is_some() {}
                 return;

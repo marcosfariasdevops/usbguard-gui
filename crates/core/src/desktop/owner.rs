@@ -115,13 +115,6 @@ pub fn rule(
     .build()
 }
 
-/// The unique name that owns `name` now, if any.
-pub async fn owner_of(conn: &Connection, name: &'static str) -> Option<String> {
-    let bus = crate::daemon::bus(conn).await.ok()?;
-    let owner = bus.get_name_owner(BusName::try_from(name).ok()?).await;
-    owner.ok().map(|owner| owner.to_string())
-}
-
 /// The signals `rule` matches that the owner of `name` sent, and each change of that owner.
 ///
 /// # Errors
@@ -131,6 +124,20 @@ pub async fn follow(
     name: &'static str,
     rule: MatchRule<'static>,
 ) -> zbus::Result<BoxStream<'static, Guarded>> {
+    follow_owned(conn, name, rule)
+        .await
+        .map(|(_owner, followed)| followed)
+}
+
+/// [`follow`], with the unique name that owned `name` when it began, if any.
+///
+/// # Errors
+/// The bus's own errors.
+pub async fn follow_owned(
+    conn: &Connection,
+    name: &'static str,
+    rule: MatchRule<'static>,
+) -> zbus::Result<(Option<String>, BoxStream<'static, Guarded>)> {
     let owners = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .sender(BUS)
@@ -142,13 +149,20 @@ pub async fn follow(
     // both are listened to before the owner is asked for, so no change after the answer is missed
     let signals = MessageStream::for_match_rule(rule, conn, None).await?;
     let changes = MessageStream::for_match_rule(owners, conn, None).await?;
-    Ok(guard(
+    let owner = async {
+        let bus = crate::daemon::bus(conn).await.ok()?;
+        let owner = bus.get_name_owner(BusName::try_from(name).ok()?).await;
+        owner.ok().map(|owner| owner.to_string())
+    };
+    // a name nobody owns yet: its first owner comes as a change
+    let owner = owner.await;
+    let guarded = guard(
         name,
-        // a name nobody owns yet: its first owner comes as a change
-        owner_of(conn, name).await,
+        owner.clone(),
         changes.filter_map(|message| future::ready(message.ok())),
         signals.filter_map(|message| future::ready(message.ok())),
-    ))
+    );
+    Ok((owner, guarded))
 }
 
 #[cfg(test)]

@@ -585,7 +585,9 @@ impl Keeper {
             && self.screen.enabled
             && !held
             && matches!(protection, Protection::Protected | Protection::Paused);
-        let unlock = !self.screen.locked && held;
+        // the hold also ends when the setting is turned off: the way out of a lock kept after its
+        // source went (ADR 0029)
+        let unlock = (!self.screen.locked || !self.screen.enabled) && held;
         if !lock && !unlock {
             return false;
         }
