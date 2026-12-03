@@ -44,7 +44,7 @@ The KDE and GNOME guidelines differ in the form of the same words: the mnemonic 
 ### While the KDE pages move
 The text moves in steps: #238 the mechanism and what the shared code already has a typed value for, #239 the tray menu and the notifications with their rules, #242 the pages. Until the last page has moved, the KDE frontend shows text from two places, the catalog and ki18n.
 - **One set of `po/` files.** `extract.sh` runs both extractions, Rust and the QML with the ki18n keywords, into the one `po/usbguard-gui.pot`; one `.mo` per language holds both. ki18n keeps the domain `usbguard-gui` and finds the same file, since it also looks under `locale` in the XDG data directories. A message that moved is deleted from the QML in the same change, so nothing is in the template twice under two contexts for long.
-- **One locale.** The shared code picks the languages; `crates/app/src/localization.cpp` hands that list to ki18n (`KLocalizedString::setLanguages`) before the QML loads, so ki18n does not consult its own sources and a window is never half in one language.
+- **One locale.** The shared code picks the languages; `crates/frontend-kde/src/localization.cpp` hands that list to ki18n (`KLocalizedString::setLanguages`) before the QML loads, so ki18n does not consult its own sources and a window is never half in one language.
 - The QML half of `scripts/check/i18n.sh` stays as it is until #242 turns it round in its last pull request. Then ki18n goes: `localization.cpp`, the KF6 I18n paths in `build.rs`, and the ki18n packages in `scripts/package/deps.sh`, the Flatpak manifest and the CI image.
 - There are no translators yet, so no translation is carried over.
 

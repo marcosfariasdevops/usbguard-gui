@@ -184,15 +184,15 @@ grep -q 'DELETE .*/releases/1/assets/7' "$tmp/curl.log" || fail 'upload: no DELE
 
 # sbom.sh: one file per program, named after the version, none left in the crates (a stub cargo writes what cyclonedx would)
 sbomrepo=$tmp/sbomrepo
-mkdir -p "$sbomrepo/crates/app" "$sbomrepo/crates/helper" "$sbomrepo/crates/core" "$sbomrepo/stub"
+mkdir -p "$sbomrepo/crates/frontend-kde" "$sbomrepo/crates/helper" "$sbomrepo/crates/core" "$sbomrepo/stub"
 # why: the stub's text is written as it is; its variables expand when it runs
 # shellcheck disable=SC2016
-printf '#!/bin/sh\nfor c in app helper core; do echo "{\\"bom\\":\\"$c\\"}" > "crates/$c/bom.json"; done\n' > "$sbomrepo/stub/cargo"
+printf '#!/bin/sh\nfor c in frontend-kde helper core; do echo "{\\"bom\\":\\"$c\\"}" > "crates/$c/bom.json"; done\n' > "$sbomrepo/stub/cargo"
 chmod +x "$sbomrepo/stub/cargo"
 sbom() { (cd "$sbomrepo" && PATH="$sbomrepo/stub:$PATH" sh "$root/scripts/release/sbom.sh" 1.2.3-beta.1 "$sbomrepo/out"); }
 expect 'sbom: the app' ok 'usbguard-gui-1.2.3-beta.1.cdx.json' sbom
 expect 'sbom: the helper' ok 'usbguard-gui-helper-1.2.3-beta.1.cdx.json' sbom
-grep -q '"app"' "$sbomrepo/out/usbguard-gui-1.2.3-beta.1.cdx.json" || fail 'sbom: the app file is not the app crate'"'"'s'
+grep -q '"frontend-kde"' "$sbomrepo/out/usbguard-gui-1.2.3-beta.1.cdx.json" || fail 'sbom: the app file is not the app crate'"'"'s'
 [ -z "$(ls "$sbomrepo"/crates/*/bom.json 2>/dev/null)" ] || fail 'sbom: a bom.json is left in a crate'
 # the SBOMs are a target of assets.sh, as the release names them
 mkdir -p "$tmp/pkgs/sbom"

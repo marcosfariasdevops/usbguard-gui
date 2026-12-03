@@ -11,9 +11,9 @@ cleanup() { rm -f crates/*/bom.json; }
 trap cleanup EXIT
 cleanup
 cargo cyclonedx --format json --override-filename bom
-for crate in app helper; do
+for crate in frontend-kde helper; do
   name=usbguard-gui
-  [ "$crate" = app ] || name=usbguard-gui-$crate
+  [ "$crate" = frontend-kde ] || name=usbguard-gui-$crate
   [ -s "crates/$crate/bom.json" ] || { echo "cargo cyclonedx wrote no crates/$crate/bom.json" >&2; exit 1; }
   mv "crates/$crate/bom.json" "$out/$name-$version.cdx.json"
   echo "$out/$name-$version.cdx.json"

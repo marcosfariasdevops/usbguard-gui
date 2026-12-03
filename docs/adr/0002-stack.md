@@ -8,7 +8,7 @@ USBGuard is a KDE desktop app. KDE apps use Qt Quick with Kirigami for their UI;
 ## Decision
 - The UI is QML with Kirigami, following the KDE Human Interface Guidelines.
 - The logic is Rust. CXX-Qt exposes Rust QObjects to QML through `#[cxx_qt::bridge]` modules.
-- A Cargo workspace: `crates/core` (plain Rust, no Qt, where the logic and nearly all tests live) and `crates/app` (the bridges, the QML module and `main`). Bridges convert types and forward to `core`.
+- A Cargo workspace: `crates/core` (plain Rust, no Qt, where the logic and nearly all tests live) and the app crate, `crates/frontend-kde` since [ADR 0024](0024-frontend-boundary-and-identity.md) (the bridges, the QML module and `main`). Bridges convert types and forward to `core`.
 - clippy runs its `all` and `pedantic` groups with warnings as errors; `qmllint` checks every QML file.
 
 ## Consequences
