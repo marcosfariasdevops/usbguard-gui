@@ -9,6 +9,8 @@ use std::fmt::Write as _;
 /// The lines around the bridge that `scripts/i18n/words.sh` cuts it out by.
 const BEGIN: &str = "// BEGIN words.rs";
 const END: &str = "// END words.rs";
+/// Clippy's `too-many-lines-threshold` in `clippy.toml`.
+const TOO_MANY_LINES: usize = 100;
 use usbguard_gui_core::text::pages::{Fixed, GROUPS};
 
 /// `ports_settings` as `PortsSettings`.
@@ -115,7 +117,15 @@ fn generate() -> String {
     by_group(&mut out, &names, "    ", |(_, field, ..)| {
         format!("{field}: QString,")
     });
-    out.push_str("}\n\nimpl Default for WordsRust {\n    fn default() -> Self {\n        Self {\n");
+    out.push_str("}\n\nimpl Default for WordsRust {\n");
+    // why: the constructor is a line per message, which clippy counts as a long function once there are as many as
+    // its threshold (clippy.toml), less the two lines of `Self {` and `}`
+    if names.len() + 2 > TOO_MANY_LINES {
+        out.push_str(
+            "    #[expect(\n        clippy::too_many_lines,\n        reason = \"a line per message, generated\"\n    )]\n",
+        );
+    }
+    out.push_str("    fn default() -> Self {\n        Self {\n");
     by_group(&mut out, &names, "            ", |(_, field, path, _)| {
         format!("{field}: say({path}),")
     });
