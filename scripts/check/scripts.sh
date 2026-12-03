@@ -235,7 +235,9 @@ fi
 if command -v msgen >/dev/null && command -v perl >/dev/null; then
   expect 'pseudo: builds' ok 'pseudo-translation' sh scripts/i18n/pseudo.sh "$tmp/pseudo"
   pseudo=$(msgunfmt --no-wrap "$tmp/pseudo/qps/LC_MESSAGES/usbguard-gui.mo" 2>&1 || true)
-  for want in 'msgstr "⟦Kéyböárd⟧"' 'msgstr "⟦{kind}, álsö {also}⟧"'; do
+  # a device kind, an error, a lock-out warning, and a message whose placeholders are kept
+  for want in 'msgstr "⟦Kéyböárd⟧"' 'msgstr "⟦Nöt ápplíéd: thé ÜSBGüárd sérvícé ís nöt rünníng.⟧"' \
+    'msgstr "⟦Blöckíng “{device}” léávés nö kéyböárd ör möüsé' 'msgstr "⟦{kind}, álsö {also}⟧"'; do
     case $pseudo in *"$want"*) ;; *) fail "pseudo: wanted $want" ;; esac
   done
 fi

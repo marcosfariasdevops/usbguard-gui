@@ -305,6 +305,59 @@ fn a_value_can_be_another_message_finished_in_the_same_language() {
     );
 }
 
+/// What `scripts/i18n/pseudo.sh` makes of an English message: accented vowels between brackets, placeholders kept.
+fn pseudo(english: &str) -> String {
+    let mut out = String::from("⟦");
+    let mut in_name = false;
+    for c in english.chars() {
+        in_name = (in_name || c == '{') && c != '}';
+        out.push(match c {
+            'a' if !in_name => 'á',
+            'e' if !in_name => 'é',
+            'o' if !in_name => 'ö',
+            _ => c,
+        });
+    }
+    out.push('⟧');
+    out
+}
+
+#[test]
+fn a_pseudo_translation_shows_in_an_error_a_kind_and_a_lockout_warning() {
+    use super::Message;
+    use crate::devices::Kind;
+    use crate::guard::Certainty;
+    let messages = [
+        Message::ApplyNotRunning,
+        Message::DeviceKind(Kind::Keyboard),
+        Message::LockoutBlockWhy {
+            certainty: Certainty::Certain,
+            device: "Stick {count}".into(),
+        },
+    ];
+    let entries: Vec<Entry> = messages.iter().map(Message::entry).collect();
+    let forms: Vec<[String; 1]> = entries.iter().map(|e| [pseudo(e.id)]).collect();
+    let forms: Vec<[&str; 1]> = forms.iter().map(|[f]| [f.as_str()]).collect();
+    let rows: Vec<(&str, &str, &str, &[&str])> = entries
+        .iter()
+        .zip(&forms)
+        .map(|(e, f)| (e.context, e.id, "", f.as_slice()))
+        .collect();
+    let dir = directory(&[("qps", build(GERMAN, &rows))]);
+    let shown = Text::load(vec!["qps".into()], &[dir]);
+    let texts: Vec<String> = messages.iter().map(|m| shown.show(m).text).collect();
+    assert_eq!(
+        texts[0],
+        "⟦Nöt áppliéd: thé USBGuárd sérvicé is nöt running.⟧"
+    );
+    assert_eq!(texts[1], "⟦Kéyböárd⟧");
+    assert!(
+        texts[2].starts_with("⟦Blöcking “Stick {count}” léávés nö kéyböárd"),
+        "{}",
+        texts[2]
+    );
+}
+
 #[test]
 fn reads_placeholders() {
     assert_eq!(
