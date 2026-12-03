@@ -5,9 +5,6 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
-// qmllint disable unqualified
-
 // An earlier change to the rules (writing a policy, restoring one) did not end: a record of it is kept so
 // this can be settled. Ask which way to go: put the old rules back, or finish the change.
 Kirigami.ScrollablePage {
@@ -25,7 +22,7 @@ Kirigami.ScrollablePage {
     // The change was settled: `restored` the old rules, else finished.
     signal changeSettled(bool restored)
 
-    title: i18nc("@title", "Unfinished Change")
+    title: Words.guideUnfinishedTitle
 
     function show(type, text) {
         message.type = type;
@@ -35,7 +32,7 @@ Kirigami.ScrollablePage {
 
     // What the helper's password prompt calls the change.
     function promptLabel(restore) {
-        return restore ? i18nc("@label the name of a change in the password prompt", "the rules from before the unfinished change") : i18nc("@label the name of a change in the password prompt", "the rules of the unfinished change");
+        return restore ? Words.guideRestoreChange : Words.guideFinishChange;
     }
 
     function ask(restore) {
@@ -81,7 +78,7 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            text: i18nc("@action:button", "Retry")
+            text: Words.appRetry
             icon.name: "view-refresh"
             enabled: !page.setup.busy
             onTriggered: {
@@ -98,7 +95,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.setup.busy
             type: Kirigami.MessageType.Information
-            text: i18nc("@info", "Working… a password prompt may be waiting.")
+            text: Words.guideWorking
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -121,7 +118,7 @@ Kirigami.ScrollablePage {
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Continue Anyway")
+                text: Words.guideContinueAnyway
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();
@@ -138,7 +135,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.unreadable.length > 0
             icon.name: "dialog-error"
-            text: i18nc("@info", "The record of an unfinished change cannot be read")
+            text: Words.guideUnreadable
             explanation: page.unreadable
         }
 
@@ -146,15 +143,15 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.unreadable.length === 0
             icon.name: "dialog-warning"
-            text: i18nc("@info", "An earlier change to the rules was not finished")
+            text: Words.guideNotFinished
             explanation: {
                 switch (page.setup.pending) {
                 case "old":
-                    return i18nc("@info", "The rules in USBGuard are still the ones from before the change. Choose what to do with the rest of it.");
+                    return Words.guideStillOld;
                 case "target":
-                    return i18nc("@info", "The rules in USBGuard are the ones the change was going to make. Some devices may still be blocked. Choose what to do with the rest of it.");
+                    return Words.guideAtTarget;
                 default:
-                    return i18nc("@info", "Some of the change was written: the rules in USBGuard are a mix of before and after. Choose what to do with the rest of it.");
+                    return Words.guideMixed;
                 }
             }
         }
@@ -168,13 +165,13 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Heading {
                     level: 3
-                    text: i18nc("@title", "Put the Old Rules Back")
+                    text: Words.guidePutBack
                 }
 
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: i18nc("@info %1 says how many rules come back, %2 how many password prompts it takes", "%1 %2", i18np("Go back to the %1 rule USBGuard had before the change.", "Go back to the %1 rules USBGuard had before the change.", page.setup.pendingOld), i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.restorePrompts))
+                    text: GuideText.restore(page.setup.pendingOld, page.setup.restorePrompts)
                 }
 
                 QQC2.Label {
@@ -186,7 +183,7 @@ Kirigami.ScrollablePage {
                 }
 
                 QQC2.Button {
-                    text: i18nc("@action:button", "Restore the Old Rules")
+                    text: Words.guideRestoreButton
                     icon.name: "edit-undo"
                     enabled: !page.setup.busy
                     onClicked: page.ask(true)
@@ -203,13 +200,13 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Heading {
                     level: 3
-                    text: i18nc("@title", "Finish the Change")
+                    text: Words.guideFinish
                 }
 
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: i18nc("@info %1 says how many rules are written, %2 how many password prompts it takes", "%1 %2", i18np("Make the rules the %1 rule the change was going to write, and allow its devices.", "Make the rules the %1 rules the change was going to write, and allow its devices.", page.setup.pendingTarget), i18np("This asks for your password once.", "This asks for your password %1 times.", page.setup.finishPrompts))
+                    text: GuideText.finish(page.setup.pendingTarget, page.setup.finishPrompts)
                 }
 
                 QQC2.Label {
@@ -221,7 +218,7 @@ Kirigami.ScrollablePage {
                 }
 
                 QQC2.Button {
-                    text: i18nc("@action:button", "Finish the Change")
+                    text: Words.guideFinishButton
                     icon.name: "dialog-ok-apply"
                     enabled: !page.setup.busy
                     onClicked: page.ask(false)

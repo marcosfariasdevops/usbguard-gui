@@ -202,6 +202,55 @@ mod ffi {
         #[qproperty(QString, ports_settings_locked_while_locked, cxx_name = "portsSettingsLockedWhileLocked", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_lock_note, cxx_name = "portsSettingsLockNote", READ, CONSTANT)]
         // guide
+        #[qproperty(QString, guide_set_up_title, cxx_name = "guideSetUpTitle", READ, CONSTANT)]
+        #[qproperty(QString, guide_apply_rules, cxx_name = "guideApplyRules", READ, CONSTANT)]
+        #[qproperty(QString, guide_not_now, cxx_name = "guideNotNow", READ, CONSTANT)]
+        #[qproperty(QString, guide_unnamed_device, cxx_name = "guideUnnamedDevice", READ, CONSTANT)]
+        #[qproperty(QString, guide_waiting_for_prompt, cxx_name = "guideWaitingForPrompt", READ, CONSTANT)]
+        #[qproperty(QString, guide_write_title, cxx_name = "guideWriteTitle", READ, CONSTANT)]
+        #[qproperty(QString, guide_write_rules, cxx_name = "guideWriteRules", READ, CONSTANT)]
+        #[qproperty(QString, guide_generate_change, cxx_name = "guideGenerateChange", READ, CONSTANT)]
+        #[qproperty(QString, guide_generate_intro, cxx_name = "guideGenerateIntro", READ, CONSTANT)]
+        #[qproperty(QString, guide_generate_unticked, cxx_name = "guideGenerateUnticked", READ, CONSTANT)]
+        #[qproperty(QString, guide_call_out_always, cxx_name = "guideCallOutAlways", READ, CONSTANT)]
+        #[qproperty(QString, guide_call_out_external_storage, cxx_name = "guideCallOutExternalStorage", READ, CONSTANT)]
+        #[qproperty(QString, guide_call_out_storage, cxx_name = "guideCallOutStorage", READ, CONSTANT)]
+        #[qproperty(QString, guide_call_out_external, cxx_name = "guideCallOutExternal", READ, CONSTANT)]
+        #[qproperty(QString, guide_rules_to_write, cxx_name = "guideRulesToWrite", READ, CONSTANT)]
+        #[qproperty(QString, guide_rules_to_write_text, cxx_name = "guideRulesToWriteText", READ, CONSTANT)]
+        #[qproperty(QString, guide_install_title, cxx_name = "guideInstallTitle", READ, CONSTANT)]
+        #[qproperty(QString, guide_not_installed, cxx_name = "guideNotInstalled", READ, CONSTANT)]
+        #[qproperty(QString, guide_not_installed_text, cxx_name = "guideNotInstalledText", READ, CONSTANT)]
+        #[qproperty(QString, guide_fedora, cxx_name = "guideFedora", READ, CONSTANT)]
+        #[qproperty(QString, guide_debian_ubuntu, cxx_name = "guideDebianUbuntu", READ, CONSTANT)]
+        #[qproperty(QString, guide_arch, cxx_name = "guideArch", READ, CONSTANT)]
+        #[qproperty(QString, guide_start_title, cxx_name = "guideStartTitle", READ, CONSTANT)]
+        #[qproperty(QString, guide_not_running, cxx_name = "guideNotRunning", READ, CONSTANT)]
+        #[qproperty(QString, guide_not_running_text, cxx_name = "guideNotRunningText", READ, CONSTANT)]
+        #[qproperty(QString, guide_create_then_start, cxx_name = "guideCreateThenStart", READ, CONSTANT)]
+        #[qproperty(QString, guide_when_done, cxx_name = "guideWhenDone", READ, CONSTANT)]
+        #[qproperty(QString, guide_update_title, cxx_name = "guideUpdateTitle", READ, CONSTANT)]
+        #[qproperty(QString, guide_incompatible, cxx_name = "guideIncompatible", READ, CONSTANT)]
+        #[qproperty(QString, guide_incompatible_text, cxx_name = "guideIncompatibleText", READ, CONSTANT)]
+        #[qproperty(QString, guide_show_version, cxx_name = "guideShowVersion", READ, CONSTANT)]
+        #[qproperty(QString, guide_allow_reading_title, cxx_name = "guideAllowReadingTitle", READ, CONSTANT)]
+        #[qproperty(QString, guide_reads_denied, cxx_name = "guideReadsDenied", READ, CONSTANT)]
+        #[qproperty(QString, guide_reads_denied_text, cxx_name = "guideReadsDeniedText", READ, CONSTANT)]
+        #[qproperty(QString, guide_allow_reading, cxx_name = "guideAllowReading", READ, CONSTANT)]
+        #[qproperty(QString, guide_unfinished_title, cxx_name = "guideUnfinishedTitle", READ, CONSTANT)]
+        #[qproperty(QString, guide_restore_change, cxx_name = "guideRestoreChange", READ, CONSTANT)]
+        #[qproperty(QString, guide_finish_change, cxx_name = "guideFinishChange", READ, CONSTANT)]
+        #[qproperty(QString, guide_working, cxx_name = "guideWorking", READ, CONSTANT)]
+        #[qproperty(QString, guide_continue_anyway, cxx_name = "guideContinueAnyway", READ, CONSTANT)]
+        #[qproperty(QString, guide_unreadable, cxx_name = "guideUnreadable", READ, CONSTANT)]
+        #[qproperty(QString, guide_not_finished, cxx_name = "guideNotFinished", READ, CONSTANT)]
+        #[qproperty(QString, guide_still_old, cxx_name = "guideStillOld", READ, CONSTANT)]
+        #[qproperty(QString, guide_at_target, cxx_name = "guideAtTarget", READ, CONSTANT)]
+        #[qproperty(QString, guide_mixed, cxx_name = "guideMixed", READ, CONSTANT)]
+        #[qproperty(QString, guide_put_back, cxx_name = "guidePutBack", READ, CONSTANT)]
+        #[qproperty(QString, guide_restore_button, cxx_name = "guideRestoreButton", READ, CONSTANT)]
+        #[qproperty(QString, guide_finish, cxx_name = "guideFinish", READ, CONSTANT)]
+        #[qproperty(QString, guide_finish_button, cxx_name = "guideFinishButton", READ, CONSTANT)]
         type Words = super::WordsRust;
     }
 }
@@ -389,6 +438,55 @@ pub struct WordsRust {
     ports_settings_locked_while_locked: QString,
     ports_settings_lock_note: QString,
     // guide
+    guide_set_up_title: QString,
+    guide_apply_rules: QString,
+    guide_not_now: QString,
+    guide_unnamed_device: QString,
+    guide_waiting_for_prompt: QString,
+    guide_write_title: QString,
+    guide_write_rules: QString,
+    guide_generate_change: QString,
+    guide_generate_intro: QString,
+    guide_generate_unticked: QString,
+    guide_call_out_always: QString,
+    guide_call_out_external_storage: QString,
+    guide_call_out_storage: QString,
+    guide_call_out_external: QString,
+    guide_rules_to_write: QString,
+    guide_rules_to_write_text: QString,
+    guide_install_title: QString,
+    guide_not_installed: QString,
+    guide_not_installed_text: QString,
+    guide_fedora: QString,
+    guide_debian_ubuntu: QString,
+    guide_arch: QString,
+    guide_start_title: QString,
+    guide_not_running: QString,
+    guide_not_running_text: QString,
+    guide_create_then_start: QString,
+    guide_when_done: QString,
+    guide_update_title: QString,
+    guide_incompatible: QString,
+    guide_incompatible_text: QString,
+    guide_show_version: QString,
+    guide_allow_reading_title: QString,
+    guide_reads_denied: QString,
+    guide_reads_denied_text: QString,
+    guide_allow_reading: QString,
+    guide_unfinished_title: QString,
+    guide_restore_change: QString,
+    guide_finish_change: QString,
+    guide_working: QString,
+    guide_continue_anyway: QString,
+    guide_unreadable: QString,
+    guide_not_finished: QString,
+    guide_still_old: QString,
+    guide_at_target: QString,
+    guide_mixed: QString,
+    guide_put_back: QString,
+    guide_restore_button: QString,
+    guide_finish: QString,
+    guide_finish_button: QString,
 }
 
 impl Default for WordsRust {
@@ -580,6 +678,55 @@ impl Default for WordsRust {
             ports_settings_locked_while_locked: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockedWhileLocked)),
             ports_settings_lock_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockNote)),
             // guide
+            guide_set_up_title: say(Fixed::Guide(pages::guide::Fixed::SetUpTitle)),
+            guide_apply_rules: say(Fixed::Guide(pages::guide::Fixed::ApplyRules)),
+            guide_not_now: say(Fixed::Guide(pages::guide::Fixed::NotNow)),
+            guide_unnamed_device: say(Fixed::Guide(pages::guide::Fixed::UnnamedDevice)),
+            guide_waiting_for_prompt: say(Fixed::Guide(pages::guide::Fixed::WaitingForPrompt)),
+            guide_write_title: say(Fixed::Guide(pages::guide::Fixed::WriteTitle)),
+            guide_write_rules: say(Fixed::Guide(pages::guide::Fixed::WriteRules)),
+            guide_generate_change: say(Fixed::Guide(pages::guide::Fixed::GenerateChange)),
+            guide_generate_intro: say(Fixed::Guide(pages::guide::Fixed::GenerateIntro)),
+            guide_generate_unticked: say(Fixed::Guide(pages::guide::Fixed::GenerateUnticked)),
+            guide_call_out_always: say(Fixed::Guide(pages::guide::Fixed::CallOutAlways)),
+            guide_call_out_external_storage: say(Fixed::Guide(pages::guide::Fixed::CallOutExternalStorage)),
+            guide_call_out_storage: say(Fixed::Guide(pages::guide::Fixed::CallOutStorage)),
+            guide_call_out_external: say(Fixed::Guide(pages::guide::Fixed::CallOutExternal)),
+            guide_rules_to_write: say(Fixed::Guide(pages::guide::Fixed::RulesToWrite)),
+            guide_rules_to_write_text: say(Fixed::Guide(pages::guide::Fixed::RulesToWriteText)),
+            guide_install_title: say(Fixed::Guide(pages::guide::Fixed::InstallTitle)),
+            guide_not_installed: say(Fixed::Guide(pages::guide::Fixed::NotInstalled)),
+            guide_not_installed_text: say(Fixed::Guide(pages::guide::Fixed::NotInstalledText)),
+            guide_fedora: say(Fixed::Guide(pages::guide::Fixed::Fedora)),
+            guide_debian_ubuntu: say(Fixed::Guide(pages::guide::Fixed::DebianUbuntu)),
+            guide_arch: say(Fixed::Guide(pages::guide::Fixed::Arch)),
+            guide_start_title: say(Fixed::Guide(pages::guide::Fixed::StartTitle)),
+            guide_not_running: say(Fixed::Guide(pages::guide::Fixed::NotRunning)),
+            guide_not_running_text: say(Fixed::Guide(pages::guide::Fixed::NotRunningText)),
+            guide_create_then_start: say(Fixed::Guide(pages::guide::Fixed::CreateThenStart)),
+            guide_when_done: say(Fixed::Guide(pages::guide::Fixed::WhenDone)),
+            guide_update_title: say(Fixed::Guide(pages::guide::Fixed::UpdateTitle)),
+            guide_incompatible: say(Fixed::Guide(pages::guide::Fixed::Incompatible)),
+            guide_incompatible_text: say(Fixed::Guide(pages::guide::Fixed::IncompatibleText)),
+            guide_show_version: say(Fixed::Guide(pages::guide::Fixed::ShowVersion)),
+            guide_allow_reading_title: say(Fixed::Guide(pages::guide::Fixed::AllowReadingTitle)),
+            guide_reads_denied: say(Fixed::Guide(pages::guide::Fixed::ReadsDenied)),
+            guide_reads_denied_text: say(Fixed::Guide(pages::guide::Fixed::ReadsDeniedText)),
+            guide_allow_reading: say(Fixed::Guide(pages::guide::Fixed::AllowReading)),
+            guide_unfinished_title: say(Fixed::Guide(pages::guide::Fixed::UnfinishedTitle)),
+            guide_restore_change: say(Fixed::Guide(pages::guide::Fixed::RestoreChange)),
+            guide_finish_change: say(Fixed::Guide(pages::guide::Fixed::FinishChange)),
+            guide_working: say(Fixed::Guide(pages::guide::Fixed::Working)),
+            guide_continue_anyway: say(Fixed::Guide(pages::guide::Fixed::ContinueAnyway)),
+            guide_unreadable: say(Fixed::Guide(pages::guide::Fixed::Unreadable)),
+            guide_not_finished: say(Fixed::Guide(pages::guide::Fixed::NotFinished)),
+            guide_still_old: say(Fixed::Guide(pages::guide::Fixed::StillOld)),
+            guide_at_target: say(Fixed::Guide(pages::guide::Fixed::AtTarget)),
+            guide_mixed: say(Fixed::Guide(pages::guide::Fixed::Mixed)),
+            guide_put_back: say(Fixed::Guide(pages::guide::Fixed::PutBack)),
+            guide_restore_button: say(Fixed::Guide(pages::guide::Fixed::RestoreButton)),
+            guide_finish: say(Fixed::Guide(pages::guide::Fixed::Finish)),
+            guide_finish_button: say(Fixed::Guide(pages::guide::Fixed::FinishButton)),
         }
     }
 }
