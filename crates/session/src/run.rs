@@ -4,6 +4,8 @@
 //! by itself for its clocks.
 
 mod desktop;
+mod notes;
+mod tray;
 
 pub use desktop::Outside;
 
@@ -25,12 +27,14 @@ use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal};
 use usbguard_gui_core::store::File;
 
-use crate::desktop::{Heard, Look, MenuItem, Note};
+use crate::desktop::Heard;
 use crate::helper::Ask;
 use crate::services;
 use crate::settings::Setting;
 use crate::window::{Order, Window};
-use crate::{ActivityView, Clock, Event, Job, PortCorrection, PortsView, ProtectionView, Rules};
+use crate::{
+    ActivityView, Clock, DeviceChoice, Event, Job, PortCorrection, PortsView, ProtectionView, Rules,
+};
 
 /// What reaches the session thread.
 pub enum Input {
@@ -50,9 +54,8 @@ pub enum Input {
     Pause(u64),
     CheckLockOut,
     Desktop(Heard),
-    StatusIcon(Look, Vec<MenuItem>),
-    Notify(String, Note),
-    Withdraw(String),
+    Choose(DeviceHandle, DeviceChoice),
+    WindowShown(bool),
     Setting(Setting, bool),
     RefreshRules,
     WindowActive(bool),
@@ -163,6 +166,7 @@ pub fn run(mut inner: Inner, inbox: &Receiver<Input>) {
     inner.show_activity();
     inner.refresh_ports();
     inner.show_protection();
+    inner.show_tray();
     loop {
         let input = match inner.wait() {
             Some(wait) => match inbox.recv_timeout(wait) {
@@ -182,6 +186,7 @@ pub fn run(mut inner: Inner, inbox: &Receiver<Input>) {
         }
         inner.on_clock();
         inner.show_protection();
+        inner.show_tray();
     }
 }
 
@@ -303,14 +308,14 @@ impl Inner {
             Input::Pause(minutes) => self.pause(minutes),
             Input::CheckLockOut => self.check_lock_out(),
             Input::Desktop(heard) => self.heard(heard),
-            Input::StatusIcon(look, menu) => self.show_status_icon(look, menu),
-            Input::Notify(key, note) => self.notify(&key, note),
-            Input::Withdraw(key) => self.withdraw(&key),
+            Input::Choose(handle, choice) => self.choose(handle, choice),
+            Input::WindowShown(shown) => self.outside.window.shown(shown),
             Input::Setting(setting, on) => self.change_setting(setting, on),
             Input::RefreshRules => {
                 self.send(Command::Refresh);
             }
             Input::WindowActive(active) => {
+                self.outside.window.active(active);
                 if active && self.connected {
                     self.send(Command::Refresh);
                 }
@@ -408,6 +413,7 @@ impl Inner {
                     handle: device.handle,
                     second_keyboard,
                 });
+                self.note_blocked(device.handle, second_keyboard);
             }
         }
     }
@@ -432,6 +438,13 @@ impl Inner {
             self.emit(Event::Rules(Rules::Cleared));
         }
         self.next_listing = self.connected.then(|| Instant::now() + self.listing_every);
+        // the daemon restarting or another tool setting the parameters back ends a failure without
+        // an answer to it: the state is not what failed any more
+        self.outside.tray.recovered();
+        if !self.connected {
+            // after a restart the handles start again: none of the notifications is true
+            self.withdraw_notes();
+        }
         self.emit(Event::Connection(state));
         self.replace(new);
     }
@@ -445,6 +458,7 @@ impl Inner {
             rows: self.rows.clone(),
             changes,
         });
+        self.reconcile_notes();
         self.refresh_ports();
     }
 
@@ -528,6 +542,7 @@ impl Inner {
             self.note(row, event);
         }
         self.set_busy(false);
+        self.note_finished(request.device, &outcome, row.as_ref());
         self.emit(Event::DeviceFinished {
             handle: request.device,
             action: request.action,
@@ -593,6 +608,7 @@ impl Inner {
             // asked for from the status icon with the window hidden: the question needs it
             self.order(Order::Show);
         }
+        self.protect_ended(request.wanted, &outcome);
         self.emit(Event::Protected {
             wanted: request.wanted,
             outcome,
@@ -614,6 +630,7 @@ impl Inner {
                 Notice::LetIn(handle) => {
                     log::info!("device {handle} was let in while Paused");
                     self.emit(Event::DeviceLetIn(handle));
+                    self.note_let_in(handle);
                 }
                 Notice::PausedEnded {
                     late,
@@ -628,6 +645,7 @@ impl Inner {
                             ""
                         }
                     );
+                    self.note_paused_ended(late, &let_in, block_at);
                     self.emit(Event::PausedEnded {
                         late,
                         let_in,
@@ -641,6 +659,7 @@ impl Inner {
                             let_in_key(result)
                         );
                     }
+                    self.note_let_in_blocked(&results);
                     self.emit(Event::LetInBlocked(results));
                 }
                 Notice::EndFailed(outcome) => {
@@ -650,6 +669,7 @@ impl Inner {
                 Notice::Settle => self.ask(Ask::Settle),
                 Notice::Unlocked { blocked } => {
                     log::info!("the screen unlocked; Locked is over");
+                    self.note_unlocked(&blocked);
                     self.emit(Event::Unlocked { blocked });
                 }
                 Notice::ScreenFailed { locking, outcome } => {
@@ -689,6 +709,9 @@ impl Inner {
             && let Some(shown) = shown
         {
             log::info!("protection: {}", shown.key());
+            if matches!(shown, Protection::Protected | Protection::Locked) {
+                self.outside.tray.recovered();
+            }
         }
         self.outside.window.paused_left(view.paused_left);
         self.shown = Some(view.clone());

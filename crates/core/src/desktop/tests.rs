@@ -27,7 +27,7 @@ const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
 fn menu() -> Vec<MenuItem> {
-    parse_menu(
+    serde_json::from_str(
         r#"[
             {"key": "open", "label": "Open USBGuard", "icon": "window"},
             {"separator": true},
@@ -337,7 +337,7 @@ fn device_text_never_becomes_markup() {
 
 #[test]
 fn a_note_becomes_actions_and_a_portal_payload() {
-    let note = parse_note(
+    let note: Note = serde_json::from_str(
         r#"{"title": "Blocked", "body": "Stick", "icon": "drive-removable-media-usb",
             "actions": [{"key": "allow", "label": "Allow"}, {"key": "block", "label": "Block"}]}"#,
     )
@@ -613,7 +613,8 @@ fn signals_follow_the_owner_as_the_bus_tells_of_it() {
 }
 
 fn blocked() -> Note {
-    parse_note(r#"{"title": "Blocked", "actions": [{"key": "allow", "label": "Allow"}]}"#).unwrap()
+    serde_json::from_str(r#"{"title": "Blocked", "actions": [{"key": "allow", "label": "Allow"}]}"#)
+        .unwrap()
 }
 
 #[test]
@@ -994,12 +995,6 @@ fn a_key_that_left_the_menu_and_came_back_has_a_new_id() {
 }
 
 #[test]
-fn a_bad_menu_is_reported_not_shown() {
-    assert!(parse_menu("[{\"key\": 3}]").is_err());
-    assert_eq!(parse_menu("[]"), Ok(Vec::new()));
-}
-
-#[test]
 fn the_autostart_entry_starts_the_app_with_the_flag() {
     let entry = autostart::entry(APP_ID);
     assert!(entry.contains("Exec=usbguard-gui --autostart\n"), "{entry}");
@@ -1145,21 +1140,4 @@ fn a_second_launch_gives_up_on_a_first_that_never_answers() {
     ));
     assert!(asked.is_err());
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
-}
-
-#[test]
-fn a_notification_acts_only_on_the_device_it_described() {
-    let json = r#"{"label":"Keyboard","port":"1-2","kind":"keyboard"}"#;
-    assert!(same_device(json, "Keyboard", "1-2"));
-    // the handle is another device's now
-    assert!(!same_device(json, "Stick", "1-2"));
-    assert!(!same_device(json, "Keyboard", "1-3"));
-    // the device is gone
-    assert!(!same_device("{}", "Keyboard", "1-2"));
-}
-
-#[test]
-fn an_action_while_another_waits_for_its_prompt_is_answered_busy() {
-    assert_eq!(refused_while_busy(true), Some("busy"));
-    assert_eq!(refused_while_busy(false), None);
 }

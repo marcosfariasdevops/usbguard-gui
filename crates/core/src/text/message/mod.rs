@@ -1,6 +1,7 @@
 //! Every message of the shared code: its context, its English and the values it is filled with. The words are the
 //! glossary's (`docs/glossary.md`); `scripts/i18n/extract.sh` reads them from the calls of [`tr`] and [`trn`] here.
 
+mod desktop;
 mod lockout;
 mod names;
 mod outcomes;
@@ -16,6 +17,7 @@ use crate::protection::Protection;
 use crate::rule::Target;
 use crate::rules_view::Reach;
 use crate::store::Problem;
+pub use desktop::DeviceButton;
 use outcomes::AppFile;
 
 /// What a frontend shows, by a typed id: a variant per message, its values as fields.
@@ -313,6 +315,76 @@ pub enum Message {
         path: String,
     },
     // (outcomes: variants above this line)
+
+    // The tray menu and the notifications: what the status icon says and offers, and what the user is told outside the window.
+    /// The tray icon's title: the app and `state`, the name of its protection state.
+    TrayTitle { state: Box<Message> },
+    /// Why protection could not be turned back on: the Helper is missing or not allowed, as a clause.
+    HelperMissing,
+    /// What the tray icon says after a failed attempt to turn protection back on; `why` in words.
+    ProtectionNotRestored { why: String },
+    /// The tray menu's item that opens the window.
+    MenuOpen,
+    /// A protection state to change to, in the tray menu.
+    MenuProtection(crate::protection::Wanted),
+    /// How long Paused lasts, in the tray menu: one of the lengths it is offered for (5, 15 or 60 minutes).
+    MenuPauseFor { minutes: u64 },
+    /// The tray menu's submenu of the connected devices.
+    MenuDevices,
+    /// A device in the tray menu, with its state.
+    MenuDevice { device: String, state: DeviceTarget },
+    /// The tray menu's Quit.
+    MenuQuit,
+    /// How long Paused has left, in minutes rounded up; 0 when it is ending now.
+    PausedLeft { minutes: u64 },
+    /// A device as a notification names it: its name, its maker (empty when not known), its kind and its port.
+    NoteDevice {
+        device: String,
+        vendor: String,
+        kind: Kind,
+        port: String,
+    },
+    /// Two paragraphs of a notification.
+    NoteParagraphs {
+        first: Box<Message>,
+        second: Box<Message>,
+    },
+    /// A button of a device's notification.
+    NoteButton(DeviceButton),
+    /// The title of a device plugged in and blocked; `second_keyboard` when it says it is a keyboard and one is connected.
+    NoteBlockedTitle { second_keyboard: bool },
+    /// Why a second keyboard was blocked, after the device (`NoteDevice`).
+    NoteSecondKeyboard { device: Box<Message> },
+    /// The title of an input device let in while Paused.
+    NoteLetInTitle,
+    /// Why an input device let in while Paused is told at once, after the device.
+    NoteLetIn { device: Box<Message> },
+    /// The title of the notification that Paused has ended.
+    NotePausedEndedTitle,
+    /// How many devices Paused let in, and whether they are blocked in a minute (`blocked_soon`) or stay allowed.
+    NoteLetInCount { count: usize, blocked_soon: bool },
+    /// The title of a device Paused let in, when it ends.
+    NoteLetInDeviceTitle,
+    /// The title of a device Paused let in that is kept: it is the last keyboard or mouse.
+    NoteKeptTitle,
+    /// Why a device Paused let in is kept, after the device.
+    NoteKept { device: Box<Message> },
+    /// The title of a device Paused let in that could not be blocked.
+    NoteNotBlockedTitle,
+    /// Why a device Paused let in stays allowed, after the device; `detail` is the system's message.
+    NoteNotBlocked {
+        device: Box<Message>,
+        detail: String,
+    },
+    /// The title of the list of the devices Paused let in that are blocked now.
+    NoteLetInBlockedTitle { count: usize },
+    /// The title of the list of the devices blocked while the screen was locked.
+    NoteUnlockedTitle { count: usize },
+    /// The title of a device action from a notification that changed nothing.
+    NoteNotChangedTitle,
+    /// A device action from a notification while another change waits for its password.
+    NoteBusy,
+    // (desktop: variants above this line)
 }
 
 impl Message {
@@ -519,6 +591,47 @@ impl Message {
                 path,
             } => outcomes::file_problem(*file, problem, path),
             // (outcomes: arms above this line)
+
+            // desktop
+            Self::TrayTitle { state } => desktop::tray_title(state),
+            Self::HelperMissing => desktop::helper_missing(),
+            Self::ProtectionNotRestored { why } => desktop::protection_not_restored(why),
+            Self::MenuOpen => desktop::menu_open(),
+            Self::MenuProtection(wanted) => desktop::menu_protection(*wanted),
+            Self::MenuPauseFor { minutes } => desktop::menu_pause_for(*minutes),
+            Self::MenuDevices => desktop::menu_devices(),
+            Self::MenuDevice { device, state } => desktop::menu_device(device, *state),
+            Self::MenuQuit => desktop::menu_quit(),
+            Self::PausedLeft { minutes } => desktop::paused_left(*minutes),
+            Self::NoteDevice {
+                device,
+                vendor,
+                kind,
+                port,
+            } => desktop::note_device(device, vendor, *kind, port),
+            Self::NoteParagraphs { first, second } => desktop::note_paragraphs(first, second),
+            Self::NoteButton(button) => desktop::note_button(*button),
+            Self::NoteBlockedTitle { second_keyboard } => {
+                desktop::note_blocked_title(*second_keyboard)
+            }
+            Self::NoteSecondKeyboard { device } => desktop::note_second_keyboard(device),
+            Self::NoteLetInTitle => desktop::note_let_in_title(),
+            Self::NoteLetIn { device } => desktop::note_let_in(device),
+            Self::NotePausedEndedTitle => desktop::note_paused_ended_title(),
+            Self::NoteLetInCount {
+                count,
+                blocked_soon,
+            } => desktop::note_let_in_count(*count, *blocked_soon),
+            Self::NoteLetInDeviceTitle => desktop::note_let_in_device_title(),
+            Self::NoteKeptTitle => desktop::note_kept_title(),
+            Self::NoteKept { device } => desktop::note_kept(device),
+            Self::NoteNotBlockedTitle => desktop::note_not_blocked_title(),
+            Self::NoteNotBlocked { device, detail } => desktop::note_not_blocked(device, detail),
+            Self::NoteLetInBlockedTitle { count } => desktop::note_let_in_blocked_title(*count),
+            Self::NoteUnlockedTitle { count } => desktop::note_unlocked_title(*count),
+            Self::NoteNotChangedTitle => desktop::note_not_changed_title(),
+            Self::NoteBusy => desktop::note_busy(),
+            // (desktop: arms above this line)
         }
     }
 }
@@ -558,6 +671,7 @@ pub fn samples() -> Vec<Message> {
     all.extend(lockout::samples());
     all.extend(presets::samples());
     all.extend(outcomes::samples());
+    all.extend(desktop::samples());
     all
 }
 

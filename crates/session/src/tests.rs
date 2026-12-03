@@ -3,6 +3,7 @@
 //! which runs the closures the session hands it; the Helper's clock is the session's.
 
 mod desktop;
+mod outside;
 mod window;
 
 use std::future::{Future, ready};

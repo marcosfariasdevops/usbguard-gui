@@ -6,7 +6,7 @@ Status: accepted, 2026-12-02. Amends [ADR 0001](0001-dev-box.md) (one base image
 The app is one frontend: `crates/core` has no Qt, and `crates/app` holds the CXX-Qt bridges and the Kirigami QML ([ADR 0002](0002-stack.md)). A second frontend (GTK 4 with libadwaita, #217) could not be written against `core` as it stands, because much of what any frontend needs sits on the Qt side (#213):
 - `crates/app/src/connection.rs` starts the connection thread, owns the keeper on the GUI thread, hands out request tickets, scans `/sys` for the ports, saves port corrections and writes the activity log; the other bridges start their own threads, open their own bus connections and map errors to string keys.
 - The clocks are QML timers in `crates/app/qml/Main.qml`; a frontend that forgets one leaves Paused on.
-- `crates/app/qml/Tray.qml` and `crates/app/qml/Notifications.qml` draw nothing: they are the rules for what the user is told outside the window, and they are security behaviour.
+- `Tray.qml` and `Notifications.qml` in the QML draw nothing: they are the rules for what the user is told outside the window, and they are security behaviour.
 - Values cross as JSON and string keys, a form made for QML, and every sentence is in QML ([ADR 0006](0006-translations-with-ki18n.md)).
 
 One app id, one set of XDG directories, one package and one CI image also assume one frontend ([ADR 0003](0003-packaging-and-releases.md), [ADR 0005](0005-flatpak-sandbox.md), [ADR 0009](0009-settings-and-state.md)).

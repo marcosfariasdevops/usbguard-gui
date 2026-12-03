@@ -1,9 +1,8 @@
-//! The desktop around the window as a `QObject`: the tray icon and its menu, notifications and the
-//! screen lock, which the session reaches through its desktop seam (ADR 0024); what the desktop
-//! heard comes back as the session's events, queued onto the GUI thread. It also carries what the
-//! window reports to the session (closed, Quit chosen and confirmed) and the session's orders back. The QML writes the tray's
-//! look and menu and the notifications and hands them over as JSON (ADR 0008); this file only
-//! converts and forwards.
+//! What the window and the session say to each other about the desktop around it, as a `QObject`:
+//! the window reports whether it is shown, closed, and Quit chosen and confirmed; the session orders
+//! it shown, hidden or raised, a device shown, a sentence said or Quit asked. The session itself
+//! runs the status icon, its menu and the notifications through its desktop seam (ADR 0024) and
+//! writes their words with this frontend's adapter (ADR 0026); this file only converts and forwards.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
 #![expect(
@@ -15,32 +14,11 @@ use core::pin::Pin;
 
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
-use usbguard_gui_core::desktop;
 use usbguard_gui_session::{Event, Order};
 
 use crate::text as words;
 use crate::{platform, session};
-use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::text::Message;
-
-/// What the tray shows: a protection state, or why it cannot.
-enum Shown {
-    Protection(Protection),
-    Failed,
-    NotConnected,
-}
-
-/// The state the tray's QML names by key; any other key is not connected.
-fn shown_state(key: &str) -> Shown {
-    match key {
-        "protected" => Shown::Protection(Protection::Protected),
-        "locked" => Shown::Protection(Protection::Locked),
-        "paused" => Shown::Protection(Protection::Paused),
-        "custom" => Shown::Protection(Protection::Custom),
-        "failed" => Shown::Failed,
-        _ => Shown::NotConnected,
-    }
-}
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -51,10 +29,8 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// `screenLocked`: the session's screen is locked now.
         #[qobject]
         #[qml_element]
-        #[qproperty(bool, screen_locked)]
         type DesktopShell = super::DesktopShellRust;
 
         /// Show the window and bring it to the front: at the start, after the wait for a tray, or
@@ -78,48 +54,27 @@ mod ffi {
         #[qsignal]
         fn quit_now(self: Pin<&mut DesktopShell>, code: i32);
 
-        /// The tray icon was clicked.
+        /// Show the device `handle` on the Devices page. `ask`: `look` (only show it, with the
+        /// window raised), `nothing` (the session acts on it now; the window is not raised) or
+        /// `allowAlways` (raise the window and ask Allow always's question).
         #[qsignal]
-        fn activated(self: Pin<&mut DesktopShell>);
+        fn show_device(self: Pin<&mut DesktopShell>, handle: i32, ask: &QString);
 
-        /// A tray menu item was chosen.
+        /// Say `text` in passing.
         #[qsignal]
-        fn triggered(self: Pin<&mut DesktopShell>, key: &QString);
-
-        /// A notification's button was chosen.
-        #[qsignal]
-        fn notification_action(self: Pin<&mut DesktopShell>, key: &QString, action: &QString);
-
-        /// Shows the tray icon as `look` (JSON `{icon, title, tooltip, attention}`) with `menu` (a JSON
-        /// array of `{key, label, icon, enabled, checked, separator, children}`).
-        #[qinvokable]
-        fn set_tray(self: &DesktopShell, look: &QString, menu: &QString);
-
-        /// Shows `note` (JSON `{title, body, icon, actions: [{key, label}], urgent}`) as the
-        /// notification `key`, replacing an earlier one with that key.
-        #[qinvokable]
-        fn notify(self: &DesktopShell, key: &QString, note: &QString);
-
-        /// The protection state `state` (`protected`, `locked`, `paused`, `custom`, `failed` or
-        /// `notConnected`) in words, with how long Paused has left (`left`, or empty).
-        #[qinvokable]
-        fn protection_name(self: &DesktopShell, state: &QString, left: &QString) -> QString;
-
-        /// What the protection state `state` means, for a tooltip; for `failed`, that the Helper tries again.
-        #[qinvokable]
-        fn protection_hint(self: &DesktopShell, state: &QString, left: &QString) -> QString;
+        fn say(self: Pin<&mut DesktopShell>, text: &QString);
 
         /// What Paused does, before it is turned on.
         #[qinvokable]
         fn pause_explained(self: &DesktopShell) -> QString;
 
-        /// That Paused has ended; `late` when it ended while the app was not running.
+        /// Why protection could not be turned back on when the helper is missing, as a clause.
         #[qinvokable]
-        fn paused_ended(self: &DesktopShell, late: bool) -> QString;
+        fn helper_missing(self: &DesktopShell) -> QString;
 
-        /// Withdraws the notification `key`.
+        /// Whether the window is on screen now.
         #[qinvokable]
-        fn close_notification(self: &DesktopShell, key: &QString);
+        fn window_shown(self: &DesktopShell, shown: bool);
 
         /// The user closed the window; the session answers hide or quit.
         #[qinvokable]
@@ -139,68 +94,9 @@ mod ffi {
 }
 
 #[derive(Default)]
-pub struct DesktopShellRust {
-    screen_locked: bool,
-}
+pub struct DesktopShellRust;
 
 impl ffi::DesktopShell {
-    // why: a QML invokable has to take self; the session it forwards to is the frontend's one
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn set_tray(&self, look: &QString, menu: &QString) {
-        let (Ok(look), Ok(menu)) = (
-            desktop::parse_look(&look.to_string()).map_err(|e| log::error!("tray look: {e}")),
-            desktop::parse_menu(&menu.to_string()).map_err(|e| log::error!("tray menu: {e}")),
-        ) else {
-            return;
-        };
-        session::with(|session| session.show_status_icon(look, menu));
-    }
-
-    // why: as in set_tray
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn notify(&self, key: &QString, note: &QString) {
-        match desktop::parse_note(&note.to_string()) {
-            Ok(note) => session::with(|session| session.notify(&key.to_string(), note)),
-            Err(error) => log::error!("notification: {error}"),
-        }
-    }
-
-    // why: a QML invokable has to take self, though the words are the same for every shell
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self, though the words are the same for every shell"
-    )]
-    fn protection_name(&self, state: &QString, left: &QString) -> QString {
-        let left = left.to_string();
-        let message = match shown_state(&state.to_string()) {
-            Shown::Protection(protection) => Message::ProtectionName { protection, left },
-            Shown::Failed => Message::ProtectionFailed,
-            Shown::NotConnected => Message::ProtectionNotConnected,
-        };
-        QString::from(words::show(&message).as_str())
-    }
-
-    // why: a QML invokable has to take self, though the words are the same for every shell
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self, though the words are the same for every shell"
-    )]
-    fn protection_hint(&self, state: &QString, left: &QString) -> QString {
-        let left = left.to_string();
-        let message = match shown_state(&state.to_string()) {
-            Shown::Protection(protection) => Message::ProtectionHint { protection, left },
-            Shown::Failed => Message::ProtectionEndFailedHint,
-            Shown::NotConnected => Message::ProtectionNotConnectedHint,
-        };
-        QString::from(words::show(&message).as_str())
-    }
-
     // why: a QML invokable has to take self, though the words are the same for every shell
     #[expect(
         clippy::unused_self,
@@ -215,20 +111,20 @@ impl ffi::DesktopShell {
         clippy::unused_self,
         reason = "a QML invokable has to take self, though the words are the same for every shell"
     )]
-    fn paused_ended(&self, late: bool) -> QString {
-        QString::from(words::show(&Message::PausedEnded { late }).as_str())
+    fn helper_missing(&self) -> QString {
+        QString::from(words::show(&Message::HelperMissing).as_str())
     }
 
-    // why: as in set_tray
+    // why: a QML invokable has to take self; the session it forwards to is the frontend's one
     #[expect(
         clippy::unused_self,
         reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn close_notification(&self, key: &QString) {
-        session::with(|session| session.withdraw(&key.to_string()));
+    fn window_shown(&self, shown: bool) {
+        session::with(|session| session.window_shown(shown));
     }
 
-    // why: as in set_tray
+    // why: as in window_shown
     #[expect(
         clippy::unused_self,
         reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
@@ -237,7 +133,7 @@ impl ffi::DesktopShell {
         session::with(usbguard_gui_session::Session::window_closed);
     }
 
-    // why: as in set_tray
+    // why: as in window_shown
     #[expect(
         clippy::unused_self,
         reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
@@ -246,7 +142,7 @@ impl ffi::DesktopShell {
         session::with(usbguard_gui_session::Session::quit);
     }
 
-    // why: as in set_tray
+    // why: as in window_shown
     #[expect(
         clippy::unused_self,
         reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
@@ -272,37 +168,25 @@ impl ffi::DesktopShell {
                 self.confirm_quit(&QString::from(text.as_str()));
             }
             Order::Quit { code } => self.quit_now(code),
+            Order::ShowDevice { handle, ask } => {
+                let handle = i32::try_from(handle.0).unwrap_or(i32::MAX);
+                self.show_device(handle, &QString::from(ask.key()));
+            }
+            Order::Say(message) => self.say(&QString::from(words::show(&message).as_str())),
         }
     }
 
     /// Runs on the GUI thread: one of the session's events about the desktop.
     fn heard(self: Pin<&mut Self>, event: Event) {
-        match event {
-            Event::StatusIconClicked => self.activated(),
-            Event::MenuChosen(key) => self.triggered(&QString::from(key.as_str())),
-            Event::NotificationAction { key, action } => {
-                self.notification_action(
-                    &QString::from(key.as_str()),
-                    &QString::from(action.as_str()),
-                );
-            }
-            Event::ScreenLocked(locked) => self.set_screen_locked(locked),
-            Event::Window(order) => self.ordered(order),
-            _ => {}
+        if let Event::Window(order) = event {
+            self.ordered(order);
         }
     }
 }
 
 /// Whether the shell takes `event`.
 const fn heard(event: &Event) -> bool {
-    matches!(
-        event,
-        Event::StatusIconClicked
-            | Event::MenuChosen(_)
-            | Event::NotificationAction { .. }
-            | Event::ScreenLocked(_)
-            | Event::Window(_)
-    )
+    matches!(event, Event::Window(_))
 }
 
 impl cxx_qt::Initialize for ffi::DesktopShell {

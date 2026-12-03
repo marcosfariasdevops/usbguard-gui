@@ -802,6 +802,7 @@ mod interruptions {
                     match failure {
                         Failure::PolkitDenied => assert_eq!(cause, Error::NotAuthorized, "{ctx}"),
                         Failure::DaemonVanished => assert_eq!(cause, Error::NotRunning, "{ctx}"),
+                        Failure::Fails => unreachable!("{ctx}: not a failure this test makes"),
                     }
                     // the daemon comes back (a restart reads the rule file) before the next start
                     fake.start();

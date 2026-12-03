@@ -2,6 +2,7 @@
 //! at the start, whether closing it keeps the app running, what Quit asks. The session decides and
 //! tells the frontend what to do as an [`Order`]; the frontend reports what happened to its window.
 
+use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::text::Message;
 
 use crate::Launch;
@@ -24,6 +25,38 @@ pub enum Order {
     ConfirmQuit(QuitReason),
     /// Quit now, with this exit code.
     Quit { code: i32 },
+    /// Put the device `handle` before the user on the window's list of devices, for `ask`: a device
+    /// chosen from a notification or the status icon's menu, or a device action from another page.
+    ShowDevice {
+        handle: DeviceHandle,
+        ask: DeviceAsk,
+    },
+    /// Say `Message` in passing in the window, where the user just did something.
+    Say(Message),
+}
+
+/// What the window does with the device it puts before the user ([`Order::ShowDevice`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceAsk {
+    /// Nothing more, and the window stays as it is: a change for the device starts now, and a
+    /// question it may bring later (a lock-out warning) names the device.
+    Nothing,
+    /// Show the window with the device; it may be gone already.
+    Look,
+    /// Show the window and ask Allow always's question for the device.
+    AllowAlways,
+}
+
+impl DeviceAsk {
+    /// A stable name for a frontend that hands it on as a string: no UI text.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Nothing => "nothing",
+            Self::Look => "look",
+            Self::AllowAlways => "allowAlways",
+        }
+    }
 }
 
 /// What the Quit dialog says beside the question.
@@ -65,6 +98,15 @@ pub struct Window {
     paused_left: Option<u64>,
     /// Out of sight at the start, waiting for a status icon to appear.
     waiting: bool,
+    /// Where the window is, as the frontend last said.
+    seen: Seen,
+}
+
+/// Whether the window is on screen and has the focus, as the frontend last said.
+#[derive(Clone, Copy, Debug, Default)]
+struct Seen {
+    shown: bool,
+    active: bool,
 }
 
 impl Window {
@@ -74,7 +116,42 @@ impl Window {
             icon: false,
             paused_left: None,
             waiting: false,
+            seen: Seen {
+                shown: false,
+                active: false,
+            },
         }
+    }
+
+    /// Whether the window is on screen, as the frontend says.
+    pub const fn shown(&mut self, shown: bool) {
+        self.seen.shown = shown;
+    }
+
+    /// Whether the window has the focus, as the frontend says.
+    pub const fn active(&mut self, active: bool) {
+        self.seen.active = active;
+    }
+
+    /// Whether the window is on screen.
+    pub const fn on_screen(&self) -> bool {
+        self.seen.shown
+    }
+
+    /// The status icon was clicked, or its Open chosen: hide the window when it is in front, else
+    /// bring it there.
+    pub const fn toggle(&self) -> Order {
+        if self.seen.shown && self.seen.active {
+            Order::Hide
+        } else {
+            Order::Show
+        }
+    }
+
+    /// Whether a change of the protection state is told by a notification: this app runs the
+    /// background part without a status icon to show it on.
+    pub const fn tells_state(&self) -> bool {
+        self.background() && self.launch.without_icon && !self.icon
     }
 
     /// Whether this app runs the background part, or waits in the background name's queue.

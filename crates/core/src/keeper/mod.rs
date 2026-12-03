@@ -23,7 +23,8 @@
 //!   through the Helper ([`block_let_in`], ADR 0011), then has the ended hold settled
 //!   ([`Notice::Settle`]). The same happens once for a Paused that ended while no frontend ran. A
 //!   device whose block would leave no keyboard or mouse is kept and the user is told. A new Paused
-//!   in the grace period cancels the block.
+//!   in the grace period cancels the block. Only the app that runs the background part
+//!   ([`Keeper::background`]) does this; another one only shows the state.
 //!
 //! Every hold the Helper reports is also sent to the loop ([`Command::Hold`]), which judges the
 //! state by its baseline. Whoever drives the keeper hands it every update and every `ReadState`
@@ -180,6 +181,8 @@ pub struct Keeper {
     saw_paused: bool,
     pending: Option<Pending>,
     screen: Screen,
+    /// This app runs the background part (ADR 0024): it deals with what Paused let in.
+    background: bool,
 }
 
 impl Keeper {
@@ -203,7 +206,17 @@ impl Keeper {
                 switch: Switch::Idle,
                 blocked: Vec::new(),
             },
+            background: true,
         }
+    }
+
+    /// Whether this app runs the background part (ADR 0024); on until told otherwise. Only that app
+    /// blocks what Paused let in and settles the ended hold (ADR 0025): another one only shows the
+    /// state. An app that takes the background part over deals with an ended hold it finds then, as
+    /// one that starts does.
+    pub fn background(&mut self, on: bool, now: u64) -> Vec<Notice> {
+        self.background = on;
+        self.check(now)
     }
 
     /// Takes in whether the screen is locked now and whether the setting for Locked while it is
@@ -626,6 +639,9 @@ impl Keeper {
 
     /// Asks the loop which devices a Paused that ended let in, once per end.
     fn reconcile(&mut self) {
+        if !self.background {
+            return;
+        }
         let Some(hold) = self.hold() else {
             return;
         };

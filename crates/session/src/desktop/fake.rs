@@ -89,6 +89,7 @@ impl FakeDesktop {
             })
         };
         Desktop {
+            words: None,
             status_icon: status_icon.then(|| part(Part::StatusIcon) as Box<dyn StatusIcon>),
             notifications: Some(part(Part::Notifications)),
             screen_lock: Some(part(Part::ScreenLock)),

@@ -18,7 +18,7 @@ pub mod plural;
 #[cfg(test)]
 mod tests;
 
-pub use message::Message;
+pub use message::{DeviceButton, Message};
 
 #[cfg(feature = "catalog")]
 use mo::Catalog;

@@ -4,7 +4,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use usbguard_gui_core::desktop::{Look, MenuItem, Note};
 use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::store::{Problem, Settings};
 
@@ -46,6 +45,17 @@ fn settings_event(ui: &mut Frontend) -> (Settings, Option<Problem>) {
     })
 }
 
+/// What the session set autostart to, in order.
+fn autostart(shown: &[Shown]) -> Vec<bool> {
+    shown
+        .iter()
+        .filter_map(|shown| match shown {
+            Shown::Autostart(on) => Some(*on),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Runs the UI thread until the fake desktop shows what `wanted` takes.
 fn shown(ui: &mut Frontend, desktop: &FakeDesktop, wanted: impl Fn(&[Shown]) -> bool) {
     for _ in 0..500 {
@@ -58,39 +68,6 @@ fn shown(ui: &mut Frontend, desktop: &FakeDesktop, wanted: impl Fn(&[Shown]) -> 
 }
 
 #[test]
-fn the_status_icon_and_notifications_go_through_the_seam() {
-    let bus = bus_with_helper();
-    let desktop = FakeDesktop::default();
-    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
-    ui.connected();
-    let look = Look {
-        icon: "security-high".to_owned(),
-        title: "USBGuard".to_owned(),
-        tooltip: "Protected".to_owned(),
-        attention: false,
-    };
-    let menu = vec![MenuItem {
-        key: "open".to_owned(),
-        label: "Open".to_owned(),
-        ..MenuItem::default()
-    }];
-    let note = Note {
-        title: "Blocked".to_owned(),
-        ..Note::default()
-    };
-    ui.session.show_status_icon(look.clone(), menu.clone());
-    ui.session.notify("device-7", note.clone());
-    ui.session.withdraw("device-7");
-    shown(&mut ui, &desktop, |shown| {
-        shown.ends_with(&[
-            Shown::StatusIcon(look.clone(), menu.clone()),
-            Shown::Notification("device-7".to_owned(), note.clone()),
-            Shown::Withdrawn("device-7".to_owned()),
-        ])
-    });
-}
-
-#[test]
 fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
     let bus = bus_with_helper();
     let desktop = FakeDesktop::default();
@@ -98,12 +75,6 @@ fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
     ui.connected();
     ui.mark();
     desktop.hear(Heard::StatusIconShown(true));
-    desktop.hear(Heard::StatusIconClicked);
-    desktop.hear(Heard::MenuChosen("pause:15".to_owned()));
-    desktop.hear(Heard::NotificationAction {
-        key: "device-7".to_owned(),
-        action: "allow".to_owned(),
-    });
     desktop.hear(Heard::Raise(Some("tok-1".to_owned())));
     desktop.hear(Heard::Raise(None));
     ui.until("the second raise", |event| {
@@ -114,11 +85,7 @@ fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
         .filter(|event| {
             matches!(
                 event,
-                Event::StatusIcon(_)
-                    | Event::StatusIconClicked
-                    | Event::MenuChosen(_)
-                    | Event::NotificationAction { .. }
-                    | Event::Window(Order::Raise { .. })
+                Event::StatusIcon(_) | Event::Window(Order::Raise { .. })
             )
         })
         .cloned()
@@ -127,12 +94,6 @@ fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
         heard,
         [
             Event::StatusIcon(true),
-            Event::StatusIconClicked,
-            Event::MenuChosen("pause:15".to_owned()),
-            Event::NotificationAction {
-                key: "device-7".to_owned(),
-                action: "allow".to_owned(),
-            },
             Event::Window(Order::Raise {
                 token: Some("tok-1".to_owned())
             }),
@@ -142,17 +103,20 @@ fn what_the_desktop_hears_reaches_the_frontend_with_the_token_as_a_value() {
 }
 
 #[test]
-fn without_a_status_icon_nothing_is_shown_and_none_is_said_to_be() {
+fn without_a_status_icon_the_notifications_still_show_and_no_icon_is_said_to_be() {
     let bus = bus_with_helper();
     let desktop = FakeDesktop::default();
     let mut ui = Frontend::start_with(&bus, desktop.desktop(false), None);
     ui.connected();
     desktop.hear(Heard::StatusIconShown(true));
-    ui.session
-        .show_status_icon(Look::default(), vec![MenuItem::default()]);
-    ui.session.notify("busy", Note::default());
+    let stick = bus.fake.plug(usbguard_gui_core::daemon::PluggedDevice::new(
+        0x0781, 0x5567, "Cruzer",
+    ));
+    let key = format!("device-{}", stick.0);
     shown(&mut ui, &desktop, |shown| {
-        shown.contains(&Shown::Notification("busy".to_owned(), Note::default()))
+        shown
+            .iter()
+            .any(|shown| matches!(shown, Shown::Notification(k, _) if *k == key))
     });
     assert!(
         !desktop
@@ -177,16 +141,14 @@ fn the_first_run_writes_the_defaults_and_turns_autostart_on() {
     assert_eq!(settings, Settings::default());
     assert_eq!(problem, None);
     assert!(dir.settings().exists());
-    shown(&mut ui, &desktop, |shown| shown == [Shown::Autostart(true)]);
+    shown(&mut ui, &desktop, |shown| autostart(shown) == [true]);
     assert_eq!(ui.session.settings().settings, Settings::default());
 
     ui.mark();
     ui.session.set(Setting::Autostart, false);
     let (settings, _) = settings_event(&mut ui);
     assert!(!settings.autostart);
-    shown(&mut ui, &desktop, |shown| {
-        shown == [Shown::Autostart(true), Shown::Autostart(false)]
-    });
+    shown(&mut ui, &desktop, |shown| autostart(shown) == [true, false]);
     ui.mark();
     ui.session.set(Setting::StartMinimized, false);
     let (settings, _) = settings_event(&mut ui);
@@ -195,7 +157,7 @@ fn the_first_run_writes_the_defaults_and_turns_autostart_on() {
     assert!(written.contains("autostart = false"), "{written}");
     assert!(written.contains("start-minimized = false"), "{written}");
     // only Autostart reaches the desktop
-    assert_eq!(desktop.shown().len(), 2);
+    assert_eq!(autostart(&desktop.shown()), [true, false]);
 }
 
 #[test]
@@ -215,7 +177,7 @@ fn a_later_run_reads_the_settings_and_leaves_autostart_alone() {
     assert!(!settings.autostart);
     assert_eq!(problem, None);
     ui.run_for(std::time::Duration::from_millis(100));
-    assert_eq!(desktop.shown(), []);
+    assert_eq!(autostart(&desktop.shown()), Vec::<bool>::new());
 }
 
 #[test]

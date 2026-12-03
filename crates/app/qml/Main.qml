@@ -33,22 +33,6 @@ Kirigami.ApplicationWindow {
     // The input devices Locked would stop when they are next plugged in, one per line.
     property string lockedNames: ""
 
-    // Seconds until the helper ends Paused, 0 when it is not running or has run out; the session
-    // refreshes it once a second.
-    readonly property int pausedSeconds: appConnection.protection === "paused" && appConnection.pausedUntil > 0 ? Math.max(0, appConnection.pausedLeft) : 0
-
-    // How long Paused has left, in words; empty unless it is Paused with a deadline. It changes once a minute.
-    readonly property string pausedLeft: {
-        if (appConnection.protection !== "paused" || appConnection.pausedUntil <= 0) {
-            return "";
-        }
-        if (root.pausedSeconds <= 0) {
-            return i18nc("@info", "Paused is ending now.");
-        }
-        const minutes = Math.ceil(root.pausedSeconds / 60);
-        return i18ncp("@info %1 is a number of minutes", "Paused ends on its own in %1 minute.", "Paused ends on its own in %1 minutes.", minutes);
-    }
-
     // Shows the window and brings it to the front.
     function raiseWindow() {
         root.show_();
@@ -62,15 +46,6 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // The window from the tray icon: hide it when it is in front, else bring it there.
-    function toggleWindow() {
-        if (root.visible && root.active) {
-            root.hide();
-        } else {
-            root.raiseWindow();
-        }
-    }
-
     function lockedText() {
         return i18nc("@info %1 is a list of device names, one per line", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:\n%1", root.lockedNames);
     }
@@ -80,30 +55,21 @@ Kirigami.ApplicationWindow {
         appDesktop.askQuit();
     }
 
-    // A device action asked for from a notification or the tray, on the Devices page.
-    function deviceAction(handle, action) {
+    // A device the session shows on the Devices page: from a notification, the status icon's menu or
+    // another page. "look" only shows it; "nothing" shows the change the session makes now, without
+    // raising the window; "allowAlways" asks Allow always's question.
+    function showDevice(handle, ask) {
         root.show("devices", devicesPage);
         const page = pageStack.currentItem as DevicesPage;
         const device = JSON.parse(appConnection.describe(handle));
-        if (page === null || device.label === undefined || action === "") {
+        if (page === null || device.label === undefined || ask === "look") {
             root.raiseWindow();
-            return;
-        }
-        if (appConnection.busy) {
-            // one change at a time: this one is not started, nor does it touch the page of the running one
-            root.showPassiveNotification(i18nc("@info", "Another change is waiting for the password. Try again when it is done."));
             return;
         }
         page.begin(handle, device.label, device.port, device.scope);
-        if (action === "allow") {
-            appConnection.allow(handle);
-        } else if (action === "block") {
-            appConnection.block(handle, false);
-        } else {
+        if (ask === "allowAlways") {
             root.raiseWindow();
-            if (action === "always") {
-                page.askAlways(handle);
-            }
+            page.askAlways(handle);
         }
     }
 
@@ -177,6 +143,8 @@ Kirigami.ApplicationWindow {
     // USBGuard says nothing when its rules change: the session lists them on connecting, when the
     // window gets focus and every few minutes while connected.
     onActiveChanged: appConnection.windowActive(root.active)
+    // the session tells a failed change in a notification of its own while the window is hidden
+    onVisibleChanged: appDesktop.windowShown(root.visible)
 
     DesktopShell {
         id: appDesktop
@@ -184,6 +152,8 @@ Kirigami.ApplicationWindow {
         onShowWindow: root.raiseWindow()
         onHideWindow: root.hide()
         onRaiseRequested: root.raiseWindow()
+        onShowDevice: (handle, ask) => root.showDevice(handle, ask)
+        onSay: text => root.showPassiveNotification(text)
         onConfirmQuit: text => {
             root.quitText = text;
             root.raiseWindow();
@@ -202,25 +172,6 @@ Kirigami.ApplicationWindow {
 
     AppSettings {
         id: appSettings
-    }
-
-    Tray {
-        id: appTray
-
-        connection: appConnection
-        desktop: appDesktop
-        pausedLeft: root.pausedLeft
-        onPauseFor: minutes => appConnection.pause(minutes)
-        onOpen: root.toggleWindow()
-        onQuit: root.askQuit()
-        onShowDevice: handle => root.deviceAction(handle, "")
-    }
-
-    Notifications {
-        connection: appConnection
-        desktop: appDesktop
-        windowShown: root.visible
-        onAct: (handle, action) => root.deviceAction(handle, action)
     }
 
     Connections {
@@ -243,7 +194,7 @@ Kirigami.ApplicationWindow {
                 root.showPassiveNotification(i18nc("@info", "Not changed: another change is still running."));
                 break;
             case "noHelper":
-                root.showPassiveNotification(i18nc("@info %1 is why, in words", "Not changed: %1.", appTray.helperMissing()));
+                root.showPassiveNotification(i18nc("@info %1 is why, in words", "Not changed: %1.", appDesktop.helperMissing()));
                 break;
             case "error":
                 root.showPassiveNotification(i18nc("@info %1 is the system's error message", "Not changed: %1", detail));
@@ -348,7 +299,7 @@ Kirigami.ApplicationWindow {
         ProtectionBanner {
             Layout.fillWidth: true
             connection: appConnection
-            pausedLeft: root.pausedLeft
+            pausedLeft: appConnection.pausedLeftText
         }
     }
 
@@ -499,7 +450,7 @@ Kirigami.ApplicationWindow {
             connection: appConnection
             rules: appRules
             active: activePreset
-            onDeviceAction: (handle, action) => root.deviceAction(handle, action)
+            onDeviceAction: (handle, action) => appConnection.choose(handle, action)
             onShowPresets: root.show("presets", presetsPage)
         }
     }
