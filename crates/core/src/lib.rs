@@ -62,8 +62,14 @@ mod tests {
         let env = include_str!("../../../packaging/package.env");
         assert!(env.contains(&format!("<{}>", about::AUTHOR_EMAIL)));
         let packaging = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
-        let frontends: Vec<_> = value(env, "PACKAGED_FRONTENDS").split_whitespace().collect();
-        assert_ne!(frontends.len(), 0, "packaging/package.env packages no frontend");
+        let frontends: Vec<_> = value(env, "PACKAGED_FRONTENDS")
+            .split_whitespace()
+            .collect();
+        assert_ne!(
+            frontends.len(),
+            0,
+            "packaging/package.env packages no frontend"
+        );
         for frontend in frontends {
             let app_id = value(env, &format!("{}_APP_ID", frontend.to_uppercase()));
             let path = packaging.join(format!("{app_id}.metainfo.xml"));
