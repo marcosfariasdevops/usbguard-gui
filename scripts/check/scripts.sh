@@ -45,14 +45,17 @@ for v in 0.9.0 0.10.0 0.2.0~alpha.1; do : > "$tmp/dist/usbguard-gui_${v}_debian1
 expect 'newest: 0.10.0 after 0.9.0' ok 'usbguard-gui_0.10.0_debian13_amd64.deb' sh scripts/package/newest.sh "$tmp"/dist/usbguard-gui_*_debian13_amd64.deb
 expect 'newest: no file' fail 'no package file' sh scripts/package/newest.sh "$tmp"/dist/nothing-*.deb
 
-# compare.sh: the same bytes pass, one changed byte fails, the build record is left out of the comparison
+# compare.sh: the same shared packages pass, whatever the frontend's; one changed byte in a shared one fails; the build record is left out
 mkdir "$tmp/a" "$tmp/b"
-for d in a b; do printf pkg > "$tmp/$d/x.deb"; done
+for d in a b; do printf pkg > "$tmp/$d/usbguard-gui-helper_1_all.deb"; printf "kde-$d" > "$tmp/$d/usbguard-gui-kde_1_all.deb"; done
 printf one > "$tmp/a/x.buildinfo"
 printf two > "$tmp/b/x.buildinfo"
-expect 'compare: same packages' ok reproducible sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
-printf other > "$tmp/b/x.deb"
-expect 'compare: changed package' fail 'the two builds differ' sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
+expect 'compare: same shared packages' ok reproducible sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
+expect 'compare: a frontend that differs is reported' ok 'known difference' sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
+printf other > "$tmp/b/usbguard-gui-helper_1_all.deb"
+expect 'compare: changed shared package' fail 'the two builds differ' sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
+rm "$tmp"/a/usbguard-gui-helper_1_all.deb
+expect 'compare: no shared package' fail 'no shared package' sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
 
 # tag.sh, in a throwaway repository with its own origin
 repo=$tmp/repo

@@ -1,20 +1,40 @@
 #!/bin/sh
-# Compares the packages of two builds of one commit by checksum, the build records (*.buildinfo) apart: those list what was
-# installed and differ when a distro's repository moved between the builds, which then explains a difference in the packages.
-# Prints "reproducible" and succeeds when both directories hold the same package files with the same bytes; otherwise prints
-# what differs, then the records' difference, and fails.
+# Compares the packages of two builds of one commit by checksum. The shared packages (usbguard-gui-helper, usbguard-gui-common) must be
+# byte for byte alike; a frontend's package is compared and its difference printed, but does not fail (ADR 0031: cxx-qt-build links Qt's
+# modules in an order that changes from build to build). The build records (*.buildinfo) are left out: they list what was installed and
+# differ when a distro's repository moved between the builds, which then explains a difference in the packages.
+# Prints "reproducible" and succeeds when the shared packages are alike; otherwise prints what differs, then the records' difference, and
+# fails.
 # sh scripts/package/compare.sh <dir-a> <dir-b>
 set -eu
 a=$(cd "$1" && pwd) b=$(cd "$2" && pwd)
+cd "$(dirname "$0")/../.."
+. packaging/package.env
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sums() { (cd "$1" && for f in *; do case $f in *.buildinfo) ;; *) [ ! -f "$f" ] || sha256sum "$f" ;; esac; done); }
-sums "$a" > "$tmp/a"
-sums "$b" > "$tmp/b"
-[ -s "$tmp/a" ] || { echo "no package in $a" >&2; exit 1; }
-if cmp -s "$tmp/a" "$tmp/b"; then echo reproducible; exit 0; fi
+# sums <dir> shared|frontend: the checksums of that kind of package
+sums() {
+  (cd "$1" && for f in *; do
+    [ -f "$f" ] || continue
+    case $f in
+      *.buildinfo) ;;
+      "$NAME-helper"[-_]* | "$NAME-common"[-_]*) [ "$2" != shared ] || sha256sum "$f" ;;
+      *) [ "$2" != frontend ] || sha256sum "$f" ;;
+    esac
+  done)
+}
+for kind in shared frontend; do
+  sums "$a" $kind > "$tmp/a-$kind"
+  sums "$b" $kind > "$tmp/b-$kind"
+done
+[ -s "$tmp/a-shared" ] || { echo "no shared package in $a" >&2; exit 1; }
+cmp -s "$tmp/a-frontend" "$tmp/b-frontend" || {
+  echo "known difference, not checked (ADR 0031): the frontend's packages differ" >&2
+  diff -u "$tmp/a-frontend" "$tmp/b-frontend" >&2 || true
+}
+if cmp -s "$tmp/a-shared" "$tmp/b-shared"; then echo reproducible; exit 0; fi
 echo "the two builds differ ($a, $b):" >&2
-diff -u "$tmp/a" "$tmp/b" >&2 || true
+diff -u "$tmp/a-shared" "$tmp/b-shared" >&2 || true
 for r in "$a"/*.buildinfo; do
   [ -f "$r" ] || continue
   other=$b/$(basename "$r")
