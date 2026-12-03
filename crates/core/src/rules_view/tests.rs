@@ -72,6 +72,35 @@ mod describing {
     }
 
     #[test]
+    fn a_line_is_named_by_the_device_else_by_the_rule() {
+        assert_eq!(
+            row("allow id 046d:c31c name \"Keyboard\"").line_label(),
+            "Keyboard"
+        );
+        assert_eq!(row("allow id 046d:c31c").line_label(), "046d:c31c");
+        assert_eq!(row("allow").line_label(), "allow");
+    }
+
+    #[test]
+    fn a_rule_names_a_port_when_one_of_its_ports_is() {
+        let r = row("allow via-port { \"1-1\" \"2-1\" }");
+        assert_eq!(r.port, "1-1, 2-1");
+        assert!(r.names_port("1-1"));
+        assert!(r.names_port("9-9, 2-1"));
+        assert!(!r.names_port("9-9"));
+        assert!(!r.names_port(""));
+        assert!(!row("allow").names_port("1-1"));
+    }
+
+    #[test]
+    fn a_rule_naming_1_10_does_not_name_1_1() {
+        let r = row("allow via-port \"1-10\"");
+        assert!(!r.names_port("1-1"));
+        assert!(r.names_port("1-10"));
+        assert!(!r.names_port("1-1x"));
+    }
+
+    #[test]
     fn without_a_serial_it_is_any_device_of_the_model() {
         let r = row("allow id 046d:c31c name \"Keyboard\"");
         assert_eq!(r.reach, Reach::AnyOfModel);

@@ -27,6 +27,9 @@ Kirigami.ScrollablePage {
     // The id of the port the dialog shows, and that port as the outline has it now.
     property string chosenId: ""
     readonly property var chosen: page.outline.byId[page.chosenId] ?? null
+    // The kernel names of the chosen port, which the rules list tells its rules apart by (RulesModel's namesPort).
+    readonly property string chosenNames: page.chosen === null ? "" : page.chosen.viaNames
+    onChosenNamesChanged: page.rules.setPort(page.chosenNames)
     // The side the chosen port is drawn on, and whether its ports run left to right; "" and false for none.
     readonly property string chosenSide: page.chosen === null ? "" : page.chosen.drawnSide
     readonly property bool chosenAcross: page.chosen !== null && page.chosen.across
@@ -143,6 +146,7 @@ Kirigami.ScrollablePage {
     ]
 
     Component.onCompleted: {
+        page.rules.setPort(page.chosenNames);
         page.connection.refreshPorts();
         templateRules.open(page.active.activeId);
     }
@@ -170,7 +174,8 @@ Kirigami.ScrollablePage {
     }
 
     function saveLayoutName() {
-        if (page.connection.saveLayout(page.layoutMode, layoutNameField.text)) {
+        const saved = page.layoutMode === "rename" ? page.connection.renameLayout(page.layouts.active, layoutNameField.text) : page.connection.addLayout(layoutNameField.text, page.layoutMode === "duplicate");
+        if (saved) {
             layoutDialog.close();
         }
     }
@@ -1025,15 +1030,14 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     id: rule
 
-                    required property string port
                     required property string targetText
-                    required property string label
-                    required property string ruleText
+                    required property string lineLabel
+                    required property bool namesPort
 
                     Layout.fillWidth: true
-                    visible: page.outline !== null && page.connection.ruleNamesPort(rule.port, page.chosenId)
+                    visible: rule.namesPort
                     onVisibleChanged: rulesForPort.recount()
-                    text: PortsSettingsText.ruleLine(rule.targetText, rule.label.length > 0 ? rule.label : rule.ruleText)
+                    text: PortsSettingsText.ruleLine(rule.targetText, rule.lineLabel)
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                 }

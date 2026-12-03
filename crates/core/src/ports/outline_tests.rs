@@ -255,26 +255,3 @@ fn a_port_says_what_is_in_it_and_how_it_is_called() {
     entry.correction.name = "Left dock".into();
     assert_eq!(entry.title(), Title::Named("Left dock"));
 }
-
-#[test]
-fn a_rule_names_a_port_when_one_of_its_ports_is() {
-    let outline = Outline::new(&map_of("vm"), &[], None);
-    let entry = outline.entries().next().expect("a port");
-    let own = entry.via_names();
-    let one = own.split(", ").next().expect("a name");
-    assert!(entry.named_by(one));
-    assert!(entry.named_by(&format!("9-9, {one}")));
-    assert!(!entry.named_by("9-9"));
-    assert!(!entry.named_by(""));
-}
-
-#[test]
-fn a_rule_naming_1_10_does_not_name_1_1() {
-    let outline = Outline::new(&map_of("vm"), &[], None);
-    let mut entry = outline.entries().next().expect("a port").clone();
-    entry.port.halves[0].via_port = "1-1".to_owned();
-    assert!(entry.named_by("1-1"));
-    assert!(!entry.named_by("1-10"));
-    assert!(!entry.named_by("1-10, 1-11"));
-    assert!(!entry.named_by("1-1x"));
-}
