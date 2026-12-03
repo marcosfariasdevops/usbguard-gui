@@ -149,7 +149,7 @@ Kirigami.ScrollablePage {
         }
 
         function onStateChanged() {
-            if (page.connection.state !== "connected") {
+            if (!page.connection.connected) {
                 page.closeDialogs();
             }
         }
@@ -361,7 +361,7 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.state === "connected" && list.count === 0
+            visible: page.connection.connected && list.count === 0
             icon.name: "drive-removable-media-usb"
             text: Words.devicesNoDevices
         }

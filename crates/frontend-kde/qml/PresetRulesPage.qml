@@ -100,7 +100,7 @@ Kirigami.ScrollablePage {
 
     function openAdd() {
         ruleField.text = "";
-        fromDevice.checked = page.connection.state === "connected" && page.connection.rowCount() > 0;
+        fromDevice.checked = page.connection.connected && page.connection.rowCount() > 0;
         typed.checked = !fromDevice.checked;
         onlyPort.checked = false;
         addDialog.open();
@@ -170,7 +170,7 @@ Kirigami.ScrollablePage {
             text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
             visible: page.isActive && page.active.status === "modified"
-            enabled: page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
+            enabled: page.connection.connected && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
             tooltip: Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
@@ -311,7 +311,7 @@ Kirigami.ScrollablePage {
                 id: fromDevice
 
                 text: Words.presetsFromDevice
-                enabled: page.connection.state === "connected"
+                enabled: page.connection.connected
             }
 
             Kirigami.FormLayout {
