@@ -1,7 +1,7 @@
 name: release
 
 # A v* tag (scripts/release/tag.sh) checks the tagged commit, builds every package, tries each in a clean container and
-# attaches them to the tag's Forgejo release. Nothing is uploaded unless the check, every try and every second build (reproduce) passed.
+# attaches them to the tag's Forgejo release. Nothing is uploaded unless the check, every try and the second build of the shared packages (reproduce) passed.
 on:
   push:
     tags: ['v*']
@@ -179,7 +179,7 @@ jobs:
   # why: the same commit built again, apart from the build job (ADR 0031): a fresh cargo cache, toolchain and target directory, the source
   # cloned to another path. The packages must be byte for byte the build job's; the `.buildinfo` of each says what was installed, so a
   # difference with another record means a repository moved between the two builds and the job is run again. No package is uploaded
-  # while one differs
+  # while a shared one differs (a frontend's difference is printed: cxx-qt-build 0.10.0 links Qt in a changing order)
   reproduce:
     needs: build
     timeout-minutes: 60

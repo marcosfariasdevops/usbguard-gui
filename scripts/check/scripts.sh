@@ -47,7 +47,7 @@ expect 'newest: no file' fail 'no package file' sh scripts/package/newest.sh "$t
 
 # compare.sh: the same shared packages pass, whatever the frontend's; one changed byte in a shared one fails; the build record is left out
 mkdir "$tmp/a" "$tmp/b"
-for d in a b; do printf pkg > "$tmp/$d/usbguard-gui-helper_1_all.deb"; printf "kde-$d" > "$tmp/$d/usbguard-gui-kde_1_all.deb"; done
+for d in a b; do printf pkg > "$tmp/$d/usbguard-gui-helper_1_all.deb"; printf "kde-%s" "$d" > "$tmp/$d/usbguard-gui-kde_1_all.deb"; done
 printf one > "$tmp/a/x.buildinfo"
 printf two > "$tmp/b/x.buildinfo"
 expect 'compare: same shared packages' ok reproducible sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
