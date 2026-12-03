@@ -248,7 +248,7 @@ Kirigami.ApplicationWindow {
     PresetRules {
         id: appPresetRules
 
-        onEdited: (action, key, names, position, text) => {
+        onEdited: (action, key, names, position) => {
             if (key === "") {
                 presetLibrary.reload();
                 activePreset.reload();
@@ -263,7 +263,7 @@ Kirigami.ApplicationWindow {
             presetLibrary.reload();
             appPresetRules.reload();
         }
-        onApplyDone: (id, key, detail, names, unfinished) => {
+        onApplyDone: (id, key, names, unfinished) => {
             if (unfinished) {
                 appSetup.checkPending();
             }

@@ -61,7 +61,7 @@ Kirigami.ScrollablePage {
     PresetRules {
         id: templateRules
 
-        onEdited: (action, key, detail, names, position) => {
+        onEdited: (action, key, names, position, text) => {
             if (action !== "portTemplate") {
                 return;
             }
@@ -73,7 +73,7 @@ Kirigami.ScrollablePage {
                 page.lockoutNames = names;
                 templateLockoutDialog.open();
             } else {
-                page.showTemplateMessage(Kirigami.MessageType.Error, i18nc("@info %1 is the reason", "The template was not written: %1", detail.length > 0 ? detail : key));
+                page.showTemplateMessage(Kirigami.MessageType.Error, i18nc("@info %1 is the reason", "The template was not written: %1", text));
             }
         }
     }

@@ -131,14 +131,15 @@ mod ffi {
         fn review_done(self: Pin<&mut ActivePreset>, id: &QString, key: &QString, text: &QString);
 
         /// An apply ended: `key` is `done`, as `reviewDone`, `lockout` (`names`, one per line),
-        /// `pending`, `journal` or `rejected`. `text` says what happened, and when some writes went through that
-        /// the change is left to settle on the interrupted-change page; empty for `lockout`.
+        /// `pending`, `journal` or `rejected`. `unfinished`: some writes went through and the change is left to settle
+        /// on the interrupted-change page. `text` says what happened, empty for `lockout`.
         #[qsignal]
         fn apply_done(
             self: Pin<&mut ActivePreset>,
             id: &QString,
             key: &QString,
             names: &QString,
+            unfinished: bool,
             text: &QString,
         );
 
@@ -441,6 +442,7 @@ impl ffi::ActivePreset {
                     &QString::from(id.as_str()),
                     &QString::from(key),
                     &QString::default(),
+                    false,
                     &QString::from(words::show(&message).as_str()),
                 );
                 return;
@@ -481,7 +483,7 @@ impl ffi::ActivePreset {
         if let Err(problem) = self.as_mut().rust_mut().tracker.applied(id, result) {
             log::warn!("active preset not saved: {}", problem.key());
         }
-        let (key, text, names) = match result {
+        let (key, text, names, unfinished) = match result {
             Ok(outcome) => {
                 log::info!(
                     "preset applied: {} rules added, {} removed, {} devices changed",
@@ -498,6 +500,7 @@ impl ffi::ActivePreset {
                     "done",
                     words::show(&Message::Applied { preset }),
                     String::new(),
+                    false,
                 )
             }
             Err(failure) => {
@@ -506,6 +509,7 @@ impl ffi::ActivePreset {
                     failure.key(),
                     shown(Message::apply_failure(failure)),
                     failure.names().join("\n"),
+                    failure.unfinished(),
                 )
             }
         };
@@ -514,6 +518,7 @@ impl ffi::ActivePreset {
             &QString::from(id),
             &QString::from(key),
             &QString::from(names.as_str()),
+            unfinished,
             &QString::from(text.as_str()),
         );
     }

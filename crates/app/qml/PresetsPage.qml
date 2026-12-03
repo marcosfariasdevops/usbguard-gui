@@ -329,7 +329,7 @@ Kirigami.ScrollablePage {
             }
         }
 
-        function onApplyDone(id, key, names, text) {
+        function onApplyDone(id, key, names, unfinished, text) {
             switch (key) {
             case "done":
                 page.show(Kirigami.MessageType.Positive, text);

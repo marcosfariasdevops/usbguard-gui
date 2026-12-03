@@ -112,7 +112,8 @@ mod ffi {
         /// `text` or `portTemplate`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
         /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule`, `nul`, `notDeciding`,
-        /// `gone`, `tooLarge`, `tooManyRules` or `unwritable`. `text` says why, empty for a lock-out.
+        /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`text` says why,
+        /// in a sentence, empty for a lock-out).
         /// `position` is the rule's place after the edit, -1 for none.
         #[qsignal]
         fn edited(
