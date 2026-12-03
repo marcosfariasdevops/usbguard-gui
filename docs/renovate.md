@@ -13,7 +13,7 @@ Once a week (Monday, before 6:00) it opens pull requests into `dev`, titled `cho
 | GitHub actions | `.github/workflows` | pinned to a SHA, the `# vN` comment is kept |
 | flatpak-builder-lint, flatpak-builder-tools | `.forgejo/ci.Containerfile` | the newest commit of the default branch |
 | publicsuffixlist, zizmor, actionlint | `.forgejo/ci.Containerfile` | the version only, see below |
-| `RUST_TOOLCHAIN` | `packaging/package.env` | keep it in step with the box's Rust |
+| `RUST_TOOLCHAIN` | `packaging/package.env` | keep it at or below the box's Rust and at or below the Flatpak SDK extension's (`org.freedesktop.Sdk.Extension.rust-stable`) |
 
 ## What a pull request still needs by hand
 
