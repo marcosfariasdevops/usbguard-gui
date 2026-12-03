@@ -20,15 +20,15 @@ Kirigami.ScrollablePage {
     required property RulesModel rules
     required property ActivePreset active
 
-    // The ports as core groups them, see usbguard_gui_core::ports::Outline::to_json.
-    readonly property var outline: JSON.parse(page.connection.portMap)
+    // The ports as core groups them, see the Outline conversion in the bridge's variant.rs.
+    readonly property var outline: page.connection.portMap
     // Every port as a tree, instead of the outline.
     property bool treeShown: false
     // The id of the port the dialog shows, and that port as the outline has it now.
     property string chosenId: ""
     readonly property var chosen: page.find(page.chosenId)
-    // The layouts, see usbguard_gui_core::ports::Layouts::to_json; active is -1 while there is none.
-    readonly property var layouts: JSON.parse(page.connection.portLayouts)
+    // The layouts, see the Layouts conversion in the bridge's variant.rs; active is -1 while there is none.
+    readonly property var layouts: page.connection.portLayouts
     readonly property bool hasLayout: page.layouts.active >= 0
     // What the layout dialog does: "new", "duplicate" or "rename".
     property string layoutMode: "new"
@@ -55,8 +55,7 @@ Kirigami.ScrollablePage {
         if (page.chosen === null || page.active.activeId.length === 0) {
             return null;
         }
-        const json = templateRules.portTemplateOf(page.chosenId, page.chosen.viaPorts.join(","));
-        return json.length > 0 ? JSON.parse(json) : null;
+        return templateRules.portTemplateOf(page.chosenId, page.chosen.viaPorts.join(",")) ?? null;
     }
 
     PresetRules {
@@ -705,7 +704,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: kindDialog
 
-        readonly property var kinds: JSON.parse(templateRules.portKinds())
+        readonly property var kinds: templateRules.portKinds()
         readonly property string picked: kindDialog.kinds[kindBox.currentIndex].key
 
         title: Words.portsSettingsOnlyKindTitle

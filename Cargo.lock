@@ -1030,7 +1030,6 @@ dependencies = [
  "cxx-qt-lib",
  "cxx-qt-lib-extras",
  "log",
- "serde_json",
  "usbguard-gui-core",
  "usbguard-gui-session",
 ]

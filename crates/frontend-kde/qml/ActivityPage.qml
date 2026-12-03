@@ -17,7 +17,7 @@ Kirigami.ScrollablePage {
 
     required property ActivityLog log
 
-    readonly property var entries: JSON.parse(page.log.entries)
+    readonly property var entries: page.log.entries
 
     title: Words.devicesActivityTitle
 

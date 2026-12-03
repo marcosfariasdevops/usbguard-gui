@@ -13,7 +13,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use usbguard_gui_core::editor::{Edit, EditError, parse_one, parse_text};
 use usbguard_gui_core::ports::PortId;
-use usbguard_gui_core::ports::templates::{self, Applied, Kind};
+use usbguard_gui_core::ports::templates;
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
@@ -21,6 +21,7 @@ use usbguard_gui_session::{
 };
 
 use crate::session;
+use crate::variant::{ToVariant, port_kinds};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -175,14 +176,15 @@ mod ffi {
             confirmed: bool,
         );
 
-        /// The template the port has in the preset, as JSON `{template, kind, kindName, devices, stale}`
-        /// (`usbguard_gui_core::ports::templates::Applied`, with the kind's name in words), or "" for none.
+        /// The template the port has in the preset, as a JS object `{template, kind, kindName, devices, stale}`
+        /// (`Applied` in `variant.rs`, with the kind's name in words), or null for none.
         #[qinvokable]
-        fn port_template_of(self: &PresetRules, port_id: &QString, via_ports: &QString) -> QString;
+        fn port_template_of(self: &PresetRules, port_id: &QString, via_ports: &QString)
+        -> QVariant;
 
-        /// The kinds a port template can keep a port for, as JSON `[{key, name}]` in the order to offer them.
+        /// The kinds a port template can keep a port for, as a JS array of `{key, name}` in the order to offer them.
         #[qinvokable]
-        fn port_kinds(self: &PresetRules) -> QString;
+        fn port_kinds(self: &PresetRules) -> QVariant;
 
         /// Adds the rule Allow always writes for a connected device, in any port unless `only_port`.
         #[qinvokable]
@@ -269,17 +271,6 @@ fn index_of(value: usize) -> i32 {
 
 fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
-}
-
-fn applied_json(applied: &Applied) -> String {
-    serde_json::json!({
-        "template": applied.template,
-        "kind": applied.kind.map_or("", Kind::key),
-        "kindName": applied.kind.map_or_else(String::new, |kind| words::show(&Message::PortKind(kind))),
-        "devices": applied.devices,
-        "stale": applied.stale,
-    })
-    .to_string()
 }
 
 impl ffi::PresetRules {
@@ -475,27 +466,18 @@ impl ffi::PresetRules {
         clippy::unused_self,
         reason = "the kinds are a fixed list of core, the same for every preset"
     )]
-    fn port_kinds(&self) -> QString {
-        let kinds: Vec<serde_json::Value> = Kind::ALL
-            .into_iter()
-            .map(|kind| serde_json::json!({"key": kind.key(), "name": words::show(&Message::PortKind(kind))}))
-            .collect();
-        QString::from(serde_json::Value::from(kinds).to_string().as_str())
+    fn port_kinds(&self) -> QVariant {
+        port_kinds()
     }
 
-    fn port_template_of(&self, port_id: &QString, via_ports: &QString) -> QString {
+    fn port_template_of(&self, port_id: &QString, via_ports: &QString) -> QVariant {
         let id = PortId::from_string(port_id.to_string());
-        let found = self
-            .rust()
+        self.rust()
             .view
             .as_ref()
             .and_then(|view| view.presets.get(&self.preset_id().to_string()))
-            .and_then(|p| templates::applied(p.document(), &id, &split(via_ports)));
-        QString::from(
-            found
-                .map_or_else(String::new, |a| applied_json(&a))
-                .as_str(),
-        )
+            .and_then(|p| templates::applied(p.document(), &id, &split(via_ports)))
+            .map_or_else(QVariant::default, |applied| applied.to_variant())
     }
 
     fn add_device(self: Pin<&mut Self>, handle: i32, only_port: bool, confirmed: bool) {

@@ -28,11 +28,11 @@ Kirigami.ScrollablePage {
     // The preset a review or an apply is for, and its name.
     property string applyId: ""
     property string applyName: ""
-    // The preset Save reviews, its name, and what it changes (JSON from PresetLibrary.saveReview).
+    // The preset Save reviews, its name, and what it changes (from PresetLibrary.saveReview).
     property string saveId: ""
     property string saveName: ""
     property var saveChanges: ({})
-    // What Save All saves (JSON from PresetLibrary.saveAllReview).
+    // What Save All saves (from PresetLibrary.saveAllReview).
     property var saveAllChanges: []
     // The saved presets are known: Save and Apply can be offered.
     readonly property bool storeKnown: page.library.storeProblem === ""
@@ -41,8 +41,8 @@ Kirigami.ScrollablePage {
     property string mode: ""
     property string targetId: ""
     property string targetName: ""
-    // The broad rules of the preset just imported, as JSON, shown under the message until the next action.
-    property string importedBroad: "[]"
+    // The broad rules of the preset just imported, shown under the message until the next action.
+    property var importedBroad: []
 
     title: Words.presetsTitle
 
@@ -224,13 +224,13 @@ Kirigami.ScrollablePage {
     function askSave(id, name) {
         page.saveId = id;
         page.saveName = name;
-        page.saveChanges = JSON.parse(page.library.saveReview(id));
+        page.saveChanges = page.library.saveReview(id);
         message.visible = false;
         saveDialog.open();
     }
 
     function askSaveAll() {
-        page.saveAllChanges = JSON.parse(page.library.saveAllReview());
+        page.saveAllChanges = page.library.saveAllReview();
         message.visible = false;
         saveAllDialog.open();
     }
@@ -251,7 +251,7 @@ Kirigami.ScrollablePage {
 
     // How a change that ended is shown: its words come with it, only the kind of message is decided here.
     function finished(action, id, key, text) {
-        page.importedBroad = "[]";
+        page.importedBroad = [];
         if (key !== "") {
             const warning = key === "notFound" || key === "emptyName" || key === "invalidName" || key === "nameTaken";
             page.show(warning ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);

@@ -9,23 +9,17 @@ import dev.marcosfarias.usbguardgui
 // qmllint disable unqualified
 
 // The broad rules among some rules (#72), shown apart from the rest: a warning icon and heading, then each rule with why it
-// is broad. The warning is the icon and the words, never the colour alone. `rules` is the JSON the bridges give,
+// is broad. The warning is the icon and the words, never the colour alone. `rules` is the list the bridges give,
 // [{rule, kinds}]; the block is hidden when it is empty. `limit` > 0 shows only that many rules and counts the rest.
 ColumnLayout {
     id: root
 
-    property string rules: "[]"
+    property var rules: []
     // A sentence under the heading that says what to do about them.
     property string intro: ""
     property int limit: 0
 
-    readonly property var entries: {
-        try {
-            return JSON.parse(root.rules);
-        } catch (e) {
-            return [];
-        }
-    }
+    readonly property var entries: root.rules
     readonly property var shown: root.limit > 0 ? root.entries.slice(0, root.limit) : root.entries
 
     // The reason a rule is broad, from the key core gives it.

@@ -61,7 +61,7 @@ Kirigami.ApplicationWindow {
     function showDevice(handle, ask) {
         root.show("devices", devicesPage);
         const page = pageStack.currentItem as DevicesPage;
-        const device = JSON.parse(appConnection.describe(handle));
+        const device = appConnection.describe(handle);
         if (page === null || device.label === undefined || ask === "look") {
             root.raiseWindow();
             return;
