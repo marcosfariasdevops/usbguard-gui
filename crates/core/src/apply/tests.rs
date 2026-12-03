@@ -720,11 +720,11 @@ mod journal {
         assert_eq!(at(Some(""), Some("/h")), Some(file("/h/.local/state")));
         assert_eq!(
             at(
-                Some("/h/.var/app/dev.marcosfarias.UsbguardGui/.local/state"),
+                Some("/h/.var/app/dev.marcosfarias.UsbguardGui.Kde/.local/state"),
                 None
             ),
             Some(file(
-                "/h/.var/app/dev.marcosfarias.UsbguardGui/.local/state"
+                "/h/.var/app/dev.marcosfarias.UsbguardGui.Kde/.local/state"
             ))
         );
         assert_eq!(at(None, None), None);

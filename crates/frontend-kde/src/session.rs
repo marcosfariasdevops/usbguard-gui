@@ -12,14 +12,13 @@
 use std::cell::RefCell;
 
 use cxx_qt::{CxxQtThread, Threading};
-use usbguard_gui_core::about;
 use usbguard_gui_session::desktop::Desktop;
 use usbguard_gui_session::{Event, Identity, Launch, Parts, PresetsEvent, Rules, Session, Started};
 
-/// The KDE frontend: today's app id and directory, until it gets its own (#243).
+/// The KDE frontend's app id and the name of its XDG directories (ADR 0024).
 pub const IDENTITY: Identity = Identity {
-    app_id: about::APP_ID,
-    dir_name: "usbguard-gui",
+    app_id: "dev.marcosfarias.UsbguardGui.Kde",
+    dir_name: "usbguard-gui-kde",
 };
 
 /// A bridge that takes the session's events.
@@ -133,5 +132,24 @@ fn snapshot(event: &Event) -> Option<Event> {
             changes: None,
         })),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::IDENTITY;
+
+    /// The packages name the files after the id the app claims, and the metainfo says it.
+    #[test]
+    fn the_identity_is_the_packages() {
+        let env = include_str!("../../../packaging/package.env");
+        let metainfo =
+            include_str!("../../../packaging/dev.marcosfarias.UsbguardGui.Kde.metainfo.xml");
+        assert!(env.contains(&format!("\nAPP_ID={}\n", IDENTITY.app_id)));
+        assert!(metainfo.contains(&format!("<id>{}</id>", IDENTITY.app_id)));
+        assert!(metainfo.contains(&format!(
+            "<launchable type=\"desktop-id\">{}.desktop</launchable>",
+            IDENTITY.app_id
+        )));
     }
 }

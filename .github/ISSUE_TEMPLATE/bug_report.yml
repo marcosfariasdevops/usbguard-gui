@@ -69,5 +69,5 @@ body:
     attributes:
       label: Log
       description: |
-        Start the app from a terminal with `usbguard-gui --verbose` (`flatpak run dev.marcosfarias.UsbguardGui --verbose` for the Flatpak), reproduce the problem and paste what it prints. For a problem with Paused or applying a preset, add `journalctl -b -u usbguard -u usbguard-gui-helper`. Check it first: it can name your devices.
+        Start the app from a terminal with `usbguard-gui --verbose` (`flatpak run dev.marcosfarias.UsbguardGui.Kde --verbose` for the Flatpak), reproduce the problem and paste what it prints. For a problem with Paused or applying a preset, add `journalctl -b -u usbguard -u usbguard-gui-helper`. Check it first: it can name your devices.
       render: text

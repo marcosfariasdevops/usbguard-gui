@@ -3,7 +3,7 @@
 Status: accepted, 2026-12-01; partly superseded by [ADR 0007](0007-protect-helper.md), which adds the grant for the helper; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): an app id per frontend, and `--own-name` for the one background name.
 
 ## Context
-The Flatpak (`packaging/flatpak/dev.marcosfarias.UsbguardGui.yml`, [ADR 0003](0003-packaging-and-releases.md)) reached only `org.usbguard1`. The tray, notifications, screen lock, autostart, the port map and the first-run checks each need something the sandbox may hide. This was tried on a Fedora KDE Plasma 6 Wayland host, with the app's own Flatpak and the KDE 6.11 runtime, by running `gdbus` and `python3` inside it (`flatpak run --command=sh`) with and without extra permissions. USBGuard is not installed on that host, so what depends on a running `usbguard-dbus` comes from the upstream source (`third_party/usbguard`, 1.1.4) and is marked below.
+The Flatpak (its manifest in `packaging/flatpak/`, [ADR 0003](0003-packaging-and-releases.md)) reached only `org.usbguard1`. The tray, notifications, screen lock, autostart, the port map and the first-run checks each need something the sandbox may hide. This was tried on a Fedora KDE Plasma 6 Wayland host, with the app's own Flatpak and the KDE 6.11 runtime, by running `gdbus` and `python3` inside it (`flatpak run --command=sh`) with and without extra permissions. USBGuard is not installed on that host, so what depends on a running `usbguard-dbus` comes from the upstream source (`third_party/usbguard`, 1.1.4) and is marked below.
 
 ## Findings
 | Question | Result | Basis |
