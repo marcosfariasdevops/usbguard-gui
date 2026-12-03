@@ -3267,7 +3267,7 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
 msgctxt "@action:button"
-msgid "Reset to firmware"
+msgid "Reset to Firmware"
 msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
@@ -3431,26 +3431,6 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
 #, rust-format
-msgctxt ""
-"@info:accessible a port: {name} its name, {contents} what is in it, {state} "
-"its state"
-msgid "{name}: {contents}, {state}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
-msgctxt "@label {name} is the user's name for a port, {contents} what is in it"
-msgid "{name}: {contents}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
-msgctxt "@info:tooltip {name} is a port's name, {state} its state"
-msgid "{name} · {state}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {detail} is the system's error message"
 msgid ""
 "Changes to the ports last until the app quits: they could not be saved. "
@@ -3480,12 +3460,6 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
 #, rust-format
-msgctxt "@option:check {device} is a device name, {port} the port it is in"
-msgid "{device} (port {port})"
-msgstr ""
-
-#: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@item:inlistbox {side} is the side the firmware gives"
 msgid "As the firmware says ({side})"
 msgstr ""
@@ -3500,6 +3474,42 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
 #, rust-format
+msgctxt "@info {names} is a list of device names, one per line"
+msgid ""
+"These are the only keyboard or mouse that work:\n"
+"{names}\n"
+"If one reconnects while the screen is locked, as some do after suspend, it "
+"is blocked at the lock screen and you cannot type your password to unlock."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt ""
+"@info:accessible a port: {name} its name, {contents} what is in it, {state} "
+"its state"
+msgid "{name}: {contents}, {state}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@label {name} is the user's name for a port, {contents} what is in it"
+msgid "{name}: {contents}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@info:tooltip {name} is a port's name, {state} its state"
+msgid "{name} · {state}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
+msgctxt "@option:check {device} is a device name, {port} the port it is in"
+msgid "{device} (port {port})"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+#, rust-format
 msgctxt "@info:accessible a device: {name} its name, {state} its state"
 msgid "{name}, {state}"
 msgstr ""
@@ -3510,16 +3520,6 @@ msgctxt ""
 "@info {target} is Allow, Block or Reject, {rule} the device or the rule's "
 "text"
 msgid "{target}: {rule}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
-msgctxt "@info {names} is a list of device names, one per line"
-msgid ""
-"These are the only keyboard or mouse that work:\n"
-"{names}\n"
-"If one reconnects while the screen is locked, as some do after suspend, it "
-"is blocked at the lock screen and you cannot type your password to unlock."
 msgstr ""
 
 #: crates/core/src/text/message/presets.rs

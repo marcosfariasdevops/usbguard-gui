@@ -5,6 +5,10 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
+// why: the inline components and delegates read the page's id, which qmllint calls unqualified without
+// pragma ComponentBehavior: Bound
+// qmllint disable unqualified
+
 // The computer's USB ports (#18): a plain outline of the computer with the ports the firmware places
 // on a side, the rest in one group, and every port as a tree. Each port shows what is in it and
 // whether that is allowed, by text and icon. Device names come from core already made safe and are
@@ -250,6 +254,11 @@ Kirigami.ScrollablePage {
         default:
             return Words.portsSettingsTemplateChanged;
         }
+    }
+
+    // A controller's heading in the tree, by where it is in the computer.
+    function controllerName(line) {
+        return PortsSettingsText.controller(line.controller ?? "");
     }
 
     function chosenName() {
@@ -605,7 +614,7 @@ Kirigami.ScrollablePage {
                 Kirigami.ListSectionHeader {
                     Layout.fillWidth: true
                     visible: line.modelData.depth === 0
-                    text: PortsSettingsText.controller(line.modelData.controller ?? "")
+                    text: page.controllerName(line.modelData)
                 }
 
                 Loader {

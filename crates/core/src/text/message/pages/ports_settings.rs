@@ -91,7 +91,7 @@ fixed! {
         "@info:tooltip",
         "For a port inside the computer, such as the webcam's. A hidden port stays in the tree.",
     ),
-    ResetPort => tr("@action:button", "Reset to firmware"),
+    ResetPort => tr("@action:button", "Reset to Firmware"),
     RuleTemplate => tr("@title", "Rule template"),
     NoActivePreset => tr(
         "@info",
@@ -229,25 +229,9 @@ impl Page {
                 name,
                 contents,
                 state,
-            } => tr(
-                "@info:accessible a port: {name} its name, {contents} what is in it, {state} its state",
-                "{name}: {contents}, {state}",
-            )
-            .with("name", name.as_str())
-            .with("contents", contents.as_str())
-            .with("state", state.as_str()),
-            Self::PortButton { name, contents } => tr(
-                "@label {name} is the user's name for a port, {contents} what is in it",
-                "{name}: {contents}",
-            )
-            .with("name", name.as_str())
-            .with("contents", contents.as_str()),
-            Self::PortTooltip { name, state } => tr(
-                "@info:tooltip {name} is a port's name, {state} its state",
-                "{name} · {state}",
-            )
-            .with("name", name.as_str())
-            .with("state", state.as_str()),
+            } => port_accessible(name, contents, state),
+            Self::PortButton { name, contents } => port_button(name, contents),
+            Self::PortTooltip { name, state } => port_tooltip(name, state),
             Self::PortsNotSaved { detail } => tr(
                 "@info {detail} is the system's error message",
                 "Changes to the ports last until the app quits: they could not be saved. {detail}",
@@ -269,12 +253,7 @@ impl Page {
                 "Delete “{layout}”?",
             )
             .with("layout", layout.as_str()),
-            Self::DeviceChoice { device, port } => tr(
-                "@option:check {device} is a device name, {port} the port it is in",
-                "{device} (port {port})",
-            )
-            .with("device", device.as_str())
-            .with("port", port.as_str()),
+            Self::DeviceChoice { device, port } => device_choice(device, port),
             Self::FirmwareSide { side } => tr(
                 "@item:inlistbox {side} is the side the firmware gives",
                 "As the firmware says ({side})",
@@ -285,18 +264,8 @@ impl Page {
                 "Written first in “{preset}”, so it decides before the preset's other rules. Nothing changes until the preset is applied.",
             )
             .with("preset", preset.as_str()),
-            Self::DeviceAccessible { name, state } => tr(
-                "@info:accessible a device: {name} its name, {state} its state",
-                "{name}, {state}",
-            )
-            .with("name", name.as_str())
-            .with("state", state.as_str()),
-            Self::RuleLine { target, rule } => tr(
-                "@info {target} is Allow, Block or Reject, {rule} the device or the rule's text",
-                "{target}: {rule}",
-            )
-            .with("target", target.as_str())
-            .with("rule", rule.as_str()),
+            Self::DeviceAccessible { name, state } => device_accessible(name, state),
+            Self::RuleLine { target, rule } => rule_line(target, rule),
             Self::LockOut { names } => tr(
                 "@info {names} is a list of device names, one per line",
                 "These are the only keyboard or mouse that work:\n{names}\nIf one reconnects while the screen is locked, as some do after suspend, it is blocked at the lock screen and you cannot type your password to unlock.",
@@ -304,6 +273,61 @@ impl Page {
             .with("names", names.as_str()),
         }
     }
+}
+
+fn port_accessible(name: &str, contents: &str, state: &str) -> Entry {
+    tr(
+        "@info:accessible a port: {name} its name, {contents} what is in it, {state} its state",
+        "{name}: {contents}, {state}",
+    )
+    .with("name", name)
+    .with("contents", contents)
+    .with("state", state)
+}
+
+fn port_button(name: &str, contents: &str) -> Entry {
+    tr(
+        "@label {name} is the user's name for a port, {contents} what is in it",
+        "{name}: {contents}",
+    )
+    .with("name", name)
+    .with("contents", contents)
+}
+
+fn port_tooltip(name: &str, state: &str) -> Entry {
+    tr(
+        "@info:tooltip {name} is a port's name, {state} its state",
+        "{name} · {state}",
+    )
+    .with("name", name)
+    .with("state", state)
+}
+
+fn device_choice(device: &str, port: &str) -> Entry {
+    tr(
+        "@option:check {device} is a device name, {port} the port it is in",
+        "{device} (port {port})",
+    )
+    .with("device", device)
+    .with("port", port)
+}
+
+fn device_accessible(name: &str, state: &str) -> Entry {
+    tr(
+        "@info:accessible a device: {name} its name, {state} its state",
+        "{name}, {state}",
+    )
+    .with("name", name)
+    .with("state", state)
+}
+
+fn rule_line(target: &str, rule: &str) -> Entry {
+    tr(
+        "@info {target} is Allow, Block or Reject, {rule} the device or the rule's text",
+        "{target}: {rule}",
+    )
+    .with("target", target)
+    .with("rule", rule)
 }
 
 /// One message of each variant of [`Page`], and both forms of each plural.
