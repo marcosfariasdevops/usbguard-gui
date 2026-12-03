@@ -87,11 +87,6 @@ Kirigami.ScrollablePage {
         return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
     }
 
-    function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. You may not be able to allow anything again from this computer.", lockoutDialog.label) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. You may not be able to allow anything again from this computer.", lockoutDialog.label);
-        return i18nc("@info %1 is why blocking is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
-    }
-
     // Closes the dialogs without their answer being taken as a Cancel.
     function closeDialogs() {
         lockoutDialog.answered = true;
@@ -214,9 +209,9 @@ Kirigami.ScrollablePage {
         property string label: ""
         property bool answered: false
 
-        title: page.lockoutCertain ? i18nc("@title:window", "Block the Only Keyboard or Mouse?") : i18nc("@title:window", "Block a Keyboard or Mouse?")
+        title: LockoutText.blockTitle(page.lockoutCertain)
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: page.lockoutText()
+        plainSubtitle: LockoutText.blockText(page.lockoutCertain, lockoutDialog.label, page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {

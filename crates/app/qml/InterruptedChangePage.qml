@@ -115,9 +115,9 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.restoring ? i18nc("@title:window", "Restore the Old Rules?") : i18nc("@title:window", "Finish the Change?")
+        title: LockoutText.settleTitle(page.restoring)
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the next restart. These would stop working:\n%1", page.lockoutNames)
+        plainSubtitle: LockoutText.settleText(page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -182,7 +182,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.restoreLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: i18nc("@info", "No keyboard or mouse would work after the next restart.")
+                    text: LockoutText.nextRestart()
                 }
 
                 QQC2.Button {
@@ -217,7 +217,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.finishLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: i18nc("@info", "No keyboard or mouse would work after the next restart.")
+                    text: LockoutText.nextRestart()
                 }
 
                 QQC2.Button {

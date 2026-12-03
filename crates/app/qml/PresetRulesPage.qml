@@ -183,19 +183,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function lockoutTitle() {
-        switch (page.pendingAction) {
-        case "delete":
-            return i18nc("@title:window", "Delete the Rule for a Keyboard or Mouse?");
-        case "enabled":
-            return page.pendingTarget === "on" ? i18nc("@title:window", "Enable the Rule for a Keyboard or Mouse?") : i18nc("@title:window", "Disable the Rule for a Keyboard or Mouse?");
-        case "target":
-            return i18nc("@title:window", "Stop a Keyboard or Mouse?");
-        default:
-            return i18nc("@title:window", "Move the Rule for a Keyboard or Mouse?");
-        }
-    }
-
     function confirmText() {
         switch (page.pendingAction) {
         case "delete":
@@ -324,8 +311,8 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.lockoutTitle()
-        plainSubtitle: i18nc("@info %1 is a device name, %2 a list of device names, one per line", "After this change to the rule for “%1”, no keyboard or mouse would keep working once this preset is applied and they are plugged in again. You may not be able to allow anything again from this computer.\n\nThese would stop working:\n%2", page.pendingLabel, page.lockoutNames)
+        title: LockoutText.changeTitle(page.pendingAction, page.pendingTarget === "on")
+        plainSubtitle: LockoutText.changeText(page.pendingLabel, page.lockoutNames)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [

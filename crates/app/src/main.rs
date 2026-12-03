@@ -13,6 +13,7 @@ mod desktop;
 mod editor;
 mod identity;
 mod localization;
+mod lockout;
 mod logging;
 mod platform;
 mod presets;

@@ -95,11 +95,6 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Deleting the rule for “%1” leaves no keyboard or mouse that is known to keep working after it is plugged in again. You may not be able to allow anything again from this computer.", page.actingLabel) : i18nc("@info %1 is a device name", "Deleting the rule for “%1” may leave no keyboard or mouse working after it is plugged in again, depending on conditions in the rules. You may not be able to allow anything again from this computer.", page.actingLabel);
-        return i18nc("@info %1 is why deleting is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
-    }
-
     function finished(ruleId, result, detail, names, text) {
         switch (result) {
         case "done":
@@ -191,9 +186,9 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.lockoutCertain ? i18nc("@title:window", "Delete the Rule for Your Only Keyboard or Mouse?") : i18nc("@title:window", "Delete the Rule for a Keyboard or Mouse?")
+        title: LockoutText.deleteTitle(page.lockoutCertain)
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: page.lockoutText()
+        plainSubtitle: LockoutText.deleteText(page.lockoutCertain, page.actingLabel, page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {

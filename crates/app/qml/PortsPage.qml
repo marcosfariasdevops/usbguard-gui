@@ -257,10 +257,6 @@ Kirigami.ScrollablePage {
         templateRules.portTemplate(page.chosenId, page.chosen.viaPorts.join(","), choice, handles, confirmed);
     }
 
-    function templateLockoutText() {
-        return i18nc("@info %1 is a list of device names, one per line", "With this template the preset leaves no keyboard or mouse that is known to keep working. These would stop working once it is applied:\n%1", page.lockoutNames);
-    }
-
     function showTemplateMessage(type, text) {
         templateMessage.type = type;
         templateMessage.plainText = text;
@@ -800,9 +796,9 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: templateLockoutDialog
 
-        title: i18nc("@title:window", "Block a Keyboard or Mouse?")
+        title: LockoutText.templateTitle()
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: page.templateLockoutText()
+        plainSubtitle: LockoutText.templateText(page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {

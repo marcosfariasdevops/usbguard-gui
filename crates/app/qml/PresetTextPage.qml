@@ -168,8 +168,8 @@ Kirigami.Page {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: i18nc("@title:window", "Save Rules That Stop Every Keyboard and Mouse?")
-        plainSubtitle: i18nc("@info %1 is a list of device names, one per line", "With these rules no keyboard or mouse would keep working once this preset is applied and they are plugged in again. You may not be able to allow anything again from this computer.\n\nThese would stop working:\n%1", page.lockoutNames)
+        title: LockoutText.presetTextTitle()
+        plainSubtitle: LockoutText.presetTextText(page.lockoutNames)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [

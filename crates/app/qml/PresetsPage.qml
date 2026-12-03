@@ -773,7 +773,7 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.negativeTextColor
                 textFormat: Text.PlainText
-                text: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the change. These would stop working:\n%1", page.active.lockout)
+                text: LockoutText.applyText(page.active.lockout)
             }
 
             QQC2.Label {

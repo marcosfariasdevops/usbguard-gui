@@ -148,7 +148,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.setup.lockout.length > 0 && !page.applying
             type: Kirigami.MessageType.Warning
-            plainText: i18nc("@info %1 is a list of device names, one per line", "No keyboard or mouse would work after the next restart. Tick your keyboard or mouse, or you could not use this computer. These would stop working:\n%1", page.setup.lockout)
+            plainText: LockoutText.generateText(page.setup.lockout)
         }
     }
 

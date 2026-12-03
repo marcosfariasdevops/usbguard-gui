@@ -267,45 +267,10 @@ msgctxt "@item device without a name"
 msgid "Unnamed device"
 msgstr ""
 
-#: crates/app/qml/DevicesPage.qml
-msgctxt "@info %1 is a device name"
-msgid ""
-"Blocking “%1” leaves no keyboard or mouse that is known to keep working. You "
-"may not be able to allow anything again from this computer."
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml
-msgctxt "@info %1 is a device name"
-msgid ""
-"Blocking “%1” may leave no keyboard or mouse working, depending on "
-"conditions in the rules. You may not be able to allow anything again from "
-"this computer."
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml
-msgctxt ""
-"@info %1 is why blocking is risky, %2 a list of device names, one per line"
-msgid ""
-"%1\n"
-"\n"
-"These would stop working:\n"
-"%2"
-msgstr ""
-
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 #: crates/app/qml/RulesPage.qml
 msgctxt "@info"
 msgid "Waiting for the password prompt…"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
-msgctxt "@title:window"
-msgid "Block a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml
-msgctxt "@title:window"
-msgid "Block the Only Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
@@ -462,14 +427,6 @@ msgstr ""
 #: crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@action:button"
 msgid "Not Now"
-msgstr ""
-
-#: crates/app/qml/GeneratePolicyPage.qml
-msgctxt "@info %1 is a list of device names, one per line"
-msgid ""
-"No keyboard or mouse would work after the next restart. Tick your keyboard "
-"or mouse, or you could not use this computer. These would stop working:\n"
-"%1"
 msgstr ""
 
 #: crates/app/qml/GeneratePolicyPage.qml
@@ -634,24 +591,6 @@ msgid "Working… a password prompt may be waiting."
 msgstr ""
 
 #: crates/app/qml/InterruptedChangePage.qml
-msgctxt "@title:window"
-msgid "Finish the Change?"
-msgstr ""
-
-#: crates/app/qml/InterruptedChangePage.qml
-msgctxt "@title:window"
-msgid "Restore the Old Rules?"
-msgstr ""
-
-#: crates/app/qml/InterruptedChangePage.qml
-msgctxt "@info %1 is a list of device names, one per line"
-msgid ""
-"No keyboard or mouse would work after the next restart. These would stop "
-"working:\n"
-"%1"
-msgstr ""
-
-#: crates/app/qml/InterruptedChangePage.qml
 msgctxt "@action:button"
 msgid "Continue Anyway"
 msgstr ""
@@ -709,11 +648,6 @@ msgid "This asks for your password once."
 msgid_plural "This asks for your password %1 times."
 msgstr[0] ""
 msgstr[1] ""
-
-#: crates/app/qml/InterruptedChangePage.qml
-msgctxt "@info"
-msgid "No keyboard or mouse would work after the next restart."
-msgstr ""
 
 #: crates/app/qml/InterruptedChangePage.qml
 msgctxt "@action:button"
@@ -1329,14 +1263,6 @@ msgid "A name such as “Laptop alone” or “Laptop + dock”."
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
-msgctxt "@info %1 is a list of device names, one per line"
-msgid ""
-"With this template the preset leaves no keyboard or mouse that is known to "
-"keep working. These would stop working once it is applied:\n"
-"%1"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
 msgctxt "@info"
 msgid "No template: the preset's other rules decide what this port lets in."
 msgstr ""
@@ -1897,31 +1823,6 @@ msgid "The change was not made: %1"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@title:window"
-msgid "Delete the Rule for a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@title:window"
-msgid "Disable the Rule for a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@title:window"
-msgid "Enable the Rule for a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@title:window"
-msgid "Stop a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@title:window"
-msgid "Move the Rule for a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Delete Anyway"
 msgstr ""
@@ -2003,17 +1904,6 @@ msgid ""
 "device decides it, and a device no rule matches gets the default for unknown "
 "devices. Changes are saved in the preset; USBGuard's rules change only when "
 "the preset is applied."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info %1 is a device name, %2 a list of device names, one per line"
-msgid ""
-"After this change to the rule for “%1”, no keyboard or mouse would keep "
-"working once this preset is applied and they are plugged in again. You may "
-"not be able to allow anything again from this computer.\n"
-"\n"
-"These would stop working:\n"
-"%2"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
@@ -2261,22 +2151,6 @@ msgstr ""
 #: crates/app/qml/PresetTextPage.qml
 msgctxt "@info:tooltip"
 msgid "Save or discard your changes first"
-msgstr ""
-
-#: crates/app/qml/PresetTextPage.qml
-msgctxt "@title:window"
-msgid "Save Rules That Stop Every Keyboard and Mouse?"
-msgstr ""
-
-#: crates/app/qml/PresetTextPage.qml
-msgctxt "@info %1 is a list of device names, one per line"
-msgid ""
-"With these rules no keyboard or mouse would keep working once this preset is "
-"applied and they are plugged in again. You may not be able to allow anything "
-"again from this computer.\n"
-"\n"
-"These would stop working:\n"
-"%1"
 msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
@@ -2825,13 +2699,6 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is a list of device names, one per line"
-msgid ""
-"No keyboard or mouse would work after the change. These would stop working:\n"
-"%1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
 msgctxt "@info %2 is a list of device names, one per line"
 msgid ""
 "Apply leaves this device blocked: the hub it is plugged into is not "
@@ -3204,37 +3071,6 @@ msgid "Unreadable rule"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
-msgctxt "@info %1 is a device name"
-msgid ""
-"Deleting the rule for “%1” leaves no keyboard or mouse that is known to keep "
-"working after it is plugged in again. You may not be able to allow anything "
-"again from this computer."
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@info %1 is a device name"
-msgid ""
-"Deleting the rule for “%1” may leave no keyboard or mouse working after it "
-"is plugged in again, depending on conditions in the rules. You may not be "
-"able to allow anything again from this computer."
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt ""
-"@info %1 is why deleting is risky, %2 a list of device names, one per line"
-msgid ""
-"%1\n"
-"\n"
-"These would stop working:\n"
-"%2"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
-msgctxt "@title:window"
-msgid "Delete the Rule for Your Only Keyboard or Mouse?"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
 msgctxt "@info"
 msgid "The rules are shown while USBGuard is connected"
 msgstr ""
@@ -3446,6 +3282,170 @@ msgstr ""
 #: crates/app/qml/Tray.qml
 msgctxt "@info:tooltip %1 is why, in words"
 msgid "Protection could not be turned back on: %1"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+msgctxt "@title:window asks before blocking the only keyboard or mouse"
+msgid "Block the Only Keyboard or Mouse?"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+msgctxt ""
+"@title:window asks before blocking a keyboard or mouse that may be the only "
+"one"
+msgid "Block a Keyboard or Mouse?"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid ""
+"Blocking “{device}” leaves no keyboard or mouse that is known to keep "
+"working. You may not be able to allow anything again from this computer."
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid ""
+"Blocking “{device}” may leave no keyboard or mouse working, depending on "
+"conditions in the rules. You may not be able to allow anything again from "
+"this computer."
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt ""
+"@info {why} is why blocking is risky, {names} a list of device names, one "
+"per line"
+msgid ""
+"{why}\n"
+"\n"
+"These would stop working:\n"
+"{names}"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+msgctxt ""
+"@title:window asks before deleting the rule of the only keyboard or mouse"
+msgid "Delete the Rule for Your Only Keyboard or Mouse?"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+msgctxt ""
+"@title:window asks before deleting the rule of a keyboard or mouse that may "
+"be the only one"
+msgid "Delete the Rule for a Keyboard or Mouse?"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid ""
+"Deleting the rule for “{device}” leaves no keyboard or mouse that is known "
+"to keep working after it is plugged in again. You may not be able to allow "
+"anything again from this computer."
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid ""
+"Deleting the rule for “{device}” may leave no keyboard or mouse working "
+"after it is plugged in again, depending on conditions in the rules. You may "
+"not be able to allow anything again from this computer."
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt ""
+"@info {why} is why deleting is risky, {names} a list of device names, one "
+"per line"
+msgid ""
+"{why}\n"
+"\n"
+"These would stop working:\n"
+"{names}"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt ""
+"@info {device} is a device name, {names} a list of device names, one per line"
+msgid ""
+"After this change to the rule for “{device}”, no keyboard or mouse would "
+"keep working once this preset is applied and they are plugged in again. You "
+"may not be able to allow anything again from this computer.\n"
+"\n"
+"These would stop working:\n"
+"{names}"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+msgctxt ""
+"@title:window asks before saving the text of a preset that leaves no "
+"keyboard or mouse"
+msgid "Save Rules That Stop Every Keyboard and Mouse?"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {names} is a list of device names, one per line"
+msgid ""
+"With these rules no keyboard or mouse would keep working once this preset is "
+"applied and they are plugged in again. You may not be able to allow anything "
+"again from this computer.\n"
+"\n"
+"These would stop working:\n"
+"{names}"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+msgctxt ""
+"@title:window asks before writing a port template that leaves no keyboard or "
+"mouse"
+msgid "Block a Keyboard or Mouse?"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {names} is a list of device names, one per line"
+msgid ""
+"With this template the preset leaves no keyboard or mouse that is known to "
+"keep working. These would stop working once it is applied:\n"
+"{names}"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {names} is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the next restart. These would stop "
+"working:\n"
+"{names}"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+msgctxt ""
+"@info warns that no keyboard or mouse would work after the next restart"
+msgid "No keyboard or mouse would work after the next restart."
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {names} is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the change. These would stop working:\n"
+"{names}"
+msgstr ""
+
+#: crates/core/src/text/message/lockout.rs
+#, rust-format
+msgctxt "@info {names} is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the next restart. Tick your keyboard "
+"or mouse, or you could not use this computer. These would stop working:\n"
+"{names}"
 msgstr ""
 
 #: crates/core/src/text/message/mod.rs
