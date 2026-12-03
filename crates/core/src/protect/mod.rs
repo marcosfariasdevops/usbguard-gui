@@ -637,17 +637,14 @@ where
             None => Err(Error::Refused(format!(
                 "unknown parameter or value {name}={value}"
             ))),
-            Some(change) => {
-                let set = protect(&self.reach, &self.authority, &sender, change).await;
-                // a protective ImplicitPolicyTarget ends a running Paused, as EndPaused does
-                if set.is_ok()
-                    && matches!(change, Parameter::ImplicitPolicyTarget(_))
-                    && let Some(keeping) = &self.keeping
-                {
-                    keep::implicit_set(&self.reach, keeping).await;
+            // a protective ImplicitPolicyTarget ends a running Paused, as EndPaused does
+            Some(change @ Parameter::ImplicitPolicyTarget(_)) => match &self.keeping {
+                Some(keeping) => {
+                    keep::set_implicit(&self.reach, &self.authority, keeping, &sender, change).await
                 }
-                set
-            }
+                None => protect(&self.reach, &self.authority, &sender, change).await,
+            },
+            Some(change) => protect(&self.reach, &self.authority, &sender, change).await,
         };
         self.announce(&emitter).await;
         result.map(|old| old.value().to_owned()).map_err(to_fdo)

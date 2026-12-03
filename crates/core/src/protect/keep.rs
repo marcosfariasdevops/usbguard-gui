@@ -327,6 +327,22 @@ async fn end<R: Reach>(
     }
 }
 
+/// A dropped Paused hold whose daemon still lets unknown devices in: `ImplicitPolicyTarget` goes
+/// back to the hold's baseline, or the configured value where that is stricter. Only tightens.
+async fn tighten_dropped<R: Reach>(reach: &R, daemon: &R::Daemon, hold: &Hold) {
+    let configured = reach.configured();
+    let target = values_of(hold).map_or(configured.implicit, |baseline| {
+        end_value(baseline.implicit, configured)
+    });
+    let change = Parameter::ImplicitPolicyTarget(target);
+    if !permitted(change, DeviceTarget::Allow, configured) {
+        return;
+    }
+    if let Err(error) = daemon.set_parameter(change).await {
+        log::warn!("a dropped Paused still lets unknown devices in: {error}");
+    }
+}
+
 /// The hold once judged against the daemon: a Paused past its deadline ended, a hold the daemon
 /// has left dropped (with its timer). Without the daemon, or its values, the hold is left as it is.
 /// Call with the lock held.
@@ -348,10 +364,14 @@ async fn settled<R: Reach>(
         Verdict::Keep => Ok(Some(hold)),
         Verdict::Drop => {
             keeping.store(None)?;
-            if hold.paused()
-                && let Err(error) = reach.unschedule().await
-            {
-                log::warn!("the timer of a dropped hold is not removed: {error}");
+            if hold.paused() {
+                if let Err(error) = reach.unschedule().await {
+                    log::warn!("the timer of a dropped hold is not removed: {error}");
+                }
+                if now_values.implicit == DeviceTarget::Allow {
+                    // nothing is left letting unknown devices in with no timer to end it
+                    tighten_dropped(reach, daemon, &hold).await;
+                }
             }
             Ok(None)
         }
@@ -568,23 +588,50 @@ async fn end_locked<R: Reach>(reach: &R, keeping: &Keeping) -> Result<Option<Hol
     }
 }
 
-/// `SetParameter` set `ImplicitPolicyTarget` to a value that is not allow: a running Paused hold
-/// ended with it, as [`end_paused`] ends one.
-pub async fn implicit_set<R: Reach>(reach: &R, keeping: &Keeping) {
+/// `SetParameter` on `ImplicitPolicyTarget`: [`super::protect`] with the hold's lock held, so it
+/// never runs between a `Pause`'s writes; then [`implicit_set`].
+///
+/// # Errors
+/// As [`super::protect`].
+pub async fn set_implicit<R: Reach, A: Authority>(
+    reach: &R,
+    authority: &A,
+    keeping: &Keeping,
+    sender: &str,
+    change: Parameter,
+) -> Result<Parameter> {
     let _lock = keeping.locked().await;
+    let set = super::protect(reach, authority, sender, change).await;
+    if set.is_ok() {
+        implicit_set(reach, keeping).await;
+    }
+    set
+}
+
+/// After `SetParameter` on `ImplicitPolicyTarget`, with the lock held: a running Paused hold whose
+/// daemon no longer lets unknown devices in ends, as [`end_paused`] ends one. It is judged by the
+/// daemon's values as they are now, not by the value asked for.
+pub(super) async fn implicit_set<R: Reach>(reach: &R, keeping: &Keeping) {
     let noted = match keeping.load() {
-        Ok(Some(hold)) if hold.paused() => {
-            let ended = Hold {
-                paused_until: None,
-                ended: Some(reach.now()),
-                end_failed: false,
-                ..hold
-            };
-            match keeping.store(Some(&ended)) {
-                Ok(()) => reach.unschedule().await,
+        Ok(Some(hold)) if hold.paused() => match reach.daemon().await {
+            Ok(daemon) => match values_of_daemon(&daemon).await {
+                Ok(values) if values.implicit != DeviceTarget::Allow => {
+                    let ended = Hold {
+                        paused_until: None,
+                        ended: Some(reach.now()),
+                        end_failed: false,
+                        ..hold
+                    };
+                    match keeping.store(Some(&ended)) {
+                        Ok(()) => reach.unschedule().await,
+                        Err(error) => Err(error),
+                    }
+                }
+                Ok(_) => Ok(()),
                 Err(error) => Err(error),
-            }
-        }
+            },
+            Err(error) => Err(error),
+        },
         Ok(_) => Ok(()),
         Err(error) => Err(error),
     };

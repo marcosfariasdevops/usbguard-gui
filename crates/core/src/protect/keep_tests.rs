@@ -481,12 +481,23 @@ fn set_parameter_on_implicit_ends_a_running_paused() {
     let dirs = Dirs::new("set");
     let (reach, keeping) = (Timed::new(), dirs.keeping());
     pause_for(&reach, &keeping, 15).unwrap();
-    let change = Parameter::ImplicitPolicyTarget(DeviceTarget::Block);
-    block_on(protect(&reach, &FakeAuthority::new(true), "", change)).unwrap();
+    // judged by the daemon's values: while it still lets unknown devices in, Paused runs on
     block_on(keep::implicit_set(&reach, &keeping));
+    assert!(keeping.load().unwrap().unwrap().paused());
+    let change = Parameter::ImplicitPolicyTarget(DeviceTarget::Block);
+    let yes = FakeAuthority::new(true);
+    block_on(keep::set_implicit(&reach, &yes, &keeping, "", change)).unwrap();
     let hold = state(&reach, &keeping).hold.unwrap();
     assert_eq!(hold.ended, Some(1_000));
     assert_eq!(reach.timer(), None);
+    // polkit's no changes nothing
+    pause_for(&reach, &keeping, 15).unwrap();
+    let no = FakeAuthority::refusing();
+    assert_eq!(
+        block_on(keep::set_implicit(&reach, &no, &keeping, "", change)),
+        Err(Error::NotAuthorized)
+    );
+    assert!(keeping.load().unwrap().unwrap().paused());
 }
 
 #[test]
@@ -695,4 +706,21 @@ fn a_new_paused_whose_timer_cannot_be_made_does_not_start() {
     assert!(pause_for(&reach, &keeping, 15).is_err());
     assert_eq!(reach.values(), baseline());
     assert_eq!(dirs.hold_text(), None);
+}
+
+#[test]
+fn a_dropped_paused_leaves_nothing_letting_unknown_devices_in() {
+    let dirs = Dirs::new("drop-allow");
+    let (reach, keeping) = (Timed::new(), dirs.keeping());
+    pause_for(&reach, &keeping, 15).unwrap();
+    // something else switched on Locked: the hold's values are gone, but allow is still set
+    reach.set(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block));
+    assert_eq!(state(&reach, &keeping).hold, None);
+    assert_eq!(reach.timer(), None);
+    assert_eq!(reach.values().implicit, DeviceTarget::Block);
+    assert_eq!(
+        reach.values().inserted,
+        InsertedDevicePolicy::Block,
+        "only allow is undone"
+    );
 }
