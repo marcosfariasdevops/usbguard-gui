@@ -1,12 +1,11 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
-
-// why: i18n* come from the engine's root context, see Main.qml
-// qmllint disable unqualified
 
 // USBGuard runs and has no rules, so it blocks every device. Choose the devices to allow: the rules are shown,
 // and written over D-Bus after a confirmation. A device that is not ticked gets no rule and stays blocked.
@@ -24,17 +23,17 @@ Kirigami.ScrollablePage {
     property bool applying: false
     readonly property bool canApply: setup.ruleCount > 0 && setup.lockout.length === 0 && !setup.busy
 
-    title: i18nc("@title", "Set Up USBGuard")
+    title: Words.guideSetUpTitle
 
     actions: [
         Kirigami.Action {
-            text: i18nc("@action:button", "Apply Rules…")
+            text: Words.guideApplyRules
             icon.name: "dialog-ok-apply"
             enabled: page.canApply
             onTriggered: confirm.open()
         },
         Kirigami.Action {
-            text: i18nc("@action:button", "Not Now")
+            text: Words.guideNotNow
             icon.name: "dialog-cancel"
             enabled: !page.setup.busy
             onTriggered: page.skipped()
@@ -42,7 +41,7 @@ Kirigami.ScrollablePage {
     ]
 
     function nameOf(label) {
-        return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
+        return label.length > 0 ? label : Words.guideUnnamedDevice;
     }
 
     function show(type, text) {
@@ -131,7 +130,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.applying
             type: Kirigami.MessageType.Information
-            text: i18nc("@info", "Waiting for the password prompt…")
+            text: Words.guideWaitingForPrompt
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -155,17 +154,17 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: confirm
 
-        title: i18nc("@title:window", "Write These Rules?")
-        subtitle: i18nc("@info %1 says how many rules are written, %2 how many password prompts follow", "%1 %2 The devices that are ticked are allowed now. The others get no rule and stay blocked.", i18np("%1 rule will be written.", "%1 rules will be written.", page.setup.ruleCount), i18np("You will be asked for your password once.", "You will be asked for your password %1 times.", page.setup.prompts))
+        title: Words.guideWriteTitle
+        subtitle: GuideText.writeConfirm(page.setup.ruleCount, page.setup.prompts)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Write Rules")
+                text: Words.guideWriteRules
                 icon.name: "dialog-ok-apply"
                 onTriggered: {
                     confirm.close();
                     page.applying = true;
-                    page.setup.generate(i18nc("@label the name of a change in the password prompt", "the rules for the devices you chose"));
+                    page.setup.generate(Words.guideGenerateChange);
                 }
             }
         ]
@@ -186,13 +185,13 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.largeSpacing
                 wrapMode: Text.Wrap
-                text: i18nc("@info", "USBGuard is running and has no rules yet, so it blocks every USB device. Choose the devices to allow. A device you leave unticked gets no rule and stays blocked until you allow it.")
+                text: Words.guideGenerateIntro
             }
 
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18nc("@info", "Devices in a port you can plug into, and storage devices, are not ticked: tick only what you trust. A USB keyboard or mouse counts too, so tick the ones you use.")
+                text: Words.guideGenerateUnticked
             }
         }
 
@@ -218,16 +217,16 @@ Kirigami.ScrollablePage {
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property string callOut: {
                 if (always) {
-                    return i18nc("@info", "Part of the computer's own USB controller: always allowed");
+                    return Words.guideCallOutAlways;
                 }
                 if (external && storage) {
-                    return i18nc("@info", "External storage device: it can hold files");
+                    return Words.guideCallOutExternalStorage;
                 }
                 if (storage) {
-                    return i18nc("@info", "Storage device: it can hold files");
+                    return Words.guideCallOutStorage;
                 }
                 if (external) {
-                    return i18nc("@info", "External device: in a port you can plug into");
+                    return Words.guideCallOutExternal;
                 }
                 return "";
             }
@@ -240,7 +239,7 @@ Kirigami.ScrollablePage {
             Accessible.role: Accessible.CheckBox
             Accessible.checkable: true
             Accessible.checked: row.chosen
-            Accessible.name: row.callOut.length > 0 ? i18nc("@info accessible name of a device to allow: %1 name, %2 kind, %3 port, %4 what is called out", "%1, %2, port %3, %4", title, kindName, port, callOut) : i18nc("@info accessible name of a device to allow: %1 name, %2 kind, %3 port", "%1, %2, port %3", title, kindName, port)
+            Accessible.name: GuideText.device(title, kindName, port, callOut)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -277,7 +276,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        text: row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
+                        text: row.maker.length > 0 ? GuideText.maker(row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -285,7 +284,7 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindName, row.port)
+                        text: GuideText.kindPort(row.kindName, row.port)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -320,7 +319,7 @@ Kirigami.ScrollablePage {
             Kirigami.Heading {
                 Layout.topMargin: Kirigami.Units.largeSpacing
                 level: 3
-                text: i18nc("@title", "Rules to Write")
+                text: Words.guideRulesToWrite
             }
 
             QQC2.TextArea {
@@ -332,13 +331,13 @@ Kirigami.ScrollablePage {
                 font: Kirigami.Theme.fixedWidthFont
                 text: page.setup.rules
                 Accessible.role: Accessible.EditableText
-                Accessible.name: i18nc("@info:accessible", "Rules to write")
+                Accessible.name: Words.guideRulesToWriteText
             }
 
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18nc("@info %1 says how many rules there are, %2 how many password prompts writing them takes", "%1 %2", i18np("%1 rule.", "%1 rules.", page.setup.ruleCount), i18np("Writing them asks for your password once.", "Writing them asks for your password %1 times.", page.setup.prompts))
+                text: GuideText.rulesToWrite(page.setup.ruleCount, page.setup.prompts)
             }
         }
     }

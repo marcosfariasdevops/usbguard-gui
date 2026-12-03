@@ -3,9 +3,6 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
-// qmllint disable unqualified
-
 // The shape of the pages that explain a state of the connection: an icon, a heading, a few lines, then what
 // the user can do about it (commands to copy), with Retry always at hand.
 Kirigami.ScrollablePage {
@@ -21,7 +18,7 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            text: i18nc("@action:button", "Retry")
+            text: Words.appRetry
             icon.name: "view-refresh"
             onTriggered: page.connection.retry()
         }
