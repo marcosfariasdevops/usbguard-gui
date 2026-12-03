@@ -19,11 +19,9 @@ use std::future::Future;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use serde::Serialize;
 use zbus::fdo::DBusProxy;
-use zbus::proxy::{CacheProperties, MethodFlags};
-use zbus::wire::DynamicDeserialize;
-use zbus::{Connection, DBusError, DynamicType, Message, Proxy};
+use zbus::proxy::CacheProperties;
+use zbus::{Connection, DBusError, Message};
 
 use super::proxy::{DevicesProxy, INTERFACE_XML, IntrospectableProxy, PolicyProxy, RootProxy};
 use super::{
@@ -161,7 +159,7 @@ impl DBusDaemon {
 }
 
 /// The bus itself. Calls to it start no service.
-async fn bus(conn: &Connection) -> Result<DBusProxy<'static>> {
+pub(crate) async fn bus(conn: &Connection) -> Result<DBusProxy<'static>> {
     DBusProxy::builder(conn)
         .cache_properties(CacheProperties::No)
         .build()
@@ -179,24 +177,27 @@ async fn name_has_owner(conn: &Connection) -> Result<bool> {
 }
 
 /// A proxy call's outcome as this module's [`Result`].
-fn wire<T>(reply: zbus::Result<T>) -> Result<T> {
-    reply.map_err(|e| from_zbus(&e))
+pub(crate) fn wire<T, E: Into<zbus::Error>>(reply: std::result::Result<T, E>) -> Result<T> {
+    reply.map_err(|e| from_zbus(&e.into()))
 }
 
+/// A call with flags the test chooses, to a method no proxy declares or with flags its proxy would
+/// not send. The app's own calls all go through the typed proxies.
+#[cfg(test)]
 pub(crate) async fn call_on<B, R>(
     conn: &Connection,
     destination: &str,
     path: &str,
     interface: &str,
     method: &str,
-    flags: MethodFlags,
+    flags: zbus::proxy::MethodFlags,
     body: &B,
 ) -> Result<R>
 where
-    B: Serialize + DynamicType,
-    R: for<'d> DynamicDeserialize<'d>,
+    B: serde::Serialize + zbus::DynamicType,
+    R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    let proxy = Proxy::new(
+    let proxy = zbus::Proxy::new(
         conn,
         destination.to_owned(),
         path.to_owned(),
@@ -744,7 +745,11 @@ mod tests {
         assert!(matches!(classify("org.example.Other", ""), Error::Other(_)));
     }
 
-    fn signal(interface: &str, member: &str, body: &(impl Serialize + DynamicType)) -> Event {
+    fn signal(
+        interface: &str,
+        member: &str,
+        body: &(impl serde::Serialize + zbus::DynamicType),
+    ) -> Event {
         let message = Message::signal("/org/usbguard1/Devices", interface, member)
             .build(body)
             .unwrap();

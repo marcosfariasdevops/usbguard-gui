@@ -42,9 +42,11 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 
+#[cfg(test)]
+pub(crate) use dbus::call_on;
 pub(crate) use dbus::from_zbus;
 pub use dbus::{Availability, DBusDaemon, SystemBus};
-pub(crate) use dbus::{call_on, unreadable_rule};
+pub(crate) use dbus::{bus, unreadable_rule, wire};
 pub use fake::{Call, Failure, FakeDaemon, PluggedDevice};
 
 use crate::rule::{Attribute, Condition, ConditionName, Multi, ParseError, Rule, Target};

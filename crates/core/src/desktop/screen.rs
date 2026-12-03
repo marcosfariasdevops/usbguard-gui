@@ -5,14 +5,13 @@ use std::collections::HashMap;
 
 use futures_util::StreamExt;
 use futures_util::stream::{self, BoxStream};
-use zbus::proxy::MethodFlags;
-use zbus::{Connection, MatchRule, Message, OwnedObjectPath, Proxy, Variant};
+use zbus::{Connection, MatchRule, Message, OwnedObjectPath, Variant};
 
 use super::owner::{self, Guarded};
-use crate::daemon::call_on;
+use super::proxy::{InhibitProxy, ScreenSaverProxy};
+use crate::daemon::wire;
 
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
-const SCREENSAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const INHIBIT: &str = "org.freedesktop.portal.Inhibit";
@@ -63,17 +62,8 @@ pub(super) fn native_rule() -> zbus::Result<MatchRule<'static>> {
 
 /// Whether the screen saver running now says the screen is locked.
 async fn active(conn: &Connection) -> Option<bool> {
-    let now: crate::daemon::Result<bool> = call_on(
-        conn,
-        SCREENSAVER,
-        SCREENSAVER_PATH,
-        SCREENSAVER,
-        "GetActive",
-        MethodFlags::NO_AUTO_START,
-        &(),
-    )
-    .await;
-    now.ok()
+    let screen_saver = ScreenSaverProxy::new(conn).await.ok()?;
+    screen_saver.get_active().await.ok()
 }
 
 async fn native(conn: &Connection) -> zbus::Result<BoxStream<'static, bool>> {
@@ -153,17 +143,12 @@ async fn create_monitor(conn: &Connection) -> zbus::Result<()> {
         ("handle_token", Variant::from("usbguard_gui_screen")),
         ("session_handle_token", Variant::from(SESSION_TOKEN)),
     ]);
-    let created: crate::daemon::Result<OwnedObjectPath> = call_on(
-        conn,
-        PORTAL,
-        PORTAL_PATH,
-        INHIBIT,
-        "CreateMonitor",
-        MethodFlags::empty(),
-        &("", options),
-    )
-    .await;
+    let created = async {
+        let portal = wire(InhibitProxy::new(conn).await)?;
+        wire(portal.create_monitor("", &options).await)
+    };
     created
+        .await
         .map(|_request| ())
         .map_err(|e| zbus::Error::Failure(e.to_string()))
 }
@@ -190,8 +175,8 @@ async fn monitored(conn: &Connection, handle: &str, message: &Message) -> Option
 
 async fn answer_query_end(conn: &Connection, session: &OwnedObjectPath) -> zbus::Result<()> {
     // nothing comes back, so nothing is waited for
-    Proxy::new(conn, PORTAL, PORTAL_PATH, INHIBIT)
+    InhibitProxy::new(conn)
         .await?
-        .call_noreply("QueryEndResponse", &(session,))
+        .query_end_response(session)
         .await
 }

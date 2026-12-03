@@ -6,19 +6,15 @@
 
 use std::path::Path;
 
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, Variant};
 
-use crate::daemon::{Error, Result, call_on};
+use super::proxy::ManagerProxy;
+use crate::daemon::{Error, Result, wire};
 
 /// The transient timer, a fixed name.
 pub const TIMER_UNIT: &str = "usbguard-gui-end-paused.timer";
 /// The unit it starts, which the Helper's package ships.
 pub const END_UNIT: &str = "usbguard-gui-end-paused.service";
-
-const SYSTEMD: &str = "org.freedesktop.systemd1";
-const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
-const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 
 /// How often systemd is asked whether a stopped timer is unloaded yet, at most.
 const LOOKS: u32 = 1000;
@@ -103,30 +99,14 @@ impl Systemd {
         Self { conn }
     }
 
-    /// A call to systemd's manager.
-    async fn manager<B, R>(&self, method: &str, body: &B) -> Result<R>
-    where
-        B: serde::Serialize + zbus::zvariant::DynamicType,
-        R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
-    {
-        call_on(
-            &self.conn,
-            SYSTEMD,
-            SYSTEMD_PATH,
-            MANAGER,
-            method,
-            MethodFlags::empty(),
-            body,
-        )
-        .await
+    /// systemd's manager.
+    async fn manager(&self) -> Result<ManagerProxy<'static>> {
+        wire(ManagerProxy::new(&self.conn).await)
     }
 
     /// Whether systemd has the timer loaded.
     async fn loaded(&self) -> Result<bool> {
-        match self
-            .manager::<_, zbus::OwnedObjectPath>("GetUnit", &(TIMER_UNIT,))
-            .await
-        {
+        match wire(self.manager().await?.get_unit(TIMER_UNIT).await) {
             Ok(_) => Ok(true),
             Err(error) if is_systemd_error(&error, "NoSuchUnit") => Ok(false),
             Err(error) => Err(error),
@@ -140,10 +120,8 @@ impl Systemd {
     /// # Errors
     /// systemd's errors; [`Error::Other`] when the timer stays loaded.
     pub async fn unschedule(&self) -> Result<()> {
-        match self
-            .manager::<_, zbus::OwnedObjectPath>("StopUnit", &(TIMER_UNIT, "replace"))
-            .await
-        {
+        let manager = self.manager().await?;
+        match wire(manager.stop_unit(TIMER_UNIT, "replace").await) {
             Ok(_) => {}
             Err(error) if is_systemd_error(&error, "NoSuchUnit") => return Ok(()),
             Err(error) => return Err(error),
@@ -154,7 +132,7 @@ impl Systemd {
             }
             if look == LOOKS / 2 {
                 // a unit that failed stays loaded until its failure is reset
-                let reset: Result<()> = self.manager("ResetFailedUnit", &(TIMER_UNIT,)).await;
+                let reset = wire(manager.reset_failed_unit(TIMER_UNIT).await);
                 if let Err(error) = reset {
                     log::warn!("{TIMER_UNIT}: {error}");
                 }
@@ -171,15 +149,16 @@ impl Systemd {
     /// systemd's errors.
     pub async fn schedule(&self, deadline: u64, length: u64) -> Result<()> {
         let aux: Vec<(&str, Vec<(&str, Variant<'_>)>)> = Vec::new();
+        let properties = properties(deadline, length);
         let mut tries = 0;
         loop {
             self.unschedule().await?;
-            let started: Result<zbus::OwnedObjectPath> = self
-                .manager(
-                    "StartTransientUnit",
-                    &(TIMER_UNIT, "replace", properties(deadline, length), &aux),
-                )
-                .await;
+            let started = wire(
+                self.manager()
+                    .await?
+                    .start_transient_unit(TIMER_UNIT, "replace", &properties, &aux)
+                    .await,
+            );
             match started {
                 Ok(_) => return Ok(()),
                 // made again meanwhile: stop it and wait once more

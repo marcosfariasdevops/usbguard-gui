@@ -17,11 +17,11 @@ use super::{
     could_apply, shown, unchanged,
 };
 use zbus::Connection;
-use zbus::proxy::MethodFlags;
 
-use super::{BUS_NAME, INTERFACE, OBJECT_PATH, installed};
+use super::installed;
+use super::proxy::helper;
 use crate::apply::{self, ApplyError, Outcome};
-use crate::daemon::{Error, Result, call_on};
+use crate::daemon::{Error, Result, wire};
 use crate::presets::{
     Damaged, NameProblem, Preset, PresetStore, Saved, StoreError, parse_rules, plan_rename,
     plan_save, stored, valid_id,
@@ -416,19 +416,8 @@ pub(super) fn take_read(
 
 /// [`saved_presets`] from a helper known to be there.
 pub(super) async fn read_saved(conn: &Connection) -> Result<Option<Saved>> {
-    let call = |method: &'static str| (BUS_NAME, OBJECT_PATH, INTERFACE, method);
-    let (bus, path, interface, method) = call("ListPresets");
-    let listed: Vec<(String, String, u32, String)> = match call_on(
-        conn,
-        bus,
-        path,
-        interface,
-        method,
-        MethodFlags::empty(),
-        &(),
-    )
-    .await
-    {
+    let helper = helper(conn).await?;
+    let listed = match wire(helper.list_presets().await) {
         Ok(listed) => listed,
         Err(Error::Incompatible(_)) => return Ok(None),
         Err(error) => return Err(error),
@@ -445,17 +434,7 @@ pub(super) async fn read_saved(conn: &Connection) -> Result<Option<Saved>> {
             });
             continue;
         }
-        let (bus, path, interface, method) = call("ReadPreset");
-        let read: Result<(String, String)> = call_on(
-            conn,
-            bus,
-            path,
-            interface,
-            method,
-            MethodFlags::empty(),
-            &(&id,),
-        )
-        .await;
+        let read = wire(helper.read_preset(&id).await);
         take_read(&mut saved, id, read)?;
     }
     saved
@@ -477,16 +456,7 @@ pub async fn save_preset_through(
     name: &str,
     rules: &str,
 ) -> Result<String> {
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "SavePreset",
-        MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        &(id, name, rules),
-    )
-    .await
+    wire(helper(conn).await?.save_preset(id, name, rules).await)
 }
 
 /// Renames a saved preset through the helper on `conn` (one password prompt).
@@ -494,16 +464,7 @@ pub async fn save_preset_through(
 /// # Errors
 /// As [`save_preset_through`].
 pub async fn rename_preset_through(conn: &Connection, id: &str, name: &str) -> Result<()> {
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "RenamePreset",
-        MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        &(id, name),
-    )
-    .await
+    wire(helper(conn).await?.rename_preset(id, name).await)
 }
 
 /// Deletes a saved preset through the helper on `conn` (one password prompt).
@@ -511,14 +472,5 @@ pub async fn rename_preset_through(conn: &Connection, id: &str, name: &str) -> R
 /// # Errors
 /// As [`save_preset_through`].
 pub async fn delete_preset_through(conn: &Connection, id: &str) -> Result<()> {
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "DeletePreset",
-        MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        &(id,),
-    )
-    .await
+    wire(helper(conn).await?.delete_preset(id).await)
 }

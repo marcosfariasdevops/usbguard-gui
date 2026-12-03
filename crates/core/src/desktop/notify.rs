@@ -11,17 +11,15 @@ use futures_util::StreamExt;
 use futures_util::future;
 use futures_util::stream::{self, BoxStream};
 use serde::Deserialize;
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, Message, Variant};
 
 use super::owner::{self, Guarded};
+use super::proxy::{NotificationsProxy, PortalNotificationProxy};
 use crate::about;
-use crate::daemon::call_on;
+use crate::daemon::{Result, wire};
 
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
-const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_NOTIFICATION: &str = "org.freedesktop.portal.Notification";
 /// How long the server has to say what it can do.
 const CAPABILITIES_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
@@ -142,15 +140,7 @@ impl Notifier {
         if self.portal {
             return false;
         }
-        let asked = call_on::<_, Vec<String>>(
-            &self.conn,
-            NOTIFICATIONS,
-            NOTIFICATIONS_PATH,
-            NOTIFICATIONS,
-            "GetCapabilities",
-            MethodFlags::NO_AUTO_START,
-            &(),
-        );
+        let asked = async { wire(self.server().await?.get_capabilities().await) };
         let capabilities = super::within(CAPABILITIES_WITHIN, asked).await;
         // a server that cannot say is taken to read markup: escaping is then the safe side
         capabilities
@@ -184,17 +174,27 @@ impl Notifier {
         }
     }
 
+    /// The notification server.
+    async fn server(&self) -> Result<NotificationsProxy<'static>> {
+        wire(NotificationsProxy::new(&self.conn).await)
+    }
+
+    /// The Notification portal.
+    async fn notification_portal(&self) -> Result<PortalNotificationProxy<'static>> {
+        wire(PortalNotificationProxy::new(&self.conn).await)
+    }
+
     pub async fn notify(&mut self, key: &str, note: &Note) {
         if self.portal {
-            let sent: crate::daemon::Result<()> = call_on(
-                &self.conn,
-                PORTAL,
-                PORTAL_PATH,
-                PORTAL_NOTIFICATION,
-                "AddNotification",
-                MethodFlags::empty(),
-                &(key, portal_payload(note)),
-            )
+            let payload = portal_payload(note);
+            let sent = async {
+                wire(
+                    self.notification_portal()
+                        .await?
+                        .add_notification(key, &payload)
+                        .await,
+                )
+            }
             .await;
             if let Err(error) = sent {
                 log::warn!("cannot show a notification: {error}");
@@ -213,24 +213,21 @@ impl Notifier {
             Variant::from(if note.urgent { 2_u8 } else { 1_u8 }),
         );
         let replaces = self.ids.get(key).copied().unwrap_or(0);
-        let sent: crate::daemon::Result<u32> = call_on(
-            &self.conn,
-            NOTIFICATIONS,
-            NOTIFICATIONS_PATH,
-            NOTIFICATIONS,
-            "Notify",
-            MethodFlags::empty(),
-            &(
+        let sent = async {
+            let server = self.server().await?;
+            let actions = actions(note);
+            let shown = server.notify(
                 about::TITLE,
                 replaces,
                 note.icon.as_str(),
                 note.title.as_str(),
                 body.as_str(),
-                actions(note),
-                hints,
+                &actions,
+                &hints,
                 -1_i32,
-            ),
-        )
+            );
+            wire(shown.await)
+        }
         .await;
         match sent {
             Ok(id) => {
@@ -241,28 +238,18 @@ impl Notifier {
     }
 
     pub async fn close(&mut self, key: &str) {
-        let closed: crate::daemon::Result<()> = if self.portal {
-            call_on(
-                &self.conn,
-                PORTAL,
-                PORTAL_PATH,
-                PORTAL_NOTIFICATION,
-                "RemoveNotification",
-                MethodFlags::empty(),
-                &(key,),
-            )
+        let closed: Result<()> = if self.portal {
+            async {
+                wire(
+                    self.notification_portal()
+                        .await?
+                        .remove_notification(key)
+                        .await,
+                )
+            }
             .await
         } else if let Some(id) = self.ids.remove(key) {
-            call_on(
-                &self.conn,
-                NOTIFICATIONS,
-                NOTIFICATIONS_PATH,
-                NOTIFICATIONS,
-                "CloseNotification",
-                MethodFlags::empty(),
-                &(id,),
-            )
-            .await
+            async { wire(self.server().await?.close_notification(id).await) }.await
         } else {
             Ok(())
         };
