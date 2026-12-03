@@ -2,8 +2,9 @@
 # Fails on a user-visible string in the QML that does not go through ki18n, and while po/<name>.pot is not what
 # scripts/i18n/extract.sh extracts now. For the Rust messages (ADR 0026) it also fails on a message without a context, on a
 # glossary term spelled otherwise than docs/glossary.md spells it, on a translation in po/<lang>.po whose placeholders are
-# not the message's or that lost the message's mnemonic, and on a string literal in the Rust that reads like a sentence
-# for the user but does not go through the text module (see "Rust text" below for how that is told). A string is "user-visible" when it is the value of one of the
+# not the message's or that lost the message's mnemonic, on a tr() or trn() whose context or words are not literals (which
+# extraction leaves out), and on a string literal in the Rust that reads like a sentence for the user but does not go
+# through the text module (see "Rust text" below for how that is told). A string is "user-visible" when it is the value of one of the
 # properties below; the value must be a i18n*() call (or an expression without a string literal). qsTr is
 # refused too: the app translates with ki18n (ADR 0006). A property whose value spans several lines is not read.
 # Prints one line per miss and exits 1 if there is any. Run it in the dev box: sh scripts/dev/box sh scripts/check/i18n.sh
@@ -138,6 +139,20 @@ def mnemonic(text):
 def takes_mnemonic(ctx):
     tag = (ctx or "").split(" ")[0]
     return tag in ("@action", "@action:button", "@action:inmenu") or tag.startswith(("@option:", "@label:"))
+
+import pathlib
+
+# A message's context and words are literals, or xgettext leaves the message out of the template.
+literal = r'"(?:[^"\\]|\\.)*"'
+calls = re.compile(r"(?<![\w])(?<!fn )(tr|trn)\(\s*+(" + literal + r"\s*+,\s*+)?(?!\))(?!" + literal + r")")
+for root in ("crates/core/src/text", "crates/app/src"):
+    for path in sorted(pathlib.Path(root).rglob("*.rs")):
+        if path.name == "tests.rs":
+            continue
+        source = path.read_text(encoding="utf-8")
+        for call in calls.finditer(source):
+            line = source.count("\n", 0, call.start()) + 1
+            print(f"{path}:{line}: {call.group(1)}() takes its context and words as literals, or extraction leaves it out")
 
 rust = lambda e: ".rs" in e["refs"]
 template, glossary, translations = sys.argv[1], sys.argv[2], sys.argv[3:]
