@@ -86,6 +86,9 @@ fn heard(event: zbus_desktop::Event) -> (Kind, Heard) {
         zbus_desktop::Event::ScreenLocked(locked) => {
             (Kind::ScreenLock, Heard::ScreenLocked(locked))
         }
+        zbus_desktop::Event::ScreenLockAvailable(available) => {
+            (Kind::ScreenLock, Heard::ScreenLockAvailable(available))
+        }
         zbus_desktop::Event::Raise(token) => (
             Kind::Instance,
             Heard::Raise((!token.is_empty()).then_some(token)),

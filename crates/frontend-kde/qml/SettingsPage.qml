@@ -67,6 +67,7 @@ Kirigami.ScrollablePage {
         QQC2.CheckBox {
             Kirigami.FormData.label: Words.portsSettingsScreenLock
             visible: page.connection.helper
+            enabled: page.settings.screenLockUnavailable.length === 0
             text: Words.portsSettingsLockedWhileLocked
             Accessible.description: lockNote.text
             checked: page.settings.lockOnScreenLock
@@ -87,7 +88,7 @@ Kirigami.ScrollablePage {
             visible: page.connection.helper
             wrapMode: Text.Wrap
             font: Kirigami.Theme.smallFont
-            text: Words.portsSettingsLockNote
+            text: page.settings.screenLockUnavailable.length > 0 ? page.settings.screenLockUnavailable : Words.portsSettingsLockNote
         }
 
         PlainMessage {

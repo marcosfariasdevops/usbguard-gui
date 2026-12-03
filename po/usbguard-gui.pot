@@ -2590,6 +2590,13 @@ msgid "Locked while the screen is locked"
 msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info why the option about the lock screen cannot be used"
+msgid ""
+"This desktop does not tell the app when the screen is locked, so Locked "
+"while the screen is locked has nothing to follow."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
 msgctxt "@info"
 msgid ""
 "Every USB device plugged in while the screen is locked is blocked, and "

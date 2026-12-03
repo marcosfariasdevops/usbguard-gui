@@ -204,6 +204,35 @@ fn the_screen_lock_reaches_the_keeper_when_the_setting_is_on() {
 }
 
 #[test]
+fn the_settings_say_whether_the_desktop_tells_of_the_screen_lock() {
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
+    // taken as available until the desktop says
+    assert!(ui.session.settings().screen_lock_available);
+    desktop.hear(Heard::ScreenLockAvailable(false));
+    ui.until("the setting unavailable", |event| match event {
+        Event::Settings(view) if !view.screen_lock_available => Some(()),
+        _ => None,
+    });
+    assert!(!ui.session.settings().screen_lock_available);
+    // a change of a setting keeps what the desktop said
+    ui.session.set(Setting::LockOnScreenLock, true);
+    ui.until("the change", |event| match event {
+        Event::Settings(view) if view.settings.lock_on_screen_lock => {
+            assert!(!view.screen_lock_available);
+            Some(())
+        }
+        _ => None,
+    });
+    desktop.hear(Heard::ScreenLockAvailable(true));
+    ui.until("the setting available again", |event| match event {
+        Event::Settings(view) if view.screen_lock_available => Some(()),
+        _ => None,
+    });
+}
+
+#[test]
 fn the_screen_lock_leaves_protection_alone_when_the_setting_is_off() {
     let bus = bus_with_helper();
     let desktop = FakeDesktop::default();

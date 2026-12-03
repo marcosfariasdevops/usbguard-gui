@@ -24,6 +24,10 @@ pub struct SettingsView {
     pub problem: Option<Problem>,
     /// The settings file, for a sentence that names it.
     pub path: Option<PathBuf>,
+    /// Whether the desktop tells of the screen lock, so that Locked while the screen is locked can
+    /// work (ADR 0029). A frontend shows the setting as unavailable, with
+    /// `ports_settings::Fixed::LockUnavailable` as the reason, when it is not.
+    pub screen_lock_available: bool,
 }
 
 impl SettingsView {
@@ -32,6 +36,7 @@ impl SettingsView {
             settings: file.value().clone(),
             problem,
             path: file.path().map(std::path::Path::to_path_buf),
+            screen_lock_available: true,
         }
     }
 }

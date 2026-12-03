@@ -34,6 +34,9 @@ pub enum Heard {
     NotificationAction { key: String, action: String },
     /// Whether the screen is locked now.
     ScreenLocked(bool),
+    /// Whether the desktop tells of the screen lock at all (ADR 0029). Said at the start and at
+    /// each change; until it is said the lock is taken as available.
+    ScreenLockAvailable(bool),
     /// Another launch asked for the window, with the activation token it was given, if any.
     Raise(Option<String>),
     /// The app that held the background name quit and the bus gave it to this one.

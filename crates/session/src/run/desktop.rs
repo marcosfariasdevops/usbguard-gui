@@ -37,6 +37,8 @@ pub struct Outside {
     view: Arc<Mutex<SettingsView>>,
     /// Whether the screen is locked, as the screen lock part last said.
     screen_locked: bool,
+    /// Whether the screen lock part says the desktop tells of the lock (ADR 0029).
+    screen_lock_available: bool,
 }
 
 impl Outside {
@@ -59,6 +61,7 @@ impl Outside {
             settings,
             view,
             screen_locked: false,
+            screen_lock_available: true,
         }
     }
 
@@ -160,6 +163,17 @@ impl Inner {
                 self.emit(Event::ScreenLocked(locked));
                 self.screen();
             }
+            Heard::ScreenLockAvailable(available) => {
+                self.outside.screen_lock_available = available;
+                let mut view = self
+                    .outside
+                    .view
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                view.screen_lock_available = available;
+                let view = view.clone();
+                self.emit(Event::Settings(view));
+            }
             Heard::Raise(token) => self.order(Order::Raise { token }),
             Heard::BackgroundAcquired => self.take_over(),
         }
@@ -194,7 +208,8 @@ impl Inner {
                 problem.detail()
             );
         }
-        let view = SettingsView::of(&self.outside.settings, problem);
+        let mut view = SettingsView::of(&self.outside.settings, problem);
+        view.screen_lock_available = self.outside.screen_lock_available;
         *self
             .outside
             .view

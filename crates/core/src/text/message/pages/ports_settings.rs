@@ -123,6 +123,10 @@ fixed! {
     ),
     ScreenLock => tr("@label:group the options about the lock screen", "Screen lock"),
     LockedWhileLocked => tr("@option:check", "Locked while the screen is locked"),
+    LockUnavailable => tr(
+        "@info why the option about the lock screen cannot be used",
+        "This desktop does not tell the app when the screen is locked, so Locked while the screen is locked has nothing to follow.",
+    ),
     LockNote => tr(
         "@info",
         "Every USB device plugged in while the screen is locked is blocked, and Paused ends. When you unlock, protection goes back to Protected and the devices blocked meanwhile are listed. A state you chose yourself is left as it is.",
