@@ -98,7 +98,7 @@ expect 'tag: not on master' fail 'release from master' release --channel alpha
 cd "$root"
 nogit=$tmp/nogit
 mkdir -p "$nogit/scripts/package" "$nogit/scripts/release" "$nogit/packaging"
-cp scripts/package/metainfo.sh "$nogit/scripts/package/"
+cp scripts/package/metainfo.sh scripts/package/frontend.sh "$nogit/scripts/package/"
 cp scripts/release/version.sh "$nogit/scripts/release/"
 cp packaging/package.env packaging/*.metainfo.xml "$nogit/packaging/"
 expect 'metainfo: outside a repository' fail '' sh "$nogit/scripts/package/metainfo.sh"
@@ -190,14 +190,53 @@ mkdir -p "$sbomrepo/crates/frontend-kde" "$sbomrepo/crates/helper" "$sbomrepo/cr
 printf '#!/bin/sh\nfor c in frontend-kde helper core; do echo "{\\"bom\\":\\"$c\\"}" > "crates/$c/bom.json"; done\n' > "$sbomrepo/stub/cargo"
 chmod +x "$sbomrepo/stub/cargo"
 sbom() { (cd "$sbomrepo" && PATH="$sbomrepo/stub:$PATH" sh "$root/scripts/release/sbom.sh" 1.2.3-beta.1 "$sbomrepo/out"); }
-expect 'sbom: the app' ok 'usbguard-gui-1.2.3-beta.1.cdx.json' sbom
+expect 'sbom: the KDE frontend' ok 'usbguard-gui-kde-1.2.3-beta.1.cdx.json' sbom
 expect 'sbom: the helper' ok 'usbguard-gui-helper-1.2.3-beta.1.cdx.json' sbom
-grep -q '"frontend-kde"' "$sbomrepo/out/usbguard-gui-1.2.3-beta.1.cdx.json" || fail 'sbom: the app file is not the app crate'"'"'s'
+grep -q '"frontend-kde"' "$sbomrepo/out/usbguard-gui-kde-1.2.3-beta.1.cdx.json" || fail 'sbom: the app file is not the app crate'"'"'s'
 [ -z "$(ls "$sbomrepo"/crates/*/bom.json 2>/dev/null)" ] || fail 'sbom: a bom.json is left in a crate'
 # the SBOMs are a target of assets.sh, as the release names them
 mkdir -p "$tmp/pkgs/sbom"
 cp -r "$sbomrepo/out" "$tmp/pkgs/sbom/dist"
 expect 'assets: the SBOM files are of the version' ok 'usbguard-gui-helper-1.2.3-beta.1.cdx.json' sh scripts/release/assets.sh "$tmp/pkgs" 1.2.3-beta.1 sbom
+# assets.sh: every frontend's job builds the shared packages too; each file name is published once
+for fe in kde gnome; do
+  mkdir -p "$tmp/pkgs/arch-x86_64-$fe/dist"
+  touch "$tmp/pkgs/arch-x86_64-$fe/dist/usbguard-gui-$fe-1.2.3beta.1-1-x86_64.pkg.tar.zst" \
+    "$tmp/pkgs/arch-x86_64-$fe/dist/usbguard-gui-helper-1.2.3beta.1-1-x86_64.pkg.tar.zst" "$tmp/pkgs/arch-x86_64-$fe/dist/usbguard-gui-common-1.2.3beta.1-1-any.pkg.tar.zst"
+done
+assets=$(sh scripts/release/assets.sh "$tmp/pkgs" 1.2.3-beta.1 arch-x86_64-kde arch-x86_64-gnome)
+[ "$(printf '%s\n' "$assets" | wc -l)" -eq 4 ] || fail "assets: the shared packages of two frontends must be listed once: $assets"
+printf '%s\n' "$assets" | grep -q 'usbguard-gui-gnome-1.2.3beta.1' || fail "assets: the second frontend's package is missing: $assets"
+
+# frontend.sh: a frontend's identity from package.env, and an unknown one refused
+# why: the script's text is single-quoted on purpose; the inner shell expands it
+# shellcheck disable=SC2016
+expect 'frontend: kde' ok 'usbguard-gui-kde' sh -c 'frontend=kde; . packaging/package.env; . scripts/package/frontend.sh; echo "$PACKAGE $APP_ID"'
+expect 'frontend: unknown' fail 'unknown frontend nope' sh -c 'frontend=nope; . packaging/package.env; . scripts/package/frontend.sh'
+# deps.sh: the catalog's package needs nothing, the Helper the tool, a frontend its toolkit and the tool
+expect 'deps: common' ok '' sh scripts/package/deps.sh runtime deb common
+[ -z "$(sh scripts/package/deps.sh runtime rpm common)" ] || fail 'deps: usbguard-gui-common must need nothing'
+expect 'deps: helper' ok 'usbguard-dbus' sh scripts/package/deps.sh runtime rpm helper
+expect 'deps: kde' ok 'kf6-kirigami' sh scripts/package/deps.sh runtime rpm kde
+expect 'deps: an unknown frontend' fail 'no build dependencies' sh scripts/package/deps.sh build rpm nope
+
+# catalog.sh: po/<lang>.po becomes <dir>/<lang>/LC_MESSAGES/<domain>.mo; no translation, no file
+cat=$tmp/catalog
+mkdir -p "$cat/scripts/package" "$cat/packaging" "$cat/po"
+cp scripts/package/catalog.sh "$cat/scripts/package/"
+cp packaging/package.env "$cat/packaging/"
+expect 'catalog: none' ok '' sh "$cat/scripts/package/catalog.sh" "$cat/out"
+[ ! -e "$cat/out" ] || [ -z "$(find "$cat/out" -type f)" ] || fail 'catalog: a tree with no translation must write nothing'
+if command -v msgfmt >/dev/null; then
+  printf 'msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\n\nmsgid "Allow"\nmsgstr "Permitir"\n' > "$cat/po/pt_BR.po"
+  expect 'catalog: one language' ok 'pt_BR/LC_MESSAGES/usbguard-gui.mo' sh "$cat/scripts/package/catalog.sh" "$cat/out"
+  [ -s "$cat/out/pt_BR/LC_MESSAGES/usbguard-gui.mo" ] || fail 'catalog: no .mo written'
+fi
+
+# the CI images: one number for every stage (scripts/ci/image.sh refuses two), the same in ci.yml and release.yml
+expect 'ci images: the box tag' ok 'localhost/usbguard-gui-ci:' sh scripts/ci/image.sh --tag
+stray=$(grep -o 'localhost/usbguard-gui-ci-[a-z0-9]*:[0-9]*' .forgejo/workflows/release.yml | grep -v ":$(sh scripts/ci/image.sh --tag | sed 's/.*://')\$" || true)
+[ -z "$stray" ] || fail "release.yml names a CI image of another tag than ci.yml: $stray"
 
 # the images the workflows name are the ones image.sh names (and each is pinned by a digest)
 for target in fedora-45 debian-13 ubuntu-26.04 arch; do
@@ -265,7 +304,7 @@ if command -v cargo >/dev/null; then
   breach crates/frontend-kde/src/text.rs 'pub async fn bus() { let _ = zbus::Connection::session().await; }'
   expect 'boundary: a D-Bus call in the frontend' fail 'a D-Bus call' sh scripts/check/boundary.sh "$ws"
   breach crates/frontend-kde/Cargo.toml 'zbus.workspace = true'
-  expect 'boundary: zbus in the frontend'"'"'s dependencies' fail 'usbguard-gui depends on zbus' sh scripts/check/boundary.sh "$ws"
+  expect 'boundary: zbus in the frontend'"'"'s dependencies' fail 'usbguard-gui-kde depends on zbus' sh scripts/check/boundary.sh "$ws"
   breach crates/core/Cargo.toml 'cxx-qt.workspace = true'
   expect 'boundary: Qt in a shared crate' fail 'usbguard-gui-core has the toolkit crate cxx-qt' sh scripts/check/boundary.sh "$ws"
   breach crates/helper/Cargo.toml 'usbguard-gui-session = { path = "../session" }'

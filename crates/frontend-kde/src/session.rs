@@ -19,6 +19,8 @@ use usbguard_gui_session::{Event, Identity, Launch, Parts, PresetsEvent, Rules, 
 /// The KDE frontend: today's app id and directory, until it gets its own (#243).
 pub const IDENTITY: Identity = Identity {
     app_id: about::APP_ID,
+    // why: the binary is named like the package (ADR 0024)
+    binary: env!("CARGO_PKG_NAME"),
     dir_name: "usbguard-gui",
 };
 
@@ -133,5 +135,27 @@ fn snapshot(event: &Event) -> Option<Event> {
             changes: None,
         })),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::IDENTITY;
+
+    /// The identity the session starts with is the one packaging gives this frontend: its app id
+    /// (whose desktop file and metainfo core's test checks) and its package's name as the binary.
+    #[test]
+    fn the_identity_is_the_packaging_one() {
+        let env = include_str!("../../../packaging/package.env");
+        let value = |key: &str| {
+            env.lines()
+                .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                .map(|v| v.trim_matches('"'))
+        };
+        assert_eq!(value("KDE_APP_ID"), Some(IDENTITY.app_id));
+        assert_eq!(
+            value("NAME").map(|name| format!("{name}-kde")).as_deref(),
+            Some(IDENTITY.binary)
+        );
     }
 }
