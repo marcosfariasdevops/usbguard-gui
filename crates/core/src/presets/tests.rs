@@ -1135,3 +1135,54 @@ mod drafts {
         assert_eq!(presets.get("office-2").unwrap().text(), STICK);
     }
 }
+
+mod listing {
+    use super::*;
+
+    #[test]
+    fn the_list_has_the_presets_then_the_files_that_are_not_used() {
+        let dir = Dir::new("listing");
+        let mut presets = dir.open();
+        let id = presets.create("Desk", "allow id 046d:c31c\n").unwrap();
+        fs::write(dir.file("broken"), "not toml at all = = =").unwrap();
+        let presets = dir.open();
+        let rows = presets.list();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(
+            (rows[0].id.as_str(), rows[0].name.as_str()),
+            (id.as_str(), "Desk")
+        );
+        assert_eq!(rows[0].rule_count, 1);
+        assert!(!rows[0].damaged() && !rows[0].unsaved);
+        assert_eq!(rows[1].id, "broken");
+        assert!(rows[1].damaged());
+        // a damaged file is no preset: it has no place for a page to jump to
+        assert_eq!(presets.row_of(&id), Some(0));
+        assert_eq!(presets.row_of("broken"), None);
+        assert_eq!(presets.row_of("none"), None);
+        assert_eq!(presets.unsaved_count(), 0);
+    }
+
+    #[test]
+    fn a_draft_is_counted_and_reviewed_against_its_saved_copy() {
+        let dir = Dir::new("listing-drafts");
+        let saved = Saved {
+            presets: vec![Preset::from_text("desk", "Desk", "allow id 046d:c31c\n")],
+            damaged: Vec::new(),
+        };
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(saved), Some(dir.state()));
+        assert_eq!(presets.save_review("desk"), None, "no draft");
+        assert_eq!(presets.save_all_review(), []);
+        presets
+            .set_rules("desk", "allow id 046d:c31c\nblock id 1234:5678\n")
+            .unwrap();
+        let review = presets.save_review("desk").expect("a draft");
+        assert_eq!(review.name, "Desk");
+        assert!(review.saved);
+        assert_eq!(review.diff.added.len(), 1);
+        assert_eq!(presets.unsaved_count(), 1);
+        assert!(presets.list()[0].unsaved);
+        let all = presets.save_all_review();
+        assert_eq!(all, [review]);
+    }
+}

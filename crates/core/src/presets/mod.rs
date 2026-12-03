@@ -21,11 +21,13 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod edit;
+mod listing;
 mod stored;
 #[cfg(test)]
 mod tests;
 mod transfer;
 
+pub use listing::{ListRow, SaveReview};
 pub use stored::{
     Entry, MAX_PRESETS, PresetStore, STATE_DIRECTORY, Saving, StoreError, parse_rules, plan_rename,
     plan_save, stored,

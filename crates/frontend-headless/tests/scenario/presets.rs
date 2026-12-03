@@ -146,6 +146,16 @@ fn save_all_saves_every_draft_and_a_draft_never_saved_can_be_discarded() {
         drafts.iter().all(|id| view.presets.unsaved(id))
     });
     assert!(drafts.iter().all(|id| view.presets.save_diff(id).is_some()));
+    // what the page lists and what Save All reviews, worked out by the shared code
+    assert_eq!(view.presets.unsaved_count(), 3);
+    assert_eq!(view.presets.list().len(), 3);
+    assert_eq!(view.presets.save_all_review().len(), 3);
+    assert_eq!(
+        view.presets
+            .row_of(&drafts[1])
+            .map(|at| view.presets.list()[at].name.clone()),
+        Some("Travel".to_owned())
+    );
 
     // one of them is not wanted
     app.ui.mark();
@@ -169,6 +179,8 @@ fn save_all_saves_every_draft_and_a_draft_never_saved_can_be_discarded() {
             .all(|preset| !view.presets.unsaved(preset.id()))
     });
     assert_eq!(view.presets.presets().len(), 2);
+    assert_eq!(view.presets.unsaved_count(), 0);
+    assert_eq!(view.presets.save_all_review(), []);
 }
 
 #[test]

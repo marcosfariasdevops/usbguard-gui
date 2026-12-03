@@ -12,7 +12,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
-use usbguard_gui_core::presets::{Error, Preset, Presets, export_file_name};
+use usbguard_gui_core::presets::{Error, ListRow, Preset, Presets, export_file_name};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
@@ -207,21 +207,6 @@ mod ffi {
     impl cxx_qt::Initialize for PresetLibrary {}
 }
 
-/// One line of the list.
-struct Row {
-    id: String,
-    name: String,
-    rule_count: i32,
-    unreadable_lines: i32,
-    disabled_count: i32,
-    broad_count: i32,
-    damaged: bool,
-    /// Why a damaged file is not used, in words; empty for a preset that is.
-    reason: String,
-    saved: bool,
-    unsaved: bool,
-}
-
 #[derive(Default)]
 pub struct PresetLibraryRust {
     count: i32,
@@ -236,7 +221,7 @@ pub struct PresetLibraryRust {
     store_text: QString,
     /// The presets as the session last gave them.
     view: Option<PresetsView>,
-    rows: Vec<Row>,
+    rows: Vec<ListRow>,
 }
 
 fn index_of(value: usize) -> i32 {
@@ -256,34 +241,6 @@ fn path_of(file: &QUrl) -> PathBuf {
     }
 }
 
-fn rows(presets: &Presets) -> Vec<Row> {
-    let used = presets.presets().iter().map(|p| Row {
-        id: p.id().to_owned(),
-        name: p.name().to_owned(),
-        rule_count: index_of(p.rule_count()),
-        unreadable_lines: index_of(p.unparsed_count()),
-        disabled_count: index_of(p.disabled_count()),
-        broad_count: index_of(p.broad_rules().len()),
-        damaged: false,
-        reason: String::new(),
-        saved: presets.is_saved(p.id()),
-        unsaved: presets.unsaved(p.id()),
-    });
-    let damaged = presets.damaged().iter().map(|d| Row {
-        id: d.id.clone(),
-        name: d.path.display().to_string(),
-        rule_count: 0,
-        unreadable_lines: 0,
-        disabled_count: 0,
-        broad_count: 0,
-        damaged: true,
-        reason: words::show(&Message::damaged_preset(&d.problem, d.saved)),
-        saved: d.saved,
-        unsaved: false,
-    });
-    used.chain(damaged).collect()
-}
-
 impl ffi::PresetLibrary {
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
         let Some(row) = usize::try_from(index.row())
@@ -295,12 +252,14 @@ impl ffi::PresetLibrary {
         match role - USER_ROLE {
             0 => text(&row.id),
             1 => text(&row.name),
-            2 => QVariant::from(&row.rule_count),
-            3 => QVariant::from(&row.unreadable_lines),
-            4 => QVariant::from(&row.damaged),
-            5 => text(&row.reason),
-            6 => QVariant::from(&row.disabled_count),
-            7 => QVariant::from(&row.broad_count),
+            2 => QVariant::from(&index_of(row.rule_count)),
+            3 => QVariant::from(&index_of(row.unreadable_lines)),
+            4 => QVariant::from(&row.damaged()),
+            5 => text(&row.damage.as_ref().map_or_else(String::new, |problem| {
+                words::show(&Message::damaged_preset(problem, row.saved))
+            })),
+            6 => QVariant::from(&index_of(row.disabled_count)),
+            7 => QVariant::from(&index_of(row.broad_count)),
             8 => QVariant::from(&row.saved),
             9 => QVariant::from(&row.unsaved),
             _ => QVariant::default(),
@@ -334,7 +293,7 @@ impl ffi::PresetLibrary {
             .presets
             .dir()
             .map_or_else(String::new, |p| p.display().to_string());
-        let new = rows(&view.presets);
+        let new = view.presets.list();
         // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
         unsafe { self.as_mut().begin_reset_model() };
         self.as_mut().rust_mut().rows = new;
@@ -356,7 +315,7 @@ impl ffi::PresetLibrary {
             }),
             StoreState::Loading | StoreState::Known => String::new(),
         };
-        let unsaved = self.rust().rows.iter().filter(|r| r.unsaved).count();
+        let unsaved = view.presets.unsaved_count();
         self.as_mut().set_path(QString::from(path.as_str()));
         self.as_mut()
             .set_store_problem(QString::from(view.store.key()));
@@ -513,23 +472,20 @@ impl ffi::PresetLibrary {
     }
 
     fn row_of(&self, id: &QString) -> i32 {
-        let id = id.to_string();
-        self.rust()
-            .rows
-            .iter()
-            .position(|row| !row.damaged && row.id == id)
+        self.presets()
+            .and_then(|presets| presets.row_of(&id.to_string()))
             .map_or(-1, index_of)
     }
 
     fn save_review(&self, id: &QString) -> QVariant {
-        let id = id.to_string();
         self.presets()
-            .and_then(|presets| Some((presets, presets.save_diff(&id)?)))
+            .and_then(|presets| presets.save_review(&id.to_string()))
             .map_or_else(
                 || map([]),
-                |(presets, d)| {
+                |review| {
+                    let d = &review.diff;
                     map([
-                        ("saved", flag(presets.is_saved(&id))),
+                        ("saved", flag(review.saved)),
                         ("added", text(&d.added.join("\n"))),
                         ("removed", text(&d.removed.join("\n"))),
                         ("moved", text(&d.moved.join("\n"))),
@@ -544,17 +500,16 @@ impl ffi::PresetLibrary {
     fn save_all_review(&self) -> QVariant {
         list(self.presets().map_or_default(|presets| {
             presets
-                .presets()
+                .save_all_review()
                 .iter()
-                .filter_map(|p| {
-                    let d = presets.save_diff(p.id())?;
-                    Some(map([
-                        ("name", text(p.name())),
-                        ("saved", flag(presets.is_saved(p.id()))),
-                        ("added", int(d.added.len())),
-                        ("removed", int(d.removed.len())),
-                        ("moved", int(d.moved.len())),
-                    ]))
+                .map(|review| {
+                    map([
+                        ("name", text(&review.name)),
+                        ("saved", flag(review.saved)),
+                        ("added", int(review.diff.added.len())),
+                        ("removed", int(review.diff.removed.len())),
+                        ("moved", int(review.diff.moved.len())),
+                    ])
                 })
                 .collect::<Vec<_>>()
         }))
