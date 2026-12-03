@@ -2,9 +2,6 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
-// qmllint disable unqualified
-
 // What the connection to USBGuard is doing, shown on every page while it is not up.
 Kirigami.InlineMessage {
     id: banner
@@ -20,20 +17,20 @@ Kirigami.InlineMessage {
     text: {
         switch (status) {
         case "connecting":
-            return i18nc("@info", "Connecting to USBGuard…");
+            return Words.appConnecting;
         case "notRunning":
-            return i18nc("@info", "Not connected: the USBGuard service is not running.");
+            return Words.appNotRunning;
         case "notInstalled":
-            return i18nc("@info", "Not connected: the USBGuard D-Bus service is not installed.");
+            return Words.appNotInstalled;
         case "incompatible":
-            return i18nc("@info %1 is what is missing, in English", "Not connected: this version of USBGuard is not supported (%1).", connection.detail);
+            return AppText.notSupported(connection.detail);
         case "readsDenied":
-            return i18nc("@info", "The system does not let you see USBGuard's devices and rules. An administrator has to allow reading them.");
+            return Words.appReadsDenied;
         default:
             if (connection.detail.length > 0) {
-                return i18nc("@info %1 is the system's error message", "Not connected: %1", connection.detail);
+                return AppText.notConnected(connection.detail);
             }
-            return i18nc("@info", "Not connected: USBGuard did not answer.");
+            return Words.appNoAnswer;
         }
     }
 
@@ -43,7 +40,7 @@ Kirigami.InlineMessage {
     actions: [
         Kirigami.Action {
             visible: banner.status !== "connecting"
-            text: i18nc("@action:button", "Retry")
+            text: Words.appRetry
             icon.name: "view-refresh"
             onTriggered: banner.connection.retry()
         }

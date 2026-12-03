@@ -285,7 +285,8 @@ fn reports_the_mnemonic_and_keeps_a_translation_only_with_one() {
             text: "Sperren".into(),
             role: Role::Button,
             mnemonic: Some(0),
-            translated: true
+            translated: true,
+            asks: false
         }
     );
     // the translation lost its mnemonic, so the English is shown
