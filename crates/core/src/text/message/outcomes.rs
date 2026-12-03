@@ -416,7 +416,7 @@ pub(super) fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Entr
 }
 
 /// One message of each of this file's variants, with values.
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 pub fn samples() -> Vec<Message> {
     let device = || "Logitech Receiver".to_owned();
     let rule = || "Logitech Receiver".to_owned();
@@ -473,7 +473,7 @@ pub fn samples() -> Vec<Message> {
     all
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 mod tests {
     use super::*;
     use crate::text::Text;

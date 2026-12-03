@@ -1,4 +1,5 @@
 //! The text module against catalogs built here, in two languages with different plural rules.
+#![cfg(feature = "catalog")]
 
 use super::mo::build;
 use super::{Entry, Role, Shown, Text, placeholders, render, title_case, tr, trn};
@@ -321,4 +322,12 @@ fn title_case_is_for_english() {
     );
     assert_eq!(title_case("save into preset"), "Save into Preset");
     assert_eq!(title_case("open in USBGuard"), "Open in USBGuard");
+    assert_eq!(
+        title_case("delete the rule for your only keyboard or mouse?"),
+        "Delete the Rule for Your Only Keyboard or Mouse?"
+    );
+    assert_eq!(
+        title_case("Save rules that stop every keyboard and mouse?"),
+        "Save Rules That Stop Every Keyboard and Mouse?"
+    );
 }

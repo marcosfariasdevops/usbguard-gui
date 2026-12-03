@@ -144,7 +144,7 @@ impl Message {
             EditError::Changed if text => Self::TextChanged,
             EditError::Changed => Self::PresetChanged,
             EditError::AtEdge => Self::RuleAtEdge,
-            EditError::Gone => Self::DeviceGone,
+            EditError::Gone => Self::AddedDeviceGone,
             EditError::TooLarge => Self::PresetTooLarge,
             EditError::TooManyRules => Self::PresetTooManyRules,
             EditError::Unwritable(_) => Self::ChangeNotSaved { detail },
@@ -601,7 +601,7 @@ pub(super) fn text_changed() -> Entry {
 }
 
 /// One message of each of this file's variants, with values.
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 pub fn samples() -> Vec<Message> {
     let mut all = vec![
         Message::PresetGone,
@@ -671,7 +671,7 @@ pub fn samples() -> Vec<Message> {
 }
 
 /// The rest of them.
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 fn more_samples() -> Vec<Message> {
     vec![
         Message::Imported {
@@ -719,7 +719,7 @@ fn more_samples() -> Vec<Message> {
         Message::RuleNotDeciding,
         Message::PresetChanged,
         Message::RuleAtEdge,
-        Message::DeviceGone,
+        Message::AddedDeviceGone,
         Message::TextInvalidRule {
             detail: "it failed".into(),
         },
@@ -728,7 +728,7 @@ fn more_samples() -> Vec<Message> {
     ]
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 mod tests {
     use super::*;
 

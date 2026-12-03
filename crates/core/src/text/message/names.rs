@@ -224,7 +224,7 @@ pub fn protection_not_connected_hint() -> Entry {
 }
 
 /// One message of each of this file's variants, with values.
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 pub fn samples() -> Vec<Message> {
     let mut all = vec![
         Message::DeviceUnlisted,

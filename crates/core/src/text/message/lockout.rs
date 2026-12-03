@@ -3,7 +3,7 @@
 use super::super::{Entry, Value, tr};
 use crate::guard::Certainty;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 use super::Message;
 
 /// What a change of a preset's rule is, for the title of its lock-out question.
@@ -65,11 +65,11 @@ pub fn block_title(certainty: Certainty) -> Entry {
     match certainty {
         Certainty::Certain => tr(
             "@title:window asks before blocking the only keyboard or mouse",
-            "Block the Only Keyboard or Mouse?",
+            "Block the only keyboard or mouse?",
         ),
         Certainty::Possible => tr(
             "@title:window asks before blocking a keyboard or mouse that may be the only one",
-            "Block a Keyboard or Mouse?",
+            "Block a keyboard or mouse?",
         ),
     }
 }
@@ -101,11 +101,11 @@ pub fn delete_title(certainty: Certainty) -> Entry {
     match certainty {
         Certainty::Certain => tr(
             "@title:window asks before deleting the rule of the only keyboard or mouse",
-            "Delete the Rule for Your Only Keyboard or Mouse?",
+            "Delete the rule for your only keyboard or mouse?",
         ),
         Certainty::Possible => tr(
             "@title:window asks before deleting the rule of a keyboard or mouse that may be the only one",
-            "Delete the Rule for a Keyboard or Mouse?",
+            "Delete the rule for a keyboard or mouse?",
         ),
     }
 }
@@ -134,13 +134,27 @@ pub fn delete(why: super::Message, names: &[String]) -> Entry {
 }
 
 pub fn change_title(change: RuleChange) -> Entry {
-    let context = "@title:window asks before a change to a preset's rule that would leave no keyboard or mouse";
     match change {
-        RuleChange::Delete => tr(context, "Delete the Rule for a Keyboard or Mouse?"),
-        RuleChange::Enable => tr(context, "Enable the Rule for a Keyboard or Mouse?"),
-        RuleChange::Disable => tr(context, "Disable the Rule for a Keyboard or Mouse?"),
-        RuleChange::Target => tr(context, "Stop a Keyboard or Mouse?"),
-        RuleChange::Move => tr(context, "Move the Rule for a Keyboard or Mouse?"),
+        RuleChange::Delete => tr(
+            "@title:window asks before a change to a preset's rule that would leave no keyboard or mouse",
+            "Delete the rule for a keyboard or mouse?",
+        ),
+        RuleChange::Enable => tr(
+            "@title:window asks before a change to a preset's rule that would leave no keyboard or mouse",
+            "Enable the rule for a keyboard or mouse?",
+        ),
+        RuleChange::Disable => tr(
+            "@title:window asks before a change to a preset's rule that would leave no keyboard or mouse",
+            "Disable the rule for a keyboard or mouse?",
+        ),
+        RuleChange::Target => tr(
+            "@title:window asks before a change to a preset's rule that would leave no keyboard or mouse",
+            "Stop a keyboard or mouse?",
+        ),
+        RuleChange::Move => tr(
+            "@title:window asks before a change to a preset's rule that would leave no keyboard or mouse",
+            "Move the rule for a keyboard or mouse?",
+        ),
     }
 }
 
@@ -156,7 +170,7 @@ pub fn change(device: &str, names: &[String]) -> Entry {
 pub fn preset_text_title() -> Entry {
     tr(
         "@title:window asks before saving the text of a preset that leaves no keyboard or mouse",
-        "Save Rules That Stop Every Keyboard and Mouse?",
+        "Save rules that stop every keyboard and mouse?",
     )
 }
 
@@ -171,7 +185,7 @@ pub fn preset_text(names: &[String]) -> Entry {
 pub fn template_title() -> Entry {
     tr(
         "@title:window asks before writing a port template that leaves no keyboard or mouse",
-        "Block a Keyboard or Mouse?",
+        "Block a keyboard or mouse?",
     )
 }
 
@@ -184,12 +198,16 @@ pub fn template(names: &[String]) -> Entry {
 }
 
 pub fn settle_title(restore: bool) -> Entry {
-    let context =
-        "@title:window asks before settling an interrupted change that leaves no keyboard or mouse";
     if restore {
-        tr(context, "Restore the Old Rules?")
+        tr(
+            "@title:window asks before settling an interrupted change that leaves no keyboard or mouse",
+            "Restore the old rules?",
+        )
     } else {
-        tr(context, "Finish the Change?")
+        tr(
+            "@title:window asks before settling an interrupted change that leaves no keyboard or mouse",
+            "Finish the change?",
+        )
     }
 }
 
@@ -225,7 +243,7 @@ pub fn generate(names: &[String]) -> Entry {
 }
 
 /// One message of each of this file's variants, with values.
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 pub fn samples() -> Vec<Message> {
     let names = || vec!["USB Keyboard".to_owned(), "USB Mouse".to_owned()];
     let device = || "USB Keyboard".to_owned();

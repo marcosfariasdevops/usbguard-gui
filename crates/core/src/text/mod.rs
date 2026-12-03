@@ -4,18 +4,25 @@
 //! [`Text::show`]: translated into the languages picked at start-up ([`locale::languages`]), its plural form chosen,
 //! its named placeholders filled after translation, and its role and mnemonic reported for the frontend's adapter.
 //! The catalog is `<lang>/LC_MESSAGES/usbguard-gui.mo` under [`locale::directories`]; a message it lacks is shown in
-//! the English it is written in. Nothing here needs a toolkit, and the Helper builds without it (the `text` feature).
+//! the English it is written in. Nothing here needs a toolkit. The reader of the catalogs (`locale`, `mo`, `plural`) is
+//! the `catalog` feature, which the Helper builds without: it shows no text and links no reader (ADR 0026), and
+//! without the feature every message is its English.
 
+#[cfg(feature = "catalog")]
 pub mod locale;
 mod message;
+#[cfg(feature = "catalog")]
 pub mod mo;
+#[cfg(feature = "catalog")]
 pub mod plural;
 #[cfg(test)]
 mod tests;
 
 pub use message::Message;
 
+#[cfg(feature = "catalog")]
 use mo::Catalog;
+#[cfg(feature = "catalog")]
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -169,6 +176,7 @@ impl Entry {
     }
 
     /// The names of the placeholders its English uses, in both forms.
+    #[cfg(feature = "catalog")]
     fn names(&self) -> Vec<String> {
         let mut names = placeholders(self.id);
         for name in self
@@ -184,6 +192,7 @@ impl Entry {
 
     /// Whether a translation can stand for it: it uses only the message's placeholders and keeps each of them (a
     /// plural form may leave out `{count}`), and keeps the mnemonic where the English has one.
+    #[cfg(feature = "catalog")]
     fn fits(&self, translation: &str, role: Role) -> bool {
         let names = self.names();
         let used = placeholders(translation);
@@ -285,6 +294,7 @@ fn advance(text: &str, bytes: usize) -> &str {
 #[derive(Debug, Default)]
 pub struct Text {
     languages: Vec<String>,
+    #[cfg(feature = "catalog")]
     catalogs: Vec<Catalog>,
 }
 
@@ -297,6 +307,7 @@ impl Text {
 
     /// The catalog of each of `languages` that has one, from the first of `directories` that holds it. A catalog that
     /// cannot be read is logged and skipped.
+    #[cfg(feature = "catalog")]
     #[must_use]
     pub fn load(languages: Vec<String>, directories: &[PathBuf]) -> Self {
         let catalogs = languages
@@ -349,14 +360,29 @@ impl Text {
         }
     }
 
+    /// The first catalog's translation of the entry that can stand for it.
+    #[cfg(feature = "catalog")]
+    fn translation(&self, entry: &Entry, role: Role) -> Option<&str> {
+        self.catalogs.iter().find_map(|catalog| {
+            catalog
+                .get(entry.context, entry.id, entry.plural.map(|(_, n)| n))
+                .filter(|t| entry.fits(t, role))
+        })
+    }
+
+    // why: without the reader there is no catalog, and the signature is the reader's
+    #[cfg(not(feature = "catalog"))]
+    #[expect(
+        clippy::unused_self,
+        reason = "without the reader there is no catalog to read"
+    )]
+    const fn translation(&self, _entry: &Entry, _role: Role) -> Option<&str> {
+        None
+    }
+
     fn finish(&self, entry: &Entry) -> Shown {
         let role = Role::of_context(entry.context).unwrap_or(Role::Sentence);
-        let count = entry.plural.map(|(_, n)| n);
-        let translation = self.catalogs.iter().find_map(|catalog| {
-            catalog
-                .get(entry.context, entry.id, count)
-                .filter(|t| entry.fits(t, role))
-        });
+        let translation = self.translation(entry, role);
         let english = match entry.plural {
             Some((other, n)) if n != 1 => other,
             _ => entry.id,
@@ -380,6 +406,7 @@ impl Text {
     }
 }
 
+#[cfg(feature = "catalog")]
 fn read(path: &Path) -> Option<Catalog> {
     use std::io::Read;
     let file = std::fs::File::open(path).ok()?;
@@ -401,16 +428,24 @@ fn read(path: &Path) -> Option<Catalog> {
 /// which a frontend does at start-up. The language does not change while the app runs.
 pub fn current() -> &'static Text {
     static CURRENT: OnceLock<Text> = OnceLock::new();
-    CURRENT.get_or_init(|| {
-        let env = |name: &str| std::env::var(name).ok();
-        let text = Text::load(locale::languages(env), &locale::directories(env));
-        log::info!(
-            "languages: {:?}, {} catalogs",
-            text.languages,
-            text.catalogs.len()
-        );
-        text
-    })
+    CURRENT.get_or_init(from_environment)
+}
+
+#[cfg(feature = "catalog")]
+fn from_environment() -> Text {
+    let env = |name: &str| std::env::var(name).ok();
+    let text = Text::load(locale::languages(env), &locale::directories(env));
+    log::info!(
+        "languages: {:?}, {} catalogs",
+        text.languages,
+        text.catalogs.len()
+    );
+    text
+}
+
+#[cfg(not(feature = "catalog"))]
+fn from_environment() -> Text {
+    Text::english()
 }
 
 /// The message, finished in the text of the process.

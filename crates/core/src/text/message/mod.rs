@@ -237,7 +237,7 @@ pub enum Message {
     /// The rule is first or last already.
     RuleAtEdge,
     /// The device to make a rule for is not connected any more.
-    DeviceGone,
+    AddedDeviceGone,
     /// The rule text has a line that is not a rule.
     TextInvalidRule { detail: String },
     /// The rule text holds a NUL character.
@@ -308,6 +308,11 @@ pub enum Message {
 
 impl Message {
     /// The message's words before translation, with its values.
+    // why: one arm per message, the one table that lists them all; the words themselves are in each area's file
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per message, the one table that lists them all"
+    )]
     #[must_use]
     pub fn entry(&self) -> Entry {
         match self {
@@ -458,7 +463,7 @@ impl Message {
             Self::RuleNotDeciding => presets::rule_not_deciding(),
             Self::PresetChanged => presets::preset_changed(),
             Self::RuleAtEdge => presets::rule_at_edge(),
-            Self::DeviceGone => presets::device_gone(),
+            Self::AddedDeviceGone => presets::device_gone(),
             Self::TextInvalidRule { detail } => presets::text_invalid_rule(detail.as_str()),
             Self::TextNul => presets::text_nul(),
             Self::TextChanged => presets::text_changed(),
@@ -503,7 +508,7 @@ impl Message {
 }
 
 /// One message of each variant, with values, for the tests that hold every message to the rules.
-#[cfg(test)]
+#[cfg(all(test, feature = "catalog"))]
 pub fn samples() -> Vec<Message> {
     let mut all: Vec<Message> = [
         Kind::Keyboard,
