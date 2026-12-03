@@ -28,6 +28,10 @@ pub struct SettingsView {
     /// work (ADR 0029). A frontend shows the setting as unavailable, with
     /// `ports_settings::Fixed::LockUnavailable` as the reason, when it is not.
     pub screen_lock_available: bool,
+    /// Whether the Helper answers `ReadState`, which the screen lock's hold needs (ADR 0025): an
+    /// older Helper does not, and then Locked while the screen is locked cannot work. Taken as
+    /// true until the Helper has been asked.
+    pub helper_keeps_state: bool,
 }
 
 impl SettingsView {
@@ -37,6 +41,7 @@ impl SettingsView {
             problem,
             path: file.path().map(std::path::Path::to_path_buf),
             screen_lock_available: true,
+            helper_keeps_state: true,
         }
     }
 }

@@ -636,6 +636,7 @@ impl Inner {
     /// Takes in what the Helper's `ReadState` answered.
     fn helper_read(&mut self, state: Option<HelperState>) {
         self.emit(Event::Helper(state.clone()));
+        self.helper_keeps_state(state.is_some());
         let notices = self.keeper.helper_state(state, self.clock.now());
         self.kept(notices);
     }

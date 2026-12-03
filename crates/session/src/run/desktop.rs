@@ -39,6 +39,8 @@ pub struct Outside {
     screen_locked: bool,
     /// Whether the screen lock part says the desktop tells of the lock (ADR 0029).
     screen_lock_available: bool,
+    /// Whether the Helper answered `ReadState` the last time it was asked.
+    helper_keeps_state: bool,
 }
 
 impl Outside {
@@ -62,6 +64,7 @@ impl Outside {
             view,
             screen_locked: false,
             screen_lock_available: true,
+            helper_keeps_state: true,
         }
     }
 
@@ -164,6 +167,10 @@ impl Inner {
             Heard::MenuChosen(key) => self.menu_chosen(&key),
             Heard::NotificationAction { key, action } => self.note_action(&key, &action),
             Heard::ScreenLocked(locked) => {
+                log::info!(
+                    "the screen is {}",
+                    if locked { "locked" } else { "unlocked" }
+                );
                 self.outside.screen_locked = locked;
                 // the frontend hears it before what the keeper makes of it
                 self.emit(Event::ScreenLocked(locked));
@@ -180,17 +187,31 @@ impl Inner {
         }
     }
 
-    /// Sends the settings again with whether the screen lock is available, when that changed.
+    /// Takes in whether the Helper answers `ReadState`, and sends the settings again when that changed.
+    pub(super) fn helper_keeps_state(&mut self, keeps: bool) {
+        if !keeps {
+            log::info!(
+                "the Helper does not answer ReadState: Locked while the screen is locked cannot work"
+            );
+        }
+        self.outside.helper_keeps_state = keeps;
+        self.set_screen_lock_available();
+    }
+
+    /// Sends the settings again with what the screen lock needs, when that changed.
     fn set_screen_lock_available(&self) {
         let available = self.outside.screen_lock_available;
+        let keeps = self.outside.helper_keeps_state;
         let changed = {
             let mut view = self
                 .outside
                 .view
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let changed = view.screen_lock_available != available;
+            let changed =
+                view.screen_lock_available != available || view.helper_keeps_state != keeps;
             view.screen_lock_available = available;
+            view.helper_keeps_state = keeps;
             changed.then(|| view.clone())
         };
         if let Some(view) = changed {
@@ -229,6 +250,7 @@ impl Inner {
         }
         let mut view = SettingsView::of(&self.outside.settings, problem);
         view.screen_lock_available = self.outside.screen_lock_available;
+        view.helper_keeps_state = self.outside.helper_keeps_state;
         *self
             .outside
             .view

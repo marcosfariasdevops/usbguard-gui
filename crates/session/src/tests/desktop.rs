@@ -233,6 +233,27 @@ fn the_settings_say_whether_the_desktop_tells_of_the_screen_lock() {
 }
 
 #[test]
+fn a_helper_that_does_not_answer_read_state_is_said_in_the_settings() {
+    // no Helper on the bus: nothing answers ReadState, which the screen lock's hold needs
+    let bus = super::FakeBus::new(true, true);
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
+    ui.until("the Helper not answering", |event| match event {
+        Event::Settings(view) if !view.helper_keeps_state => Some(()),
+        _ => None,
+    });
+    assert!(!ui.session.settings().helper_keeps_state);
+    // and one that answers is
+    let bus = bus_with_helper();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
+    ui.connected();
+    ui.protection("Protected", |view| {
+        view.shown == Some(Protection::Protected)
+    });
+    assert!(ui.session.settings().helper_keeps_state);
+}
+
+#[test]
 fn without_a_screen_lock_part_the_setting_is_unavailable() {
     let bus = bus_with_helper();
     let desktop = FakeDesktop::default();

@@ -222,8 +222,14 @@ impl Keeper {
     /// Takes in whether the screen is locked now and whether the setting for Locked while it is
     /// locked is on, and acts on them.
     pub fn screen(&mut self, locked: bool, enabled: bool, now: u64) -> Vec<Notice> {
+        let changed = self.screen.locked != locked || self.screen.enabled != enabled;
         self.screen.locked = locked;
         self.screen.enabled = enabled;
+        if changed && locked && enabled && (self.helper.is_none() || !self.helper_installed()) {
+            log::info!(
+                "the screen is locked and Locked follows it, but no Helper answers ReadState: Locked is not asked for"
+            );
+        }
         self.check(now)
     }
 
@@ -613,6 +619,10 @@ impl Keeper {
         if self.commands.unbounded_send(command).is_err() {
             return false;
         }
+        log::info!(
+            "screen lock: asking the Helper for {}",
+            if lock { "Locked" } else { "Protected" }
+        );
         if lock {
             self.screen.blocked.clear();
         }

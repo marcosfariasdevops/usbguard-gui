@@ -35,6 +35,7 @@ mod ffi {
         #[qproperty(bool, start_minimized, READ, NOTIFY)]
         #[qproperty(bool, lock_on_screen_lock, READ, NOTIFY)]
         #[qproperty(bool, screen_lock_available, READ, NOTIFY)]
+        #[qproperty(bool, helper_keeps_state, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
         #[qproperty(QString, problem_text, READ, NOTIFY)]
         type AppSettings = super::AppSettingsRust;
@@ -59,6 +60,7 @@ pub struct AppSettingsRust {
     start_minimized: bool,
     lock_on_screen_lock: bool,
     screen_lock_available: bool,
+    helper_keeps_state: bool,
     problem: QString,
     problem_text: QString,
 }
@@ -105,12 +107,14 @@ impl ffi::AppSettings {
         rust.start_minimized = view.settings.start_minimized;
         rust.lock_on_screen_lock = view.settings.lock_on_screen_lock;
         rust.screen_lock_available = view.screen_lock_available;
+        rust.helper_keeps_state = view.helper_keeps_state;
         rust.problem = key;
         rust.problem_text = text;
         self.as_mut().autostart_changed();
         self.as_mut().start_minimized_changed();
         self.as_mut().lock_on_screen_lock_changed();
         self.as_mut().screen_lock_available_changed();
+        self.as_mut().helper_keeps_state_changed();
         self.as_mut().problem_changed();
         self.problem_text_changed();
     }
