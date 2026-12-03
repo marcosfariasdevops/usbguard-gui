@@ -4,6 +4,7 @@
 # build stay in a volume per target and architecture, so a second run rebuilds only what changed. PACKAGE_VOLUME (default
 # <name>-package) prefixes the volume's name: two checkouts that build at once (worktrees) each want their own, since cargo would
 # take one's compiled crates for the other's.
+# PACKAGE_DIST (default dist), PACKAGE_SRC (where the source sits in the container, default /src) and PACKAGE_TARGET (cargo's target directory, default /cache/target) let scripts/package/repro.sh build twice apart.
 # sh scripts/package/run.sh fedora-45|debian-13|ubuntu-26.04|arch [x86_64|aarch64|riscv64] [frontend]
 set -eu
 cd "$(dirname "$0")/../.."
@@ -12,7 +13,9 @@ target=${1:?usage: sh scripts/package/run.sh <target> [arch] [frontend]}
 arch=${2:-$(uname -m)} frontend=${3:-}
 . scripts/package/frontend.sh
 image=$(sh scripts/package/image.sh "$target" "$arch")
-mkdir -p dist
+dist=${PACKAGE_DIST:-$PWD/dist}
+src=${PACKAGE_SRC:-/src}
+mkdir -p "$dist"
 # why: metainfo.sh reads the release tags with git, and a worktree's .git is a file pointing at the main repository's .git, which has to
 # be there at the same path
 common=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -20,6 +23,6 @@ common=$(git rev-parse --path-format=absolute --git-common-dir)
 set --
 [ "$common" = "$PWD/.git" ] || set -- -v "$common:$common:ro,z"
 podman run --rm --platform "$(sh scripts/package/image.sh --platform "$arch")" "$@" \
-  -v "$PWD:/src:ro,z" -v "$PWD/dist:/dist:z" -v "${PACKAGE_VOLUME:-$NAME-package}-$target-$arch:/cache" \
-  -e APP_VERSION="$(sh scripts/release/version.sh)" -e CARGO_HOME=/cache/cargo -e RUSTUP_HOME=/cache/rustup -e CARGO_TARGET_DIR=/cache/target \
-  -w /src "$image" sh scripts/package/build.sh /dist "$FRONTEND"
+  -v "$PWD:$src:ro,z" -v "$dist:/dist:z" -v "${PACKAGE_VOLUME:-$NAME-package}-$target-$arch:/cache" \
+  -e APP_VERSION="$(sh scripts/release/version.sh)" -e CARGO_HOME=/cache/cargo -e RUSTUP_HOME=/cache/rustup -e CARGO_TARGET_DIR="${PACKAGE_TARGET:-/cache/target}" \
+  -w "$src" "$image" sh scripts/package/build.sh /dist "$FRONTEND"

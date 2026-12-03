@@ -1,7 +1,7 @@
 name: release
 
 # A v* tag (scripts/release/tag.sh) checks the tagged commit, builds every package, tries each in a clean container and
-# attaches them to the tag's Forgejo release. Nothing is uploaded unless the check and every try passed.
+# attaches them to the tag's Forgejo release. Nothing is uploaded unless the check, every try and the second build of the shared packages (reproduce) passed.
 on:
   push:
     tags: ['v*']
@@ -176,6 +176,61 @@ jobs:
           rm -rf "$PACKAGE_DIR"
           APP_VERSION="$(sh scripts/release/version.sh)" sh scripts/package/build.sh "$PACKAGE_DIR" "$FRONTEND"
 
+  # why: the same commit built again, apart from the build job (ADR 0031): a fresh cargo cache, toolchain and target directory, the source
+  # cloned to another path. The packages must be byte for byte the build job's; the `.buildinfo` of each says what was installed, so a
+  # difference with another record means a repository moved between the two builds and the job is run again. No package is uploaded
+  # while a shared one differs (a frontend's difference is printed: cxx-qt-build 0.10.0 links Qt in a changing order)
+  reproduce:
+    needs: build
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: fedora-45, arch: x86_64, frontend: kde, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: debian-13, arch: x86_64, frontend: kde, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: ubuntu-26.04, arch: x86_64, frontend: kde, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: arch, arch: x86_64, frontend: kde, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+    runs-on: docker
+    container:
+      image: ${{ matrix.image }}
+    env:
+      PACKAGE_DIR: /ci-cache/package/${{ github.event.repository.name }}/${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.frontend }}/dist
+      FRONTEND: ${{ matrix.frontend }}
+    steps:
+      - name: tools
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+          elif command -v dnf >/dev/null; then
+            dnf install -y -q git
+          else
+            pacman -Syu --noconfirm --needed git >/dev/null
+          fi
+      - name: checkout
+        # why: the job token goes to git as a header in the environment, never in an argument (readable in /proc/<pid>/cmdline) or in .git/config, so the scripts a run executes do not hold it
+        env:
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          server='${{ github.server_url }}'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'ci:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "${server}/${{ github.repository }}.git"
+          git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach '${{ github.sha }}'
+      - name: rebuild
+        run: |
+          again=/tmp/reproduce
+          rm -rf "$again" && mkdir -p "$again/elsewhere"
+          git clone -q . "$again/elsewhere/usbguard-gui"
+          cd "$again/elsewhere/usbguard-gui"
+          CARGO_HOME="$again/cargo" RUSTUP_HOME="$again/rustup" CARGO_TARGET_DIR="$again/target" \
+            APP_VERSION="$(sh scripts/release/version.sh)" sh scripts/package/build.sh "$again/dist" "$FRONTEND"
+      - name: compare
+        run: sh scripts/package/compare.sh "$PACKAGE_DIR" /tmp/reproduce/dist
+
   # why: this container is the bare distro image, where build.sh never ran: a runtime dependency the package forgets to
   # declare is missing here (ADR 0003), unlike in the build job, which holds the -devel packages
   try:
@@ -225,7 +280,7 @@ jobs:
 
   # why: one job after every try, so a package that failed its try leaves the release without any native asset
   upload:
-    needs: [try, sbom]
+    needs: [try, sbom, reproduce]
     runs-on: docker
     container:
       image: registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
