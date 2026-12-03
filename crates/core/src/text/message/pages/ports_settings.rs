@@ -123,6 +123,14 @@ fixed! {
     ),
     ScreenLock => tr("@label:group the options about the lock screen", "Screen lock"),
     LockedWhileLocked => tr("@option:check", "Locked while the screen is locked"),
+    LockUnavailable => tr(
+        "@info why the option about the lock screen cannot be used",
+        "This desktop does not tell the app when the screen is locked, so Locked while the screen is locked cannot follow it. A lock the app already holds stays until the screen locker is back or you turn this off.",
+    ),
+    LockHelperOld => tr(
+        "@info why the option about the lock screen cannot be used",
+        "The USBGuard GUI helper installed on this computer is too old to keep the lock for the screen. Update it to use Locked while the screen is locked.",
+    ),
     LockNote => tr(
         "@info",
         "Every USB device plugged in while the screen is locked is blocked, and Paused ends. When you unlock, protection goes back to Protected and the devices blocked meanwhile are listed. A state you chose yourself is left as it is.",

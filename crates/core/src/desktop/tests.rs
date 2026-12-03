@@ -13,16 +13,18 @@ use self::fake::{Desk, OWNER, STRANGER, State, within};
 use super::notify::{Signal, actions, escape, portal_payload};
 use super::owner::{Guarded, from_owner, guard};
 use super::proxy::{
-    ApplicationProxy, BackgroundProxy, InhibitProxy, NotificationsProxy, PortalNotificationProxy,
-    ScreenSaverProxy, WatcherPropertiesProxy, WatcherProxy,
+    ApplicationProxy, BackgroundProxy, GnomeScreenSaverProxy, InhibitProxy, LoginPropertiesProxy,
+    LoginProxy, NotificationsProxy, PortalNotificationProxy, ScreenSaverProxy,
+    WatcherPropertiesProxy, WatcherProxy,
 };
-use super::screen::{native_rule, portal_state, session_handle};
+use super::screen::{Saver, Screen, portal_state, session_handle};
 use super::tray::{ITEM_PATH, MENU_PATH, Tray};
 use super::*;
 use crate::daemon::call_on;
 use crate::recorder::{named, peer, record};
 
 mod fake;
+mod screen_sources;
 
 /// The app id the tests serve under.
 const APP_ID: &str = "dev.marcosfarias.UsbguardGui.Kde";
@@ -464,7 +466,7 @@ fn a_session_that_asks_to_end_is_answered_once() {
             &(&mine, &locked),
         )
         .await;
-        assert_eq!(within(locks.next()).await, Some(true));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(true)));
         desk.round_trip(&conn).await;
         assert_eq!(desk.state().answered, [""; 0]);
         let asked = monitor_state(false, 2);
@@ -486,8 +488,8 @@ fn a_session_that_asks_to_end_is_answered_once() {
         )
         .await;
         // the lock state is told as before
-        assert_eq!(within(locks.next()).await, Some(false));
-        assert_eq!(within(locks.next()).await, Some(false));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(false)));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(false)));
         within(async {
             while desk.state().answered.is_empty() {
                 desk.round_trip(&conn).await;
@@ -501,7 +503,7 @@ fn a_session_that_asks_to_end_is_answered_once() {
 
 #[test]
 fn only_the_screen_savers_own_signal_says_the_screen_locked() {
-    let rule = native_rule().unwrap();
+    let rule = Saver::Freedesktop.rule().unwrap();
     assert_eq!(
         rule.sender().map(ToString::to_string).as_deref(),
         Some("org.freedesktop.ScreenSaver")
@@ -748,8 +750,9 @@ fn a_lock_change_counts_only_from_the_screen_saver() {
             ..State::default()
         };
         let (desk, conn) = Desk::serve(state).await;
-        let mut locks = screen::follow(&conn, false).await;
-        assert_eq!(within(locks.next()).await, Some(true));
+        let mut locks = screen::follow(&conn, None, false, None).await;
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(true)));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(true)));
         // another process says the screen was unlocked, to the app alone
         let path = "/org/freedesktop/ScreenSaver";
         desk.signal(STRANGER, path, SCREENSAVER, "ActiveChanged", &(false,))
@@ -758,8 +761,8 @@ fn a_lock_change_counts_only_from_the_screen_saver() {
             .await;
         desk.signal(OWNER, path, SCREENSAVER, "ActiveChanged", &(false,))
             .await;
-        assert_eq!(within(locks.next()).await, Some(true));
-        assert_eq!(within(locks.next()).await, Some(false));
+        // the owner's true changes nothing
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(false)));
     });
 }
 
@@ -933,20 +936,25 @@ fn a_watcher_that_did_not_take_the_item_is_asked_again_when_a_host_comes() {
 #[test]
 fn a_screen_saver_that_restarts_is_asked_for_the_lock_state() {
     block_on(async {
-        let (desk, conn) = Desk::serve(State::default()).await;
-        let mut locks = screen::follow(&conn, false).await;
-        assert_eq!(within(locks.next()).await, Some(false));
+        let state = State {
+            absent: vec!["org.gnome.ScreenSaver".to_owned()],
+            ..State::default()
+        };
+        let (desk, conn) = Desk::serve(state).await;
+        let mut locks = screen::follow(&conn, None, false, None).await;
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(true)));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(false)));
         desk.state().locked = true;
         let next = ":1.50";
         desk.owner_changed(SCREENSAVER, next).await;
-        assert_eq!(within(locks.next()).await, Some(true));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(true)));
         // and the new one is the one believed
         let path = "/org/freedesktop/ScreenSaver";
         desk.signal(OWNER, path, SCREENSAVER, "ActiveChanged", &(true,))
             .await;
         desk.signal(next, path, SCREENSAVER, "ActiveChanged", &(false,))
             .await;
-        assert_eq!(within(locks.next()).await, Some(false));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(false)));
     });
 }
 
@@ -970,10 +978,26 @@ fn a_portal_that_restarts_is_asked_for_the_monitor_again() {
         )
         .await;
         // the stream makes the monitor again on its way to the new portal's first word
-        assert_eq!(within(locks.next()).await, Some(true));
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(true)));
+        assert_eq!(within(locks.next()).await, Some(Screen::Locked(true)));
         let monitors = desk.state().monitors.clone();
         assert_eq!(monitors.len(), 2);
         assert_eq!(monitors[0], monitors[1]);
+    });
+}
+
+#[test]
+fn a_portal_that_restarts_and_cannot_make_the_monitor_makes_the_setting_unavailable() {
+    block_on(async {
+        let (desk, conn) = Desk::serve(State::default()).await;
+        let mut locks = screen::portal_as(&conn, fake::APP).await.unwrap();
+        desk.state().refusal = fake::Refusal::Monitor;
+        desk.owner_changed(PORTAL, ":1.50").await;
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(false)));
+        // and available again when the next portal makes it
+        desk.state().refusal = fake::Refusal::Nothing;
+        desk.owner_changed(PORTAL, ":1.51").await;
+        assert_eq!(within(locks.next()).await, Some(Screen::Available(true)));
     });
 }
 
@@ -1189,6 +1213,14 @@ fn the_notification_calls_keep_their_flags() {
 fn the_other_desktop_calls_keep_their_flags() {
     let (server, client) = peer();
     let screen_saver = block_on(ScreenSaverProxy::new(&client)).unwrap();
+    let gnome = block_on(GnomeScreenSaverProxy::new(&client)).unwrap();
+    let login = block_on(LoginProxy::new(&client)).unwrap();
+    let hint = block_on(
+        LoginPropertiesProxy::builder(&client)
+            .path("/org/freedesktop/login1/session/_1")
+            .build(),
+    )
+    .unwrap();
     let inhibit = block_on(InhibitProxy::new(&client)).unwrap();
     let items = block_on(WatcherProxy::new(&client)).unwrap();
     let properties = block_on(WatcherPropertiesProxy::new(&client)).unwrap();
@@ -1199,12 +1231,35 @@ fn the_other_desktop_calls_keep_their_flags() {
     let session = zbus::ObjectPath::try_from("/x").unwrap();
     let (watcher, watcher_path) = ("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher");
     let screen_saver_at = (SCREENSAVER, "/org/freedesktop/ScreenSaver", SCREENSAVER);
+    let gnome_at = (
+        "org.gnome.ScreenSaver",
+        "/org/gnome/ScreenSaver",
+        "org.gnome.ScreenSaver",
+    );
+    let login_at = (
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager",
+    );
+    let hint_at = (
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1/session/_1",
+        "org.freedesktop.DBus.Properties",
+    );
     let inhibit_at = (PORTAL, PORTAL_PATH, "org.freedesktop.portal.Inhibit");
     let properties_at = (watcher, watcher_path, "org.freedesktop.DBus.Properties");
     let app_at = (APP_ID, app_path.as_str(), "org.freedesktop.Application");
     let background_at = (PORTAL, PORTAL_PATH, "org.freedesktop.portal.Background");
     let seen = [
         record(&server, screen_saver_at, screen_saver.get_active()),
+        record(&server, gnome_at, gnome.get_active()),
+        record(&server, login_at, login.get_session_by_pid(1)),
+        record(&server, login_at, login.get_session("1")),
+        record(
+            &server,
+            hint_at,
+            hint.get("org.freedesktop.login1.Session", "LockedHint"),
+        ),
         record(&server, inhibit_at, inhibit.create_monitor("", &options)),
         record(&server, inhibit_at, inhibit.query_end_response(&session)),
         record(
@@ -1229,6 +1284,10 @@ fn the_other_desktop_calls_keep_their_flags() {
         named(&seen),
         [
             ("GetActive", "", asking),
+            ("GetActive", "", asking),
+            ("GetSessionByPID", "u", asking),
+            ("GetSession", "s", asking),
+            ("Get", "(ss)", asking),
             ("CreateMonitor", "(sa{sv})", none),
             ("QueryEndResponse", "o", Flags::NO_REPLY_EXPECTED),
             ("RegisterStatusNotifierItem", "s", asking),

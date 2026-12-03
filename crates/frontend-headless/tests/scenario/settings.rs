@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use usbguard_gui_session::desktop::Heard;
 use usbguard_gui_session::fake::{FakeStore, Shown};
 use usbguard_gui_session::{Event, Setting};
 
@@ -21,6 +22,10 @@ fn each_setting_is_saved_and_read_back() {
     });
     assert!(first.settings.autostart && first.settings.start_minimized);
     assert!(!first.settings.lock_on_screen_lock);
+    assert!(
+        first.screen_lock_available,
+        "taken as available until the desktop says"
+    );
     assert_eq!(first.problem, None);
     assert!(first.path.is_some(), "the settings are kept in a file");
     assert_eq!(app.ui.session().settings(), first);
@@ -38,6 +43,14 @@ fn each_setting_is_saved_and_read_back() {
         });
         assert_eq!(app.ui.session().settings(), view);
     }
+    // the desktop says it does not tell of the screen lock: the setting is shown unavailable
+    app.desktop.hear(Heard::ScreenLockAvailable(false));
+    let view = app.until("the screen lock unavailable", |event| match event {
+        Event::Settings(view) if !view.screen_lock_available => Some(view.clone()),
+        _ => None,
+    });
+    assert!(view.settings.lock_on_screen_lock, "the choice is kept");
+    assert_eq!(app.ui.session().settings(), view);
     // turning Autostart off went through the desktop, which is where the session starts it
     app.shown(0, |shown| *shown == Shown::Autostart(false));
     drop(app);

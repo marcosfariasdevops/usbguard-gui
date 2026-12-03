@@ -721,6 +721,19 @@ fn the_screen_lock_changes_nothing_while_the_setting_is_off_or_without_the_helpe
 }
 
 #[test]
+fn turning_the_setting_off_releases_the_screen_lock_hold_while_the_screen_is_locked() {
+    // the way out of a lock kept after its source went away (ADR 0029)
+    let mut rig = Rig::start(&bus(Some(true)));
+    rig.screen(true, true);
+    assert_eq!(rig.values(), locked_values());
+    assert!(rig.hold().is_some_and(|h| h.screen_lock));
+    rig.notices();
+    rig.screen(true, false);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(rig.hold(), None);
+}
+
+#[test]
 fn a_locked_chosen_by_hand_stays_after_unlock() {
     let bus = bus(Some(true));
     let mut rig = Rig::start(&bus);
