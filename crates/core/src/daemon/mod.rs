@@ -32,6 +32,7 @@
 
 mod dbus;
 mod fake;
+mod proxy;
 #[cfg(test)]
 mod tests;
 

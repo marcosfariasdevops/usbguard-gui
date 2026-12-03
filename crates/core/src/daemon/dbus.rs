@@ -1,5 +1,8 @@
 //! The D-Bus implementation of [`Daemon`]: `usbguard-dbus` on the system bus (ADR 0004).
 //!
+//! The calls go through the typed proxies of [`super::proxy`], generated from the daemon's
+//! interface XML.
+//!
 //! - Nothing here starts the daemon. [`DBusDaemon::connect`] asks the bus whether `org.usbguard1`
 //!   has an owner and gives up with [`Error::NotRunning`] when it has none; every call carries the
 //!   `NO_AUTO_START` flag, so even a name that loses its owner between two calls is not activated
@@ -8,8 +11,8 @@
 //! - Every write carries `ALLOW_INTERACTIVE_AUTH`, which is what lets polkit show its prompt since
 //!   `USBGuard` 1.1.3 (1.1.2 always lets it). Reads do not.
 //! - D-Bus exposes no daemon version, so [`DBusDaemon::connect`] introspects the three objects and
-//!   reports [`Error::Incompatible`] when an interface, a method or a signal this client uses is
-//!   missing.
+//!   reports [`Error::Incompatible`] when an interface, a method or a signal of the interface XML
+//!   the proxies were generated from is missing.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -17,10 +20,12 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::Serialize;
-use zbus::proxy::MethodFlags;
+use zbus::fdo::DBusProxy;
+use zbus::proxy::{CacheProperties, MethodFlags};
 use zbus::wire::DynamicDeserialize;
 use zbus::{Connection, DBusError, DynamicType, Message, Proxy};
 
+use super::proxy::{DevicesProxy, INTERFACE_XML, IntrospectableProxy, PolicyProxy, RootProxy};
 use super::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, Event, Events, MatchedRule, Parameter,
     ParameterName, PolicyRule, Position, Presence, Result, RuleId, RuleLine,
@@ -29,43 +34,9 @@ use crate::connection::Connector;
 use crate::rule::{ParseError, Rule, Target, parse_rule};
 
 const SERVICE: &str = "org.usbguard1";
-const BUS_SERVICE: &str = "org.freedesktop.DBus";
-const BUS_PATH: &str = "/org/freedesktop/DBus";
 
 /// The last rule id a client can ask for as a parent: "at the end".
 const LAST_RULE: u32 = u32::MAX - 2;
-
-/// One of the three interfaces and where it lives.
-#[derive(Clone, Copy)]
-struct Interface {
-    name: &'static str,
-    path: &'static str,
-    methods: &'static [&'static str],
-    signals: &'static [&'static str],
-}
-
-const ROOT: Interface = Interface {
-    name: "org.usbguard1",
-    path: "/org/usbguard1",
-    methods: &["getParameter", "setParameter"],
-    signals: &["PropertyParameterChanged", "ExceptionMessage"],
-};
-const POLICY: Interface = Interface {
-    name: "org.usbguard.Policy1",
-    path: "/org/usbguard1/Policy",
-    methods: &["listRules", "appendRule", "removeRule"],
-    signals: &[],
-};
-const DEVICES: Interface = Interface {
-    name: "org.usbguard.Devices1",
-    path: "/org/usbguard1/Devices",
-    methods: &["listDevices", "applyDevicePolicy"],
-    signals: &[
-        "DevicePresenceChanged",
-        "DevicePolicyChanged",
-        "DevicePolicyApplied",
-    ],
-};
 
 /// Whether there is a daemon to talk to, as the bus tells it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +57,9 @@ pub struct DBusDaemon {
     /// A message bus (the system bus), as opposed to a bare peer connection, which has no name
     /// owners to ask about.
     bus: bool,
+    root: RootProxy<'static>,
+    policy: PolicyProxy<'static>,
+    devices: DevicesProxy<'static>,
 }
 
 impl DBusDaemon {
@@ -106,17 +80,12 @@ impl DBusDaemon {
         if name_has_owner(conn).await? {
             return Ok(Availability::Running);
         }
-        let activatable: Vec<String> = call_on(
-            conn,
-            BUS_SERVICE,
-            BUS_PATH,
-            BUS_SERVICE,
-            "ListActivatableNames",
-            MethodFlags::empty(),
-            &(),
-        )
-        .await?;
-        Ok(if activatable.iter().any(|n| n == SERVICE) {
+        let activatable = bus(conn)
+            .await?
+            .list_activatable_names()
+            .await
+            .map_err(|e| from_zbus(&e.into()))?;
+        Ok(if activatable.iter().any(|n| n.as_str() == SERVICE) {
             Availability::Stopped
         } else {
             Availability::NotInstalled
@@ -133,7 +102,7 @@ impl DBusDaemon {
         if !name_has_owner(&conn).await? {
             return Err(Error::NotRunning);
         }
-        let daemon = Self { conn, bus: true };
+        let daemon = Self::over(conn, true).await?;
         daemon.verify().await?;
         Ok(daemon)
     }
@@ -142,91 +111,76 @@ impl DBusDaemon {
     /// about. For the tests, which serve the interfaces on a socket pair.
     #[cfg(test)]
     pub(super) async fn connect_peer(conn: Connection) -> Result<Self> {
-        let daemon = Self { conn, bus: false };
+        let daemon = Self::over(conn, false).await?;
         daemon.verify().await?;
         Ok(daemon)
     }
 
+    /// The client over `conn`, checking nothing. Building the proxies sends nothing.
+    async fn over(conn: Connection, bus: bool) -> Result<Self> {
+        Ok(Self {
+            root: RootProxy::new(&conn).await.map_err(|e| from_zbus(&e))?,
+            policy: PolicyProxy::new(&conn).await.map_err(|e| from_zbus(&e))?,
+            devices: DevicesProxy::new(&conn).await.map_err(|e| from_zbus(&e))?,
+            conn,
+            bus,
+        })
+    }
+
     async fn verify(&self) -> Result<()> {
-        for interface in [ROOT, POLICY, DEVICES] {
-            let xml: String = self
-                .call(
-                    "org.freedesktop.DBus.Introspectable",
-                    interface.path,
-                    "Introspect",
-                    MethodFlags::NO_AUTO_START,
-                    &(),
-                )
+        let expected = zbus_xml::Node::from_reader(INTERFACE_XML.as_bytes())
+            .map_err(|e| Error::Other(format!("the client's interface XML: {e}")))?;
+        for proxy in [self.root.inner(), self.policy.inner(), self.devices.inner()] {
+            let path = proxy.path().as_str();
+            let interface = proxy.interface().as_str();
+            let wanted = expected
+                .interfaces()
+                .iter()
+                .find(|i| i.name().as_str() == interface)
+                .ok_or_else(|| {
+                    Error::Other(format!("the client's interface XML has no {interface}"))
+                })?;
+            let xml = IntrospectableProxy::builder(&self.conn)
+                .path(path)
+                .build()
                 .await
-                .map_err(|e| match e {
-                    Error::Other(_)
+                .map_err(|e| from_zbus(&e))?
+                .introspect()
+                .await
+                .map_err(|e| match from_zbus(&e) {
+                    e @ (Error::Other(_)
                     | Error::NotRunning
                     | Error::NotReady
-                    | Error::NotAuthorized => e,
-                    other => Error::Incompatible(format!("{}: {other}", interface.path)),
+                    | Error::NotAuthorized) => e,
+                    other => Error::Incompatible(format!("{path}: {other}")),
                 })?;
-            verify_interface(&xml, &interface).map_err(Error::Incompatible)?;
+            verify_interface(&xml, path, wanted).map_err(Error::Incompatible)?;
         }
         Ok(())
     }
+}
 
-    async fn call<B, R>(
-        &self,
-        interface: &str,
-        path: &str,
-        method: &str,
-        flags: MethodFlags,
-        body: &B,
-    ) -> Result<R>
-    where
-        B: Serialize + DynamicType,
-        R: for<'d> DynamicDeserialize<'d>,
-    {
-        call_on(&self.conn, SERVICE, path, interface, method, flags, body).await
-    }
-
-    async fn read<B, R>(&self, interface: Interface, method: &str, body: &B) -> Result<R>
-    where
-        B: Serialize + DynamicType,
-        R: for<'d> DynamicDeserialize<'d>,
-    {
-        self.call(
-            interface.name,
-            interface.path,
-            method,
-            MethodFlags::NO_AUTO_START,
-            body,
-        )
+/// The bus itself. Calls to it start no service.
+async fn bus(conn: &Connection) -> Result<DBusProxy<'static>> {
+    DBusProxy::builder(conn)
+        .cache_properties(CacheProperties::No)
+        .build()
         .await
-    }
-
-    async fn write<B, R>(&self, interface: Interface, method: &str, body: &B) -> Result<R>
-    where
-        B: Serialize + DynamicType,
-        R: for<'d> DynamicDeserialize<'d>,
-    {
-        self.call(
-            interface.name,
-            interface.path,
-            method,
-            MethodFlags::NO_AUTO_START | MethodFlags::ALLOW_INTERACTIVE_AUTH,
-            body,
-        )
-        .await
-    }
+        .map_err(|e| from_zbus(&e))
 }
 
 async fn name_has_owner(conn: &Connection) -> Result<bool> {
-    call_on(
-        conn,
-        BUS_SERVICE,
-        BUS_PATH,
-        BUS_SERVICE,
-        "NameHasOwner",
-        MethodFlags::empty(),
-        &(SERVICE,),
-    )
-    .await
+    let service = zbus::names::BusName::try_from(SERVICE).map_err(|e| from_zbus(&e))?;
+    bus(conn)
+        .await?
+        .name_has_owner(service)
+        .await
+        .map_err(|e| from_zbus(&e.into()))
+}
+
+/// A proxy call's outcome as this module's [`Result`].
+fn wire<T>(reply: zbus::Result<T>) -> Result<T> {
+    reply.map_err(|e| from_zbus(&e))
 }
 
 pub(crate) async fn call_on<B, R>(
@@ -295,23 +249,31 @@ fn from_zbus(error: &zbus::Error) -> Error {
     }
 }
 
-/// Checks that the introspection `xml` of an object has what this client uses of `interface`.
-fn verify_interface(xml: &str, interface: &Interface) -> std::result::Result<(), String> {
+/// Checks that the introspection `xml` of the object at `path` has every method and signal of
+/// `wanted`, the interface as the client's XML describes it.
+fn verify_interface(
+    xml: &str,
+    path: &str,
+    wanted: &zbus_xml::Interface<'_>,
+) -> std::result::Result<(), String> {
+    let name = wanted.name();
     let node = zbus_xml::Node::from_reader(xml.as_bytes())
-        .map_err(|e| format!("{}: unreadable introspection data: {e}", interface.path))?;
+        .map_err(|e| format!("{path}: unreadable introspection data: {e}"))?;
     let found = node
         .interfaces()
         .iter()
-        .find(|i| i.name().as_str() == interface.name)
-        .ok_or_else(|| format!("{} has no interface {}", interface.path, interface.name))?;
-    for method in interface.methods {
-        if !found.methods().iter().any(|m| m.name().as_str() == *method) {
-            return Err(format!("{} has no method {method}", interface.name));
+        .find(|i| i.name() == name)
+        .ok_or_else(|| format!("{path} has no interface {name}"))?;
+    for method in wanted.methods() {
+        let method = method.name();
+        if !found.methods().any(|m| m.name() == method) {
+            return Err(format!("{name} has no method {method}"));
         }
     }
-    for signal in interface.signals {
-        if !found.signals().iter().any(|s| s.name().as_str() == *signal) {
-            return Err(format!("{} has no signal {signal}", interface.name));
+    for signal in wanted.signals() {
+        let signal = signal.name();
+        if !found.signals().any(|s| s.name() == signal) {
+            return Err(format!("{name} has no signal {signal}"));
         }
     }
     Ok(())
@@ -378,9 +340,7 @@ fn parameter_from_wire(name: ParameterName, value: &str) -> Result<Parameter> {
 
 impl Daemon for DBusDaemon {
     async fn list_devices(&self, query: &Rule) -> Result<Vec<Device>> {
-        let reply: Vec<(u32, String)> = self
-            .read(DEVICES, "listDevices", &(query.to_string(),))
-            .await?;
+        let reply = wire(self.devices.list_devices(&query.to_string()).await)?;
         reply
             .into_iter()
             .map(|(id, text)| device_from_wire(DeviceHandle(id), &text))
@@ -393,13 +353,11 @@ impl Daemon for DBusDaemon {
         target: DeviceTarget,
         permanent: bool,
     ) -> Result<Option<RuleId>> {
-        let id: u32 = self
-            .write(
-                DEVICES,
-                "applyDevicePolicy",
-                &(device.0, target.code(), permanent),
-            )
-            .await?;
+        let id = wire(
+            self.devices
+                .apply_device_policy(device.0, target.code(), permanent)
+                .await,
+        )?;
         Ok(match MatchedRule::from_wire(id) {
             MatchedRule::Rule(id) if permanent => Some(id),
             _ => None,
@@ -407,9 +365,7 @@ impl Daemon for DBusDaemon {
     }
 
     async fn list_rule_lines(&self, label: Option<&str>) -> Result<Vec<RuleLine>> {
-        let reply: Vec<(u32, String)> = self
-            .read(POLICY, "listRules", &(label.unwrap_or_default(),))
-            .await?;
+        let reply = wire(self.policy.list_rules(label.unwrap_or_default()).await)?;
         Ok(reply
             .into_iter()
             .map(|(id, text)| RuleLine {
@@ -421,9 +377,7 @@ impl Daemon for DBusDaemon {
     }
 
     async fn list_rules(&self, label: Option<&str>) -> Result<Vec<PolicyRule>> {
-        let reply: Vec<(u32, String)> = self
-            .read(POLICY, "listRules", &(label.unwrap_or_default(),))
-            .await?;
+        let reply = wire(self.policy.list_rules(label.unwrap_or_default()).await)?;
         reply
             .into_iter()
             .map(|(id, text)| {
@@ -445,26 +399,26 @@ impl Daemon for DBusDaemon {
             Position::Last => LAST_RULE,
             Position::After(id) => id.0,
         };
-        let id: u32 = self
-            .write(POLICY, "appendRule", &(rule.to_string(), parent, temporary))
-            .await?;
+        let id = wire(
+            self.policy
+                .append_rule(&rule.to_string(), parent, temporary)
+                .await,
+        )?;
         Ok(RuleId(id))
     }
 
     async fn remove_rule(&self, id: RuleId) -> Result<()> {
-        self.write(POLICY, "removeRule", &(id.0,)).await
+        wire(self.policy.remove_rule(id.0).await)
     }
 
     async fn get_parameter(&self, name: ParameterName) -> Result<Parameter> {
-        let value: String = self.read(ROOT, "getParameter", &(name.name(),)).await?;
+        let value = wire(self.root.get_parameter(name.name()).await)?;
         parameter_from_wire(name, &value)
     }
 
     async fn set_parameter(&self, value: Parameter) -> Result<Parameter> {
         let name = value.name();
-        let previous: String = self
-            .write(ROOT, "setParameter", &(name.name(), value.value()))
-            .await?;
+        let previous = wire(self.root.set_parameter(name.name(), value.value()).await)?;
         parameter_from_wire(name, &previous)
     }
 
@@ -473,23 +427,25 @@ impl Daemon for DBusDaemon {
         if self.bus {
             streams.push(owner_events(&self.conn).await?);
         }
-        for interface in [ROOT, DEVICES] {
-            let proxy = Proxy::new(
-                &self.conn,
-                SERVICE.to_owned(),
-                interface.path.to_owned(),
-                interface.name.to_owned(),
-            )
-            .await
-            .map_err(|e| from_zbus(&e))?;
-            for signal in interface.signals {
-                let stream = proxy
-                    .receive_signal(*signal)
-                    .await
-                    .map_err(|e| from_zbus(&e))?;
-                streams.push(Box::pin(stream.map(|message| signal_event(&message))));
-            }
-        }
+        let (root, devices) = (&self.root, &self.devices);
+        let signals = [
+            wire(root.receive_property_parameter_changed().await)?
+                .map(|s| signal_event(s.message()))
+                .boxed(),
+            wire(root.receive_exception_message().await)?
+                .map(|s| signal_event(s.message()))
+                .boxed(),
+            wire(devices.receive_device_presence_changed().await)?
+                .map(|s| signal_event(s.message()))
+                .boxed(),
+            wire(devices.receive_device_policy_changed().await)?
+                .map(|s| signal_event(s.message()))
+                .boxed(),
+            wire(devices.receive_device_policy_applied().await)?
+                .map(|s| signal_event(s.message()))
+                .boxed(),
+        ];
+        streams.extend(signals);
         Ok(Box::pin(futures_util::stream::select_all(streams)))
     }
 }
@@ -497,19 +453,13 @@ impl Daemon for DBusDaemon {
 /// [`Event::DaemonStarted`] and [`Event::DaemonStopped`] as `org.usbguard1` gains and loses its owner
 /// on the bus `conn`, which works before the daemon has ever run (what [`DBusDaemon::events`] cannot).
 async fn owner_events(conn: &Connection) -> Result<Events> {
-    let bus = Proxy::new(
-        conn,
-        BUS_SERVICE.to_owned(),
-        BUS_PATH.to_owned(),
-        BUS_SERVICE.to_owned(),
-    )
-    .await
-    .map_err(|e| from_zbus(&e))?;
-    let owner = bus
-        .receive_signal_with_args("NameOwnerChanged", &[(0, SERVICE)])
-        .await
-        .map_err(|e| from_zbus(&e))?;
-    Ok(Box::pin(owner.map(|message| owner_event(&message))))
+    let owner = wire(
+        bus(conn)
+            .await?
+            .receive_name_owner_changed_with_args(&[(0, SERVICE)])
+            .await,
+    )?;
+    Ok(Box::pin(owner.map(|signal| owner_event(signal.message()))))
 }
 
 /// The system bus, connected on first use so that a missing bus is an error to report and retry, not
@@ -671,29 +621,91 @@ mod tests {
         <method name="listRules"/><method name="appendRule"/><method name="removeRule"/>
         </interface></node>"#;
 
+    /// `name` as the client's interface XML describes it.
+    fn wanted(name: &str) -> zbus_xml::Interface<'static> {
+        let node = zbus_xml::Node::from_reader(INTERFACE_XML.as_bytes()).unwrap();
+        node.interfaces()
+            .iter()
+            .find(|i| i.name().as_str() == name)
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn the_interface_xml_lists_what_the_client_calls() {
+        let members = |name: &str| {
+            let interface = wanted(name);
+            let methods: Vec<String> = interface.methods().map(|m| m.name().to_string()).collect();
+            let signals: Vec<String> = interface.signals().map(|s| s.name().to_string()).collect();
+            (methods, signals)
+        };
+        assert_eq!(
+            members("org.usbguard1"),
+            (
+                vec!["getParameter".to_owned(), "setParameter".to_owned()],
+                vec![
+                    "PropertyParameterChanged".to_owned(),
+                    "ExceptionMessage".to_owned()
+                ]
+            )
+        );
+        assert_eq!(
+            members("org.usbguard.Policy1"),
+            (
+                vec![
+                    "listRules".to_owned(),
+                    "appendRule".to_owned(),
+                    "removeRule".to_owned()
+                ],
+                vec![]
+            )
+        );
+        assert_eq!(
+            members("org.usbguard.Devices1"),
+            (
+                vec!["listDevices".to_owned(), "applyDevicePolicy".to_owned()],
+                vec![
+                    "DevicePresenceChanged".to_owned(),
+                    "DevicePolicyChanged".to_owned(),
+                    "DevicePolicyApplied".to_owned()
+                ]
+            )
+        );
+    }
+
     #[test]
     fn complete_interface_passes() {
-        assert_eq!(verify_interface(GOOD, &POLICY), Ok(()));
+        let policy = wanted("org.usbguard.Policy1");
+        assert_eq!(
+            verify_interface(GOOD, "/org/usbguard1/Policy", &policy),
+            Ok(())
+        );
     }
 
     #[test]
     fn missing_method_signal_and_interface_are_named() {
+        let policy = wanted("org.usbguard.Policy1");
         let no_remove = GOOD.replace(r#"<method name="removeRule"/>"#, "");
         assert_eq!(
-            verify_interface(&no_remove, &POLICY),
+            verify_interface(&no_remove, "/org/usbguard1/Policy", &policy),
             Err("org.usbguard.Policy1 has no method removeRule".to_owned())
         );
         let no_signals = r#"<node><interface name="org.usbguard.Devices1">
             <method name="listDevices"/><method name="applyDevicePolicy"/></interface></node>"#;
         assert_eq!(
-            verify_interface(no_signals, &DEVICES),
+            verify_interface(
+                no_signals,
+                "/org/usbguard1/Devices",
+                &wanted("org.usbguard.Devices1")
+            ),
             Err("org.usbguard.Devices1 has no signal DevicePresenceChanged".to_owned())
         );
+        let root = wanted("org.usbguard1");
         assert_eq!(
-            verify_interface("<node/>", &ROOT),
+            verify_interface("<node/>", "/org/usbguard1", &root),
             Err("/org/usbguard1 has no interface org.usbguard1".to_owned())
         );
-        assert!(verify_interface("not xml", &ROOT).is_err());
+        assert!(verify_interface("not xml", "/org/usbguard1", &root).is_err());
     }
 
     #[test]
