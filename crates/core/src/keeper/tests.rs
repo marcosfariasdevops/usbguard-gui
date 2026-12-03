@@ -10,8 +10,8 @@ use futures_executor::LocalPool;
 use futures_util::task::LocalSpawnExt;
 
 use super::*;
+use crate::connection::fake::FakeBus;
 use crate::connection::run_from;
-use crate::connection::tests::TestBus;
 use crate::daemon::{Daemon, InsertedDevicePolicy, Parameter, PluggedDevice};
 use crate::protect::HelperState;
 use crate::protection::{Outcome, hold_for, values_of};
@@ -30,7 +30,7 @@ enum Told {
 /// `StateChanged` would, and a clock.
 struct Rig {
     pool: LocalPool,
-    bus: TestBus,
+    bus: FakeBus,
     commands: UnboundedSender<Command>,
     keeper: Rc<RefCell<Keeper>>,
     notices: Rc<RefCell<Vec<Notice>>>,
@@ -43,7 +43,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn start(bus: &TestBus) -> Self {
+    fn start(bus: &FakeBus) -> Self {
         let pool = LocalPool::new();
         let (commands, receiver) = unbounded();
         let keeper = Rc::new(RefCell::new(Keeper::new(commands.clone())));
@@ -241,17 +241,17 @@ fn locked_values() -> Values {
     }
 }
 
-fn bus(helper: Option<bool>) -> TestBus {
-    let bus = TestBus::new(true, true);
+fn bus(helper: Option<bool>) -> FakeBus {
+    let bus = FakeBus::new(true, true);
     bus.bus().helper = helper;
     bus
 }
 
-fn set(bus: &TestBus, change: Parameter) {
+fn set(bus: &FakeBus, change: Parameter) {
     futures_executor::block_on(bus.fake.set_parameter(change)).unwrap();
 }
 
-fn set_paused(bus: &TestBus) {
+fn set_paused(bus: &FakeBus) {
     set(bus, Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
 }
 

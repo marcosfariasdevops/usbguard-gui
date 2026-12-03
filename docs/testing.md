@@ -6,7 +6,8 @@ The gate is `scripts/check/rust.sh`, run by CI in the dev box's image; run it wi
 |---|---|---|
 | Logic: parsing the tool's output or config, the model, decisions | A unit test (`#[cfg(test)] mod tests`) | next to the code in `crates/core` |
 | Calling the tool (a command, D-Bus, a socket) | A test against a fake that behaves like the tool, behind a trait `core` owns | `crates/core` |
-| A bridge | Nothing beyond `core`'s tests while it only converts and forwards; if it holds logic, move the logic to `core` | |
+| What a frontend needs beside the logic: the threads, the clocks, which event a change gives ([ADR 0024](adr/0024-frontend-boundary-and-identity.md)) | A test that drives the `Session` against `usbguard_gui_core::connection::fake` (the fake daemon and Helper) with a channel for the UI thread | `crates/session/src/tests.rs` |
+| A bridge | Nothing beyond `core`'s and the session's tests while it only converts and forwards; if it holds logic, move the logic to `core` or the session | |
 | The UI | Run the app in the box and look; `qmllint` catches type and import errors | `crates/app/qml` |
 | The Flatpak's crate list, manifest and metainfo | `sh scripts/dev/box sh scripts/check/flatpak.sh` (CI runs it); `sh scripts/package/flatpak.sh --bundle` builds it offline | `scripts/check/flatpak.sh`, `packaging/flatpak/` |
 | The packaging files (desktop file, helper unit, polkit policy, D-Bus configuration), and that the helper builds without the catalog reader | `sh scripts/dev/box sh scripts/check/packaging.sh` (CI runs it); CI also builds and tries the Fedora package when a pull request touches the packaging (the build in the image `scripts/package/ci-image.sh` builds, the try on the bare Fedora image) | `scripts/check/packaging.sh`, `packaging/helper/` |

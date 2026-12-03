@@ -1,0 +1,473 @@
+//! The session (ADR 0024): what any frontend needs between `usbguard-gui-core` and its widgets.
+//!
+//! A frontend starts one [`Session`] and then only talks to it: it sends commands (the methods of
+//! [`Session`]) and is handed typed [`Event`]s on its UI thread. The session owns its threads and
+//! its clocks: the connection thread that runs `usbguard_gui_core::connection`'s loop, the thread
+//! that follows the Helper's state (ADR 0025), and the session thread, which holds the keeper, the
+//! tickets of the requests in flight, the device and rule rows, the port outline with the user's
+//! corrections and the activity log. None of them needs a call from the UI to keep going, and none
+//! of them ends Paused: the Helper does. Its clocks are the rule listing (every three minutes while
+//! connected, and when the window gains focus) and, while Paused or a change the keeper waits on
+//! runs, a tick once a second that refreshes the time left and lets the keeper act on its times.
+//!
+//! The frontend gives the session one thing: a way to run a closure on its UI thread
+//! ([`Session::start`]'s `ui`). Every event reaches the frontend's handler through it, in the order
+//! the session made them; the session never names a toolkit.
+
+mod helper;
+mod run;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Sender, channel};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use futures_channel::mpsc::unbounded;
+use usbguard_gui_core::activity::{Entry, activity_path};
+use usbguard_gui_core::connection::{Connector, State};
+use usbguard_gui_core::daemon::{DeviceHandle, Error, RuleId, RuleLine, SystemBus};
+use usbguard_gui_core::devices::{Action, Change, Outcome, Row, UsbIds};
+use usbguard_gui_core::keeper::LetIn;
+use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
+use usbguard_gui_core::protect::HelperState;
+use usbguard_gui_core::protection::{self, Protection, Wanted};
+use usbguard_gui_core::rules_view::{self, Removal, RemoveOutcome};
+use usbguard_gui_core::store::{Problem, ports_path};
+
+pub use helper::{Changes, HelperLink, SystemHelper};
+use run::{Inner, Input};
+
+/// A closure for the frontend's UI thread.
+pub type Job = Box<dyn FnOnce() + Send>;
+
+/// The time in seconds since the Unix epoch, as the session reads it.
+pub trait Clock: Send + 'static {
+    fn now(&self) -> u64;
+}
+
+/// The computer's clock.
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs())
+    }
+}
+
+/// What the session runs on: the real system ([`Parts::system`]), or fakes in a test.
+pub struct Parts<C, L> {
+    /// The bus the connection loop reaches the daemon through.
+    pub connector: C,
+    /// The Helper's state and bookkeeping calls.
+    pub helper: L,
+    pub clock: Box<dyn Clock>,
+    /// Reads the names of USB vendors and products; called once, on the connection thread.
+    pub usb_ids: fn() -> UsbIds,
+    /// Where sysfs is, for the ports (ADR 0013).
+    pub sys: PathBuf,
+    /// `ports.toml`, the user's corrections of the ports (ADR 0016); `None` keeps them in memory.
+    pub ports_file: Option<PathBuf>,
+    /// The activity log (#27); `None` keeps it in memory.
+    pub activity_file: Option<PathBuf>,
+    /// How often the clock looks while something waits on it: the time left while Paused.
+    pub tick: Duration,
+    /// How often the rules are listed while connected: the daemon has no signal for them.
+    pub listing_every: Duration,
+}
+
+/// The tick of a real session: the time left changes once a second.
+pub const TICK: Duration = Duration::from_secs(1);
+/// The rule listing of a real session.
+pub const LISTING_EVERY: Duration = Duration::from_mins(3);
+
+impl Parts<SystemBus, SystemHelper> {
+    /// The system bus, the computer's clock, `/sys` and the files in this user's directories.
+    #[must_use]
+    pub fn system() -> Self {
+        Self {
+            connector: SystemBus::new(),
+            helper: SystemHelper::default(),
+            clock: Box::new(SystemClock),
+            usb_ids: UsbIds::load,
+            sys: PathBuf::from("/sys"),
+            ports_file: ports_path(),
+            activity_file: activity_path(),
+            tick: TICK,
+            listing_every: LISTING_EVERY,
+        }
+    }
+}
+
+/// The protection state as the frontend shows it.
+// why: each bool is a separate fact a frontend shows on its own, not states of one thing
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a separate fact a frontend shows on its own"
+)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProtectionView {
+    /// `None` while not connected. An allowing state with no Paused hold of the Helper's is
+    /// [`Protection::Custom`].
+    pub shown: Option<Protection>,
+    /// The helper that turns protection back on without a prompt is installed (ADR 0007).
+    pub helper: bool,
+    /// The baseline blocks unknown devices; when it does not, Protected cannot be reached.
+    pub baseline_guarded: bool,
+    /// The Helper can keep a deadline, so Paused is offered (ADR 0025).
+    pub can_pause: bool,
+    /// The Helper could not end Paused and tries again: an error, never Protected.
+    pub end_failed: bool,
+    /// When the Helper ends Paused, in seconds since the epoch.
+    pub paused_until: Option<u64>,
+    /// How many seconds Paused has left, while it is shown; refreshed by the session's tick.
+    pub paused_left: Option<u64>,
+    /// When the devices Paused let in are blocked (#61).
+    pub block_let_in_at: Option<u64>,
+    /// When a switch for the screen lock that failed is asked again (#68).
+    pub screen_retry_at: Option<u64>,
+}
+
+/// The ports with what is in them (ADR 0013) and the user's layouts (ADR 0016).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortsView {
+    pub outline: Outline,
+    pub layouts: Layouts,
+    /// Why the last correction could not be saved, in the system's words.
+    pub problem: Option<String>,
+}
+
+/// The recent activity (#27).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityView {
+    /// Oldest first.
+    pub entries: Vec<Entry>,
+    /// Why the file is not used, if it is not.
+    pub problem: Option<Problem>,
+    pub path: Option<PathBuf>,
+}
+
+/// The policy's rules, as the last listing found them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Rules {
+    /// A listing arrived: the lines as the daemon listed them, the rows the list shows, and the
+    /// changes from the rows before (`None`: too many to play one by one, replace them all).
+    Listed {
+        lines: Vec<RuleLine>,
+        rows: Vec<rules_view::Row>,
+        changes: Option<Vec<Change>>,
+    },
+    /// A listing failed: the rows before stay, and the rules are not known.
+    Failed(Error),
+    /// The daemon is out of reach: no rows, and the rules are not known.
+    Cleared,
+}
+
+/// What the session tells the frontend.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// Where the session stands with the daemon.
+    Connection(State),
+    /// Whether the daemon's policy has no rules; sent just before each connected state.
+    PolicyEmpty(bool),
+    /// The devices now, and the changes from the rows before, to play in order (each insert and
+    /// update takes its row from `rows`).
+    Devices {
+        rows: Vec<Row>,
+        changes: Vec<Change>,
+    },
+    /// A device request waits for its password prompt: one at a time.
+    Busy(bool),
+    /// A device request ended. `row` is the device as it was when it was asked for, so a sentence
+    /// can name a device that has gone since; `None` when it was not in the rows or the request was
+    /// refused while another one ran.
+    DeviceFinished {
+        handle: DeviceHandle,
+        action: Action,
+        outcome: Outcome,
+        row: Option<Row>,
+    },
+    /// A device was plugged in and blocked; it is in the rows by now. `second_keyboard`: it is a
+    /// keyboard and another keyboard is connected.
+    DeviceBlocked {
+        handle: DeviceHandle,
+        second_keyboard: bool,
+    },
+    /// A device was plugged in while Paused and no rule matched it, so it was allowed.
+    DeviceLetIn(DeviceHandle),
+    /// The protection state, whenever any of it changes.
+    Protection(ProtectionView),
+    /// A change of state ended, whoever asked for it.
+    Protected {
+        wanted: Wanted,
+        outcome: protection::Outcome,
+    },
+    /// The answer to [`Session::check_lock_out`]: the input devices Locked would block as they
+    /// are next plugged in, or none when another keyboard or mouse would keep working.
+    LockOutChecked(Vec<String>),
+    /// Paused has ended. `late`: while no frontend saw it running. `let_in`: the devices connected
+    /// and allowed that were not there when it began. `block_at`: when those the policy would not
+    /// let in are blocked, in seconds since the epoch.
+    PausedEnded {
+        late: bool,
+        let_in: Vec<DeviceHandle>,
+        block_at: Option<u64>,
+    },
+    /// The grace period after Paused is over, and each device it let in was dealt with.
+    LetInBlocked(Vec<(DeviceHandle, LetIn)>),
+    /// The screen unlocked and the Locked it brought is over; `blocked` were plugged in meanwhile.
+    Unlocked { blocked: Vec<DeviceHandle> },
+    /// The rules, as listed.
+    Rules(Rules),
+    /// A rule removal waits for its password prompt.
+    RulesBusy(bool),
+    /// A rule removal ended. `label` names the rule as the listing it was removed from showed it
+    /// (`rules_view::Row::label`), so a sentence can name a rule that is gone since.
+    RuleRemoved {
+        removal: Removal,
+        outcome: RemoveOutcome,
+        label: String,
+    },
+    /// The ports, read again after the devices changed, a correction, or [`Session::refresh_ports`].
+    Ports(PortsView),
+    /// The activity log, after each change.
+    Activity(ActivityView),
+    /// What the Helper's `ReadState` answered; `None` without a Helper that answers it.
+    Helper(Option<HelperState>),
+    /// An Allow always was sent, so its rule can go into the active preset.
+    AllowAlwaysStarted,
+    /// An Allow always ended, before the listing that follows it; `changed`: it may have written
+    /// to the policy.
+    AllowAlwaysEnded { changed: bool },
+}
+
+/// A correction of the ports (ADR 0016), saved to `ports.toml` at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PortCorrection {
+    /// Names the port; an empty name removes the name.
+    Rename {
+        id: PortId,
+        name: String,
+    },
+    /// Puts the port on a side, or back on the firmware's (`None`).
+    Place {
+        id: PortId,
+        side: Option<Side>,
+    },
+    Hide {
+        id: PortId,
+        hidden: bool,
+    },
+    /// Moves the port `step` places along its side, negative towards the start.
+    Move {
+        id: PortId,
+        step: i32,
+    },
+    /// Back to what the firmware says, for one port or (`None`) every port.
+    Reset(Option<PortId>),
+    /// Adds a layout and makes it active, a copy of the active one when `copy`.
+    AddLayout {
+        name: String,
+        copy: bool,
+    },
+    RenameLayout {
+        index: usize,
+        name: String,
+    },
+    RemoveLayout(usize),
+    SwitchLayout(usize),
+}
+
+/// The handle a frontend talks to the session through. Cheap to clone; every clone is the same
+/// session.
+#[derive(Clone)]
+pub struct Session {
+    inbox: Sender<Input>,
+}
+
+impl Session {
+    /// Starts the session on `parts`. `ui` runs a closure on the frontend's UI thread; each event
+    /// reaches `handler` through it.
+    pub fn start<C, L>(
+        parts: Parts<C, L>,
+        ui: impl Fn(Job) + Send + Sync + 'static,
+        handler: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self
+    where
+        C: Connector + Send + 'static,
+        L: HelperLink,
+    {
+        let (inbox, receiver) = channel();
+        let (commands, loop_commands) = unbounded();
+        let (asks, helper_asks) = unbounded();
+        let Parts {
+            connector,
+            helper,
+            clock,
+            usb_ids,
+            sys,
+            ports_file,
+            activity_file,
+            tick,
+            listing_every,
+        } = parts;
+        let (ids_out, ids_in) = channel();
+        let updates = inbox.clone();
+        spawn("usbguard-connection", move || {
+            // read here, off the UI thread; a missing file only means fewer names
+            let ids = usb_ids();
+            // why: a failed send means the session thread has ended, and nobody is left to tell
+            ids_out.send(ids).ok();
+            futures_executor::block_on(usbguard_gui_core::connection::run_with(
+                &connector,
+                loop_commands,
+                |update| {
+                    // why: as above
+                    updates.send(Input::Update(update)).ok();
+                },
+            ));
+        });
+        let states = inbox.clone();
+        spawn("usbguard-helper-state", move || {
+            helper::follow(&helper, helper_asks, |state| {
+                // why: a failed send means the session thread has ended, and nobody is left to tell
+                states.send(Input::Helper(state)).ok();
+            });
+        });
+        let ui: Arc<dyn Fn(Job) + Send + Sync> = Arc::new(ui);
+        let handler: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(handler);
+        spawn("usbguard-session", move || {
+            // the names arrive before the first update, which is sent after them
+            let ids = ids_in.recv().unwrap_or_default();
+            let inner = Inner::new(
+                run::Out { ui, handler },
+                run::Setup {
+                    commands,
+                    asks,
+                    clock,
+                    ids,
+                    sys,
+                    ports_file,
+                    activity_file,
+                    tick,
+                    listing_every,
+                },
+            );
+            run::run(inner, &receiver);
+        });
+        Self { inbox }
+    }
+
+    fn send(&self, input: Input) {
+        // why: a failed send means the session thread has ended, and there is nothing left to ask
+        self.inbox.send(input).ok();
+    }
+
+    /// Ends the session's threads. A session the frontend keeps until it quits needs no call.
+    pub fn stop(&self) {
+        self.send(Input::Stop);
+    }
+
+    /// Connects again now.
+    pub fn retry(&self) {
+        self.send(Input::Retry);
+    }
+
+    /// Allow, Block or Allow always for a device; answered by [`Event::DeviceFinished`], at once
+    /// with [`Outcome::Busy`] while another device request waits. `confirmed`: the user has seen
+    /// the lock-out warning of a Block.
+    pub fn act(&self, handle: DeviceHandle, action: Action, confirmed: bool) {
+        self.send(Input::Act {
+            handle,
+            action,
+            confirmed,
+        });
+    }
+
+    /// Move to Protected or Locked, or Paused for its default length. `confirmed`: the user has
+    /// seen the lock-out warning; `unattended`: nobody can answer a password prompt. Answered by
+    /// [`Event::Protected`].
+    pub fn protect(&self, wanted: Wanted, confirmed: bool, unattended: bool) {
+        self.send(Input::Protect {
+            wanted,
+            confirmed,
+            unattended,
+        });
+    }
+
+    /// Paused for `minutes` (5, 15 or 60; anything else is 15) through the Helper's password
+    /// prompt; the Helper ends it. Answered by [`Event::Protected`] for Paused.
+    pub fn pause(&self, minutes: u64) {
+        self.send(Input::Pause(minutes));
+    }
+
+    /// Runs the lock-out guard for Locked without changing anything; answered by
+    /// [`Event::LockOutChecked`].
+    pub fn check_lock_out(&self) {
+        self.send(Input::CheckLockOut);
+    }
+
+    /// Whether the screen is locked now, and whether Locked while it is locked is on (#16). The
+    /// desktop seam of #234 is to supply it; until then the frontend reports both whenever either
+    /// changes.
+    pub fn screen(&self, locked: bool, enabled: bool) {
+        self.send(Input::Screen { locked, enabled });
+    }
+
+    /// Lists the rules again now.
+    pub fn refresh_rules(&self) {
+        self.send(Input::RefreshRules);
+    }
+
+    /// The window gained (`true`) or lost focus: gaining it lists the rules while connected.
+    pub fn window_active(&self, active: bool) {
+        self.send(Input::WindowActive(active));
+    }
+
+    /// Deletes the rule `id` as the last listing showed it; answered by [`Event::RuleRemoved`].
+    /// Nothing happens while another removal waits, or for a rule the listing did not have.
+    pub fn remove_rule(&self, id: RuleId, confirmed: bool) {
+        self.send(Input::RemoveRule { id, confirmed });
+    }
+
+    /// Reads the ports again, for a page that opens with no device event to go by.
+    pub fn refresh_ports(&self) {
+        self.send(Input::RefreshPorts);
+    }
+
+    /// Changes the corrections of the ports, saves them and reads the ports again.
+    pub fn correct_ports(&self, correction: PortCorrection) {
+        self.send(Input::CorrectPorts(correction));
+    }
+
+    /// Forgets the recent activity.
+    pub fn clear_activity(&self) {
+        self.send(Input::ClearActivity);
+    }
+
+    /// Sends the activity log as it is now.
+    pub fn show_activity(&self) {
+        self.send(Input::ShowActivity);
+    }
+
+    /// Reads the Helper's state again; answered by [`Event::Helper`].
+    pub fn read_helper(&self) {
+        self.send(Input::ReadHelper);
+    }
+
+    /// Asks the Helper to make this saved preset the active one; it checks that it equals the live
+    /// policy. Answered by [`Event::Helper`].
+    pub fn set_active_preset(&self, id: String) {
+        self.send(Input::SetActivePreset(id));
+    }
+}
+
+fn spawn(name: &str, job: impl FnOnce() + Send + 'static) {
+    if let Err(error) = thread::Builder::new().name(name.to_owned()).spawn(job) {
+        log::error!("cannot start the {name} thread: {error}");
+    }
+}

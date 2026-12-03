@@ -1036,11 +1036,11 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "cxx-qt-lib-extras",
- "futures-channel",
  "futures-executor",
  "log",
  "serde_json",
  "usbguard-gui-core",
+ "usbguard-gui-session",
  "zbus",
 ]
 
@@ -1066,6 +1066,18 @@ name = "usbguard-gui-helper"
 version = "0.0.0"
 dependencies = [
  "futures-executor",
+ "log",
+ "usbguard-gui-core",
+ "zbus",
+]
+
+[[package]]
+name = "usbguard-gui-session"
+version = "0.0.0"
+dependencies = [
+ "futures-channel",
+ "futures-executor",
+ "futures-util",
  "log",
  "usbguard-gui-core",
  "zbus",

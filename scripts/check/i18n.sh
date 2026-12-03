@@ -56,9 +56,11 @@ done > "$misses"
 # not in a log, panic, assert or Display line (nor the macro call such a line opens) reads like words for the user, which
 # must be a Message of the text module. A heuristic: a literal that is not shown takes "// i18n: not shown, <why>" on its
 # line or the line before. Tests are skipped (tests.rs, *_tests.rs, tests/, everything after #[cfg(test)] or mod tests),
-# and the fake daemon (crates/core/src/daemon/fake.rs), whose errors are the daemon's own.
-find crates/core/src crates/app/src -name '*.rs' -not -path 'crates/core/src/text/*' -not -name 'tests.rs' \
-    -not -name '*_tests.rs' -not -path '*/tests/*' -not -path 'crates/core/src/daemon/fake.rs' | LC_ALL=C sort |
+# and the fakes the tests drive (crates/core/src/daemon/fake.rs, crates/core/src/connection/fake.rs), whose errors are
+# the daemon's and the bus's own.
+find crates/core/src crates/session/src crates/app/src -name '*.rs' -not -path 'crates/core/src/text/*' \
+    -not -name 'tests.rs' -not -name '*_tests.rs' -not -path '*/tests/*' -not -path 'crates/core/src/daemon/fake.rs' \
+    -not -path 'crates/core/src/connection/fake.rs' | LC_ALL=C sort |
     while IFS= read -r file; do
         awk '
             /^[ \t]*(#\[cfg\(test\)\]|mod tests)/ { exit }

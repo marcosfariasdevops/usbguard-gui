@@ -33,11 +33,9 @@ Kirigami.ApplicationWindow {
     // The input devices Locked would stop when they are next plugged in, one per line.
     property string lockedNames: ""
 
-    // The time as of the last tick, in seconds since the epoch; it moves once a second while Paused.
-    property double clock: Date.now() / 1000
-
-    // Seconds until the helper ends Paused, 0 when it is not running or has run out.
-    readonly property int pausedSeconds: appConnection.protection === "paused" && appConnection.pausedUntil > 0 ? Math.max(0, Math.ceil(appConnection.pausedUntil - root.clock)) : 0
+    // Seconds until the helper ends Paused, 0 when it is not running or has run out; the session
+    // refreshes it once a second.
+    readonly property int pausedSeconds: appConnection.protection === "paused" && appConnection.pausedUntil > 0 ? Math.max(0, appConnection.pausedLeft) : 0
 
     // How long Paused has left, in words; empty unless it is Paused with a deadline. It changes once a minute.
     readonly property string pausedLeft: {
@@ -260,21 +258,9 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // USBGuard says nothing when its rules change: they are listed on connecting, when the window gets
-    // focus and every few minutes while connected, to see whether the active preset still matches.
-    // Listing only reads, and stops while not connected.
-    Timer {
-        interval: 3 * 60 * 1000
-        repeat: true
-        running: appConnection.state === "connected"
-        onTriggered: appRules.refresh()
-    }
-
-    onActiveChanged: {
-        if (root.active && appConnection.state === "connected") {
-            appRules.refresh();
-        }
-    }
+    // USBGuard says nothing when its rules change: the session lists them on connecting, when the
+    // window gets focus and every few minutes while connected.
+    onActiveChanged: appConnection.windowActive(root.active)
 
     DesktopShell {
         id: appDesktop
@@ -313,20 +299,6 @@ Kirigami.ApplicationWindow {
             if (!appDesktop.trayAvailable) {
                 root.raiseWindow();
             }
-        }
-    }
-
-    // While Paused, in the grace period after it, and while a switch for the screen lock waits to be
-    // asked again, once a second: the countdown, the block of what Paused let in and the retries,
-    // checked against the clock so they still hold after the computer slept. It never ends Paused:
-    // the helper does.
-    Timer {
-        interval: 1000
-        repeat: true
-        running: appConnection.state === "connected" && (appConnection.pausedUntil > 0 || appConnection.blockLetInAt > 0 || appConnection.screenRetryAt > 0)
-        onTriggered: {
-            root.clock = Date.now() / 1000;
-            appConnection.tick();
         }
     }
 
