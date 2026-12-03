@@ -87,4 +87,4 @@ The gettext reader for core's one catalog was chosen by #238 with these criteria
 ## Alternatives
 - Decide each integration in its own issue with no common criteria: the answers would not be comparable, and the one that adds a runtime to core would be argued as a local matter.
 - Weigh every criterion the same: a crate tied to a toolkit's loop or to tokio would win on lines saved, which is the cost this record exists to count the other way.
-- Switch everything that has a crate to the standard one at once: the status icon brings a second zbus major, and a crate in a root helper's tree for 15 lines is more supply chain than the lines it replaces.
+- Switch everything that has a crate to the standard one at once: the status icon brings a second zbus major, and a crate in a root helper's tree for 13 lines is more supply chain than the lines it replaces.
