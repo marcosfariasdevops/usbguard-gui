@@ -1,10 +1,41 @@
-//! What the app changed and has to undo (#13, #16): Paused ends on its own, Locked switched on by
-//! the screen lock goes when it unlocks. The [`Hold`] is kept in the state file (ADR 0009) so a
-//! Paused outlives neither the app nor its deadline.
+//! What the Helper changed in the daemon and has to undo (ADR 0025): Paused ends at its deadline,
+//! Locked switched on by the screen lock goes when it unlocks. The [`Hold`] is the Helper's, in
+//! `/run/usbguard-gui/hold.toml`; a frontend reads it with `ReadState`.
+
+use serde::{Deserialize, Serialize};
 
 use super::{Protection, Values, Wanted};
 use crate::daemon::{DeviceTarget, InsertedDevicePolicy, Parameter, ParameterName};
-use crate::store::Hold;
+
+/// What the Helper changed in the daemon and has to undo: the values to go back to, and when.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Hold {
+    /// `InsertedDevicePolicy` and `ImplicitPolicyTarget` before the change, as the daemon names
+    /// them: the baseline.
+    #[serde(rename = "baseline-inserted")]
+    pub inserted: String,
+    #[serde(rename = "baseline-implicit")]
+    pub implicit: String,
+    /// When Paused ends, in seconds since the Unix epoch; `None` when not Paused.
+    pub paused_until: Option<u64>,
+    /// Locked was switched on because the screen locked, and goes when it unlocks.
+    pub screen_lock: bool,
+    /// The daemon's ids of the devices connected when Paused began.
+    pub present: Vec<u32>,
+    /// When Paused ended, in seconds since the epoch, until a frontend settles it.
+    pub ended: Option<u64>,
+    /// The last attempt to end Paused failed: the frontends show the error state.
+    pub end_failed: bool,
+}
+
+impl Hold {
+    /// Whether this hold is a Paused that runs.
+    #[must_use]
+    pub const fn paused(&self) -> bool {
+        self.paused_until.is_some()
+    }
+}
 
 /// The lengths Paused offers, in minutes. There is no "until resumed".
 pub const PAUSE_CHOICES: [u64; 3] = [5, 15, 60];
@@ -23,6 +54,7 @@ pub fn hold_for(baseline: Values, paused_until: Option<u64>, screen_lock: bool) 
         implicit: baseline.implicit.target().keyword().to_owned(),
         paused_until,
         screen_lock,
+        ..Hold::default()
     }
 }
 

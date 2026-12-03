@@ -111,18 +111,7 @@ impl Document for Settings {
     const VERSION: i64 = 1;
 }
 
-/// What the app changed in the daemon and has to undo: the values to go back to, and when.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct Hold {
-    /// `InsertedDevicePolicy` and `ImplicitPolicyTarget` before the change, as the daemon names them.
-    pub inserted: String,
-    pub implicit: String,
-    /// When Paused ends, in seconds since the Unix epoch; `None` when not Paused.
-    pub paused_until: Option<u64>,
-    /// Locked was switched on because the screen locked, and goes when it unlocks.
-    pub screen_lock: bool,
-}
+pub use crate::protection::Hold;
 
 /// The app's state between runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

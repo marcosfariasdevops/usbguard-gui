@@ -112,6 +112,7 @@ fn state_keeps_what_to_undo() {
             implicit: "block".to_owned(),
             paused_until: Some(1_800_000_000),
             screen_lock: false,
+            ..Hold::default()
         }),
         ..State::default()
     };
@@ -173,6 +174,7 @@ fn two_holders_of_the_state_file_keep_each_others_changes() {
             implicit: "block".to_owned(),
             paused_until: None,
             screen_lock: true,
+            ..Hold::default()
         });
     })
     .unwrap();

@@ -28,6 +28,7 @@
 mod config;
 mod idle;
 mod presets;
+mod state;
 #[cfg(test)]
 mod tests;
 
@@ -36,6 +37,12 @@ pub use idle::{Calls, Idle, Step};
 pub use presets::{
     Listed, apply_preset, delete_preset, delete_preset_through, list_presets, read_preset,
     rename_preset, rename_preset_through, save_preset, save_preset_through, saved_presets,
+};
+
+pub use state::{
+    HelperState, STATE_CHANGED, end_paused_through, from_wire, lock_for_screen_through,
+    pause_through, read_state, set_active_preset_through, settle_through, state_changes, to_wire,
+    unlock_for_screen_through,
 };
 
 use idle::Busy;
@@ -828,6 +835,28 @@ pub trait Tightener {
 
     /// Blocks a connected device the policy would not let in, without a prompt.
     fn block(&self, device: DeviceHandle) -> impl Future<Output = Result<()>>;
+
+    /// Starts Paused for `minutes` behind the Helper's password prompt (ADR 0025) and returns the
+    /// deadline. A Helper without the method is [`Error::Incompatible`].
+    fn pause(&self, minutes: u64) -> impl Future<Output = Result<u64>> {
+        let _ = minutes;
+        std::future::ready(Err(Error::Incompatible("no Pause".to_owned())))
+    }
+
+    /// Ends Paused now, without a prompt.
+    fn end_paused(&self) -> impl Future<Output = Result<()>> {
+        std::future::ready(Err(Error::Incompatible("no EndPaused".to_owned())))
+    }
+
+    /// Locked while the screen is locked, without a prompt.
+    fn lock_for_screen(&self) -> impl Future<Output = Result<()>> {
+        std::future::ready(Err(Error::Incompatible("no LockForScreen".to_owned())))
+    }
+
+    /// Leaves the Locked of [`Tightener::lock_for_screen`], without a prompt.
+    fn unlock_for_screen(&self) -> impl Future<Output = Result<()>> {
+        std::future::ready(Err(Error::Incompatible("no UnlockForScreen".to_owned())))
+    }
 }
 
 /// The helper on the system bus, as [`set`] reaches it.
@@ -850,6 +879,22 @@ impl Tightener for HelperClient {
 
     fn block(&self, device: DeviceHandle) -> impl Future<Output = Result<()>> {
         block_device(&self.conn, device)
+    }
+
+    fn pause(&self, minutes: u64) -> impl Future<Output = Result<u64>> {
+        pause_through(&self.conn, minutes)
+    }
+
+    fn end_paused(&self) -> impl Future<Output = Result<()>> {
+        end_paused_through(&self.conn)
+    }
+
+    fn lock_for_screen(&self) -> impl Future<Output = Result<()>> {
+        lock_for_screen_through(&self.conn)
+    }
+
+    fn unlock_for_screen(&self) -> impl Future<Output = Result<()>> {
+        unlock_for_screen_through(&self.conn)
     }
 }
 
