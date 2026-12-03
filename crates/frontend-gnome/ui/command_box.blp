@@ -1,0 +1,24 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $UsbguardGuiCommandBox: Adw.PreferencesGroup {
+  Adw.ActionRow row {
+    use-markup: false;
+    title-selectable: true;
+
+    styles [
+      "monospace",
+    ]
+
+    [suffix]
+    // why: its tooltip and accessible name, core's words, are set in Rust (guide.rs), as the .blp holds no words
+    Button copy {
+      valign: center;
+      icon-name: "edit-copy-symbolic";
+
+      styles [
+        "flat",
+      ]
+    }
+  }
+}

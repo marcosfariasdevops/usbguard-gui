@@ -1,0 +1,30 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $UsbguardGuiGuidePage: Adw.Bin {
+  child: Adw.StatusPage status {
+    child: Adw.Clamp {
+      maximum-size: 640;
+
+      child: Box {
+        orientation: vertical;
+        spacing: 24;
+
+        Box commands {
+          orientation: vertical;
+          spacing: 18;
+        }
+
+        Button retry {
+          halign: center;
+          action-name: "win.retry";
+
+          styles [
+            "pill",
+            "suggested-action",
+          ]
+        }
+      };
+    };
+  };
+}
