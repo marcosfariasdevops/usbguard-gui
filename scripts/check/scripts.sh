@@ -222,33 +222,46 @@ assets=$(sh scripts/release/assets.sh "$tmp/pkgs" 1.2.3-beta.1 arch-x86_64-kde a
 [ "$(printf '%s\n' "$assets" | wc -l)" -eq 4 ] || fail "assets: the shared packages of two frontends must be listed once: $assets"
 printf '%s\n' "$assets" | grep -q 'usbguard-gui-gnome-1.2.3beta.1' || fail "assets: the second frontend's package is missing: $assets"
 
-# frontends.sh is the one list of frontends (.standard.toml), and the workflows that name a frontend agree with it: a workflow cannot
-# read the file, so its matrices and its rust.sh and changes.sh calls are compared with it, as the frontends they name
-expect 'frontends: the list' ok 'kde' sh scripts/frontends.sh
+# frontends.sh: every frontend (.standard.toml) and the packaged ones (packaging/package.env), and the workflows that name a frontend
+# agree with them: a workflow cannot read the files, so its rust.sh and changes.sh check calls are compared with the first list and
+# its package matrices (and all of release.yml) with the second
+expect 'frontends: the list' ok 'kde gnome' sh scripts/frontends.sh
+expect 'frontends: the packaged ones' ok 'kde' sh scripts/frontends.sh --packaged
 printf 'name = "x"\nfrontends = []\n' > "$tmp/empty.toml"
-mkdir -p "$tmp/fe/scripts"
+mkdir -p "$tmp/fe/scripts" "$tmp/fe/packaging"
 cp scripts/frontends.sh "$tmp/fe/scripts/"
 cp "$tmp/empty.toml" "$tmp/fe/.standard.toml"
 expect 'frontends: an empty list' fail 'lists no frontends' sh "$tmp/fe/scripts/frontends.sh"
 printf 'frontends = ["kde", "gnome"]\n' > "$tmp/fe/.standard.toml"
 [ "$(sh "$tmp/fe/scripts/frontends.sh")" = 'kde gnome' ] || fail 'frontends: two frontends must come out as "kde gnome"'
-# workflow_frontends <file>: the frontends a workflow names (matrix entries "frontend: x" and "frontend: [x, y]", and the argument of
-# rust.sh and of changes.sh check), sorted, one line; comments are left out
-workflow_frontends() {
-  code=$(grep -v '^ *#' "$1")
+printf 'PACKAGED_FRONTENDS=""\n' > "$tmp/fe/packaging/package.env"
+expect 'frontends: none packaged' fail 'packages no frontend' sh "$tmp/fe/scripts/frontends.sh" --packaged
+printf 'PACKAGED_FRONTENDS="kde cosmic"\n' > "$tmp/fe/packaging/package.env"
+expect 'frontends: a packaged frontend that is not listed' fail 'does not list' sh "$tmp/fe/scripts/frontends.sh" --packaged
+# checks <file>, packages <file>: the frontends a workflow names in its rust.sh and changes.sh check calls, and in its matrix
+# entries ("frontend: x" and "frontend: [x, y]"), each sorted on one line; comments are left out
+code() { grep -v '^ *#' "$1"; }
+words() { grep -vx 'shared' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
+checks() { code "$1" | grep -oE '(rust\.sh|changes\.sh check) [a-z0-9-]+' | sed 's/.* //' | words; }
+packages() {
   {
-    printf '%s\n' "$code" | grep -oE 'frontend: [a-z0-9-]+' | sed 's/^frontend: //'
-    printf '%s\n' "$code" | grep -oE 'frontend: \[[^]]*\]' | tr -d '[],' | tr ' ' '\n' | { grep -vx 'frontend:' || true; }
-    printf '%s\n' "$code" | grep -oE '(rust\.sh|changes\.sh check) [a-z0-9-]+' | sed 's/.* //'
-  } | grep -vx 'shared' | sort -u | tr '\n' ' ' | sed 's/ $//'
+    code "$1" | grep -oE 'frontend: [a-z0-9-]+' | sed 's/^frontend: //'
+    code "$1" | grep -oE 'frontend: \[[^]]*\]' | tr -d '[],' | tr ' ' '\n' | { grep -vx 'frontend:' || true; }
+  } | words
 }
-listed=$(sh scripts/frontends.sh | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
-for wf in .forgejo/workflows/ci.yml .forgejo/workflows/release.yml .github/workflows/ci.yml; do
-  named=$(workflow_frontends "$wf")
-  [ "$named" = "$listed" ] || fail "$wf names the frontends \"$named\", but .standard.toml lists \"$listed\""
+sorted() { tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//'; }
+listed=$(sh scripts/frontends.sh | sorted)
+packaged=$(sh scripts/frontends.sh --packaged | sorted)
+for wf in .forgejo/workflows/ci.yml .github/workflows/ci.yml; do
+  named=$(checks "$wf")
+  [ "$named" = "$listed" ] || fail "$wf checks the frontends \"$named\", but .standard.toml lists \"$listed\""
 done
+named=$(packages .forgejo/workflows/ci.yml)
+[ "$named" = "$packaged" ] || fail ".forgejo/workflows/ci.yml packages the frontends \"$named\", but package.env packages \"$packaged\""
+named=$(printf '%s %s\n' "$(checks .forgejo/workflows/release.yml)" "$(packages .forgejo/workflows/release.yml)" | tr ' ' '\n' | grep . | words)
+[ "$named" = "$packaged" ] || fail ".forgejo/workflows/release.yml names the frontends \"$named\", but package.env packages \"$packaged\""
 sed 's/frontend: kde,/frontend: gnome,/' .forgejo/workflows/ci.yml > "$tmp/wf.yml"
-[ "$(workflow_frontends "$tmp/wf.yml")" = 'gnome kde' ] || fail 'workflow check: a matrix entry of another frontend must be seen'
+[ "$(packages "$tmp/wf.yml")" = 'gnome' ] || fail 'workflow check: a matrix entry of another frontend must be seen'
 
 # frontend.sh: a frontend's identity from package.env, and an unknown one refused
 # why: the script's text is single-quoted on purpose; the inner shell expands it
