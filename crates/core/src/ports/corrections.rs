@@ -173,15 +173,10 @@ impl Layouts {
         true
     }
 
-    /// The layouts for the QML: `{active, names: [..]}`, `active` -1 when there is none.
+    /// The index of the active layout, `None` while there is none.
     #[must_use]
-    pub fn to_json(&self) -> String {
-        let active = if self.active < self.layouts.len() {
-            i64::try_from(self.active).unwrap_or(-1)
-        } else {
-            -1
-        };
-        serde_json::json!({"active": active, "names": self.names().collect::<Vec<_>>()}).to_string()
+    pub fn active_index(&self) -> Option<usize> {
+        (self.active < self.layouts.len()).then_some(self.active)
     }
 
     /// Back to what the firmware says for one port.

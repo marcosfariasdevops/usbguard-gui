@@ -155,18 +155,27 @@ fn a_docks_ports_are_in_their_own_group_and_sit_under_its_socket_in_the_tree() {
 }
 
 #[test]
-fn the_json_has_every_group_and_a_handle_of_minus_one_for_an_unlisted_device() {
-    let json: serde_json::Value =
-        serde_json::from_str(&Outline::new(&map_of("vm"), &[], None).to_json()).expect("JSON");
-    assert_eq!(json["placed"], false);
-    for key in ["left", "right", "back", "front"] {
-        assert!(json["sides"][key].as_array().is_some_and(Vec::is_empty));
-    }
-    assert_eq!(json["ports"][0]["devices"][0]["handle"], -1);
-    assert_eq!(json["ports"][0]["status"], "unknown");
-    assert_eq!(json["ports"][0]["viaPorts"][0], "1-1");
-    assert_eq!(json["tree"][0]["depth"], 0);
-    assert_eq!(json["tree"][1]["port"]["id"], "pci0000:00/02.1/00.0#1");
+fn every_group_is_there_and_an_unlisted_device_has_no_handle() {
+    let outline = Outline::new(&map_of("vm"), &[], None);
+    assert!(!outline.placed());
+    assert_eq!(
+        outline
+            .sides
+            .iter()
+            .map(|(side, _)| *side)
+            .collect::<Vec<_>>(),
+        Side::ALL
+    );
+    assert!(outline.sides.iter().all(|(_, ports)| ports.is_empty()));
+    let port = &outline.unplaced[0];
+    assert_eq!(port.devices[0].handle, None);
+    assert_eq!(port.status, Status::Unknown);
+    assert_eq!(port.port.via_ports().next(), Some("1-1"));
+    assert!(matches!(outline.tree[0], Line::Controller(_)));
+    assert!(matches!(
+        &outline.tree[1],
+        Line::Port { entry, .. } if entry.port.id.as_str() == "pci0000:00/02.1/00.0#1"
+    ));
 }
 
 #[test]

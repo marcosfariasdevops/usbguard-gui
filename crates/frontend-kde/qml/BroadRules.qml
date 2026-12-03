@@ -9,24 +9,17 @@ import dev.marcosfarias.usbguardgui
 // qmllint disable unqualified
 
 // The broad rules among some rules (#72), shown apart from the rest: a warning icon and heading, then each rule with why it
-// is broad. The warning is the icon and the words, never the colour alone. `rules` is the JSON the bridges give,
+// is broad. The warning is the icon and the words, never the colour alone. `rules` is the list the bridges give,
 // [{rule, kinds}]; the block is hidden when it is empty. `limit` > 0 shows only that many rules and counts the rest.
 ColumnLayout {
     id: root
 
-    property string rules: "[]"
+    property var rules: []
     // A sentence under the heading that says what to do about them.
     property string intro: ""
     property int limit: 0
 
-    readonly property var entries: {
-        try {
-            return JSON.parse(root.rules);
-        } catch (e) {
-            return [];
-        }
-    }
-    readonly property var shown: root.limit > 0 ? root.entries.slice(0, root.limit) : root.entries
+    readonly property var shown: root.limit > 0 ? root.rules.slice(0, root.limit) : root.rules
 
     // The reason a rule is broad, from the key core gives it.
     function reason(kind) {
@@ -51,7 +44,7 @@ ColumnLayout {
         return kinds.map(kind => root.reason(kind)).join(" ");
     }
 
-    visible: root.entries.length > 0
+    visible: root.rules.length > 0
     spacing: Kirigami.Units.smallSpacing
 
     RowLayout {
@@ -69,7 +62,7 @@ ColumnLayout {
             Layout.fillWidth: true
             level: 4
             wrapMode: Text.Wrap
-            text: AppText.broadRules(root.entries.length)
+            text: AppText.broadRules(root.rules.length)
         }
     }
 
@@ -118,8 +111,8 @@ ColumnLayout {
 
     QQC2.Label {
         Layout.fillWidth: true
-        visible: root.entries.length > root.shown.length
+        visible: root.rules.length > root.shown.length
         wrapMode: Text.Wrap
-        text: AppText.broadRulesMore(root.entries.length - root.shown.length)
+        text: AppText.broadRulesMore(root.rules.length - root.shown.length)
     }
 }

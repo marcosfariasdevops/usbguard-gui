@@ -96,7 +96,7 @@ Kirigami.ScrollablePage {
     // Closes a dialog whose device is not in the list any more.
     function closeGoneDialogs() {
         for (const dialog of [lockoutDialog, alwaysDialog]) {
-            if (dialog.opened && page.connection.describe(dialog.handle) === "{}") {
+            if (dialog.opened && page.connection.describe(dialog.handle).label === undefined) {
                 if (dialog === lockoutDialog) {
                     lockoutDialog.answered = true;
                 }

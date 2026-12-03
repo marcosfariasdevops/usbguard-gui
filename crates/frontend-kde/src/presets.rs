@@ -13,12 +13,12 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
 use usbguard_gui_core::presets::{Error, Preset, Presets, export_file_name};
-use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
 use crate::session;
 use crate::text as words;
+use crate::variant::{flag, int, list, list_of, map};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -144,10 +144,10 @@ mod ffi {
         #[qinvokable]
         fn export_name(self: &PresetLibrary, name: &QString) -> QString;
 
-        /// The broad rules among the enabled ones of the preset `id` as JSON, `[{rule, kinds}]`
-        /// (kinds: `bare`, `interfaceOnly`, `noId`, `condition`, `unappliable`); `[]` for none.
+        /// The broad rules among the enabled ones of the preset `id` as a JS array of
+        /// `{rule, kinds, live}` (`BroadRule` in `variant.rs`; kinds: `bare`, `interfaceOnly`, `noId`, `condition`, `unappliable`); `[]` for none.
         #[qinvokable]
-        fn broad_rules(self: &PresetLibrary, id: &QString) -> QString;
+        fn broad_rules(self: &PresetLibrary, id: &QString) -> QVariant;
 
         /// The name of the preset `id`, or empty.
         #[qinvokable]
@@ -169,16 +169,16 @@ mod ffi {
         #[qinvokable]
         fn retry(self: Pin<&mut PresetLibrary>);
 
-        /// What Save of `id` changes in its saved copy, as JSON: `{added, removed, moved}`, each
+        /// What Save of `id` changes in its saved copy, as a JS object: `{added, removed, moved}`, each
         /// the rules one per line, `{addedCount, removedCount, movedCount}`, and `saved` (false for
         /// a preset never saved, whose rules are all added); `{}` when it has no draft.
         #[qinvokable]
-        fn save_review(self: &PresetLibrary, id: &QString) -> QString;
+        fn save_review(self: &PresetLibrary, id: &QString) -> QVariant;
 
-        /// What Save All changes, as JSON: `[{name, saved, added, removed, moved}]`, the counts of
+        /// What Save All changes, as a JS array of `{name, saved, added, removed, moved}]`, the counts of
         /// each preset with a draft.
         #[qinvokable]
-        fn save_all_review(self: &PresetLibrary) -> QString;
+        fn save_all_review(self: &PresetLibrary) -> QVariant;
 
         /// Save: the draft `id` goes into the store through the helper (one password prompt) and
         /// the draft is removed; `finished` gives the id the store gave it.
@@ -498,12 +498,12 @@ impl ffi::PresetLibrary {
         QString::from(export_file_name(&name.to_string()).as_str())
     }
 
-    fn broad_rules(&self, id: &QString) -> QString {
+    fn broad_rules(&self, id: &QString) -> QVariant {
         let broad = self
             .presets()
             .and_then(|presets| presets.get(&id.to_string()))
             .map_or_default(Preset::broad_rules);
-        QString::from(broad_json(&broad).as_str())
+        list_of(&broad)
     }
 
     fn name_of(&self, id: &QString) -> QString {
@@ -521,46 +521,43 @@ impl ffi::PresetLibrary {
             .map_or(-1, index_of)
     }
 
-    fn save_review(&self, id: &QString) -> QString {
+    fn save_review(&self, id: &QString) -> QVariant {
         let id = id.to_string();
-        let json = self
-            .presets()
+        self.presets()
             .and_then(|presets| Some((presets, presets.save_diff(&id)?)))
             .map_or_else(
-                || serde_json::json!({}),
+                || map([]),
                 |(presets, d)| {
-                    serde_json::json!({
-                        "saved": presets.is_saved(&id),
-                        "added": d.added.join("\n"),
-                        "removed": d.removed.join("\n"),
-                        "moved": d.moved.join("\n"),
-                        "addedCount": d.added.len(),
-                        "removedCount": d.removed.len(),
-                        "movedCount": d.moved.len(),
-                    })
+                    map([
+                        ("saved", flag(presets.is_saved(&id))),
+                        ("added", text(&d.added.join("\n"))),
+                        ("removed", text(&d.removed.join("\n"))),
+                        ("moved", text(&d.moved.join("\n"))),
+                        ("addedCount", int(d.added.len())),
+                        ("removedCount", int(d.removed.len())),
+                        ("movedCount", int(d.moved.len())),
+                    ])
                 },
-            );
-        QString::from(json.to_string().as_str())
+            )
     }
 
-    fn save_all_review(&self) -> QString {
-        let all: Vec<serde_json::Value> = self.presets().map_or_default(|presets| {
+    fn save_all_review(&self) -> QVariant {
+        list(self.presets().map_or_default(|presets| {
             presets
                 .presets()
                 .iter()
                 .filter_map(|p| {
                     let d = presets.save_diff(p.id())?;
-                    Some(serde_json::json!({
-                        "name": p.name(),
-                        "saved": presets.is_saved(p.id()),
-                        "added": d.added.len(),
-                        "removed": d.removed.len(),
-                        "moved": d.moved.len(),
-                    }))
+                    Some(map([
+                        ("name", text(p.name())),
+                        ("saved", flag(presets.is_saved(p.id()))),
+                        ("added", int(d.added.len())),
+                        ("removed", int(d.removed.len())),
+                        ("moved", int(d.moved.len())),
+                    ]))
                 })
-                .collect()
-        });
-        QString::from(serde_json::Value::from(all).to_string().as_str())
+                .collect::<Vec<_>>()
+        }))
     }
 
     fn name_problem_text(&self, name: &QString, except: &QString) -> QString {

@@ -31,6 +31,8 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream};
 use zbus::Connection;
 
+use crate::devices::{Kind, Row};
+
 pub use notify::{Note, NoteAction};
 pub use tray::{Look, MenuItem};
 
@@ -69,20 +71,33 @@ pub fn sandboxed() -> bool {
     std::path::Path::new("/.flatpak-info").exists()
 }
 
-/// One device as the window describes it: JSON `{label, vendor, port, kind, scope,
-/// state, input}`, with the list's cleaned strings and never its serial.
+/// One device as the window describes it: the list's cleaned strings, never its serial.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceSummary {
+    pub label: String,
+    pub vendor: String,
+    pub port: String,
+    /// The first kind of the device, [`Kind::Other`] when it has none.
+    pub kind: Kind,
+    /// [`Row::scope_key`].
+    pub scope: &'static str,
+    /// [`Row::state_key`].
+    pub state: &'static str,
+    pub input: bool,
+}
+
+/// What the window says of `row`.
 #[must_use]
-pub fn describe_row(row: &crate::devices::Row) -> String {
-    serde_json::json!({
-        "label": row.label(),
-        "vendor": row.vendor,
-        "port": row.port,
-        "kind": row.kinds.first().map_or("other", |kind| kind.key()),
-        "scope": row.scope_key(),
-        "state": row.state_key(),
-        "input": row.input,
-    })
-    .to_string()
+pub fn describe_row(row: &Row) -> DeviceSummary {
+    DeviceSummary {
+        label: row.label().to_owned(),
+        vendor: row.vendor.clone(),
+        port: row.port.clone(),
+        kind: row.kinds.first().copied().unwrap_or(Kind::Other),
+        scope: row.scope_key(),
+        state: row.state_key(),
+        input: row.input,
+    }
 }
 
 /// The handle to the desktop thread. Dropping it ends the thread.

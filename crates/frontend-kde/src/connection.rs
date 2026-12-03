@@ -1,7 +1,7 @@
 //! The daemon connection as a `QObject` that is also the list of connected devices (a
 //! `QAbstractListModel`). The session (`usbguard_gui_session`, ADR 0024) owns the connection, the
 //! keeper, the tickets, the ports and the clocks; this file converts what it says into Qt
-//! properties, signals and rows, with the JSON the QML reads, and forwards the QML's calls to it.
+//! properties, signals and rows, with the values the QML reads (`variant.rs`), and forwards the QML's calls to it.
 //! It starts no thread and waits on nothing.
 //!
 //! The list is a model, not a list property, so the view keeps its scroll position, focus and
@@ -32,7 +32,7 @@ use usbguard_gui_session::{
 
 use crate::session;
 use crate::text as words;
-use usbguard_gui_core::devices::Kind;
+use crate::variant::{ToVariant, map};
 use usbguard_gui_core::text::Message;
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
@@ -49,15 +49,6 @@ fn device_name(label: &str) -> String {
     } else {
         label.to_owned()
     }
-}
-
-/// What the window says of a device ([`describe_row`]), with the name of its kind in words.
-fn described(row: &Row) -> String {
-    let mut device: serde_json::Value =
-        serde_json::from_str(&describe_row(row)).unwrap_or_default();
-    let kind = row.kinds.first().copied().unwrap_or(Kind::Other);
-    device["kindName"] = words::show(&Message::DeviceKind(kind)).into();
-    device.to_string()
 }
 
 /// `Qt::UserRole`, where a model's own roles start.
@@ -114,12 +105,11 @@ mod ffi {
         /// could not end Paused and tries again, so the tray shows an error, never Protected;
         /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
         /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
-        /// `deviceMenu` is the devices as a JSON array of `{handle, label, state}`, for the tray menu.
         /// `portMap` is the computer's USB ports with what is in
-        /// them, as JSON (`usbguard_gui_core::ports::Outline::to_json`), read again by the session
+        /// them, as a JS object (`Outline` in `variant.rs`), read again by the session
         /// whenever the devices change (ADR 0013) and when `refreshPorts` asks, with the user's
         /// corrections from `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
-        /// `portLayouts` is the layouts as JSON `{active, names}` (`Layouts::to_json`).
+        /// `portLayouts` is the layouts as a JS object `{active, names}` (`Layouts` in `variant.rs`).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -133,9 +123,9 @@ mod ffi {
         #[qproperty(bool, baseline_guarded)]
         #[qproperty(QString, paused_left_text)]
         #[qproperty(bool, can_pause)]
-        #[qproperty(QString, port_map)]
+        #[qproperty(QVariant, port_map)]
         #[qproperty(QString, ports_problem)]
-        #[qproperty(QString, port_layouts)]
+        #[qproperty(QVariant, port_layouts)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -218,10 +208,10 @@ mod ffi {
         #[qsignal]
         fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
 
-        /// A device in the list as JSON `{label, vendor, port, kind, scope, state}`, with its strings
-        /// cleaned as the list shows them; `{}` when it is not connected.
+        /// A device in the list as a JS object `{label, vendor, port, kind, kindName, scope, state, input}`, with its
+        /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
-        fn describe(self: &DaemonConnection, handle: i32) -> QString;
+        fn describe(self: &DaemonConnection, handle: i32) -> QVariant;
 
         /// Try to connect now.
         #[qinvokable]
@@ -321,9 +311,9 @@ pub struct DaemonConnectionRust {
     baseline_guarded: bool,
     paused_left_text: QString,
     can_pause: bool,
-    port_map: QString,
+    port_map: QVariant,
     ports_problem: QString,
-    port_layouts: QString,
+    port_layouts: QVariant,
     rows: Vec<Row>,
 }
 
@@ -340,9 +330,9 @@ impl Default for DaemonConnectionRust {
             baseline_guarded: true,
             paused_left_text: QString::default(),
             can_pause: false,
-            port_map: QString::from(Outline::default().to_json().as_str()),
+            port_map: Outline::default().to_variant(),
             ports_problem: QString::default(),
-            port_layouts: QString::from(Layouts::default().to_json().as_str()),
+            port_layouts: Layouts::default().to_variant(),
             rows: Vec::new(),
         }
     }
@@ -426,11 +416,11 @@ impl ffi::DaemonConnection {
         names
     }
 
-    fn describe(&self, handle: i32) -> QString {
+    fn describe(&self, handle: i32) -> QVariant {
         let row = u32::try_from(handle)
             .ok()
             .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
-        QString::from(row.map_or_else(|| "{}".to_owned(), described).as_str())
+        row.map_or_else(|| map([]), |row| describe_row(row).to_variant())
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -643,9 +633,8 @@ impl ffi::DaemonConnection {
     fn show_ports(mut self: Pin<&mut Self>, view: &PortsView) {
         let problem = view.problem.as_deref().unwrap_or_default();
         self.as_mut().set_ports_problem(QString::from(problem));
-        self.as_mut()
-            .set_port_layouts(QString::from(view.layouts.to_json().as_str()));
-        self.set_port_map(QString::from(view.outline.to_json().as_str()));
+        self.as_mut().set_port_layouts(view.layouts.to_variant());
+        self.set_port_map(view.outline.to_variant());
     }
 
     fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
