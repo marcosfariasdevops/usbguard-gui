@@ -205,6 +205,19 @@ pub enum DeviceChoice {
     AllowAlways,
 }
 
+impl DeviceChoice {
+    /// The choice a frontend's word names (`allow`, `block`, `always`); any other asks to show the device.
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "allow" => Self::Allow,
+            "block" => Self::Block,
+            "always" => Self::AllowAlways,
+            _ => Self::Show,
+        }
+    }
+}
+
 /// The ports with what is in them (ADR 0013) and the user's layouts (ADR 0016).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortsView {

@@ -44,6 +44,13 @@ pub const PAUSE_CHOICES: [u64; 3] = [5, 15, 60];
 /// The one chosen unless the user picks another.
 pub const PAUSE_DEFAULT: u64 = 15;
 
+/// The minutes of a pause as the user asked for them: a negative number (nothing readable) is
+/// [`PAUSE_DEFAULT`]; the Keeper refuses a length that is not one of [`PAUSE_CHOICES`].
+#[must_use]
+pub fn pause_minutes(asked: i64) -> u64 {
+    u64::try_from(asked).unwrap_or(PAUSE_DEFAULT)
+}
+
 /// The hold for going back to `baseline` later: until `paused_until` (seconds since the epoch)
 /// for Paused, at unlock for the screen lock.
 #[must_use]

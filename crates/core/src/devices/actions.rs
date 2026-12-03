@@ -96,6 +96,16 @@ impl Outcome {
         }
     }
 
+    /// The devices Block would leave no working input for, for the outcome that asks first; none for
+    /// the others.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        match self {
+            Self::NeedsConfirmation { names, .. } => names,
+            _ => &[],
+        }
+    }
+
     const fn failed(error: Error) -> Self {
         Self::Failed {
             error,

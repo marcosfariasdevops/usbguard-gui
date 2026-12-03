@@ -163,3 +163,40 @@ mod hold {
         assert_eq!(baseline_after_restart(None, paused_values), paused_values);
     }
 }
+
+/// The keys a frontend sends round-trip, and any other word is no state.
+#[test]
+fn a_wanted_state_is_named_by_its_key() {
+    for wanted in [Wanted::Protected, Wanted::Locked, Wanted::Paused] {
+        assert_eq!(Wanted::from_key(wanted.key()), Some(wanted));
+    }
+    assert_eq!(Wanted::from_key("custom"), None);
+    assert_eq!(Wanted::from_key(""), None);
+}
+
+/// A pause length that cannot be read is the default; the rest goes on to the Keeper as asked.
+#[test]
+fn an_unreadable_pause_length_is_the_default() {
+    assert_eq!(pause_minutes(-1), PAUSE_DEFAULT);
+    assert_eq!(pause_minutes(60), 60);
+    assert_eq!(pause_minutes(7), 7);
+}
+
+/// Only the outcomes that ask or fail carry names or the system's words.
+#[test]
+fn an_outcome_hands_over_its_names_and_detail() {
+    let asks = Outcome::NeedsConfirmation {
+        lockout: Lockout {
+            certainty: guard::Certainty::Certain,
+            when: guard::When::Now,
+            devices: Vec::new(),
+        },
+        names: vec!["Keyboard".to_owned()],
+    };
+    assert_eq!(asks.names(), ["Keyboard"]);
+    assert_eq!(asks.detail(), "");
+    let failed = Outcome::Failed(Error::NotAuthorized);
+    assert_eq!(failed.names(), [] as [String; 0]);
+    assert_ne!(failed.detail(), "");
+    assert_eq!(Outcome::Done.names(), [] as [String; 0]);
+}

@@ -574,3 +574,14 @@ fn the_activity_can_be_cleared() {
         _ => None,
     });
 }
+
+/// A frontend's word for a device choice names it; any other word shows the device.
+#[test]
+fn a_device_choice_is_named_by_its_key() {
+    use crate::DeviceChoice;
+    assert_eq!(DeviceChoice::from_key("allow"), DeviceChoice::Allow);
+    assert_eq!(DeviceChoice::from_key("block"), DeviceChoice::Block);
+    assert_eq!(DeviceChoice::from_key("always"), DeviceChoice::AllowAlways);
+    assert_eq!(DeviceChoice::from_key(""), DeviceChoice::Show);
+    assert_eq!(DeviceChoice::from_key("other"), DeviceChoice::Show);
+}

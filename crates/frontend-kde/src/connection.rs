@@ -25,7 +25,7 @@ use cxx_qt_lib::{
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
-use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Wanted};
+use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
     DeviceChoice, DeviceHandle, Event, PortCorrection, PortsView, ProtectionView,
 };
@@ -346,14 +346,6 @@ fn handle_of(handle: DeviceHandle) -> i32 {
     i32::try_from(handle.0).unwrap_or(i32::MAX)
 }
 
-const fn wanted_key(wanted: Wanted) -> &'static str {
-    match wanted {
-        Wanted::Protected => "protected",
-        Wanted::Locked => "locked",
-        Wanted::Paused => "paused",
-    }
-}
-
 /// Whether this object shows `event`.
 const fn heard(event: &Event) -> bool {
     !matches!(
@@ -524,14 +516,9 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn protect(&self, wanted: &QString, confirmed: bool, unattended: bool) {
-        let wanted = match wanted.to_string().as_str() {
-            "protected" => Wanted::Protected,
-            "locked" => Wanted::Locked,
-            "paused" => Wanted::Paused,
-            other => {
-                log::warn!("unknown protection state asked for: {other}");
-                return;
-            }
+        let Some(wanted) = Wanted::from_key(&wanted.to_string()) else {
+            log::warn!("unknown protection state asked for: {wanted}");
+            return;
         };
         session::with(|session| session.protect(wanted, confirmed, unattended));
     }
@@ -541,8 +528,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn pause(&self, minutes: i32) {
-        let minutes = u64::try_from(minutes).unwrap_or(PAUSE_DEFAULT);
-        session::with(|session| session.pause(minutes));
+        session::with(|session| session.pause(pause_minutes(i64::from(minutes))));
     }
 
     #[expect(
@@ -570,12 +556,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn choose(&self, handle: i32, action: &QString) {
-        let choice = match action.to_string().as_str() {
-            "allow" => DeviceChoice::Allow,
-            "block" => DeviceChoice::Block,
-            "always" => DeviceChoice::AllowAlways,
-            _ => DeviceChoice::Show,
-        };
+        let choice = DeviceChoice::from_key(&action.to_string());
         if let Ok(handle) = u32::try_from(handle) {
             session::with(|session| session.choose_device(DeviceHandle(handle), choice));
         }
@@ -638,26 +619,16 @@ impl ffi::DaemonConnection {
     }
 
     fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
-        let (detail, names) = match outcome {
-            protection::Outcome::Failed(error) => (error.to_string(), String::new()),
-            protection::Outcome::NeedsConfirmation { names, .. } => {
-                (String::new(), names.join("\n"))
-            }
-            _ => (String::new(), String::new()),
-        };
         self.protect_finished(
-            &QString::from(wanted_key(wanted)),
+            &QString::from(wanted.key()),
             &QString::from(outcome.key()),
-            &QString::from(detail.as_str()),
-            &QString::from(names.as_str()),
+            &QString::from(outcome.detail().as_str()),
+            &QString::from(outcome.names().join("\n").as_str()),
         );
     }
 
     fn finished(self: Pin<&mut Self>, handle: DeviceHandle, outcome: &Outcome, row: Option<&Row>) {
-        let names = match outcome {
-            Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
-            _ => String::new(),
-        };
+        let names = outcome.names().join("\n");
         let text = outcome_text(row, outcome);
         self.action_finished(
             handle_of(handle),
