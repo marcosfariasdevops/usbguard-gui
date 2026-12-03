@@ -13,20 +13,14 @@ use std::cell::RefCell;
 
 use cxx_qt::{CxxQtThread, Threading};
 use usbguard_gui_core::about;
-use usbguard_gui_core::store::Dirs;
 use usbguard_gui_session::desktop::Desktop;
-use usbguard_gui_session::{Event, Identity, Launch, Parts, Rules, Session, Started};
+use usbguard_gui_session::{Event, Identity, Launch, Parts, PresetsEvent, Rules, Session, Started};
 
 /// The KDE frontend: today's app id and directory, until it gets its own (#243).
 pub const IDENTITY: Identity = Identity {
     app_id: about::APP_ID,
     dir_name: "usbguard-gui",
 };
-
-/// This user's directories for the frontend.
-pub fn dirs() -> Dirs {
-    IDENTITY.dirs()
-}
 
 /// A bridge that takes the session's events.
 type Listener = Box<dyn Fn(&Event)>;
@@ -38,7 +32,8 @@ struct Hub {
     /// What start-up found, from `main` until the session starts.
     started: Option<Started>,
     listeners: Vec<Listener>,
-    /// The last activity, Helper state and rule listing, for a listener that comes later.
+    /// The last activity, Helper state, rule listing, presets, active preset and first-run page, for
+    /// a listener that comes later.
     snapshots: Vec<Event>,
 }
 
@@ -112,6 +107,9 @@ fn dispatch(event: &Event) {
 fn replaces(new: &Event, kept: &Event) -> bool {
     match (new, kept) {
         (Event::Rules(Rules::Failed(_)), Event::Rules(kept)) => matches!(kept, Rules::Failed(_)),
+        (Event::Presets(new), Event::Presets(kept)) => {
+            std::mem::discriminant(new) == std::mem::discriminant(kept)
+        }
         _ => std::mem::discriminant(new) == std::mem::discriminant(kept),
     }
 }
@@ -122,6 +120,8 @@ fn snapshot(event: &Event) -> Option<Event> {
         // a failed listing keeps the rows of the last one and says why they may be stale
         Event::Activity(_)
         | Event::Helper(_)
+        | Event::Guide(_)
+        | Event::Presets(PresetsEvent::Library(_) | PresetsEvent::Active(_))
         | Event::Settings(_)
         | Event::StatusIcon(_)
         | Event::ScreenLocked(_)

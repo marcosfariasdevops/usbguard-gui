@@ -10,7 +10,7 @@ pub use desktop::Outside;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use futures_channel::mpsc::UnboundedSender;
@@ -27,6 +27,7 @@ use usbguard_gui_core::store::File;
 
 use crate::desktop::{Heard, Look, MenuItem, Note};
 use crate::helper::Ask;
+use crate::services;
 use crate::settings::Setting;
 use crate::window::{Order, Window};
 use crate::{ActivityView, Clock, Event, Job, PortCorrection, PortsView, ProtectionView, Rules};
@@ -71,14 +72,23 @@ pub enum Input {
     Stop,
 }
 
-/// Where the events go: each to `handler`, through `ui`.
+/// Where the events go: each to `handler`, through `ui`, and those a service follows to the
+/// services thread (`tap`).
 pub struct Out {
     pub ui: Arc<dyn Fn(Job) + Send + Sync>,
     pub handler: Arc<dyn Fn(Event) + Send + Sync>,
+    pub tap: Option<Sender<services::Input>>,
 }
 
 impl Out {
-    fn emit(&self, event: Event) {
+    pub fn emit(&self, event: Event) {
+        if let Some(tap) = &self.tap
+            && services::hears(&event)
+        {
+            // why: a failed send means the services thread has ended, and nobody is left to tell
+            tap.send(services::Input::Heard(Box::new(event.clone())))
+                .ok();
+        }
         let handler = Arc::clone(&self.handler);
         (self.ui)(Box::new(move || handler(event)));
     }

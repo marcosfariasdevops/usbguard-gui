@@ -131,6 +131,7 @@ impl Frontend {
             icon_wait: ICON_WAIT,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
+            services: crate::services::tests::without_files(bus),
         };
         let session = Session::start(
             parts,

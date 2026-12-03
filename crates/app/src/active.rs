@@ -1,32 +1,17 @@
-//! The active preset (#23) as a `QObject`: which preset the Helper says the live policy was last
-//! moved to (ADR 0025), whether it still equals it, and applying a preset. Everything it decides is `usbguard_gui_core::active`;
-//! this file converts and forwards.
-//!
-//! The live rules come from the session's listings (on connecting, on window focus, on its clock,
-//! after each request), as does the Helper's state; the session also says when an Allow always
-//! starts and ends, so its rule can go into a preset that is not modified. A review or an apply
-//! runs on a thread of its own with its own connection, as the first-run assistant's do.
+//! The active preset (#23) as a `QObject`: the session's active preset service (ADR 0025)
+//! converted for the QML. Which preset is active, whether the live policy still equals it, the
+//! review and the apply of a preset are the session's; this file converts and forwards.
 
 use core::pin::Pin;
-use std::thread;
 
-use cxx_qt::{CxxQtType, Threading};
+use cxx_qt::Threading;
 use cxx_qt_lib::QString;
-use usbguard_gui_core::active::{self, Failure, Heard, Review, Tracker};
-use usbguard_gui_core::apply::{Outcome, Resolution, Store, Via};
-use usbguard_gui_core::connection::Connector;
-use usbguard_gui_core::daemon::{RuleLine, SystemBus};
-use usbguard_gui_core::first_run;
-use usbguard_gui_core::presets::{Preset, Presets};
+use usbguard_gui_core::active::Review;
 use usbguard_gui_core::rule::broad_json;
-use usbguard_gui_core::store::{File, State};
-use usbguard_gui_session::{Event, Rules};
+use usbguard_gui_session::{ActiveView, Answer, Event, PresetsEvent};
 
-use usbguard_gui_core::text::Message;
-
-use crate::helper::{self, Ask};
+use crate::session;
 use crate::text as words;
-use crate::{saved, session};
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -101,15 +86,6 @@ mod ffi {
         #[qsignal]
         fn saved(self: Pin<&mut ActivePreset>, action: &QString, key: &QString, text: &QString);
 
-        /// A preset file was changed here: the preset list reads them again.
-        #[qsignal]
-        fn presets_changed(self: Pin<&mut ActivePreset>);
-
-        /// Reads the presets again, after the list changed one: a deleted or damaged active preset
-        /// is no longer shown as active.
-        #[qinvokable]
-        fn reload(self: Pin<&mut ActivePreset>);
-
         /// What applying the preset would do, from reads only; answered by `reviewDone`.
         #[qinvokable]
         fn review(self: Pin<&mut ActivePreset>, id: &QString);
@@ -122,11 +98,6 @@ mod ffi {
         /// Save into preset: the active preset's rules become the live ones.
         #[qinvokable]
         fn save_into_preset(self: Pin<&mut ActivePreset>);
-
-        /// An unfinished change was settled: `finished` the change, else the old rules were put
-        /// back. Finishing an apply makes its preset the active one.
-        #[qinvokable]
-        fn settled(self: Pin<&mut ActivePreset>, finished: bool);
 
         /// Makes a preset of the live rules, which becomes the active one.
         #[qinvokable]
@@ -159,16 +130,10 @@ pub struct ActivePresetRust {
     held_unapplicable_count: i32,
     broad: QString,
     unreviewed: QString,
-    tracker: Tracker,
-    presets: Presets,
 }
 
 impl Default for ActivePresetRust {
     fn default() -> Self {
-        let tracker = Tracker::new(File::<State>::open(crate::session::dirs().state()));
-        if let Some(problem) = tracker.problem() {
-            log::warn!("state file: {}: {}", problem.key(), problem.detail());
-        }
         Self {
             active_id: QString::default(),
             active_name: QString::default(),
@@ -191,15 +156,8 @@ impl Default for ActivePresetRust {
             held_unapplicable_count: 0,
             broad: QString::from("[]"),
             unreviewed: QString::default(),
-            tracker,
-            presets: saved::open(),
         }
     }
-}
-
-/// The words of a failure, empty when it has none (a lock-out has a warning of its own).
-fn shown(message: Option<Message>) -> String {
-    message.map_or_else(String::new, |m| words::show(&m))
 }
 
 fn count(value: usize) -> i32 {
@@ -210,373 +168,126 @@ fn lines(items: &[String]) -> QString {
     QString::from(items.join("\n").as_str())
 }
 
-fn store() -> Result<Store, Failure> {
-    Store::in_state_dir(&crate::session::dirs()).ok_or_else(|| {
-        Failure::Change(first_run::Failure::Journal(
-            "no state directory: XDG_STATE_HOME and HOME are unset".to_owned(),
-        ))
-    })
-}
-
-/// Runs `job` on its own thread; `false` when the thread could not start.
-fn spawn(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
-    match thread::Builder::new().name(name.to_owned()).spawn(job) {
-        Ok(_) => true,
-        Err(error) => {
-            log::error!("cannot start the {name} thread: {error}");
-            false
-        }
-    }
-}
-
-/// The copy of the preset `id` that is reviewed and applied: with the helper's store the saved
-/// one, so a draft is never applied (ADR 0020); else the file. The key for the QML and what to tell when there
-/// is none.
-fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (&'static str, Message)> {
-    if let Some(preset) = presets.saved_copy(id) {
-        return Ok(preset.clone());
-    }
-    Err(if presets.get(id).is_some() {
-        ("notSaved", Message::ApplyNotSaved)
-    } else {
-        ("notFound", Message::PresetGone)
-    })
-}
-
-/// How the helper is asked: a saved preset by its id, which it reads from its store itself, or
-/// rules it is sent.
-fn via(stored: bool, preset: &Preset) -> Via<'_> {
-    if stored {
-        Via::Preset(preset.id())
-    } else {
-        Via::Rules(preset.name())
-    }
+/// What to tell of an answer, in words; empty when there is nothing to tell.
+fn said(answer: &Answer) -> QString {
+    QString::from(
+        answer
+            .message
+            .as_ref()
+            .map_or_else(String::new, words::show)
+            .as_str(),
+    )
 }
 
 impl ffi::ActivePreset {
-    /// Shows the active preset and its status as they are now.
-    fn show(mut self: Pin<&mut Self>) {
-        let rust = self.rust();
-        let id = rust
-            .tracker
-            .shown(&rust.presets)
-            .unwrap_or_default()
-            .to_owned();
-        let name = rust
-            .presets
-            .get(&id)
-            .map_or_else(String::new, |p| p.name().to_owned());
-        let status = rust.tracker.status(&rust.presets);
-        let offer = rust.tracker.offers_save(&rust.presets);
-        let unreviewed = lines(rust.tracker.unreviewed());
+    /// Shows the active preset and its status as the session gives them.
+    fn show(mut self: Pin<&mut Self>, view: &ActiveView) {
+        let id = view.id.clone().unwrap_or_default();
         self.as_mut().set_active_id(QString::from(id.as_str()));
-        self.as_mut().set_active_name(QString::from(name.as_str()));
-        self.as_mut().set_status(QString::from(status.key()));
-        self.as_mut().set_offer_save(offer);
-        self.set_unreviewed(unreviewed);
+        self.as_mut()
+            .set_active_name(QString::from(view.name.as_str()));
+        self.as_mut().set_status(QString::from(view.status.key()));
+        self.as_mut().set_offer_save(view.offer_save);
+        self.as_mut().set_busy(view.busy);
+        self.set_unreviewed(lines(&view.unreviewed));
     }
 
-    /// Drops the marks of presets that are gone, then shows.
-    fn checked(mut self: Pin<&mut Self>) {
-        let rust = self.as_mut().rust_mut();
-        let rust = rust.get_mut();
-        if let Err(problem) = rust.tracker.check(&rust.presets) {
-            log::warn!("the presets' marks not saved: {}", problem.key());
-        }
-        self.show();
-    }
-
-    fn heard(mut self: Pin<&mut Self>, live: Option<Vec<RuleLine>>) {
-        let rust = self.as_mut().rust_mut();
-        let rust = rust.get_mut();
-        let heard = rust.tracker.listed(live, &mut rust.presets);
-        match heard {
-            Heard::Nothing => {}
-            Heard::Absorbed => {
-                log::info!("the rule Allow always added went into the active preset");
-                self.as_mut().presets_changed();
-            }
-            Heard::NotAbsorbed(error) => {
-                log::warn!(
-                    "the active preset did not take the new rule: {}",
-                    error.key()
-                );
-            }
-        }
-        self.show();
-    }
-
-    fn reload(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().presets = saved::open();
-        self.checked();
-    }
-
-    fn review(mut self: Pin<&mut Self>, id: &QString) {
-        if *self.busy() {
-            return;
-        }
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn review(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let preset = match applied_copy(&self.rust().presets, &id) {
-            Ok(preset) => preset,
-            Err((key, message)) => {
-                self.review_done(
-                    &QString::from(id.as_str()),
-                    &QString::from(key),
-                    &QString::from(words::show(&message).as_str()),
-                );
-                return;
-            }
-        };
-        self.as_mut().set_busy(true);
-        let gui = self.qt_thread();
-        let started = spawn("usbguard-preset-review", move || {
-            let result = futures_executor::block_on(async {
-                let bus = SystemBus::new();
-                let daemon = first_run::open(&bus).await.map_err(Failure::Change)?;
-                let helper = bus.helper().await.is_some();
-                active::review(&daemon, &preset, bus.other_inputs(), helper).await
-            });
-            gui.queue(move |object| object.got_review(&id, result)).ok();
-        });
-        if !started {
-            self.set_busy(false);
-        }
+        session::with(|session| session.review_preset(id));
     }
 
-    fn got_review(mut self: Pin<&mut Self>, id: &str, result: Result<Review, Failure>) {
-        self.as_mut().set_busy(false);
-        let (key, text) = match result {
-            Ok(review) => {
-                let diff = &review.diff;
-                self.as_mut().set_added(lines(&diff.added));
-                self.as_mut().set_removed(lines(&diff.removed));
-                self.as_mut().set_moved(lines(&diff.moved));
-                self.as_mut().set_added_count(count(diff.added.len()));
-                self.as_mut().set_removed_count(count(diff.removed.len()));
-                self.as_mut().set_moved_count(count(diff.moved.len()));
-                self.as_mut().set_prompts(count(review.prompts));
-                self.as_mut()
-                    .set_broad(QString::from(broad_json(&review.broad).as_str()));
-                self.as_mut()
-                    .set_lockout(lines(&review.lockout.unwrap_or_default()));
-                let held = &review.held_back;
-                self.as_mut().set_held_hub(lines(&held.hub));
-                self.as_mut().set_held_hub_count(count(held.hub.len()));
-                self.as_mut().set_held_condition(lines(&held.condition));
-                self.as_mut()
-                    .set_held_condition_count(count(held.condition.len()));
-                self.as_mut()
-                    .set_held_unapplicable(lines(&held.unapplicable));
-                self.as_mut()
-                    .set_held_unapplicable_count(count(held.unapplicable.len()));
-                ("ok", String::new())
-            }
-            Err(failure) => {
-                log::warn!("presets: review failed: {}", failure.key());
-                (failure.key(), shown(Message::review_failure(&failure)))
-            }
-        };
+    fn got_review(mut self: Pin<&mut Self>, id: &str, answer: &Answer, review: Option<&Review>) {
+        if let Some(review) = review {
+            let diff = &review.diff;
+            self.as_mut().set_added(lines(&diff.added));
+            self.as_mut().set_removed(lines(&diff.removed));
+            self.as_mut().set_moved(lines(&diff.moved));
+            self.as_mut().set_added_count(count(diff.added.len()));
+            self.as_mut().set_removed_count(count(diff.removed.len()));
+            self.as_mut().set_moved_count(count(diff.moved.len()));
+            self.as_mut().set_prompts(count(review.prompts));
+            self.as_mut()
+                .set_broad(QString::from(broad_json(&review.broad).as_str()));
+            self.as_mut()
+                .set_lockout(lines(review.lockout.as_deref().unwrap_or_default()));
+            let held = &review.held_back;
+            self.as_mut().set_held_hub(lines(&held.hub));
+            self.as_mut().set_held_hub_count(count(held.hub.len()));
+            self.as_mut().set_held_condition(lines(&held.condition));
+            self.as_mut()
+                .set_held_condition_count(count(held.condition.len()));
+            self.as_mut()
+                .set_held_unapplicable(lines(&held.unapplicable));
+            self.as_mut()
+                .set_held_unapplicable_count(count(held.unapplicable.len()));
+        }
         self.review_done(
             &QString::from(id),
-            &QString::from(key),
-            &QString::from(text.as_str()),
+            &QString::from(answer.key),
+            &said(answer),
         );
     }
 
-    fn apply(mut self: Pin<&mut Self>, id: &QString, confirmed: bool) {
-        if *self.busy() {
-            return;
-        }
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn apply(self: Pin<&mut Self>, id: &QString, confirmed: bool) {
         let id = id.to_string();
-        let preset = match applied_copy(&self.rust().presets, &id) {
-            Ok(preset) => preset,
-            Err((key, message)) => {
-                self.apply_done(
-                    &QString::from(id.as_str()),
-                    &QString::from(key),
-                    &QString::default(),
-                    false,
-                    &QString::from(words::show(&message).as_str()),
-                );
-                return;
-            }
-        };
-        let stored = self.rust().presets.has_store();
-        if let Err(problem) = self.as_mut().rust_mut().tracker.applying(&id) {
-            log::warn!("the preset being applied is not noted: {}", problem.key());
-        }
-        self.as_mut().set_busy(true);
-        let gui = self.qt_thread();
-        let started = spawn("usbguard-preset-apply", move || {
-            let result = futures_executor::block_on(async {
-                let store = store()?;
-                let bus = SystemBus::new();
-                let daemon = first_run::open(&bus).await.map_err(Failure::Change)?;
-                let helper = bus.helper().await;
-                active::apply(
-                    &daemon,
-                    &store,
-                    bus.other_inputs(),
-                    (helper.as_ref(), via(stored, &preset)),
-                    &preset,
-                    confirmed,
-                )
-                .await
-            });
-            gui.queue(move |object| object.got_applied(&id, &result))
-                .ok();
-        });
-        if !started {
-            self.set_busy(false);
-        }
+        session::with(|session| session.apply_preset(id, confirmed));
     }
 
-    fn got_applied(mut self: Pin<&mut Self>, id: &str, result: &Result<Outcome, Failure>) {
-        self.as_mut().set_busy(false);
-        if let Err(problem) = self.as_mut().rust_mut().tracker.applied(id, result) {
-            log::warn!("the apply's note not saved: {}", problem.key());
-        }
-        if result.is_ok() {
-            // the Helper made the preset active when the apply went through it
-            helper::ask(Ask::Read);
-        }
-        let (key, text, names, unfinished) = match result {
-            Ok(outcome) => {
-                log::info!(
-                    "preset applied: {} rules added, {} removed, {} devices changed",
-                    outcome.appended,
-                    outcome.removed,
-                    outcome.devices_updated
-                );
-                let preset = self
-                    .rust()
-                    .presets
-                    .get(id)
-                    .map_or_else(String::new, |p| p.name().to_owned());
-                (
-                    "done",
-                    words::show(&Message::Applied { preset }),
-                    String::new(),
-                    false,
-                )
-            }
-            Err(failure) => {
-                log::warn!("applying a preset failed: {}", failure.key());
-                (
-                    failure.key(),
-                    shown(Message::apply_failure(failure)),
-                    failure.names().join("\n"),
-                    failure.unfinished(),
-                )
-            }
-        };
-        self.as_mut().show();
-        self.apply_done(
-            &QString::from(id),
-            &QString::from(key),
-            &QString::from(names.as_str()),
-            unfinished,
-            &QString::from(text.as_str()),
-        );
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn save_into_preset(self: Pin<&mut Self>) {
+        session::with(usbguard_gui_session::Session::save_into_preset);
     }
 
-    fn settled(mut self: Pin<&mut Self>, finished: bool) {
-        let resolution = if finished {
-            Resolution::FinishTarget
-        } else {
-            Resolution::RestoreOld
-        };
-        match self.as_mut().rust_mut().tracker.settled(resolution, true) {
-            Ok(Some(id)) => helper::ask(Ask::SetActivePreset(id)),
-            Ok(None) => {}
-            Err(problem) => log::warn!("the apply's note not saved: {}", problem.key()),
-        }
-        self.show();
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn save_live_as(self: Pin<&mut Self>, name: &QString) {
+        let name = name.to_string();
+        session::with(|session| session.save_live_as(name));
     }
 
-    fn save_into_preset(mut self: Pin<&mut Self>) {
-        let name = self.active_name().to_string();
-        let rust = self.as_mut().rust_mut();
-        let rust = rust.get_mut();
-        let result = rust.tracker.save_into(&mut rust.presets).map(|()| name);
-        self.as_mut().finish_save("saveInto", &result);
-    }
-
-    fn save_live_as(mut self: Pin<&mut Self>, name: &QString) {
-        let rust = self.as_mut().rust_mut();
-        let rust = rust.get_mut();
-        let Some(text) = rust.tracker.live_text() else {
-            self.finish_save("saveAs", &Err(usbguard_gui_core::presets::Error::NotFound));
-            return;
-        };
-        let result = rust.presets.create(&name.to_string(), &text).map(|id| {
-            if rust.tracker.adopt(&rust.presets, &id) {
-                // with the Helper's store the new preset is a draft until it is saved
-                helper::adopt_when_saved(id.clone());
-                helper::ask(Ask::SetActivePreset(id.clone()));
-            }
-            rust.presets
-                .get(&id)
-                .map_or_else(String::new, |p| p.name().to_owned())
-        });
-        self.finish_save("saveAs", &result);
-    }
-
-    /// Tells the page how a save ended; `result` holds the name of the preset that now holds the rules.
-    fn finish_save(
-        mut self: Pin<&mut Self>,
-        action: &str,
-        result: &Result<String, usbguard_gui_core::presets::Error>,
-    ) {
-        let (key, text) = match result {
-            Ok(preset) => {
-                let preset = preset.clone();
-                let message = if action == "saveInto" {
-                    Message::PresetSavedInto { preset }
-                } else {
-                    Message::PresetSavedAsActive { preset }
-                };
-                ("", words::show(&message))
-            }
-            Err(error) => {
-                log::warn!("presets: {action}: {}", error.key());
-                (error.key(), words::show(&Message::library_error(error)))
-            }
-        };
-        if result.is_ok() {
-            self.as_mut().presets_changed();
-        }
-        self.as_mut().show();
-        self.saved(
-            &QString::from(action),
-            &QString::from(key),
-            &QString::from(text.as_str()),
-        );
-    }
-}
-
-impl ffi::ActivePreset {
     /// Runs on the GUI thread: takes in one event of the session's.
-    fn hear(mut self: Pin<&mut Self>, event: Event) {
+    fn hear(mut self: Pin<&mut Self>, event: PresetsEvent) {
         match event {
-            Event::Rules(Rules::Listed { lines, .. }) => self.heard(Some(lines)),
-            Event::Rules(Rules::Failed(_) | Rules::Cleared) => self.heard(None),
-            // without a Helper that answers there is no active preset
-            Event::Helper(state) => {
-                let helper = state.is_some();
-                let active = state.and_then(|state| state.active_preset);
-                self.as_mut().rust_mut().tracker.set_active(active, helper);
-                self.show();
+            PresetsEvent::Active(view) => self.show(&view),
+            PresetsEvent::Reviewed { id, answer, review } => {
+                self.got_review(&id, &answer, review.as_deref());
             }
-            Event::AllowAlwaysStarted => {
-                let rust = self.as_mut().rust_mut();
-                let rust = rust.get_mut();
-                rust.tracker.allow_always_started(&rust.presets);
-            }
-            Event::AllowAlwaysEnded { changed } => {
-                self.as_mut().rust_mut().tracker.allow_always_ended(changed);
-            }
-            _ => {}
+            PresetsEvent::Applied {
+                id,
+                answer,
+                names,
+                unfinished,
+            } => self.as_mut().apply_done(
+                &QString::from(id.as_str()),
+                &QString::from(answer.key),
+                &lines(&names),
+                unfinished,
+                &said(&answer),
+            ),
+            PresetsEvent::ActiveSaved { into, answer } => self.saved(
+                &QString::from(if into { "saveInto" } else { "saveAs" }),
+                &QString::from(answer.key),
+                &said(&answer),
+            ),
+            PresetsEvent::Library(_) | PresetsEvent::Done { .. } | PresetsEvent::Edited { .. } => {}
         }
     }
 }
@@ -585,20 +296,17 @@ impl cxx_qt::Initialize for ffi::ActivePreset {
     fn initialize(self: Pin<&mut Self>) {
         let object = self.qt_thread();
         session::listen(move |event| {
-            if matches!(
-                event,
-                Event::Rules(_)
-                    | Event::Helper(_)
-                    | Event::AllowAlwaysStarted
-                    | Event::AllowAlwaysEnded { .. }
-            ) {
+            if let Event::Presets(
+                event @ (PresetsEvent::Active(_)
+                | PresetsEvent::Reviewed { .. }
+                | PresetsEvent::Applied { .. }
+                | PresetsEvent::ActiveSaved { .. }),
+            ) = event
+            {
                 let event = event.clone();
                 // why: a failed queue means the object is gone, and nobody is left to tell
                 object.queue(move |object| object.hear(event)).ok();
             }
         });
-        self.checked();
-        // a state read before this object was listening is not lost, but it may be old
-        helper::ask(Ask::Read);
     }
 }

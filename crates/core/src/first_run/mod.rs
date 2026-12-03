@@ -518,7 +518,8 @@ pub async fn interrupted<D: Daemon>(
 }
 
 /// Settles the journal the way the user chose, through the `helper` in one prompt that names
-/// `label` or without it one prompt per write; `confirmed`: they saw the lock-out.
+/// `label` (or, finishing an apply of the saved preset `preset`, that preset's apply) or without
+/// it one prompt per write; `confirmed`: they saw the lock-out.
 ///
 /// # Errors
 /// [`Failure::Lockout`] (nothing written) unless `confirmed`; a failed call, which keeps the journal.
@@ -527,7 +528,7 @@ pub async fn settle<D: Daemon, H: apply::Helper>(
     store: &Store,
     ids: &UsbIds,
     other_inputs: usize,
-    (helper, label): (Option<&H>, &str),
+    (helper, label, preset): (Option<&H>, &str, Option<&str>),
     resolution: Resolution,
     confirmed: bool,
 ) -> Result<apply::Outcome, Failure> {
@@ -538,8 +539,16 @@ pub async fn settle<D: Daemon, H: apply::Helper>(
     let options = options(other_inputs, confirmed, helper.is_some());
     match helper {
         Some(helper) => {
-            apply::resolve_through(daemon, helper, store, &journal, resolution, label, options)
-                .await
+            apply::resolve_through(
+                daemon,
+                helper,
+                store,
+                &journal,
+                resolution,
+                (label, preset),
+                options,
+            )
+            .await
         }
         None => apply::resolve(daemon, store, &journal, resolution, options).await,
     }
