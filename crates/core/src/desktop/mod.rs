@@ -1,8 +1,8 @@
 //! The desktop around the window (ADR 0008): the tray icon and its menu, notifications, and the
 //! screen lock, all on the session bus with `zbus`, as the daemon client is on the system bus.
 //!
-//! The text the user reads is made in QML and comes here as data ([`Look`], [`MenuItem`],
-//! [`Note`]), so this module translates nothing (ADR 0006). In the Flatpak, notifications and the
+//! The text the user reads is written by the session and comes here as data ([`Look`],
+//! [`MenuItem`], [`Note`]), so this module translates nothing (ADR 0026). In the Flatpak, notifications and the
 //! screen lock go through their portals, which need no permission; natively through
 //! `org.freedesktop.Notifications` and `org.freedesktop.ScreenSaver` (ADR 0005).
 //!
@@ -68,40 +68,7 @@ pub fn sandboxed() -> bool {
     std::path::Path::new("/.flatpak-info").exists()
 }
 
-/// Reads the menu the QML sends as JSON: an array of [`MenuItem`]s.
-///
-/// # Errors
-/// The JSON parser's message.
-pub fn parse_menu(json: &str) -> Result<Vec<MenuItem>, String> {
-    serde_json::from_str(json).map_err(|e| e.to_string())
-}
-
-/// Reads a notification the QML sends as JSON: one [`Note`].
-///
-/// # Errors
-/// The JSON parser's message.
-pub fn parse_note(json: &str) -> Result<Note, String> {
-    serde_json::from_str(json).map_err(|e| e.to_string())
-}
-
-/// The connected devices as the QML builds the tray menu from them: a JSON array of
-/// `{handle, label, state}`, in the device list's order.
-#[must_use]
-pub fn device_entries(rows: &[crate::devices::Row]) -> String {
-    let entries: Vec<serde_json::Value> = rows
-        .iter()
-        .map(|row| {
-            serde_json::json!({
-                "handle": row.handle.0,
-                "label": row.label(),
-                "state": row.state_key(),
-            })
-        })
-        .collect();
-    serde_json::Value::Array(entries).to_string()
-}
-
-/// One device as the QML names it in a notification: JSON `{label, vendor, port, kind, scope,
+/// One device as the window describes it: JSON `{label, vendor, port, kind, scope,
 /// state, input}`, with the list's cleaned strings and never its serial.
 #[must_use]
 pub fn describe_row(row: &crate::devices::Row) -> String {
@@ -115,31 +82,6 @@ pub fn describe_row(row: &crate::devices::Row) -> String {
         "input": row.input,
     })
     .to_string()
-}
-
-/// Whether `described` (the JSON of `describe_row`, or `{}` for a device that is gone) is still the
-/// device a notification was posted for. Handles are the daemon's own counters and are used again,
-/// so a click acts only when the label and port still match.
-#[must_use]
-pub fn same_device(described: &str, label: &str, port: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(described).is_ok_and(|device| {
-        device["label"].as_str() == Some(label) && device["port"].as_str() == Some(port)
-    })
-}
-
-/// The result a device action is answered with when it is not started: `busy` while another one
-/// waits for its password prompt.
-#[must_use]
-pub fn refused_while_busy(busy: bool) -> Option<&'static str> {
-    busy.then_some("busy")
-}
-
-/// Reads the look of the tray icon the QML sends as JSON.
-///
-/// # Errors
-/// The JSON parser's message.
-pub fn parse_look(json: &str) -> Result<Look, String> {
-    serde_json::from_str(json).map_err(|e| e.to_string())
 }
 
 /// The handle to the desktop thread. Dropping it ends the thread.

@@ -26,8 +26,11 @@ mod text;
 const MAIN_QML: &str = "qrc:/qt/qml/dev/marcosfarias/usbguardgui/qml/Main.qml";
 
 fn main() {
+    // the session writes the status icon's and the notifications' words in KDE's form
+    let mut desktop = seam::system(&session::IDENTITY);
+    desktop.words = Some(text::show);
     // the KDE frontend has no way to run in the background without a status icon
-    match start_up(&session::IDENTITY, seam::system(&session::IDENTITY), false) {
+    match start_up(&session::IDENTITY, desktop, false) {
         StartUp::Run(started) => session::keep(started),
         up => std::process::exit(up.exit_code().unwrap_or_default()),
     }

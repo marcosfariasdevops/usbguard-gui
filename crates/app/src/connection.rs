@@ -23,12 +23,11 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use usbguard_gui_core::daemon::DeviceHandle;
-use usbguard_gui_core::desktop::{describe_row, device_entries, same_device};
+use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
-use usbguard_gui_core::keeper::LetIn;
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Wanted};
-use usbguard_gui_session::{Event, PortCorrection, PortsView, ProtectionView};
+use usbguard_gui_session::{DeviceChoice, Event, PortCorrection, PortsView, ProtectionView};
 
 use crate::session;
 use crate::text as words;
@@ -51,14 +50,7 @@ fn device_name(label: &str) -> String {
     }
 }
 
-/// What a notification says of a device that went away before it could be changed.
-fn gone_text(label: &str) -> String {
-    words::show(&Message::DeviceGone {
-        device: device_name(label),
-    })
-}
-
-/// What a notification says of a device ([`describe_row`]), with the name of its kind in words.
+/// What the window says of a device ([`describe_row`]), with the name of its kind in words.
 fn described(row: &Row) -> String {
     let mut device: serde_json::Value =
         serde_json::from_str(&describe_row(row)).unwrap_or_default();
@@ -138,13 +130,8 @@ mod ffi {
         #[qproperty(QString, protection)]
         #[qproperty(bool, helper)]
         #[qproperty(bool, baseline_guarded)]
-        #[qproperty(i64, paused_until)]
-        #[qproperty(i64, paused_left)]
-        #[qproperty(i64, block_let_in_at)]
-        #[qproperty(i64, screen_retry_at)]
-        #[qproperty(QString, device_menu)]
+        #[qproperty(QString, paused_left_text)]
         #[qproperty(bool, can_pause)]
-        #[qproperty(bool, end_failed)]
         #[qproperty(QString, port_map)]
         #[qproperty(QString, ports_problem)]
         #[qproperty(QString, port_layouts)]
@@ -225,61 +212,15 @@ mod ffi {
             names: &QString,
         );
 
-        /// A device was plugged in and blocked; it is in the list by now (see `describe`).
-        /// `secondKeyboard`: it is a keyboard and another keyboard is connected.
-        #[qsignal]
-        fn device_blocked(self: Pin<&mut DaemonConnection>, handle: i32, second_keyboard: bool);
-
-        /// Paused has ended, at its deadline, by hand or as the screen locked. `late`: it ended while
-        /// the app was not running. `devices` is a JSON array of the devices connected and allowed
-        /// that were not there when it began. `blockAt`: when the ones the policy would not let in
-        /// are blocked, in seconds since the epoch, or 0 when they are not.
-        #[qsignal]
-        fn paused_ended(
-            self: Pin<&mut DaemonConnection>,
-            late: bool,
-            devices: &QString,
-            block_at: i64,
-        );
-
-        /// The grace period after Paused is over: `devices` is a JSON array of `{handle, result,
-        /// detail}`, `result` one of `blocked`, `settled` (gone, blocked already, or allowed by a rule
-        /// now), `lastInput` (kept: it is the last keyboard or mouse) and `failed`.
-        #[qsignal]
-        fn let_in_blocked(self: Pin<&mut DaemonConnection>, devices: &QString);
-
         /// The answer to `checkLockOut`: the input devices Locked would block as they are next
         /// plugged in, one per line, or empty when another keyboard or mouse would keep working.
         #[qsignal]
         fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
 
-        /// The screen unlocked and the Locked it brought is over. `devices`: a JSON array of the
-        /// handles of the devices plugged in and blocked meanwhile.
-        #[qsignal]
-        fn unlocked(self: Pin<&mut DaemonConnection>, devices: &QString);
-
-        /// A device was plugged in while Paused and no rule matched it, so it was allowed.
-        #[qsignal]
-        fn device_let_in(self: Pin<&mut DaemonConnection>, handle: i32);
-
         /// A device in the list as JSON `{label, vendor, port, kind, scope, state}`, with its strings
         /// cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
         fn describe(self: &DaemonConnection, handle: i32) -> QString;
-
-        /// Whether the device with this handle still has this label and port, as a notification
-        /// described it: a handle is used again for another device.
-        #[qinvokable]
-        fn same_device(
-            self: &DaemonConnection,
-            handle: i32,
-            label: &QString,
-            port: &QString,
-        ) -> bool;
-
-        /// The sentence for the device with this label going away before it could be changed.
-        #[qinvokable]
-        fn gone_text(self: &DaemonConnection, label: &QString) -> QString;
 
         /// Try to connect now.
         #[qinvokable]
@@ -351,6 +292,12 @@ mod ffi {
         /// Add a rule that allows the device, then allow it now.
         #[qinvokable]
         fn allow_always(self: &DaemonConnection, handle: i32, only_port: bool);
+
+        /// A device action chosen outside the Devices page: `allow`, `block`, `always` (Allow
+        /// always, asked on the Devices page first) or empty (show it). The session answers with
+        /// `DesktopShell.showDevice`, or says why not (`DesktopShell.say`).
+        #[qinvokable]
+        fn choose(self: &DaemonConnection, handle: i32, action: &QString);
     }
 
     impl cxx_qt::Threading for DaemonConnection {}
@@ -371,13 +318,8 @@ pub struct DaemonConnectionRust {
     protection: QString,
     helper: bool,
     baseline_guarded: bool,
-    paused_until: i64,
-    paused_left: i64,
-    block_let_in_at: i64,
-    screen_retry_at: i64,
-    device_menu: QString,
+    paused_left_text: QString,
     can_pause: bool,
-    end_failed: bool,
     port_map: QString,
     ports_problem: QString,
     port_layouts: QString,
@@ -395,13 +337,8 @@ impl Default for DaemonConnectionRust {
             protection: QString::default(),
             helper: false,
             baseline_guarded: true,
-            paused_until: 0,
-            paused_left: 0,
-            block_let_in_at: 0,
-            screen_retry_at: 0,
-            device_menu: QString::from("[]"),
+            paused_left_text: QString::default(),
             can_pause: false,
-            end_failed: false,
             port_map: QString::from(Outline::default().to_json().as_str()),
             ports_problem: QString::default(),
             port_layouts: QString::from(Layouts::default().to_json().as_str()),
@@ -416,21 +353,6 @@ fn text(value: &str) -> QVariant {
 
 fn handle_of(handle: DeviceHandle) -> i32 {
     i32::try_from(handle.0).unwrap_or(i32::MAX)
-}
-
-/// Seconds since the epoch as a property holds them, 0 for none.
-fn seconds(at: Option<u64>) -> i64 {
-    at.and_then(|at| i64::try_from(at).ok()).unwrap_or(0)
-}
-
-/// The handles as a JSON array.
-fn handles_json(handles: &[DeviceHandle]) -> QString {
-    let ids = handles
-        .iter()
-        .map(|handle| handle.0.to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    QString::from(format!("[{ids}]").as_str())
 }
 
 const fn wanted_key(wanted: Wanted) -> &'static str {
@@ -508,22 +430,6 @@ impl ffi::DaemonConnection {
             .ok()
             .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
         QString::from(row.map_or_else(|| "{}".to_owned(), described).as_str())
-    }
-
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self, though the sentence is the same for every connection"
-    )]
-    fn gone_text(&self, label: &QString) -> QString {
-        QString::from(gone_text(&label.to_string()).as_str())
-    }
-
-    fn same_device(&self, handle: i32, label: &QString, port: &QString) -> bool {
-        same_device(
-            &self.describe(handle).to_string(),
-            &label.to_string(),
-            &port.to_string(),
-        )
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -672,6 +578,22 @@ impl ffi::DaemonConnection {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
+    fn choose(&self, handle: i32, action: &QString) {
+        let choice = match action.to_string().as_str() {
+            "allow" => DeviceChoice::Allow,
+            "block" => DeviceChoice::Block,
+            "always" => DeviceChoice::AllowAlways,
+            _ => DeviceChoice::Show,
+        };
+        if let Ok(handle) = u32::try_from(handle) {
+            session::with(|session| session.choose_device(DeviceHandle(handle), choice));
+        }
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
     fn act(&self, handle: i32, action: Action, confirmed: bool) {
         if let Ok(handle) = u32::try_from(handle) {
             session::with(|session| session.act(DeviceHandle(handle), action, confirmed));
@@ -694,23 +616,11 @@ impl ffi::DaemonConnection {
                 row,
                 ..
             } => self.finished(handle, &outcome, row.as_ref()),
-            Event::DeviceBlocked {
-                handle,
-                second_keyboard,
-            } => self.device_blocked(handle_of(handle), second_keyboard),
-            Event::DeviceLetIn(handle) => self.device_let_in(handle_of(handle)),
             Event::Protection(view) => self.show_protection(&view),
             Event::Protected { wanted, outcome } => self.protected(wanted, &outcome),
             Event::LockOutChecked(names) => {
                 self.lock_out_checked(&QString::from(names.join("\n").as_str()));
             }
-            Event::PausedEnded {
-                late,
-                let_in,
-                block_at,
-            } => self.paused_ended(late, &handles_json(&let_in), seconds(block_at)),
-            Event::LetInBlocked(results) => self.let_in_blocked(&let_in_json(&results)),
-            Event::Unlocked { blocked } => self.unlocked(&handles_json(&blocked)),
             Event::Ports(view) => self.show_ports(&view),
             _ => {}
         }
@@ -722,12 +632,11 @@ impl ffi::DaemonConnection {
         self.as_mut().set_helper(view.helper);
         self.as_mut().set_baseline_guarded(view.baseline_guarded);
         self.as_mut().set_can_pause(view.can_pause);
-        self.as_mut().set_end_failed(view.end_failed);
-        self.as_mut().set_paused_until(seconds(view.paused_until));
-        self.as_mut().set_paused_left(seconds(view.paused_left));
+        let left = view
+            .left()
+            .map_or_else(String::new, |left| words::show(&left));
         self.as_mut()
-            .set_block_let_in_at(seconds(view.block_let_in_at));
-        self.set_screen_retry_at(seconds(view.screen_retry_at));
+            .set_paused_left_text(QString::from(left.as_str()));
     }
 
     fn show_ports(mut self: Pin<&mut Self>, view: &PortsView) {
@@ -799,27 +708,8 @@ impl ffi::DaemonConnection {
             }
         }
         let count = i32::try_from(self.rust().rows.len()).unwrap_or(i32::MAX);
-        let menu = device_entries(&self.rust().rows);
-        self.as_mut().set_device_menu(QString::from(menu.as_str()));
         self.set_device_count(count);
     }
-}
-
-/// What became of each device Paused let in, as JSON `[{handle, result, detail}]`.
-fn let_in_json(results: &[(DeviceHandle, LetIn)]) -> QString {
-    let devices: Vec<serde_json::Value> = results
-        .iter()
-        .map(|(handle, result)| {
-            let (key, detail) = match result {
-                LetIn::Blocked => ("blocked", String::new()),
-                LetIn::Settled => ("settled", String::new()),
-                LetIn::LastInput => ("lastInput", String::new()),
-                LetIn::Failed(error) => ("failed", error.to_string()),
-            };
-            serde_json::json!({"handle": handle.0, "result": key, "detail": detail})
-        })
-        .collect();
-    QString::from(serde_json::Value::Array(devices).to_string().as_str())
 }
 
 impl cxx_qt::Initialize for ffi::DaemonConnection {
@@ -833,22 +723,5 @@ impl cxx_qt::Initialize for ffi::DaemonConnection {
             }
         });
         session::start(self.qt_thread());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::gone_text;
-
-    #[test]
-    fn a_device_gone_is_named_by_its_label_or_as_unnamed() {
-        assert_eq!(
-            gone_text("Keyboard"),
-            "“Keyboard” is no longer connected, so nothing was changed."
-        );
-        assert_eq!(
-            gone_text(""),
-            "“Unnamed device” is no longer connected, so nothing was changed."
-        );
     }
 }

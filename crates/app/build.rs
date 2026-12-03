@@ -54,8 +54,6 @@ fn main() {
                     "qml/GeneratePolicyPage.qml",
                     "qml/InterruptedChangePage.qml",
                     "qml/ProtectionBanner.qml",
-                    "qml/Tray.qml",
-                    "qml/Notifications.qml",
                     "qml/SettingsPage.qml",
                     "qml/PresetsPage.qml",
                     "qml/PresetRulesPage.qml",
