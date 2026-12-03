@@ -335,11 +335,6 @@ mod ffi {
         #[qinvokable]
         fn pause(self: &DaemonConnection, minutes: i32);
 
-        /// Whether the screen is locked now and whether Locked while it is locked is on (#16).
-        /// Called at start and whenever either changes; the session's keeper acts on it.
-        #[qinvokable]
-        fn screen(self: &DaemonConnection, locked: bool, enabled: bool);
-
         /// Runs the lock-out guard for Locked without changing anything. Answered by
         /// `lockOutChecked`.
         #[qinvokable]
@@ -651,14 +646,6 @@ impl ffi::DaemonConnection {
     fn pause(&self, minutes: i32) {
         let minutes = u64::try_from(minutes).unwrap_or(PAUSE_DEFAULT);
         session::with(|session| session.pause(minutes));
-    }
-
-    #[expect(
-        clippy::unused_self,
-        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn screen(&self, locked: bool, enabled: bool) {
-        session::with(|session| session.screen(locked, enabled));
     }
 
     #[expect(

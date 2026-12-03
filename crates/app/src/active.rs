@@ -19,7 +19,7 @@ use usbguard_gui_core::daemon::{RuleLine, SystemBus};
 use usbguard_gui_core::first_run;
 use usbguard_gui_core::presets::{Preset, Presets};
 use usbguard_gui_core::rule::broad_json;
-use usbguard_gui_core::store::{File, State, state_path};
+use usbguard_gui_core::store::{File, State};
 use usbguard_gui_session::{Event, Rules};
 
 use usbguard_gui_core::text::Message;
@@ -165,7 +165,7 @@ pub struct ActivePresetRust {
 
 impl Default for ActivePresetRust {
     fn default() -> Self {
-        let tracker = Tracker::new(File::<State>::open(state_path()));
+        let tracker = Tracker::new(File::<State>::open(crate::session::dirs().state()));
         if let Some(problem) = tracker.problem() {
             log::warn!("state file: {}: {}", problem.key(), problem.detail());
         }
@@ -211,13 +211,11 @@ fn lines(items: &[String]) -> QString {
 }
 
 fn store() -> Result<Store, Failure> {
-    Store::in_state_home(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME")).ok_or_else(
-        || {
-            Failure::Change(first_run::Failure::Journal(
-                "no state directory: XDG_STATE_HOME and HOME are unset".to_owned(),
-            ))
-        },
-    )
+    Store::in_state_dir(&crate::session::dirs()).ok_or_else(|| {
+        Failure::Change(first_run::Failure::Journal(
+            "no state directory: XDG_STATE_HOME and HOME are unset".to_owned(),
+        ))
+    })
 }
 
 /// Runs `job` on its own thread; `false` when the thread could not start.

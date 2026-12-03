@@ -23,7 +23,7 @@ use usbguard_gui_core::presets::{self, Error, ImportError, Preset, Presets, expo
 
 use crate::saved;
 use usbguard_gui_core::rule::broad_json;
-use usbguard_gui_core::store::{File, State, state_path};
+use usbguard_gui_core::store::{File, State};
 use usbguard_gui_core::text::Message;
 
 use crate::text as words;
@@ -271,7 +271,7 @@ impl Default for PresetLibraryRust {
             ),
             busy: false,
             presets,
-            state: File::open(state_path()),
+            state: File::open(crate::session::dirs().state()),
             rows: Vec::new(),
         }
     }

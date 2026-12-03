@@ -40,7 +40,7 @@ impl Default for AppIdentityRust {
         Self {
             name: QString::from(about::NAME),
             title: QString::from(about::TITLE),
-            app_id: QString::from(about::APP_ID),
+            app_id: QString::from(crate::session::IDENTITY.app_id),
             version: QString::from(about::VERSION),
             author: QString::from(about::AUTHOR),
             author_email: QString::from(about::AUTHOR_EMAIL),

@@ -250,9 +250,9 @@ fn run<R>(unfinished: bool, job: impl Future<Output = Result<R, Failure>>) -> Re
 }
 
 fn store() -> Result<Store, Failure> {
-    Store::in_state_home(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME")).ok_or_else(
-        || Failure::Journal("no state directory: XDG_STATE_HOME and HOME are unset".to_owned()),
-    )
+    Store::in_state_dir(&crate::session::dirs()).ok_or_else(|| {
+        Failure::Journal("no state directory: XDG_STATE_HOME and HOME are unset".to_owned())
+    })
 }
 
 impl ffi::PolicySetup {
