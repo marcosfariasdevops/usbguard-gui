@@ -55,19 +55,24 @@ mod tests {
     }
 
     /// The About page says what the packages say: the maintainer of `packaging/package.env`, and
-    /// the author and the title in the metainfo of every frontend it lists, each with its own app
-    /// id and desktop file (ADR 0024).
+    /// the author and the title in the metainfo of every frontend `.standard.toml` lists, each with
+    /// its own app id and desktop file (ADR 0024).
     #[test]
     fn about_equals_the_packaging() {
         let env = include_str!("../../../packaging/package.env");
         assert!(env.contains(&format!("<{}>", about::AUTHOR_EMAIL)));
         let packaging = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
-        let frontends: Vec<_> = value(env, "FRONTENDS").split_whitespace().collect();
-        assert_ne!(
-            frontends.len(),
-            0,
-            "packaging/package.env lists no frontend"
-        );
+        let standard = include_str!("../../../.standard.toml");
+        let list = standard
+            .lines()
+            .find_map(|line| line.strip_prefix("frontends")?.split_once('['))
+            .map_or("", |(_, list)| list.trim_end().trim_end_matches(']'));
+        let frontends: Vec<_> = list
+            .split(',')
+            .map(|word| word.trim().trim_matches('"'))
+            .filter(|word| !word.is_empty())
+            .collect();
+        assert_ne!(frontends.len(), 0, ".standard.toml lists no frontend");
         for frontend in frontends {
             let app_id = value(env, &format!("{}_APP_ID", frontend.to_uppercase()));
             let path = packaging.join(format!("{app_id}.metainfo.xml"));
