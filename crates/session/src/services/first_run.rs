@@ -262,7 +262,11 @@ impl Services {
                 self.review_choice(chosen);
             }
             Err(failure) => {
-                log::warn!("first run: listing failed: {}", failure.key());
+                log::warn!(
+                    "first run: listing failed: {}: {}",
+                    failure.key(),
+                    failure.raw()
+                );
                 self.first_run(FirstRunEvent::Loaded {
                     answer: Answer::new(
                         failure.key(),
@@ -307,7 +311,11 @@ impl Services {
         let (answer, review) = match result {
             Ok(review) => (Answer::new("ok", None), Some(review)),
             Err(failure) => {
-                log::warn!("first run: review failed: {}", failure.key());
+                log::warn!(
+                    "first run: review failed: {}: {}",
+                    failure.key(),
+                    failure.raw()
+                );
                 (
                     Answer::new(failure.key(), Message::devices_not_listed_because(&failure)),
                     None,
@@ -350,7 +358,11 @@ impl Services {
                 (Answer::new("done", None), false, outcome.prompts)
             }
             Err(failure) => {
-                log::warn!("first run: generating failed: {}", failure.key());
+                log::warn!(
+                    "first run: generating failed: {}: {}",
+                    failure.key(),
+                    failure.raw()
+                );
                 (
                     Answer::new(failure.key(), Message::write_failed_because(&failure)),
                     failure.unfinished(),
@@ -402,7 +414,11 @@ impl Services {
                 (Answer::new("ok", None), left)
             }
             Err(failure) => {
-                log::warn!("first run: looking for a journal failed: {}", failure.key());
+                log::warn!(
+                    "first run: looking for a journal failed: {}: {}",
+                    failure.key(),
+                    failure.raw()
+                );
                 self.first.interrupted = false;
                 self.first.unreadable = matches!(failure, Failure::Journal(_));
                 (
@@ -481,7 +497,7 @@ impl Services {
                 });
             }
             Err(failure) => {
-                log::warn!("settling failed: {}", failure.key());
+                log::warn!("settling failed: {}: {}", failure.key(), failure.raw());
                 let names = match &failure {
                     Failure::Lockout(names) => names.clone(),
                     _ => Vec::new(),

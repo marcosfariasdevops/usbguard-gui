@@ -4,6 +4,7 @@
 
 mod desktop;
 mod outside;
+mod raw_log;
 mod window;
 
 use std::path::PathBuf;

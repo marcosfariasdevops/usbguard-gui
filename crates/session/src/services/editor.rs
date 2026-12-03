@@ -277,7 +277,7 @@ impl Services {
         let (answer, names, position) = match result {
             Ok(()) => (Answer::new("", None), Vec::new(), position),
             Err(error) => {
-                log::warn!("rule editor: {action}: {}", error.key());
+                log::warn!("rule editor: {action}: {}: {}", error.key(), error.detail());
                 let names = match error {
                     EditError::Lockout { names, .. } => names.clone(),
                     _ => Vec::new(),

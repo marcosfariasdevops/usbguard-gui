@@ -106,7 +106,7 @@ impl State {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Error(why) => Message::because(Fault::Other, why),
+            Self::Error(_) => Message::explain_fault(Fault::Other),
             _ => String::new(),
         }
     }

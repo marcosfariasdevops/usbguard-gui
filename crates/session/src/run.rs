@@ -377,6 +377,9 @@ impl Inner {
             Update::Rules(result) => self.listed(result),
             Update::Removed { removal, outcome } => {
                 log::info!("rule removal: {}", outcome.key());
+                if let rules_view::RemoveOutcome::Failed(error) = &outcome {
+                    log::warn!("rule removal failed: {}", error.for_log());
+                }
                 self.rules_busy = false;
                 self.emit(Event::RulesBusy(false));
                 let label = std::mem::take(&mut self.removing);
@@ -523,6 +526,13 @@ impl Inner {
 
     fn finish(&mut self, request: &Request, outcome: Outcome) {
         log::info!("device action {:?}: {}", request.action, outcome.key());
+        if let Outcome::Failed { error, .. } = &outcome {
+            log::warn!(
+                "device action {:?} failed: {}",
+                request.action,
+                error.for_log()
+            );
+        }
         if matches!(request.action, Action::AllowAlways { .. }) {
             // before the listing that follows the request
             self.emit(Event::AllowAlwaysEnded {
@@ -605,6 +615,13 @@ impl Inner {
             return;
         }
         log::info!("protection {:?}: {}", request.wanted, outcome.key());
+        if let protection::Outcome::Failed(error) = &outcome {
+            log::warn!(
+                "protection {:?} failed: {}",
+                request.wanted,
+                error.for_log()
+            );
+        }
         if matches!(outcome, protection::Outcome::NeedsConfirmation { .. }) {
             // asked for from the status icon with the window hidden: the question needs it
             self.order(Order::Show);

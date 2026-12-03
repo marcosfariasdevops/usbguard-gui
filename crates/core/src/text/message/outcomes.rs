@@ -34,7 +34,7 @@ pub enum Fault {
     /// The daemon holds something this app cannot read; `text` is that rule or device as the daemon wrote it, which is
     /// data, not prose.
     Unreadable { text: String },
-    /// A job stopped before it answered.
+    /// An operation of the app stopped before it finished.
     Stopped,
     /// Any other failure of a call to the daemon.
     Other,
@@ -76,30 +76,15 @@ impl From<&Problem> for Fault {
 
 impl Message {
     /// The words for why a call to the daemon failed, to fill the `detail` of an outcome: a clause in the language
-    /// of the catalog, with no capital and no full stop. The daemon's own text is not in it: it goes to the log here,
-    /// where it stops being the app's own.
+    /// of the catalog, with no capital and no full stop. The system's own text is not in it, and this logs nothing:
+    /// it is a builder of words, called whenever the words are drawn. The raw text is logged once, where the failure
+    /// arises (the session).
     ///
     /// Shown through the catalog of the process ([`crate::text::show`]), so it is in the language that was picked at
     /// start-up, and English before that.
     #[must_use]
     pub fn explain(error: &Error) -> String {
-        match error {
-            Error::Refused(raw) => log::info!("the daemon refused: {raw}"),
-            Error::Incompatible(raw) | Error::Other(raw) => log::warn!("daemon error: {raw}"),
-            Error::Unreadable(_) => log::warn!("{error}"),
-            Error::NotAuthorized | Error::NotRunning | Error::NotReady | Error::Stopped => {}
-        }
         Self::explain_fault(Fault::from(error))
-    }
-
-    /// As [`Message::explain`], for a failure that is not the daemon's: `raw` (a system's or a parser's text, which
-    /// may name a file) goes to the log.
-    #[must_use]
-    pub fn because(fault: Fault, raw: &str) -> String {
-        if !raw.is_empty() {
-            log::warn!("{fault:?}: {raw}");
-        }
-        Self::explain_fault(fault)
     }
 
     /// The words of a kind of failure.
@@ -257,8 +242,8 @@ impl Message {
     #[must_use]
     pub fn journal_unreadable_because(failure: &Failure) -> Option<Self> {
         match failure {
-            Failure::Journal(raw) => Some(Self::JournalUnreadable {
-                detail: Self::because(Fault::JournalUnusable, raw),
+            Failure::Journal(_) => Some(Self::JournalUnreadable {
+                detail: Self::explain_fault(Fault::JournalUnusable),
             }),
             _ => None,
         }
@@ -292,7 +277,7 @@ pub(super) fn device_denied(device: &str) -> Entry {
 pub(super) fn device_not_running(device: &str) -> Entry {
     tr(
         "@info {device} is a device name",
-        "“{device}” was not changed: the USBGuard service is not running.",
+        "“{device}” was not changed: USBGuard is not running.",
     )
     .with("device", device)
 }
@@ -333,7 +318,7 @@ pub(super) fn rule_denied(rule: &str) -> Entry {
 pub(super) fn rule_not_running(rule: &str) -> Entry {
     tr(
         "@info {rule} is a device name",
-        "The rule for “{rule}” was not deleted: the USBGuard service is not running.",
+        "The rule for “{rule}” was not deleted: USBGuard is not running.",
     )
     .with("rule", rule)
 }
@@ -362,6 +347,8 @@ pub(super) fn rules_not_listed_denied() -> Entry {
     )
 }
 
+// why: the context is repeated as a literal in each clause: xgettext reads only literals, and scripts/i18n/extract.sh
+// is managed by the project standard
 pub(super) fn fault(fault: &Fault) -> Entry {
     match fault {
         Fault::NotAuthorized => tr(
@@ -391,7 +378,7 @@ pub(super) fn fault(fault: &Fault) -> Entry {
         .with("text", text.as_str()),
         Fault::Stopped => tr(
             "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
-            "the job stopped unexpectedly",
+            "the operation stopped before it finished",
         ),
         Fault::Other => tr(
             "@info a clause that ends sentences such as “Not changed: …” and “The change was not saved: …”; keep it a clause, with no capital and no full stop",
@@ -640,7 +627,7 @@ mod tests {
         );
         assert_eq!(
             say(&failed(Error::NotReady, false)),
-            "“Stick” was not changed: the USBGuard service is not running."
+            "“Stick” was not changed: USBGuard is not running."
         );
     }
 
@@ -795,6 +782,6 @@ mod tests {
         said.dedup();
         assert_eq!(said.len(), all.len());
         let stopped = Message::explain(&Error::Stopped);
-        assert_eq!(stopped, "the job stopped unexpectedly");
+        assert_eq!(stopped, "the operation stopped before it finished");
     }
 }

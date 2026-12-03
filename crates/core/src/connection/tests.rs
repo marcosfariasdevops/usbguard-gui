@@ -78,7 +78,9 @@ fn every_state_has_a_distinct_key() {
     keys.sort_unstable();
     keys.dedup();
     assert_eq!(keys.len(), states.len());
+    // the page says it in fixed words; the raw reason stays in the state, where the session logs it
     assert_eq!(states[4].detail(), "");
+    assert!(matches!(&states[4], State::Incompatible(why) if why == "why"));
     assert_eq!(states[6].detail(), "the system reported an error");
     assert_eq!(states[5].key(), "readsDenied");
     assert_eq!(states[2].detail(), "");

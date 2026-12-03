@@ -399,9 +399,9 @@ pub type Events = Pin<Box<dyn Stream<Item = Event> + Send>>;
 /// What a client that has to understand everything cannot read, for [`Error::Unreadable`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unreadable {
-    /// The rule or the device description as the daemon wrote it.
+    /// The rule or the device description as the daemon wrote it: data, shown as it is.
     pub text: String,
-    /// What the parser says of it.
+    /// What the parser says of it: English, for the log only (see [`fmt::Display` for `Error`]), never shown.
     pub why: String,
 }
 
@@ -427,7 +427,8 @@ pub enum Error {
     /// understand every one. `text` is the rule or the device description as the daemon wrote it, `why` what the
     /// parser says of it.
     Unreadable(Box<Unreadable>),
-    /// A job of the app that was to call the daemon stopped before it answered.
+    /// A job of the app that was to call the daemon stopped before it answered. Its text (see [`fmt::Display`]) is
+    /// for the log, never shown: the user reads the catalog's words ([`crate::text::Message::explain`]).
     Stopped,
     /// Anything else: no system bus, a closed connection, an authorization service that failed.
     Other(String),
@@ -450,6 +451,23 @@ impl fmt::Display for Error {
             ),
             Self::Stopped => f.write_str("the job stopped unexpectedly"),
             Self::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl Error {
+    /// The text for the log: English, never shown. It leaves out the rule or the device description of
+    /// [`Error::Unreadable`], which can hold a serial number.
+    #[must_use]
+    pub fn for_log(&self) -> String {
+        match self {
+            Self::Unreadable(unreadable) => {
+                format!(
+                    "this app cannot read a rule or a device: {}",
+                    unreadable.why
+                )
+            }
+            other => other.to_string(),
         }
     }
 }

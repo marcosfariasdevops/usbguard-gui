@@ -179,9 +179,23 @@ impl Failure {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Journal(why) => Message::because(Fault::JournalUnusable, why),
+            Self::Journal(_) => Message::explain_fault(Fault::JournalUnusable),
             Self::Daemon { error, .. } => Message::explain(error),
-            Self::Rejected { reason, .. } => Message::because(Fault::Refused, reason),
+            Self::Rejected { .. } => Message::explain_fault(Fault::Refused),
+            _ => String::new(),
+        }
+    }
+
+    /// The system's own text, English, for the log: never shown (see [`Failure::detail`]). Empty for the failures that
+    /// have none.
+    #[must_use]
+    pub fn raw(&self) -> String {
+        match self {
+            Self::Journal(why) => why.clone(),
+            Self::Daemon { error, .. } => error.for_log(),
+            Self::Rejected { rule, reason, .. } => {
+                format!("the daemon refused the rule `{rule}`: {reason}")
+            }
             _ => String::new(),
         }
     }

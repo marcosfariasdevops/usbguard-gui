@@ -25,8 +25,8 @@ impl Message {
         match error {
             Error::Name(_) => Self::NameUnusable,
             Error::NotFound => Self::PresetGone,
-            Error::Unwritable(why) => Self::ChangeNotSaved {
-                detail: Self::because(Fault::FileUnwritable, why),
+            Error::Unwritable(_) => Self::ChangeNotSaved {
+                detail: Self::explain_fault(Fault::FileUnwritable),
             },
             Error::Unparsed(count) => Self::ExportUnparsed { count: *count },
         }
@@ -44,19 +44,18 @@ impl Message {
                 },
             };
         };
-        let raw = message.split_once(':').map_or("", |(_, d)| d).trim();
         match StoreError::key_of(message) {
             "unsafeStore" => Self::StoreUnsafe,
             "damaged" => Self::StoreDamaged,
             "nameDiffers" | "changed" => Self::StoreChanged,
             "full" => Self::StoreFull { limit: MAX_PRESETS },
             "invalidRules" => Self::StoreInvalidRules {
-                detail: Self::because(Fault::RuleNotValid, raw),
+                detail: Self::explain_fault(Fault::RuleNotValid),
             },
             "invalidId" => Self::StoreInvalidId,
             "notFound" => Self::PresetGone,
             "unwritable" => Self::ChangeNotSaved {
-                detail: Self::because(Fault::FileUnwritable, raw),
+                detail: Self::explain_fault(Fault::FileUnwritable),
             },
             "emptyName" | "invalidName" | "nameTaken" => Self::NameUnusable,
             _ => Self::ChangeNotMade {
@@ -65,31 +64,30 @@ impl Message {
         }
     }
 
-    /// Why the saved presets cannot be read; `raw` is the system's text, which goes to the log.
+    /// Why the saved presets cannot be read.
     #[must_use]
-    pub fn store_unreadable(raw: &str) -> Self {
+    pub fn store_unreadable() -> Self {
         Self::StoreUnreadable {
-            detail: Self::because(Fault::FileUnreadable, raw),
+            detail: Self::explain_fault(Fault::FileUnreadable),
         }
     }
 
     /// Why a file was not imported as a preset.
     #[must_use]
     pub fn import_error(error: &ImportError) -> Self {
-        let raw = error.detail();
         match error {
             ImportError::Unreadable(_) => Self::ImportUnreadable {
-                detail: Self::because(Fault::FileUnreadable, &raw),
+                detail: Self::explain_fault(Fault::FileUnreadable),
             },
             ImportError::NotRegular => Self::ImportNotRegular,
             ImportError::TooLarge => Self::ImportTooLarge,
             ImportError::TooManyRules => Self::ImportTooManyRules,
             ImportError::NotUtf8 | ImportError::Nul => Self::ImportNotText,
             ImportError::Invalid(_) => Self::ImportInvalidRule {
-                detail: Self::because(Fault::RuleNotValid, &raw),
+                detail: Self::explain_fault(Fault::RuleNotValid),
             },
             ImportError::Preset(_) => Self::ImportNotSaved {
-                detail: Self::because(Fault::FileUnwritable, &raw),
+                detail: Self::explain_fault(Fault::FileUnwritable),
             },
         }
     }
@@ -119,9 +117,9 @@ impl Message {
         Some(match change {
             ChangeFailure::Lockout(_) => return None,
             ChangeFailure::Pending => Self::ApplyPending,
-            ChangeFailure::Rejected { rule, reason, .. } => Self::ApplyRejected {
+            ChangeFailure::Rejected { rule, .. } => Self::ApplyRejected {
                 rule: rule.clone(),
-                detail: Self::because(Fault::Refused, reason),
+                detail: Self::explain_fault(Fault::Refused),
             },
             _ => match change.key() {
                 "denied" => Self::PasswordRefused,
@@ -152,10 +150,6 @@ impl Message {
     /// being saved, not one rule.
     #[must_use]
     pub fn edit_error(error: &EditError, text: bool) -> Option<Self> {
-        let raw = error.detail();
-        let unwritable = || Self::because(Fault::FileUnwritable, &raw);
-        // the parser's own words, with the line and the word, go to the log
-        let invalid = || log::warn!("not a rule: {raw}");
         Some(match error {
             EditError::Lockout { .. } => return None,
             EditError::NotFound => Self::PresetGone,
@@ -166,19 +160,13 @@ impl Message {
             EditError::TooLarge => Self::PresetTooLarge,
             EditError::TooManyRules => Self::PresetTooManyRules,
             EditError::Unwritable(_) => Self::ChangeNotSaved {
-                detail: unwritable(),
+                detail: Self::explain_fault(Fault::FileUnwritable),
             },
-            EditError::Invalid(_) if text => {
-                invalid();
-                Self::TextInvalidRule
-            }
+            EditError::Invalid(_) if text => Self::TextInvalidRule,
             EditError::Nul => Self::TextNul,
             EditError::Empty => Self::RuleEmpty,
             EditError::NotOneRule => Self::RuleNotOne,
-            EditError::Invalid(_) => {
-                invalid();
-                Self::RuleInvalid
-            }
+            EditError::Invalid(_) => Self::RuleInvalid,
             EditError::NotDeciding => Self::RuleNotDeciding,
         })
     }
@@ -186,7 +174,7 @@ impl Message {
     /// Why a preset file cannot be used; `saved`: it is a file of the helper's store.
     #[must_use]
     pub fn damaged_preset(problem: &Problem, saved: bool) -> Self {
-        let detail = Self::because(Fault::from(problem), &problem.detail());
+        let detail = Self::explain_fault(Fault::from(problem));
         match (problem, saved) {
             (Problem::Newer(_), true) => Self::DamagedSavedNewer,
             (Problem::Newer(_), false) => Self::DamagedNewer,
@@ -198,7 +186,7 @@ impl Message {
     /// Why the presets directory as a whole is not usable; `path` is the directory.
     #[must_use]
     pub fn directory_problem(problem: &Problem, path: &str) -> Self {
-        let detail = Self::because(Fault::from(problem), &problem.detail());
+        let detail = Self::explain_fault(Fault::from(problem));
         match problem {
             Problem::Unwritable(_) => Self::PresetsUnwritable { detail },
             _ => Self::PresetsUnlistable {

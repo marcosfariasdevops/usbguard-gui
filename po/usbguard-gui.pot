@@ -961,7 +961,7 @@ msgstr ""
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
 msgctxt "@info {device} is a device name"
-msgid "“{device}” was not changed: the USBGuard service is not running."
+msgid "“{device}” was not changed: USBGuard is not running."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
@@ -995,8 +995,7 @@ msgstr ""
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
 msgctxt "@info {rule} is a device name"
-msgid ""
-"The rule for “{rule}” was not deleted: the USBGuard service is not running."
+msgid "The rule for “{rule}” was not deleted: USBGuard is not running."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
@@ -1066,7 +1065,7 @@ msgstr ""
 msgctxt ""
 "@info a clause that ends sentences such as “Not changed: …” and “The change "
 "was not saved: …”; keep it a clause, with no capital and no full stop"
-msgid "the job stopped unexpectedly"
+msgid "the operation stopped before it finished"
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs

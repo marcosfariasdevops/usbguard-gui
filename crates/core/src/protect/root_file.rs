@@ -18,7 +18,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::daemon::{Error, Result, Unreadable};
+use crate::daemon::{Error, Result};
 
 /// The most a file of the Helper's may hold: far more than a hold with every device of a machine.
 pub const MAX_BYTES: u64 = 64 * 1024;
@@ -109,20 +109,14 @@ impl RootFile {
     /// The file's text; `None` when there is no file (or no directory).
     ///
     /// # Errors
-    /// [`Error::Refused`] for a directory that is not safe; [`Error::Unreadable`] for a file that
-    /// is a link, not a regular file, not root's alone or too large; [`Error::Other`] when it
-    /// cannot be read.
+    /// [`Error::Refused`] for a directory that is not safe; [`Error::Other`] for a file that is a link,
+    /// not a regular file, not root's alone or too large, and when it cannot be read.
     pub fn read(&self) -> Result<Option<String>> {
         if !self.safe_dir()? {
             return Ok(None);
         }
         let path = self.path();
-        let unreadable = |why: &str| {
-            Error::Unreadable(Box::new(Unreadable {
-                text: path.display().to_string(),
-                why: why.to_owned(),
-            }))
-        };
+        let unreadable = |why: &str| Error::Other(format!("{}: {why}", path.display()));
         let file = match fs::OpenOptions::new()
             .read(true)
             // a FIFO would block the open; a link is not followed
