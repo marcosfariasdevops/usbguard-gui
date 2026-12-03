@@ -140,7 +140,9 @@ optdepends=($(printf '%s' "$recommends" | tr '\n' ' '))
 options=(!debug)
 package() { cp -a "$1/." "\$pkgdir/"; }
 EOF
-  # why: PKGDEST must not be the pkg directory beside the PKGBUILD, which makepkg uses (and wipes) as its own pkgdir base
+  # why: PKGDEST must not be the pkg directory beside the PKGBUILD, which makepkg uses (and wipes) as its own pkgdir base. mktemp made
+  # the work directory 0700, and makepkg runs as builder
+  chmod 755 "$work"
   chown -R builder "$work/pkgbuild"
   (cd "$work/pkgbuild" && su builder -c "PKGDEST='$work/pkgbuild/out' makepkg --nodeps --force")
   cp "$work"/pkgbuild/out/*.pkg.tar.* "$out/"

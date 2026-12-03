@@ -45,10 +45,11 @@ mod tests {
 
     /// A value of `packaging/package.env`, unquoted.
     fn value<'a>(env: &'a str, key: &str) -> &'a str {
-        env.lines()
-            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
-            .map(|v| v.trim_matches('"'))
-            .unwrap_or_else(|| panic!("packaging/package.env has no {key}"))
+        let line = env
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='));
+        line.unwrap_or_else(|| panic!("packaging/package.env has no {key}"))
+            .trim_matches('"')
     }
 
     /// The About page says what the packages say: the maintainer of `packaging/package.env`, and
@@ -60,7 +61,11 @@ mod tests {
         assert!(env.contains(&format!("<{}>", about::AUTHOR_EMAIL)));
         let packaging = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
         let frontends: Vec<_> = value(env, "FRONTENDS").split_whitespace().collect();
-        assert!(!frontends.is_empty());
+        assert_ne!(
+            frontends.len(),
+            0,
+            "packaging/package.env lists no frontend"
+        );
         for frontend in frontends {
             let app_id = value(env, &format!("{}_APP_ID", frontend.to_uppercase()));
             let path = packaging.join(format!("{app_id}.metainfo.xml"));

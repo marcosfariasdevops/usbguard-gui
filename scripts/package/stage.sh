@@ -4,7 +4,7 @@
 #   <destdir>/usbguard-gui-<frontend>  /usr/bin/usbguard-gui-<frontend>, the desktop file, the AppStream metainfo (with a <release>
 #                                      per tag) and the icon of that frontend
 #   <destdir>/usbguard-gui-helper      the Helper (/usr/libexec) with its system bus, systemd and polkit files (docs/adr/0007-protect-helper.md)
-#   <destdir>/usbguard-gui-common      the catalog under /usr/share/locale (scripts/package/catalog.sh), no code
+#   <destdir>/usbguard-gui-common      the catalog under /usr/share/locale (scripts/package/catalog.sh) and its licence, no code
 # The shared two are staged once, whichever frontend builds them. APP_VERSION is the version the app reports.
 # sh scripts/package/stage.sh <destdir> [frontend]
 set -eu
@@ -32,3 +32,6 @@ install -Dm644 "packaging/helper/$SHARED_ID.policy" "$helper/usr/share/polkit-1/
 install -Dm644 "packaging/helper/$NAME-helper.service" "$helper/usr/lib/systemd/system/$NAME-helper.service"
 install -Dm644 "packaging/helper/$NAME-end-paused.service" "$helper/usr/lib/systemd/system/$NAME-end-paused.service"
 sh scripts/package/catalog.sh "$common/usr/share/locale"
+# why: the package always holds a file of its own: dpkg takes a package whose files are all directories others own as replaced, and
+# removes it under the frontend that depends on it (while po/ holds no translation, the catalog is empty)
+install -Dm644 LICENSE "$common/usr/share/licenses/$NAME-common/LICENSE"

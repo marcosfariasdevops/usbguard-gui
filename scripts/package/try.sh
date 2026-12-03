@@ -50,13 +50,15 @@ esac
 
 # The shared files are owned once (ADR 0024): every file of the Helper's and the catalog's package by that package alone, and none
 # of the frontend's in their places, so a second frontend installs beside this one.
-files() { # the regular files a package installs
+listed() { # the paths a package lists
   case $format in
     deb) dpkg -L "$1" ;;
     rpm) rpm -ql "$1" ;;
     arch) pacman -Qlq "$1" ;;
-  esac | while IFS= read -r f; do [ -f "$f" ] && [ ! -L "$f" ] && echo "$f"; done
+  esac
 }
+# why: a container image may keep files out on purpose (Arch's NoExtract of usr/share/locale), so ownership is asked of what is there
+files() { listed "$1" | while IFS= read -r f; do [ -f "$f" ] && [ ! -L "$f" ] && echo "$f"; done; }
 owners() { # every package that owns a path, one per line
   case $format in
     deb) dpkg -S "$1" | sed 's/: .*//' | tr ',' '\n' | sed 's/^ *//' ;;
@@ -75,7 +77,7 @@ for f in /usr/libexec/$helper /usr/lib/systemd/system/$helper.service /usr/lib/s
 done
 shared=$(files "$app" | grep -E '^/usr/(libexec|share/locale|share/dbus-1|share/polkit-1|lib/systemd)/' || true)
 [ -z "$shared" ] || { echo "$app holds files of the Helper or the catalog:" >&2; echo "$shared" >&2; exit 1; }
-catalog=$(files "$common" | grep -c "/LC_MESSAGES/$NAME\.mo\$" || true)
+catalog=$(listed "$common" | grep -c "/LC_MESSAGES/$NAME\.mo\$" || true)
 echo "$helper owns the Helper's files, $common the catalog ($catalog languages)"
 
 # why: the app runs as a user below, which needs to read and cross /
