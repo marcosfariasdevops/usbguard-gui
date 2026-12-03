@@ -40,7 +40,7 @@ jobs:
       # why: the base stage of .forgejo/ci.Containerfile, built on the runner's host by scripts/ci/image.sh with every other stage and
       # the dev toolbox's image. Bump the one number of every localhost/usbguard-gui-ci-* tag with any change to that file (here, in
       # the kde job and in release.yml)
-      image: localhost/usbguard-gui-ci-base:10
+      image: localhost/usbguard-gui-ci-base:11
     env:
       # standard:begin rust-env
       # why: the runner's cache volume keeps the registry and the build between jobs; one target dir per repo
@@ -124,7 +124,7 @@ jobs:
     timeout-minutes: 20
     container:
       # why: the kde stage of .forgejo/ci.Containerfile (see the check job's image)
-      image: localhost/usbguard-gui-ci-kde:10
+      image: localhost/usbguard-gui-ci-kde:11
     env:
       CARGO_HOME: /ci-cache/cargo-home
       CARGO_TARGET_DIR: /ci-cache/target/usbguard-gui
@@ -160,7 +160,7 @@ jobs:
     runs-on: light
     timeout-minutes: 10
     container:
-      image: localhost/usbguard-gui-ci-base:10
+      image: localhost/usbguard-gui-ci-base:11
     env:
       CARGO_HOME: /ci-cache/cargo-home
     steps:
@@ -187,7 +187,7 @@ jobs:
     runs-on: light
     timeout-minutes: 30
     container:
-      image: localhost/usbguard-gui-ci-base:10
+      image: localhost/usbguard-gui-ci-base:11
     steps:
       - name: checkout
         env:
@@ -221,7 +221,7 @@ jobs:
         # host by scripts/package/ci-image.sh <frontend> from .forgejo/package-build.Containerfile. Bump its tag with any change to that file
         # or to deps.sh (build.sh fails on a stale image). package-try below stays on the bare image
         include:
-          - { frontend: kde, image: 'localhost/usbguard-gui-package-build-kde:3' }
+          - { frontend: kde, image: 'localhost/usbguard-gui-package-build-kde:4' }
     container:
       image: ${{ matrix.image }}
     env:

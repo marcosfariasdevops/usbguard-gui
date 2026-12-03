@@ -22,6 +22,7 @@ pub use message::{DeviceButton, Message, pages};
 
 #[cfg(feature = "catalog")]
 use mo::Catalog;
+use std::ops::Range;
 #[cfg(feature = "catalog")]
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -102,6 +103,18 @@ pub struct Shown {
     /// Whether it names an action that asks for more before it acts, which an adapter marks with the language's
     /// ellipsis ([`Message::Ellipsis`]) where its guidelines put one.
     pub asks: bool,
+    /// Where, in characters of `text`, the plain values that filled its placeholders are (a name, a count, a detail):
+    /// not the message's own words, so [`Shown::title_case`] leaves them as they are.
+    pub filled: Vec<Range<usize>>,
+}
+
+impl Shown {
+    /// The text in English title capitalization ([`title_case`]) for its own words only: a word that holds a filled
+    /// value (a preset's or a device's name) keeps the capitals it has.
+    #[must_use]
+    pub fn title_case(&self) -> String {
+        title_case_except(&self.text, &self.filled)
+    }
 }
 
 /// A message's words as the code writes them, before translation: what [`tr`] and [`trn`] make, and what
@@ -247,17 +260,22 @@ pub fn placeholders(text: &str) -> Vec<String> {
     names
 }
 
+/// A placeholder's value, finished: its text, and whether it is plain (a name, a count) rather than words of the
+/// catalog.
+type Filled = (&'static str, String, bool);
+
 /// Fills the placeholders of `template` and, where `mnemonic` is set, takes out the mark: `_` before a letter marks
-/// it and `__` is a literal `_`. A value is inserted as it is and never read again. Gives the text and the index, in
-/// characters, of the mnemonic's letter.
+/// it and `__` is a literal `_`. A value is inserted as it is and never read again. Gives the text, the index, in
+/// characters, of the mnemonic's letter, and where the plain values went.
 fn render(
     template: &str,
-    values: &[(&'static str, String)],
+    values: &[Filled],
     mnemonic: bool,
-) -> (String, Option<usize>) {
+) -> (String, Option<usize>, Vec<Range<usize>>) {
     let mut out = String::with_capacity(template.len());
     let mut chars = 0;
     let mut at = None;
+    let mut filled = Vec::new();
     let mut rest = template;
     while let Some(c) = rest.chars().next() {
         let tail = rest.get(c.len_utf8()..).unwrap_or_default();
@@ -273,11 +291,16 @@ fn render(
             ('{', _) => {
                 let value = tail.find('}').and_then(|end| {
                     let name = tail.get(..end)?;
-                    let value = values.iter().find(|(n, _)| *n == name)?;
-                    Some((value.1.as_str(), end + 2))
+                    let (_, value, plain) = values.iter().find(|(n, _, _)| *n == name)?;
+                    Some((value.as_str(), *plain, end + 2))
                 });
                 match value {
-                    Some((value, len)) => (Some(value), len),
+                    Some((value, plain, len)) => {
+                        if plain {
+                            filled.push(chars..chars + value.chars().count());
+                        }
+                        (Some(value), len)
+                    }
                     None => (Some("{"), 1),
                 }
             }
@@ -297,7 +320,7 @@ fn render(
             }
         }
     }
-    (out, at)
+    (out, at, filled)
 }
 
 /// `text` without its first `bytes` bytes when that is a character boundary, which the callers guarantee.
@@ -367,11 +390,12 @@ impl Text {
             .join(&separator)
     }
 
-    fn value(&self, value: &Value) -> String {
+    /// The value finished, and whether it is plain rather than words of the catalog.
+    fn value(&self, value: &Value) -> (String, bool) {
         match value {
-            Value::Plain(text) => text.clone(),
-            Value::Message(message) => self.show(message).text,
-            Value::List(items) => self.list(items),
+            Value::Plain(text) => (text.clone(), true),
+            Value::Message(message) => (self.show(message).text, false),
+            Value::List(items) => (self.list(items), false),
         }
     }
 
@@ -402,12 +426,15 @@ impl Text {
             Some((other, n)) if n != 1 => other,
             _ => entry.id,
         };
-        let values: Vec<(&'static str, String)> = entry
+        let values: Vec<Filled> = entry
             .values
             .iter()
-            .map(|(name, value)| (*name, self.value(value)))
+            .map(|(name, value)| {
+                let (text, plain) = self.value(value);
+                (*name, text, plain)
+            })
             .collect();
-        let (text, mnemonic) = render(
+        let (text, mnemonic, filled) = render(
             translation.unwrap_or(english),
             &values,
             role.takes_mnemonic(),
@@ -418,6 +445,7 @@ impl Text {
             mnemonic,
             translated: translation.is_some(),
             asks: entry.asks,
+            filled,
         }
     }
 }
@@ -478,16 +506,27 @@ const MINOR_WORDS: [&str; 17] = [
 
 /// English title capitalization, for an adapter whose guidelines ask it of a role, and only for text that is not
 /// translated: every word capitalized except the short ones in the middle. A word with a capital or a digit already
-/// (`USBGuard`, `USB`) is left as it is.
+/// (`USBGuard`, `USB`) is left as it is. For a shown message, [`Shown::title_case`], which leaves its values alone.
 #[must_use]
 pub fn title_case(text: &str) -> String {
+    title_case_except(text, &[])
+}
+
+/// [`title_case`], leaving every word that overlaps one of `keep` (ranges in characters) as it is.
+fn title_case_except(text: &str, keep: &[Range<usize>]) -> String {
     let words: Vec<&str> = text.split(' ').collect();
     let last = words.len().saturating_sub(1);
+    let mut start = 0;
     words
         .iter()
         .enumerate()
         .map(|(index, word)| {
-            let minor = index != 0 && index != last && MINOR_WORDS.contains(word);
+            let span = start..start + word.chars().count();
+            start = span.end + 1;
+            let kept = keep
+                .iter()
+                .any(|value| value.start < span.end && span.start < value.end);
+            let minor = kept || (index != 0 && index != last && MINOR_WORDS.contains(word));
             let mut chars = word.chars();
             match chars.next() {
                 Some(first)

@@ -13,7 +13,6 @@ mod connection;
 mod desktop;
 mod editor;
 mod identity;
-mod localization;
 mod lockout;
 mod page_app;
 mod page_devices;
@@ -60,7 +59,6 @@ fn main() {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         platform::default_style_if_desktop_missing(&engine);
-        localization::setup(engine.as_mut());
         // why: without a window and a tray the process would keep the single-instance name and every later launch would
         // talk to nothing; the session's order for a UI that failed frees it
         if let Order::Quit { code } = ui_failed() {

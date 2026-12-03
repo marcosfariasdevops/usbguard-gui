@@ -14,6 +14,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
 #: crates/core/src/text/message/desktop.rs
 #, rust-format
@@ -2597,7 +2598,7 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
 #, rust-format
-msgctxt "@info:heading the title of a question, {layout} is a layout's name"
+msgctxt "@title:window {layout} is a layout's name"
 msgid "Delete “{layout}”?"
 msgstr ""
 
@@ -3344,7 +3345,7 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format
-msgctxt "@info:title the title of a dialog, {preset} is the name of a preset"
+msgctxt "@title:window {preset} is the name of a preset"
 msgid "Apply “{preset}”?"
 msgstr ""
 
@@ -3398,7 +3399,7 @@ msgstr[1] ""
 
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format
-msgctxt "@info:title the title of a dialog, {preset} is the name of a preset"
+msgctxt "@title:window {preset} is the name of a preset"
 msgid "Save “{preset}”?"
 msgstr ""
 
@@ -3440,7 +3441,7 @@ msgstr ""
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format
 msgctxt ""
-"@info:title the title of a file dialog, {preset} is the name of a preset"
+"@title:window the title of a file dialog, {preset} is the name of a preset"
 msgid "Export “{preset}”"
 msgstr ""
 
@@ -3518,13 +3519,13 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format
-msgctxt "@info:title the title of a page, {preset} is the name of a preset"
+msgctxt "@title {preset} is the name of a preset"
 msgid "Rules of “{preset}”"
 msgstr ""
 
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format
-msgctxt "@info:title the title of a page, {preset} is the name of a preset"
+msgctxt "@title {preset} is the name of a preset"
 msgid "Rule text of “{preset}”"
 msgstr ""
 

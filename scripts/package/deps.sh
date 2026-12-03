@@ -27,9 +27,9 @@ case $kind in
       arch) shared="git rust gcc make pkgconf gettext base-devel" ;;
     esac
     case $part-$format in
-      kde-deb) toolkit="g++ qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libkf6i18n-dev" ;;
-      kde-rpm) toolkit="gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel kf6-ki18n-devel" ;;
-      kde-arch) toolkit="qt6-base qt6-declarative ki18n" ;;
+      kde-deb) toolkit="g++ qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools" ;;
+      kde-rpm) toolkit="gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel" ;;
+      kde-arch) toolkit="qt6-base qt6-declarative" ;;
       *) echo "no build dependencies for the frontend $part" >&2; exit 2 ;;
     esac
     echo "$shared $toolkit" ;;

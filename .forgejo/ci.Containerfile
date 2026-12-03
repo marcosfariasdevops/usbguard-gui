@@ -61,8 +61,6 @@ RUN dnf install -y --setopt=install_weak_deps=False gcc-c++ \
       qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel kf6-qqc2-desktop-style mesa-dri-drivers \
  && dnf clean all
 # standard:end kirigami
-# why: ki18n (headers, to link KLocalization) for the QML's translatable strings, see ADR 0006
-RUN dnf install -y --setopt=install_weak_deps=False kf6-ki18n-devel && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
 # why: Breeze Dark (/usr/share/color-schemes/BreezeDark.colors), the colour scheme scripts/package/screenshots.sh takes them in

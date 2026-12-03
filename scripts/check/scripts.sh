@@ -1,11 +1,12 @@
 #!/bin/sh
 # Tests of the release and packaging scripts that need no build: the version check, the choice of the newest package file, tag.sh
-# in a throwaway repository (promotion, the origin/master check), metainfo.sh failing on a git error, the pinned images and the
-# i18n extraction failing on a malformed call, and the pseudo-translation. Run it in the dev box: sh scripts/dev/box sh scripts/check/scripts.sh
+# in a throwaway repository (promotion, the origin/master check), metainfo.sh failing on a git error, the pinned images,
+# the i18n extraction and check (no QML read; words in the QML and a frontend's own message not on the allowlist fail), and
+# the pseudo-translation. Run it in the dev box: sh scripts/dev/box sh scripts/check/scripts.sh
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp" "$root/crates/zz-extract-test"' EXIT
+trap 'rm -rf "$tmp" "$root/crates/zz-extract-test" "$root/crates/frontend-zz"' EXIT
 # why: the throwaway repositories must not read the user's git configuration (hooks, signing, default branch)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
@@ -255,19 +256,28 @@ grep -q "^FROM $fedora\$" .forgejo/package-build.Containerfile || fail "package-
 unpinned=$(grep -h 'image: ' .forgejo/workflows/*.yml | grep -v 'localhost/' | grep -v 'matrix.image' | grep -v '@sha256:' || true)
 [ -z "$unpinned" ] || fail "a workflow image is not pinned by a digest: $unpinned"
 
-# extract.sh: a malformed call is reported and fails; nothing is hidden
-mkdir -p "$tmp/qml"
-bad=$tmp/qml/bad.qml
-# why: an unterminated regular expression is what xgettext warns about (a call with a missing argument it does not)
-printf 'import QtQuick\nItem { property string a: i18n("x"); property var b: /unterminated }\n' > "$bad"
-if command -v xgettext >/dev/null; then
-  # why: the script reads crates/**.qml; the same xgettext call on a stray file shows the warning the script must not drop
-  warned=$(xgettext --language=JavaScript --from-code=UTF-8 -ki18n:1 -ki18nc:1c,2 --output=- "$bad" 2>&1 >/dev/null || true)
-  [ -n "$warned" ] || fail "xgettext did not warn about the malformed call: the extract test proves nothing"
+# extract.sh reads no QML, and i18n.sh fails on words in the QML that do not come from the shared code and on a message of a
+# frontend's own that is not on the allowlist (docs/frontends.md); each case is a file put into the tree for one run
+if command -v xgettext >/dev/null && command -v python3 >/dev/null; then
   mkdir -p "$root/crates/zz-extract-test"
-  cp "$bad" "$root/crates/zz-extract-test/bad.qml"
-  expect 'extract: malformed call' fail 'xgettext warned' sh scripts/i18n/extract.sh "$tmp/out.pot"
+  qml=$root/crates/zz-extract-test/Zz.qml
+  printf 'import QtQuick\nItem {\n    property string a: i18nc("@info", "Only in QML")\n}\n' > "$qml"
+  expect 'extract: reads no QML' ok '' sh scripts/i18n/extract.sh "$tmp/out.pot"
+  grep -q 'Only in QML' "$tmp/out.pot" && fail 'extract: a string of the QML is in the template'
+  expect 'i18n: a translation call in QML' fail 'a translation call in QML' sh scripts/check/i18n.sh
+  printf 'import QtQuick\nItem {\n    property bool on\n    property string title: on ? Words.appQuit : ""\n    property string icon: "emblem-success"\n}\n' > "$qml"
+  expect 'i18n: words from the shared code pass' ok '' sh scripts/check/i18n.sh
+  printf 'import QtQuick.Controls\nLabel {\n    text: "Plugged in"\n}\n' > "$qml"
+  expect 'i18n: a literal title' fail 'a string in a user-visible property' sh scripts/check/i18n.sh
+  printf 'import QtQuick.Controls\nLabel {\n    text: page.say("blocked")\n}\n' > "$qml"
+  expect 'i18n: a sentence picked by a string key' fail 'a string in a user-visible property' sh scripts/check/i18n.sh
+  printf 'import QtQuick\nItem {\n    function why() {\n        return "Not allowed";\n    }\n}\n' > "$qml"
+  expect 'i18n: words outside a property' fail 'reads like words' sh scripts/check/i18n.sh
   rm -rf "$root/crates/zz-extract-test"
+  mkdir -p "$root/crates/frontend-zz/src"
+  printf 'fn f() {\n    let _ = tr("@info", "Zz own words");\n}\n' > "$root/crates/frontend-zz/src/lib.rs"
+  expect 'i18n: a message of a frontend not on the allowlist' fail 'not on the allowlist' sh scripts/check/i18n.sh
+  rm -rf "$root/crates/frontend-zz"
 fi
 
 # pseudo.sh: the pseudo-translation covers the shared code's messages, placeholders kept
