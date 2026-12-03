@@ -79,7 +79,7 @@ Kirigami.ApplicationWindow {
 
     function quitText() {
         if (root.pausedSeconds > 0) {
-            return i18ncp("@info %1 is a number of minutes", "Paused goes on after you quit and ends on its own in %1 minute. You will get no notifications about blocked devices until you start the app again.", "Paused goes on after you quit and ends on its own in %1 minutes. You will get no notifications about blocked devices until you start the app again.", Math.ceil(root.pausedSeconds / 60));
+            return appDesktop.quitWhilePaused(Math.ceil(root.pausedSeconds / 60));
         }
         return i18nc("@info", "The USBGuard service keeps protecting this computer, but you will get no notifications about blocked devices until you start the app again.");
     }
@@ -210,8 +210,8 @@ Kirigami.ApplicationWindow {
     Connections {
         target: appSetup
 
-        function onPendingChecked(result, detail) {
-            root.journalError = result === "journal" ? detail : "";
+        function onPendingChecked(result, text) {
+            root.journalError = result === "journal" ? text : "";
             root.journalKnown = true;
         }
     }
@@ -236,7 +236,7 @@ Kirigami.ApplicationWindow {
     PresetRules {
         id: appPresetRules
 
-        onEdited: (action, key, detail, names, position) => {
+        onEdited: (action, key, names, position) => {
             if (key === "") {
                 presetLibrary.reload();
                 activePreset.reload();
@@ -251,7 +251,7 @@ Kirigami.ApplicationWindow {
             presetLibrary.reload();
             appPresetRules.reload();
         }
-        onApplyDone: (id, key, detail, names, unfinished) => {
+        onApplyDone: (id, key, names, unfinished) => {
             if (unfinished) {
                 appSetup.checkPending();
             }
@@ -354,7 +354,7 @@ Kirigami.ApplicationWindow {
 
         // Block from a notification runs with the window hidden: a question about locking the user out
         // needs the window.
-        function onActionFinished(handle, result, detail, names, policyChanged) {
+        function onActionFinished(handle, result, detail, names, text) {
             if (result === "confirmCertain" || result === "confirmPossible") {
                 root.raiseWindow();
             }
@@ -429,7 +429,7 @@ Kirigami.ApplicationWindow {
         id: pauseDialog
 
         title: i18nc("@title:window", "Pause USBGuard")
-        subtitle: i18nc("@info", "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, also when the app is not running, and when the screen locks. It asks for the administrator's password each time.")
+        subtitle: appDesktop.pauseExplained()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {

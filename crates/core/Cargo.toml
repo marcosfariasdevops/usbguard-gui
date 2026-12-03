@@ -5,6 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# why: the reader of the gettext catalogs (ADR 0026); the Helper shows no text and builds without it
+default = ["catalog"]
+catalog = []
+
 [dependencies]
 futures-channel.workspace = true
 futures-executor.workspace = true

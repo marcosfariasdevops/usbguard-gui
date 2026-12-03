@@ -47,64 +47,6 @@ Kirigami.ScrollablePage {
         elide: Text.ElideRight
     }
 
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "input":
-            return i18nc("@label kind of USB device", "Input device");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        case "hub":
-            return i18nc("@label kind of USB device", "Hub");
-        case "bluetooth":
-            return i18nc("@label kind of USB device", "Bluetooth adapter");
-        case "audio":
-            return i18nc("@label kind of USB device", "Audio");
-        case "camera":
-            return i18nc("@label kind of USB device", "Camera");
-        case "printer":
-            return i18nc("@label kind of USB device", "Printer");
-        case "network":
-            return i18nc("@label kind of USB device", "Network or modem");
-        case "smartCard":
-            return i18nc("@label kind of USB device", "Smart card reader");
-        default:
-            return i18nc("@label kind of USB device", "Other device");
-        }
-    }
-
-    function alsoLabel(keys) {
-        return keys.split(",").map(key => page.kindLabel(key)).join(", ");
-    }
-
-    // How a device reaches the computer, in words; empty when the daemon does not say.
-    function linkLabel(key, hub) {
-        switch (key) {
-        case "builtIn":
-            return i18nc("@info how a device is connected", "Built in");
-        case "computer":
-            return i18nc("@info how a device is connected", "Plugged into the computer");
-        case "hub":
-            return hub.length > 0 ? i18nc("@info how a device is connected, %1 is the hub's name", "Behind hub “%1”", hub) : i18nc("@info how a device is connected", "Behind a hub");
-        default:
-            return "";
-        }
-    }
-
-    function stateLabel(key) {
-        switch (key) {
-        case "allowed":
-            return i18nc("@label device state", "Allowed");
-        case "blocked":
-            return i18nc("@label device state", "Blocked");
-        default:
-            return i18nc("@label device state", "Rejected");
-        }
-    }
-
     function stateIcon(key) {
         switch (key) {
         case "allowed":
@@ -118,11 +60,6 @@ Kirigami.ScrollablePage {
 
     function nameOf(label) {
         return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
-    }
-
-    function lockoutText() {
-        const why = page.lockoutCertain ? i18nc("@info %1 is a device name", "Blocking “%1” leaves no keyboard or mouse that is known to keep working. You may not be able to allow anything again from this computer.", lockoutDialog.label) : i18nc("@info %1 is a device name", "Blocking “%1” may leave no keyboard or mouse working, depending on conditions in the rules. You may not be able to allow anything again from this computer.", lockoutDialog.label);
-        return i18nc("@info %1 is why blocking is risky, %2 a list of device names, one per line", "%1\n\nThese would stop working:\n%2", why, page.lockoutNames);
     }
 
     // Closes the dialogs without their answer being taken as a Cancel.
@@ -173,7 +110,7 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function finished(handle, result, detail, names, policyChanged) {
+    function finished(handle, result, names, text) {
         const device = page.known[handle] === undefined ? "" : page.known[handle].label;
         switch (result) {
         case "done":
@@ -187,30 +124,23 @@ Kirigami.ScrollablePage {
             lockoutDialog.label = device;
             lockoutDialog.open();
             break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, policyChanged ? i18nc("@info %1 is a device name", "The rule for “%1” was added, but it was not allowed to work now: the password prompt was refused or cancelled. It is still blocked.", device) : i18nc("@info %1 is a device name", "“%1” was not changed: the password prompt was refused or cancelled.", device));
-            break;
-        case "notRunning":
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name", "“%1” was not changed: the USBGuard service is not running.", device));
-            break;
         case "gone":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info %1 is a device name", "“%1” is no longer connected, so nothing was changed.", device));
-            break;
         case "shadowed":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info %1 is a device name", "“%1” is allowed now, but an earlier rule still blocks it when it is plugged in again. Review the rules.", device));
+            page.show(Kirigami.MessageType.Warning, text);
             break;
         case "busy":
             break;
         default:
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a device name, %2 the system's error message", "“%1” was not changed: %2", device, detail));
+            // denied, notRunning and any other failure
+            page.show(Kirigami.MessageType.Error, text);
         }
     }
 
     Connections {
         target: page.connection
 
-        function onActionFinished(handle, result, detail, names, policyChanged) {
-            page.finished(handle, result, detail, names, policyChanged);
+        function onActionFinished(handle, result, detail, names, text) {
+            page.finished(handle, result, names, text);
         }
 
         function onRowsRemoved() {
@@ -254,9 +184,9 @@ Kirigami.ScrollablePage {
         property string label: ""
         property bool answered: false
 
-        title: page.lockoutCertain ? i18nc("@title:window", "Block the Only Keyboard or Mouse?") : i18nc("@title:window", "Block a Keyboard or Mouse?")
+        title: LockoutText.blockTitle(page.lockoutCertain)
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: page.lockoutText()
+        plainSubtitle: LockoutText.blockText(page.lockoutCertain, lockoutDialog.label, page.lockoutNames)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
@@ -443,9 +373,8 @@ Kirigami.ScrollablePage {
             required property string vendor
             required property string product
             required property string deviceId
-            required property string kind
+            required property string kindText
             required property string kindIcon
-            required property string alsoKinds
             required property string port
             required property string deviceState
             required property string scope
@@ -453,22 +382,21 @@ Kirigami.ScrollablePage {
             required property string label
             // the daemon describes it in words this app cannot read: deviceName is that text
             required property bool unreadable
-            // how it reaches the computer: builtIn, computer, hub (behind hubName, empty when not listed) or unknown
-            required property string link
-            required property string hubName
+            // how it reaches the computer, in words; empty when the daemon does not say
+            required property string linkText
+            // the device's state in words
+            required property string stateText
 
             readonly property string title: unreadable ? i18nc("@label a device this app cannot read", "Unreadable device") : page.nameOf(label)
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
-            readonly property string linkText: page.linkLabel(link, hubName)
-            readonly property string kindText: alsoKinds.length > 0 ? i18nc("@info %1 is the kind of device, %2 more kinds", "%1, also %2", page.kindLabel(kind), page.alsoLabel(alsoKinds)) : page.kindLabel(kind)
 
             width: ListView.view.width
             hoverEnabled: false
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: linkText.length > 0 ? i18nc("@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, %4 port, %5 state", "%1, %2, %3, port %4, %5", title, kindText, linkText, port, page.stateLabel(deviceState)) : i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, page.stateLabel(deviceState))
+            Accessible.name: linkText.length > 0 ? i18nc("@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, %4 port, %5 state", "%1, %2, %3, port %4, %5", title, kindText, linkText, port, stateText) : i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, stateText)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -527,7 +455,7 @@ Kirigami.ScrollablePage {
                         }
 
                         QQC2.Label {
-                            text: page.stateLabel(row.deviceState)
+                            text: row.stateText
                             font.bold: true
                         }
 
@@ -595,7 +523,7 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: page.stateLabel(row.deviceState)
+                        text: row.stateText
                         font.bold: true
                         elide: Text.ElideRight
                     }

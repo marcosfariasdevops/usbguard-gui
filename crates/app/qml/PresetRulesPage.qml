@@ -31,26 +31,13 @@ Kirigami.ScrollablePage {
     property string pendingTarget: ""
     property string pendingLabel: ""
     property string lockoutNames: ""
+    // The pending change turns a rule on, rather than off.
+    readonly property bool enabling: page.pendingTarget === "on"
 
     readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
     readonly property bool canEdit: page.rules.found && !page.rules.busy
 
     title: page.rules.found ? i18nc("@title %1 is the name of a preset", "Rules of “%1”", page.rules.presetName) : i18nc("@title", "Rules")
-
-    function targetLabel(key) {
-        switch (key) {
-        case "allow":
-            return i18nc("@label what a rule does", "Allow");
-        case "block":
-            return i18nc("@label what a rule does", "Block");
-        case "reject":
-            return i18nc("@label what a rule does", "Reject");
-        case "match":
-            return i18nc("@label a rule that decides nothing", "Match only");
-        default:
-            return i18nc("@label a rule that decides nothing", "Device only");
-        }
-    }
 
     function targetIcon(key) {
         switch (key) {
@@ -63,54 +50,6 @@ Kirigami.ScrollablePage {
         default:
             return "view-filter";
         }
-    }
-
-    function reachLabel(key) {
-        switch (key) {
-        case "everyDevice":
-            return i18nc("@info the rule matches every device", "every device");
-        case "thisUnit":
-            return i18nc("@info the rule matches one device by its serial number", "this device only");
-        case "anyOfModel":
-            return i18nc("@info the rule names a model and no serial number", "any device of this model");
-        case "noDevice":
-            return i18nc("@info the rule matches nothing: its ID has capital letters, and USBGuard only matches an ID written in lower case", "no device (its ID is not in lower case)");
-        default:
-            return i18nc("@info the rule matches devices by something other than a model", "devices that match");
-        }
-    }
-
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "input":
-            return i18nc("@label kind of USB device", "Input device");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        case "hub":
-            return i18nc("@label kind of USB device", "Hub");
-        case "bluetooth":
-            return i18nc("@label kind of USB device", "Bluetooth adapter");
-        case "audio":
-            return i18nc("@label kind of USB device", "Audio");
-        case "camera":
-            return i18nc("@label kind of USB device", "Camera");
-        case "printer":
-            return i18nc("@label kind of USB device", "Printer");
-        case "network":
-            return i18nc("@label kind of USB device", "Network or modem");
-        case "smartCard":
-            return i18nc("@label kind of USB device", "Smart card reader");
-        default:
-            return i18nc("@label kind of USB device", "Other device");
-        }
-    }
-
-    function kindsLabel(keys) {
-        return keys.split(",").filter(key => key.length > 0).map(key => page.kindLabel(key)).join(", ");
     }
 
     function nameOf(label) {
@@ -175,60 +114,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function ruleProblemText(key, detail) {
-        switch (key) {
-        case "empty":
-            return i18nc("@info", "Type a rule.");
-        case "notOneRule":
-            return i18nc("@info", "Type one rule, on one line.");
-        case "invalidRule":
-            return detail.length > 0 ? i18nc("@info %1 is the rule parser's message", "This is not a rule: %1", detail) : i18nc("@info", "This is not a rule.");
-        case "notDeciding":
-            return i18nc("@info", "A rule in a preset starts with allow, block or reject.");
-        default:
-            return "";
-        }
-    }
-
-    function failureText(key, detail) {
-        switch (key) {
-        case "notFound":
-            return i18nc("@info", "That preset no longer exists.");
-        case "changed":
-            return i18nc("@info", "The preset changed while the list was open, so nothing was changed. The list is up to date now; try again.");
-        case "atEdge":
-            return i18nc("@info", "The rule cannot move further.");
-        case "gone":
-            return i18nc("@info", "That device is no longer connected. Nothing was added.");
-        case "tooLarge":
-            return i18nc("@info", "Not saved: a preset holds at most 1 MiB of rules.");
-        case "tooManyRules":
-            return i18nc("@info", "Not saved: a preset holds at most 10 000 rules.");
-        case "unwritable":
-            return i18nc("@info %1 is the system's error message", "The change was not saved: %1", detail);
-        case "empty":
-        case "notOneRule":
-        case "invalidRule":
-        case "notDeciding":
-            return page.ruleProblemText(key, detail);
-        default:
-            return i18nc("@info %1 is the system's error message", "The change was not made: %1", detail);
-        }
-    }
-
-    function lockoutTitle() {
-        switch (page.pendingAction) {
-        case "delete":
-            return i18nc("@title:window", "Delete the Rule for a Keyboard or Mouse?");
-        case "enabled":
-            return page.pendingTarget === "on" ? i18nc("@title:window", "Enable the Rule for a Keyboard or Mouse?") : i18nc("@title:window", "Disable the Rule for a Keyboard or Mouse?");
-        case "target":
-            return i18nc("@title:window", "Stop a Keyboard or Mouse?");
-        default:
-            return i18nc("@title:window", "Move the Rule for a Keyboard or Mouse?");
-        }
-    }
-
     function confirmText() {
         switch (page.pendingAction) {
         case "delete":
@@ -248,7 +133,7 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.rules
 
-        function onEdited(action, key, detail, names, position) {
+        function onEdited(action, key, names, position, text) {
             switch (key) {
             case "":
                 if (position >= 0) {
@@ -261,7 +146,7 @@ Kirigami.ScrollablePage {
                 lockoutDialog.open();
                 break;
             default:
-                page.show(key === "atEdge" ? Kirigami.MessageType.Information : Kirigami.MessageType.Error, page.failureText(key, detail));
+                page.show(key === "atEdge" ? Kirigami.MessageType.Information : Kirigami.MessageType.Error, text);
             }
         }
     }
@@ -357,8 +242,8 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: page.lockoutTitle()
-        plainSubtitle: i18nc("@info %1 is a device name, %2 a list of device names, one per line", "After this change to the rule for “%1”, no keyboard or mouse would keep working once this preset is applied and they are plugged in again. You may not be able to allow anything again from this computer.\n\nThese would stop working:\n%2", page.pendingLabel, page.lockoutNames)
+        title: LockoutText.changeTitle(page.pendingAction, page.enabling)
+        plainSubtitle: LockoutText.changeText(page.pendingLabel, page.lockoutNames)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
@@ -396,7 +281,7 @@ Kirigami.ScrollablePage {
         id: addDialog
 
         readonly property string problemKey: typed.checked ? page.rules.ruleProblem(ruleField.text) : ""
-        readonly property string problemText: typed.checked ? page.ruleProblemText(addDialog.problemKey, page.rules.ruleProblemDetail(ruleField.text)) : ""
+        readonly property string problemText: typed.checked ? page.rules.ruleProblemText(ruleField.text) : ""
         readonly property bool canAdd: typed.checked ? addDialog.problemKey.length === 0 : deviceBox.currentIndex >= 0
 
         title: i18nc("@title:window", "Add Rule")
@@ -511,13 +396,15 @@ Kirigami.ScrollablePage {
             required property string ruleText
             required property string rawText
             required property string target
+            required property string targetText
             required property string deviceName
             required property string vendor
             required property string product
             required property string deviceId
             required property string reach
+            required property string reachText
             required property string port
-            required property string kinds
+            required property string kindsText
             required property bool conditional
             required property string comment
             required property string label
@@ -532,7 +419,7 @@ Kirigami.ScrollablePage {
                 }
                 return label.length > 0 ? label : i18nc("@title a rule that names no device", "Devices that match this rule");
             }
-            readonly property string decision: i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", page.targetLabel(target), page.reachLabel(reach))
+            readonly property string decision: i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", targetText, reachText)
             readonly property string details: {
                 const parts = [];
                 if (disabled) {
@@ -541,8 +428,8 @@ Kirigami.ScrollablePage {
                 if (port.length > 0) {
                     parts.push(i18nc("@info %1 is a port name", "Port %1", port));
                 }
-                if (kinds.length > 0) {
-                    parts.push(page.kindsLabel(kinds));
+                if (kindsText.length > 0) {
+                    parts.push(kindsText);
                 }
                 if (conditional) {
                     parts.push(i18nc("@info the rule has an if clause", "Only under a condition"));

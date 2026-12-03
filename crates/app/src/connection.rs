@@ -37,29 +37,63 @@ use usbguard_gui_core::protection::{self, PAUSE_DEFAULT, Protection, Wanted};
 use usbguard_gui_core::store::{File, ports_path};
 
 use crate::helper::{self, Ask};
+use crate::text as words;
 use crate::{active, activity, rules};
+use usbguard_gui_core::devices::Kind;
+use usbguard_gui_core::text::Message;
+
+/// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
+fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
+    let device = device_name(row.map_or("", Row::label));
+    Message::device_outcome(&device, outcome)
+        .map_or_else(String::new, |message| words::show(&message))
+}
+
+/// How a sentence names a device with this label.
+fn device_name(label: &str) -> String {
+    if label.is_empty() {
+        words::show(&Message::DeviceWithoutName)
+    } else {
+        label.to_owned()
+    }
+}
+
+/// What a notification says of a device that went away before it could be changed.
+fn gone_text(label: &str) -> String {
+    words::show(&Message::DeviceGone {
+        device: device_name(label),
+    })
+}
+
+/// What a notification says of a device ([`describe_row`]), with the name of its kind in words.
+fn described(row: &Row) -> String {
+    let mut device: serde_json::Value =
+        serde_json::from_str(&describe_row(row)).unwrap_or_default();
+    let kind = row.kinds.first().copied().unwrap_or(Kind::Other);
+    device["kindName"] = words::show(&Message::DeviceKind(kind)).into();
+    device.to_string()
+}
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 16] = [
+const ROLES: [&str; 15] = [
     "handle",
     "deviceName",
     "vendor",
     "product",
     "deviceId",
-    "kind",
+    "kindText",
     "kindIcon",
-    "alsoKinds",
     "port",
     "deviceState",
     "scope",
     "input",
     "label",
     "unreadable",
-    "link",
-    "hubName",
+    "linkText",
+    "stateText",
 ];
 
 #[cxx_qt::bridge]
@@ -172,7 +206,7 @@ mod ffi {
         /// A device action ended. `result` is `done`, `denied`, `notRunning`, `error`, `gone`, `busy`,
         /// `shadowed`, or `confirmCertain` and `confirmPossible` when blocking would lock the user out
         /// (nothing was changed; `names` are the input devices that would stop working, one per line).
-        /// `policyChanged`: an Allow always wrote its rule before it failed.
+        /// `text` says in words what happened, for the outcomes that have a sentence; empty for the others.
         #[qsignal]
         fn action_finished(
             self: Pin<&mut DaemonConnection>,
@@ -180,7 +214,7 @@ mod ffi {
             result: &QString,
             detail: &QString,
             names: &QString,
-            policy_changed: bool,
+            text: &QString,
         );
 
         /// A change of state ended. `wanted` is `protected`, `locked` or `paused`; `result` is
@@ -247,6 +281,10 @@ mod ffi {
             label: &QString,
             port: &QString,
         ) -> bool;
+
+        /// The sentence for the device with this label going away before it could be changed.
+        #[qinvokable]
+        fn gone_text(self: &DaemonConnection, label: &QString) -> QString;
 
         /// Try to connect now.
         #[qinvokable]
@@ -438,23 +476,19 @@ impl ffi::DaemonConnection {
             2 => text(&row.vendor),
             3 => text(&row.product),
             4 => text(&row.id),
-            5 => text(row.kinds[0].key()),
+            5 => text(&words::show(&Message::DeviceKinds {
+                kind: row.kinds[0],
+                also: row.kinds[1..].to_vec(),
+            })),
             6 => text(row.kinds[0].icon()),
-            7 => text(
-                &row.kinds[1..]
-                    .iter()
-                    .map(|kind| kind.key())
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
-            8 => text(&row.port),
-            9 => text(row.state_key()),
-            10 => text(row.scope_key()),
-            11 => QVariant::from(&row.input),
-            12 => text(row.label()),
-            13 => QVariant::from(&row.unreadable),
-            14 => text(row.link.key()),
-            15 => text(row.link.hub()),
+            7 => text(&row.port),
+            8 => text(row.state_key()),
+            9 => text(row.scope_key()),
+            10 => QVariant::from(&row.input),
+            11 => text(row.label()),
+            12 => QVariant::from(&row.unreadable),
+            13 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
+            14 => text(&words::show(&Message::DeviceState(row.state))),
             _ => QVariant::default(),
         }
     }
@@ -819,7 +853,7 @@ impl ffi::DaemonConnection {
                 &QString::from(result),
                 &QString::default(),
                 &QString::default(),
-                false,
+                &QString::default(),
             );
             return;
         }
@@ -943,6 +977,14 @@ impl ffi::DaemonConnection {
         self.device_blocked(i32::try_from(handle.0).unwrap_or(i32::MAX), second_keyboard);
     }
 
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the sentence is the same for every connection"
+    )]
+    fn gone_text(&self, label: &QString) -> QString {
+        QString::from(gone_text(&label.to_string()).as_str())
+    }
+
     fn same_device(&self, handle: i32, label: &QString, port: &QString) -> bool {
         same_device(
             &self.describe(handle).to_string(),
@@ -955,7 +997,7 @@ impl ffi::DaemonConnection {
         let row = u32::try_from(handle)
             .ok()
             .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
-        QString::from(row.map_or_else(|| "{}".to_owned(), describe_row).as_str())
+        QString::from(row.map_or_else(|| "{}".to_owned(), described).as_str())
     }
 
     /// Plays the changes from the rows now to `new` into the model, so a view keeps its place.
@@ -998,6 +1040,7 @@ impl ffi::DaemonConnection {
     fn finish(mut self: Pin<&mut Self>, request: &Request, outcome: &Outcome) {
         log::info!("device action {:?}: {}", request.action, outcome.key());
         let asked = self.as_mut().rust_mut().asked.remove(&request.ticket);
+        let text = outcome_text(asked.as_ref(), outcome);
         if let Some(row) = asked
             && let Some(event) = Event::for_outcome(request.action, outcome)
         {
@@ -1008,19 +1051,12 @@ impl ffi::DaemonConnection {
             Outcome::NeedsConfirmation { names, .. } => names.join("\n"),
             _ => String::new(),
         };
-        let policy_changed = matches!(
-            outcome,
-            Outcome::Failed {
-                policy_changed: true,
-                ..
-            }
-        );
         self.action_finished(
             i32::try_from(request.device.0).unwrap_or(i32::MAX),
             &QString::from(outcome.key()),
             &QString::from(outcome.detail().as_str()),
             &QString::from(names.as_str()),
-            policy_changed,
+            &QString::from(text.as_str()),
         );
     }
 }
@@ -1136,5 +1172,22 @@ fn forward(gui: &cxx_qt::CxxQtThread<ffi::DaemonConnection>, ids: &UsbIds, updat
             gui.queue(move |object| object.blocked(handle, second_keyboard))
                 .ok();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gone_text;
+
+    #[test]
+    fn a_device_gone_is_named_by_its_label_or_as_unnamed() {
+        assert_eq!(
+            gone_text("Keyboard"),
+            "“Keyboard” is no longer connected, so nothing was changed."
+        );
+        assert_eq!(
+            gone_text(""),
+            "“Unnamed device” is no longer connected, so nothing was changed."
+        );
     }
 }

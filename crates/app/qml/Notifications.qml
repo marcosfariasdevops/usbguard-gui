@@ -55,23 +55,10 @@ QtObject {
         return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
     }
 
-    function kindLabel(key) {
-        switch (key) {
-        case "keyboard":
-            return i18nc("@label kind of USB device", "Keyboard");
-        case "mouse":
-            return i18nc("@label kind of USB device", "Mouse");
-        case "storage":
-            return i18nc("@label kind of USB device", "Storage");
-        default:
-            return i18nc("@label kind of USB device", "USB device");
-        }
-    }
-
     // What a notification says of a device: its name, maker, kind and port.
     function describe(device) {
         const name = notes.name(device.label);
-        return device.vendor.length > 0 ? i18nc("@info %1 is a device name, %2 its maker, %3 the kind of device, %4 a port", "“%1” by %2 (%3), in port %4", name, device.vendor, notes.kindLabel(device.kind), device.port) : i18nc("@info %1 is a device name, %2 the kind of device, %3 a port", "“%1” (%2), in port %3", name, notes.kindLabel(device.kind), device.port);
+        return device.vendor.length > 0 ? i18nc("@info %1 is a device name, %2 its maker, %3 the kind of device, %4 a port", "“%1” by %2 (%3), in port %4", name, device.vendor, device.kindName, device.port) : i18nc("@info %1 is a device name, %2 the kind of device, %3 a port", "“%1” (%2), in port %3", name, device.kindName, device.port);
     }
 
     // Two paragraphs, or the first alone when the second is empty.
@@ -137,7 +124,7 @@ QtObject {
                 })).filter(d => d.device.label !== undefined && d.device.state === "allowed");
         notes.desktop.notify("paused-ended", JSON.stringify({
             title: i18nc("@title notification", "Paused has ended"),
-            body: notes.paragraphs(late ? i18nc("@info", "Paused ended while the app was not running. Devices that no rule matches are blocked again.") : i18nc("@info", "Devices that no rule matches are blocked again."), devices.length === 0 ? "" : (blockAt > 0 ? i18np("%1 device was allowed while it was on. It is blocked in a minute unless you choose Allow Always for it.", "%1 devices were allowed while it was on. They are blocked in a minute, except those you choose Allow Always for.", devices.length) : i18np("%1 device was allowed while it was on. It stays allowed until you block it.", "%1 devices were allowed while it was on. They stay allowed until you block them.", devices.length))),
+            body: notes.paragraphs(notes.desktop.pausedEnded(late), devices.length === 0 ? "" : (blockAt > 0 ? i18np("%1 device was allowed while it was on. It is blocked in a minute unless you choose Allow Always for it.", "%1 devices were allowed while it was on. They are blocked in a minute, except those you choose Allow Always for.", devices.length) : i18np("%1 device was allowed while it was on. It stays allowed until you block it.", "%1 devices were allowed while it was on. They stay allowed until you block them.", devices.length))),
             icon: "security-high",
             urgent: late
         }));
@@ -222,7 +209,7 @@ QtObject {
         }
     }
 
-    function failed(handle, result, detail) {
+    function failed(handle, result, text) {
         if (result === "busy") {
             // an action that was dropped: the running one for this handle may still fail
             return;
@@ -232,30 +219,13 @@ QtObject {
         if (name === undefined || notes.windowShown) {
             return;
         }
-        let body;
-        switch (result) {
-        case "done":
-        case "busy":
+        // done and busy say nothing, and for confirmCertain and confirmPossible the window asks
+        if (text.length === 0) {
             return;
-        case "denied":
-            body = i18nc("@info %1 is a device name", "“%1” was not changed: the password prompt was refused or cancelled.", name);
-            break;
-        case "notRunning":
-            body = i18nc("@info %1 is a device name", "“%1” was not changed: the USBGuard service is not running.", name);
-            break;
-        case "gone":
-            body = i18nc("@info %1 is a device name", "“%1” is no longer connected, so nothing was changed.", name);
-            break;
-        case "confirmCertain":
-        case "confirmPossible":
-            // the window asks; nothing to say here
-            return;
-        default:
-            body = i18nc("@info %1 is a device name, %2 the system's error message", "“%1” was not changed: %2", name, detail);
         }
         notes.desktop.notify("result-" + handle, JSON.stringify({
             title: i18nc("@title notification", "Device not changed"),
-            body: body,
+            body: text,
             icon: "dialog-error"
         }));
     }
@@ -296,8 +266,8 @@ QtObject {
             notes.letInBlocked(results);
         }
 
-        function onActionFinished(handle, result, detail, names, policyChanged) {
-            notes.failed(handle, result, detail);
+        function onActionFinished(handle, result, detail, names, text) {
+            notes.failed(handle, result, text);
         }
     }
 
@@ -331,7 +301,7 @@ QtObject {
                 // the device this was about is gone and the handle is another device's now
                 notes.desktop.notify("result-" + handle, JSON.stringify({
                     title: i18nc("@title notification", "Device not changed"),
-                    body: i18nc("@info %1 is a device name", "“%1” is no longer connected, so nothing was changed.", notes.name(was.label)),
+                    body: notes.connection.goneText(was.label),
                     icon: "dialog-error"
                 }));
                 return;

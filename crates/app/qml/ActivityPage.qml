@@ -20,23 +20,6 @@ Kirigami.ScrollablePage {
 
     title: i18nc("@title", "Activity")
 
-    function eventLabel(key) {
-        switch (key) {
-        case "pluggedAllowed":
-            return i18nc("@info a device was plugged in and USBGuard allowed it", "Plugged in and allowed");
-        case "pluggedBlocked":
-            return i18nc("@info a device was plugged in and USBGuard blocked it", "Plugged in and blocked");
-        case "pluggedRejected":
-            return i18nc("@info a device was plugged in and USBGuard rejected it", "Plugged in and rejected");
-        case "allow":
-            return i18nc("@info the user chose Allow for a device", "You chose Allow");
-        case "allowAlways":
-            return i18nc("@info the user chose Allow always for a device", "You chose Allow always");
-        default:
-            return i18nc("@info the user chose Block for a device", "You chose Block");
-        }
-    }
-
     // The outcome is never told by colour alone: each has its own icon and its own words.
     function eventIcon(key) {
         switch (key) {
@@ -73,16 +56,7 @@ Kirigami.ScrollablePage {
             visible: page.log.problem.length > 0
             position: Kirigami.InlineMessage.Position.Header
             type: Kirigami.MessageType.Warning
-            text: {
-                switch (page.log.problem) {
-                case "newer":
-                    return i18nc("@info %1 is a file path", "The activity in %1 was saved by a newer version of the app. It is left as it is; what is recorded now lasts until the app quits.", page.log.path);
-                case "unwritable":
-                    return i18nc("@info %1 is the system's error message", "The activity cannot be saved: %1. What is recorded now lasts until the app quits.", page.log.problemDetail);
-                default:
-                    return i18nc("@info %1 is a file path, %2 the system's error message", "The activity in %1 cannot be read (%2). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again.", page.log.path, page.log.problemDetail);
-                }
-            }
+            text: page.log.problemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -141,7 +115,7 @@ Kirigami.ScrollablePage {
             required property var modelData
 
             readonly property string name: modelData.device.length > 0 ? modelData.device : i18nc("@title a device that reports no name", "Unnamed device")
-            readonly property string outcome: page.eventLabel(modelData.event)
+            readonly property string outcome: modelData.eventText
             readonly property string details: {
                 const parts = [];
                 if (modelData.port.length > 0) {

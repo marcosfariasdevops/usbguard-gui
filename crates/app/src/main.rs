@@ -14,6 +14,7 @@ mod editor;
 mod helper;
 mod identity;
 mod localization;
+mod lockout;
 mod logging;
 mod platform;
 mod presets;
@@ -21,6 +22,7 @@ mod rules;
 mod saved;
 mod settings;
 mod setup;
+mod text;
 
 const MAIN_QML: &str = "qrc:/qt/qml/dev/marcosfarias/usbguardgui/qml/Main.qml";
 
@@ -60,7 +62,7 @@ fn main() {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         platform::default_style_if_desktop_missing(&engine);
-        localization::setup(engine.as_mut(), about::NAME);
+        localization::setup(engine.as_mut());
         // why: without a window and a tray the process would keep the single-instance name and every later launch would
         // talk to nothing; exiting frees the name
         platform::exit_when_load_fails(engine.as_mut());
