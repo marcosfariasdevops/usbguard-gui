@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use usbguard_gui_core::editor::Edit;
+use usbguard_gui_core::presets::{ApplyContext, ApplyHint, ApplyOffer};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
@@ -36,6 +37,30 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
     });
     assert!(view.presets.has_store(), "with the Helper there is a store");
     assert!(!view.presets.unsaved("saved-desk"));
+    // what the Presets page offers: Apply works for a saved preset, not while Paused or unconnected
+    let ready = ApplyContext {
+        connected: true,
+        paused: false,
+        busy: false,
+        store_known: true,
+        active_id: "",
+        active_applied: false,
+    };
+    assert_eq!(
+        view.presets.apply_offer("saved-desk", &ready),
+        ApplyOffer {
+            enabled: true,
+            hint: None
+        }
+    );
+    let paused = ApplyContext {
+        paused: true,
+        ..ready
+    };
+    assert_eq!(
+        view.presets.apply_offer("saved-desk", &paused).hint,
+        Some(ApplyHint::EndPausedFirst)
+    );
 
     // a new preset is a draft: every rule of it is in the diff
     app.ui.mark();
@@ -52,6 +77,14 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
         (diff.added.len(), diff.removed.len(), diff.moved.len()),
         (2, 0, 0)
     );
+    // with the store only a saved preset is applied: this one says to save it first
+    assert_eq!(
+        view.presets.apply_offer(&office, &ready),
+        ApplyOffer {
+            enabled: false,
+            hint: Some(ApplyHint::SaveFirst)
+        }
+    );
 
     // saving puts it in the store, after which there is nothing to save
     app.ui.mark();
@@ -67,6 +100,7 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
     let view = app.library("the saved draft", |view| view.presets.is_saved(&saved));
     assert!(!view.presets.unsaved(&saved));
     assert_eq!(view.presets.save_diff(&saved), None);
+    assert!(view.presets.apply_offer(&saved, &ready).enabled);
 }
 
 #[test]

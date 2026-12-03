@@ -12,8 +12,11 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
-use usbguard_gui_core::presets::{Error, ListRow, Preset, Presets, export_file_name};
+use usbguard_gui_core::presets::{
+    ApplyContext, ApplyHint, Error, ListRow, Preset, Presets, export_file_name,
+};
 use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::pages::{self, presets as presets_text};
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
 use crate::session;
@@ -195,6 +198,35 @@ mod ffi {
 
         /// Why a name cannot be used, as `emptyName`, `invalidName` or `nameTaken`, or empty when it
         /// can. `except` is the preset being renamed, which may keep its own name.
+        /// Whether Apply works for the preset `id` and why not, as `{enabled, tooltip}`. `state` is the
+        /// connection's, `protection` the protection's, `active_id` and `active_status` the active
+        /// preset's, `active_busy` whether it is being read or applied.
+        #[qinvokable]
+        fn apply_offer(
+            self: &PresetLibrary,
+            id: &QString,
+            state: &QString,
+            protection: &QString,
+            active_busy: bool,
+            active_id: &QString,
+            active_status: &QString,
+        ) -> QVariant;
+
+        /// Whether a preset can be applied now, whichever it is: the connection is up, the protection is not
+        /// Paused and the active preset is not busy.
+        #[qinvokable]
+        fn can_apply(
+            self: &PresetLibrary,
+            state: &QString,
+            protection: &QString,
+            active_busy: bool,
+        ) -> bool;
+
+        /// Whether an answer's `key` (from `finished` or the active preset's `saved`) is a warning the user can put right
+        /// and not an error.
+        #[qinvokable]
+        fn is_warning(self: &PresetLibrary, key: &QString) -> bool;
+
         #[qinvokable]
         fn name_problem(self: &PresetLibrary, name: &QString, except: &QString) -> QString;
 
@@ -513,6 +545,70 @@ impl ffi::PresetLibrary {
                 })
                 .collect::<Vec<_>>()
         }))
+    }
+
+    // why: a QML invokable has to take self, though the key is judged the same for every list
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the key is judged the same for every list"
+    )]
+    fn is_warning(&self, key: &QString) -> bool {
+        Error::key_warns(&key.to_string())
+    }
+
+    // why: a QML invokable has to take self, though the facts it judges come with the call
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the facts it judges come with the call"
+    )]
+    fn can_apply(&self, state: &QString, protection: &QString, active_busy: bool) -> bool {
+        ApplyContext {
+            connected: state.to_string() == "connected",
+            paused: protection.to_string() == "paused",
+            busy: active_busy,
+            store_known: true,
+            active_id: "",
+            active_applied: false,
+        }
+        .open()
+    }
+
+    fn apply_offer(
+        &self,
+        id: &QString,
+        state: &QString,
+        protection: &QString,
+        active_busy: bool,
+        active_id: &QString,
+        active_status: &QString,
+    ) -> QVariant {
+        let (active_id, active_status) = (active_id.to_string(), active_status.to_string());
+        let context = ApplyContext {
+            connected: state.to_string() == "connected",
+            paused: protection.to_string() == "paused",
+            busy: active_busy,
+            store_known: self
+                .rust()
+                .view
+                .as_ref()
+                .is_some_and(|view| view.store == StoreState::Known),
+            active_id: &active_id,
+            active_applied: active_status == "active",
+        };
+        let offer = self
+            .presets()
+            .map_or_default(|presets| presets.apply_offer(&id.to_string(), &context));
+        let hint = offer.hint.map_or_else(String::new, |hint| {
+            let fixed = match hint {
+                ApplyHint::EndPausedFirst => presets_text::Fixed::EndPausedFirst,
+                ApplyHint::NotUnderstood => presets_text::Fixed::NotUnderstood,
+                ApplyHint::StoreNotRead => presets_text::Fixed::StoreNotRead,
+                ApplyHint::SaveFirst => presets_text::Fixed::SaveFirst,
+                ApplyHint::AppliesSaved => presets_text::Fixed::AppliesSaved,
+            };
+            words::show(&Message::Fixed(pages::Fixed::Presets(fixed)))
+        });
+        map([("enabled", flag(offer.enabled)), ("tooltip", text(&hint))])
     }
 
     fn name_problem_text(&self, name: &QString, except: &QString) -> QString {
