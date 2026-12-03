@@ -29,6 +29,8 @@ fixed! {
     /// Paused, which asks for how long first.
     Paused => tr("@action:inmenu protection state", "Paused").asks(),
     Settings => tr("@action:inmenu", "Settings"),
+    /// The tooltip and accessible name of the button that opens the primary menu.
+    MainMenu => tr("@info:tooltip", "Main menu"),
     About => tr("@action:inmenu", "About USBGuard GUI"),
     Quit => tr("@action:inmenu", "Quit"),
     // what changing the protection state from the drawer or a banner gave
@@ -42,6 +44,8 @@ fixed! {
     LockAnyway => tr("@action:button", "Lock anyway"),
     QuitTitle => tr("@title:window", "Quit USBGuard GUI?"),
     QuitButton => tr("@action:button", "Quit"),
+    /// Closes a question without doing what it asks, where the toolkit has no button of its own for it.
+    Cancel => tr("@action:button", "Cancel"),
     PauseTitle => tr("@title:window", "Pause USBGuard"),
     PauseButton => tr("@action:button", "Pause"),
     PauseFive => tr("@option:radio", "For 5 minutes"),

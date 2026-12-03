@@ -35,6 +35,7 @@ mod ffi {
         #[qproperty(QString, app_locked, cxx_name = "appLocked", READ, CONSTANT)]
         #[qproperty(QString, app_paused, cxx_name = "appPaused", READ, CONSTANT)]
         #[qproperty(QString, app_settings, cxx_name = "appSettings", READ, CONSTANT)]
+        #[qproperty(QString, app_main_menu, cxx_name = "appMainMenu", READ, CONSTANT)]
         #[qproperty(QString, app_about, cxx_name = "appAbout", READ, CONSTANT)]
         #[qproperty(QString, app_quit, cxx_name = "appQuit", READ, CONSTANT)]
         #[qproperty(QString, app_not_changed_denied, cxx_name = "appNotChangedDenied", READ, CONSTANT)]
@@ -45,6 +46,7 @@ mod ffi {
         #[qproperty(QString, app_lock_anyway, cxx_name = "appLockAnyway", READ, CONSTANT)]
         #[qproperty(QString, app_quit_title, cxx_name = "appQuitTitle", READ, CONSTANT)]
         #[qproperty(QString, app_quit_button, cxx_name = "appQuitButton", READ, CONSTANT)]
+        #[qproperty(QString, app_cancel, cxx_name = "appCancel", READ, CONSTANT)]
         #[qproperty(QString, app_pause_title, cxx_name = "appPauseTitle", READ, CONSTANT)]
         #[qproperty(QString, app_pause_button, cxx_name = "appPauseButton", READ, CONSTANT)]
         #[qproperty(QString, app_pause_five, cxx_name = "appPauseFive", READ, CONSTANT)]
@@ -401,6 +403,7 @@ pub struct WordsRust {
     app_locked: QString,
     app_paused: QString,
     app_settings: QString,
+    app_main_menu: QString,
     app_about: QString,
     app_quit: QString,
     app_not_changed_denied: QString,
@@ -411,6 +414,7 @@ pub struct WordsRust {
     app_lock_anyway: QString,
     app_quit_title: QString,
     app_quit_button: QString,
+    app_cancel: QString,
     app_pause_title: QString,
     app_pause_button: QString,
     app_pause_five: QString,
@@ -771,6 +775,7 @@ impl Default for WordsRust {
             app_locked: say(Fixed::App(pages::app::Fixed::Locked)),
             app_paused: say(Fixed::App(pages::app::Fixed::Paused)),
             app_settings: say(Fixed::App(pages::app::Fixed::Settings)),
+            app_main_menu: say(Fixed::App(pages::app::Fixed::MainMenu)),
             app_about: say(Fixed::App(pages::app::Fixed::About)),
             app_quit: say(Fixed::App(pages::app::Fixed::Quit)),
             app_not_changed_denied: say(Fixed::App(pages::app::Fixed::NotChangedDenied)),
@@ -781,6 +786,7 @@ impl Default for WordsRust {
             app_lock_anyway: say(Fixed::App(pages::app::Fixed::LockAnyway)),
             app_quit_title: say(Fixed::App(pages::app::Fixed::QuitTitle)),
             app_quit_button: say(Fixed::App(pages::app::Fixed::QuitButton)),
+            app_cancel: say(Fixed::App(pages::app::Fixed::Cancel)),
             app_pause_title: say(Fixed::App(pages::app::Fixed::PauseTitle)),
             app_pause_button: say(Fixed::App(pages::app::Fixed::PauseButton)),
             app_pause_five: say(Fixed::App(pages::app::Fixed::PauseFive)),

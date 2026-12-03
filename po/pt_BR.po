@@ -1432,6 +1432,11 @@ msgid "Settings"
 msgstr "Configurações"
 
 #: crates/core/src/text/message/pages/app.rs
+msgctxt "@info:tooltip"
+msgid "Main menu"
+msgstr "Menu principal"
+
+#: crates/core/src/text/message/pages/app.rs
 msgctxt "@action:inmenu"
 msgid "About USBGuard GUI"
 msgstr "Sobre o USBGuard GUI"
@@ -1476,6 +1481,11 @@ msgstr "Sair do USBGuard GUI?"
 msgctxt "@action:button"
 msgid "Quit"
 msgstr "Sair"
+
+#: crates/core/src/text/message/pages/app.rs
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr "Cancelar"
 
 #: crates/core/src/text/message/pages/app.rs
 msgctxt "@title:window"
