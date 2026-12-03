@@ -16,233 +16,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@title"
-msgid "Activity"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@action:button"
-msgid "Clear…"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@info:tooltip"
-msgid "Remove every entry from the activity"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@title:window"
-msgid "Clear the Activity?"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@info"
-msgid "Every entry is removed. This cannot be undone."
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@action:button"
-msgid "Clear"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@info"
-msgid "Nothing yet"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@info"
-msgid ""
-"The devices plugged in while the app runs, and what you choose for them, are "
-"listed here. The app records them with the window closed too, as long as it "
-"runs in the tray."
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt "@title a device that reports no name"
-msgid "Unnamed device"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-#: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@info %1 is a port name"
-msgid "Port %1"
-msgstr ""
-
-#: crates/frontend-kde/qml/ActivityPage.qml
-msgctxt ""
-"@info accessible name of an activity entry: %1 device, %2 what happened, %3 "
-"port and time"
-msgid "%1, %2, %3"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@title"
-msgid "Devices"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/GeneratePolicyPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@item device without a name"
-msgid "Unnamed device"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/GeneratePolicyPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@info"
-msgid "Waiting for the password prompt…"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@action:button"
-msgid "Block Anyway"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info %1 is a device name"
-msgid "“%1” was not blocked and stays allowed."
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@title:window"
-msgid "Allow Always"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@action:button"
-msgid "Allow Always"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info %1 is a device name"
-msgid ""
-"“%1” has no serial number, so the rule allows any device of this model, in "
-"any port."
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info %1 is a device name, %2 a port"
-msgid "The rule allows “%1” only in port %2."
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info %1 is a device name"
-msgid "The rule allows “%1” in any port."
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PresetRulesPage.qml
-msgctxt "@option:check"
-msgid "Only in this port"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info"
-msgid ""
-"Two password prompts follow: one to add the rule and one to allow the device "
-"now."
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@title:column"
-msgid "Name"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@title:column"
-msgid "Kind"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@title:column how a device is connected"
-msgid "Connection"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@title:column"
-msgid "Port"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@title:column"
-msgid "USB ID"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@title:column"
-msgid "State"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info"
-msgid "No USB devices are connected"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@label a device this app cannot read"
-msgid "Unreadable device"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt ""
-"@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, "
-"%4 port, %5 state"
-msgid "%1, %2, %3, port %4, %5"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt ""
-"@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state"
-msgid "%1, %2, port %3, %4"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/GeneratePolicyPage.qml
-#: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@info %1 vendor and product from the USB ID database, %2 the USB ID"
-msgid "%1 (%2)"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info %1 is the kind of device, %2 how it is connected, %3 the port"
-msgid "%1 · %2 · port %3"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/GeneratePolicyPage.qml
-msgctxt "@info %1 is the kind of device, %2 the port"
-msgid "%1 · port %2"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-msgctxt "@info next to the Allow Always button"
-msgid "Allow Always: any device of this model"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Allow"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Block"
-msgstr ""
-
-#: crates/frontend-kde/qml/DevicesPage.qml
-#: crates/frontend-kde/qml/PortsPage.qml
-msgctxt "@action:button"
-msgid "Allow Always…"
-msgstr ""
-
 #: crates/frontend-kde/qml/GeneratePolicyPage.qml
 msgctxt "@title"
 msgid "Set Up USBGuard"
@@ -256,6 +29,17 @@ msgstr ""
 #: crates/frontend-kde/qml/GeneratePolicyPage.qml
 msgctxt "@action:button"
 msgid "Not Now"
+msgstr ""
+
+#: crates/frontend-kde/qml/GeneratePolicyPage.qml
+#: crates/frontend-kde/qml/PortsPage.qml
+msgctxt "@item device without a name"
+msgid "Unnamed device"
+msgstr ""
+
+#: crates/frontend-kde/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "Waiting for the password prompt…"
 msgstr ""
 
 #: crates/frontend-kde/qml/GeneratePolicyPage.qml
@@ -342,6 +126,17 @@ msgid "%1, %2, port %3, %4"
 msgstr ""
 
 #: crates/frontend-kde/qml/GeneratePolicyPage.qml
+#: crates/frontend-kde/qml/PresetRulesPage.qml
+msgctxt "@info %1 vendor and product from the USB ID database, %2 the USB ID"
+msgid "%1 (%2)"
+msgstr ""
+
+#: crates/frontend-kde/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is the kind of device, %2 the port"
+msgid "%1 · port %2"
+msgstr ""
+
+#: crates/frontend-kde/qml/GeneratePolicyPage.qml
 msgctxt "@title"
 msgid "Rules to Write"
 msgstr ""
@@ -373,7 +168,6 @@ msgstr[1] ""
 #: crates/frontend-kde/qml/GuidePage.qml
 #: crates/frontend-kde/qml/InterruptedChangePage.qml
 #: crates/frontend-kde/qml/PresetsPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Retry"
 msgstr ""
@@ -941,7 +735,6 @@ msgstr ""
 #: crates/frontend-kde/qml/PortsPage.qml
 #: crates/frontend-kde/qml/PresetRulesPage.qml
 #: crates/frontend-kde/qml/PresetsPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Delete"
 msgstr ""
@@ -1076,6 +869,11 @@ msgid ""
 msgstr ""
 
 #: crates/frontend-kde/qml/PortsPage.qml
+msgctxt "@title"
+msgid "Devices"
+msgstr ""
+
+#: crates/frontend-kde/qml/PortsPage.qml
 msgctxt "@info"
 msgid "Nothing is plugged into this port."
 msgstr ""
@@ -1083,6 +881,21 @@ msgstr ""
 #: crates/frontend-kde/qml/PortsPage.qml
 msgctxt "@info accessible name of a device: %1 name, %2 state"
 msgid "%1, %2"
+msgstr ""
+
+#: crates/frontend-kde/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Allow"
+msgstr ""
+
+#: crates/frontend-kde/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Block"
+msgstr ""
+
+#: crates/frontend-kde/qml/PortsPage.qml
+msgctxt "@action:button"
+msgid "Allow Always…"
 msgstr ""
 
 #: crates/frontend-kde/qml/PortsPage.qml
@@ -1103,7 +916,6 @@ msgid "%1: %2"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@title"
 msgid "Rules"
 msgstr ""
@@ -1114,13 +926,11 @@ msgid "Rules of “%1”"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@item a rule that names no device"
 msgid "this rule"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Delete Anyway"
 msgstr ""
@@ -1259,6 +1069,11 @@ msgid "Device"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
+msgctxt "@option:check"
+msgid "Only in this port"
+msgstr ""
+
+#: crates/frontend-kde/qml/PresetRulesPage.qml
 msgctxt "@option:radio"
 msgid "Type a rule"
 msgstr ""
@@ -1286,19 +1101,16 @@ msgid ""
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@title a rule that matches every device"
 msgid "Every device"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@title a rule that names no device"
 msgid "Devices that match this rule"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@info %1 is Allow, Block or Reject, %2 which devices"
 msgid "%1 %2"
 msgstr ""
@@ -1309,7 +1121,11 @@ msgid "Disabled, not applied"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
+msgctxt "@info %1 is a port name"
+msgid "Port %1"
+msgstr ""
+
+#: crates/frontend-kde/qml/PresetRulesPage.qml
 msgctxt "@info the rule has an if clause"
 msgid "Only under a condition"
 msgstr ""
@@ -1320,7 +1136,6 @@ msgid "%1, disabled"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt ""
 "@info accessible name of a rule: %1 position, %2 device, %3 what it does"
 msgid "Rule %1, %2, %3"
@@ -1332,7 +1147,6 @@ msgid "%1."
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@label accessible name of the rule's text"
 msgid "Rule text"
 msgstr ""
@@ -1395,13 +1209,11 @@ msgid "Reject"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Hide Rule Text"
 msgstr ""
 
 #: crates/frontend-kde/qml/PresetRulesPage.qml
-#: crates/frontend-kde/qml/RulesPage.qml
 msgctxt "@action:button"
 msgid "Show Rule Text"
 msgstr ""
@@ -2055,31 +1867,6 @@ msgstr ""
 #: crates/frontend-kde/qml/ReadsDeniedPage.qml
 msgctxt "@label"
 msgid "Allow reading for the user at the computer"
-msgstr ""
-
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@info"
-msgid "The rules are shown while USBGuard is connected"
-msgstr ""
-
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@info"
-msgid "Loading the rules…"
-msgstr ""
-
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@info"
-msgid "There are no rules"
-msgstr ""
-
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@info"
-msgid "A rule is added when you use Allow Always or Block on a device."
-msgstr ""
-
-#: crates/frontend-kde/qml/RulesPage.qml
-msgctxt "@title a rule this app cannot read"
-msgid "Rule not understood"
 msgstr ""
 
 #: crates/frontend-kde/qml/SettingsPage.qml
@@ -3499,6 +3286,263 @@ msgid "and {count} more broad rule"
 msgid_plural "and {count} more broad rules"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@item a device that reports no name"
+msgid "Unnamed device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@action:button"
+msgid "Block anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:window"
+msgid "Allow always"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@action:button"
+msgid "Allow always"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid ""
+"Two password prompts follow: one to add the rule and one to allow the device "
+"now."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:column"
+msgid "Name"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:column"
+msgid "Kind"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:column how a device is connected"
+msgid "Connection"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:column"
+msgid "Port"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:column"
+msgid "USB ID"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:column"
+msgid "State"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid "No USB devices are connected"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@item a device this app cannot read"
+msgid "Unreadable device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info next to the Allow always button"
+msgid "Allow always: any device of this model"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@action:button"
+msgid "Delete anyway"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid "The rules are shown while USBGuard is connected"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid "Loading the rules…"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid "There are no rules"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid "A rule is added when you use Allow always or Block on a device."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@item a rule this app cannot read"
+msgid "Rule not understood"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@item a rule that matches every device"
+msgid "Every device"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@item a rule that names no device"
+msgid "Devices that match this rule"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info:accessible the name of the rule's text"
+msgid "Rule text"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@action:button"
+msgid "Show rule text"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@action:button"
+msgid "Hide rule text"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title"
+msgid "Activity"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@action:button"
+msgid "Clear"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info:tooltip"
+msgid "Remove every entry from the activity"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:window"
+msgid "Clear the activity?"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid "Every entry is removed. This cannot be undone."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid "Nothing yet"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@info"
+msgid ""
+"The devices plugged in while the app runs, and what you choose for them, are "
+"listed here. The app records them with the window closed too, as long as it "
+"runs in the tray."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid "“{device}” was not blocked and stays allowed."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid ""
+"“{device}” has no serial number, so the rule allows any device of this "
+"model, in any port."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@info {device} is a device name, {port} a port"
+msgid "The rule allows “{device}” only in port {port}."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@info {device} is a device name"
+msgid "The rule allows “{device}” in any port."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt ""
+"@info {maker} is the vendor and product from the USB ID database, {id} the "
+"USB ID"
+msgid "{maker} ({id})"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@info {kind} is the kind of device, {port} the port"
+msgid "{kind} · port {port}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt ""
+"@info {kind} is the kind of device, {link} how it is connected, {port} the "
+"port"
+msgid "{kind} · {link} · port {port}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@info {port} is a port name"
+msgid "Port {port}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@info {target} is Allow, Block or Reject, {reach} which devices"
+msgid "{target} {reach}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of a rule: {position} its position, {rule} the "
+"devices it is about, {decision} what it does"
+msgid "Rule {position}, {rule}, {decision}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of an activity entry: {device} the device, "
+"{outcome} what happened, {details} its port and time"
+msgid "{device}, {outcome}, {details}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of a device: {name} its name, {kind} its kind, "
+"{port} its port, {state} its state"
+msgid "{name}, {kind}, port {port}, {state}"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt ""
+"@info:accessible the name of a device: {name} its name, {kind} its kind, "
+"{link} how it is connected, {port} its port, {state} its state"
+msgid "{name}, {kind}, {link}, port {port}, {state}"
+msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format

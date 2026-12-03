@@ -5,7 +5,8 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
+// why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
+// pragma ComponentBehavior: Bound
 // qmllint disable unqualified
 
 // The connected USB devices, live from USBGuard, with Allow, Block and Allow Always for each.
@@ -23,7 +24,7 @@ Kirigami.ScrollablePage {
     property string lockoutNames: ""
     property bool lockoutCertain: false
 
-    title: i18nc("@title", "Devices")
+    title: Words.devicesDevicesTitle
 
     // The list as columns once it has room for them, and more of them the wider it is (#205): 0 the
     // stacked lines, 1 kind, connection and state in columns, 2 also the port and the USB ID.
@@ -59,7 +60,7 @@ Kirigami.ScrollablePage {
     }
 
     function nameOf(label) {
-        return label.length > 0 ? label : i18nc("@item device without a name", "Unnamed device");
+        return label.length > 0 ? label : Words.devicesUnnamedDevice;
     }
 
     // Closes the dialogs without their answer being taken as a Cancel.
@@ -161,7 +162,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.connection.busy
             type: Kirigami.MessageType.Information
-            text: i18nc("@info", "Waiting for the password prompt…")
+            text: Words.devicesWaitingForPrompt
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -190,7 +191,7 @@ Kirigami.ScrollablePage {
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Block Anyway")
+                text: Words.devicesBlockAnyway
                 icon.name: "dialog-cancel"
                 onTriggered: {
                     const handle = lockoutDialog.handle;
@@ -203,7 +204,7 @@ Kirigami.ScrollablePage {
         onAboutToShow: answered = false
         onClosed: {
             if (!answered) {
-                page.show(Kirigami.MessageType.Information, i18nc("@info %1 is a device name", "“%1” was not blocked and stays allowed.", label));
+                page.show(Kirigami.MessageType.Information, DevicesText.notBlocked(label));
             }
         }
     }
@@ -217,11 +218,11 @@ Kirigami.ScrollablePage {
         property string port: ""
         property string scope: ""
 
-        title: i18nc("@title:window", "Allow Always")
+        title: Words.devicesAlwaysTitle
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Allow Always")
+                text: Words.devicesAlwaysButton
                 icon.name: "dialog-ok-apply"
                 onTriggered: {
                     // read before close(): without animations the dialog is reset inside it
@@ -240,19 +241,19 @@ Kirigami.ScrollablePage {
                 textFormat: Text.PlainText
                 text: {
                     if (alwaysDialog.scope === "anyOfModel" && !onlyPort.checked) {
-                        return i18nc("@info %1 is a device name", "“%1” has no serial number, so the rule allows any device of this model, in any port.", alwaysDialog.label);
+                        return DevicesText.alwaysAnyOfModel(alwaysDialog.label);
                     }
                     if (onlyPort.checked) {
-                        return i18nc("@info %1 is a device name, %2 a port", "The rule allows “%1” only in port %2.", alwaysDialog.label, alwaysDialog.port);
+                        return DevicesText.alwaysOnlyPort(alwaysDialog.label, alwaysDialog.port);
                     }
-                    return i18nc("@info %1 is a device name", "The rule allows “%1” in any port.", alwaysDialog.label);
+                    return DevicesText.alwaysAnyPort(alwaysDialog.label);
                 }
             }
 
             QQC2.CheckBox {
                 id: onlyPort
 
-                text: i18nc("@option:check", "Only in this port")
+                text: Words.devicesOnlyThisPort
                 checked: false
             }
 
@@ -260,7 +261,7 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: i18nc("@info", "Two password prompts follow: one to add the rule and one to allow the device now.")
+                text: Words.devicesTwoPrompts
             }
         }
 
@@ -308,21 +309,21 @@ Kirigami.ScrollablePage {
                     // the space the other columns leave, whatever its text
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
-                    text: i18nc("@title:column", "Name")
+                    text: Words.devicesColumnName
                     font.bold: true
                     elide: Text.ElideRight
                 }
 
                 Cell {
                     cellWidth: page.kindWidth
-                    text: i18nc("@title:column", "Kind")
+                    text: Words.devicesColumnKind
                     font.bold: true
                     elide: Text.ElideRight
                 }
 
                 Cell {
                     cellWidth: page.linkWidth
-                    text: i18nc("@title:column how a device is connected", "Connection")
+                    text: Words.devicesColumnConnection
                     font.bold: true
                     elide: Text.ElideRight
                 }
@@ -330,7 +331,7 @@ Kirigami.ScrollablePage {
                 Cell {
                     cellWidth: page.portWidth
                     visible: page.columns > 1
-                    text: i18nc("@title:column", "Port")
+                    text: Words.devicesColumnPort
                     font.bold: true
                     elide: Text.ElideRight
                 }
@@ -338,14 +339,14 @@ Kirigami.ScrollablePage {
                 Cell {
                     cellWidth: page.idWidth
                     visible: page.columns > 1
-                    text: i18nc("@title:column", "USB ID")
+                    text: Words.devicesColumnUsbId
                     font.bold: true
                     elide: Text.ElideRight
                 }
 
                 Cell {
                     cellWidth: page.stateWidth
-                    text: i18nc("@title:column", "State")
+                    text: Words.devicesColumnState
                     font.bold: true
                     elide: Text.ElideRight
                 }
@@ -362,7 +363,7 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: page.connection.state === "connected" && list.count === 0
             icon.name: "drive-removable-media-usb"
-            text: i18nc("@info", "No USB devices are connected")
+            text: Words.devicesNoDevices
         }
 
         delegate: QQC2.ItemDelegate {
@@ -387,7 +388,7 @@ Kirigami.ScrollablePage {
             // the device's state in words
             required property string stateText
 
-            readonly property string title: unreadable ? i18nc("@label a device this app cannot read", "Unreadable device") : page.nameOf(label)
+            readonly property string title: unreadable ? Words.devicesUnreadableDevice : page.nameOf(label)
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
 
@@ -396,7 +397,7 @@ Kirigami.ScrollablePage {
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: linkText.length > 0 ? i18nc("@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, %4 port, %5 state", "%1, %2, %3, port %4, %5", title, kindText, linkText, port, stateText) : i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, stateText)
+            Accessible.name: DevicesText.deviceAccessible(title, kindText, linkText, port, stateText)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -428,7 +429,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         visible: text.length > 0
                         // with a USB ID column the ID is not repeated here
-                        text: row.unreadable ? row.deviceName : page.columns > 1 ? row.maker : row.maker.length > 0 ? i18nc("@info %1 vendor and product from the USB ID database, %2 the USB ID", "%1 (%2)", row.maker, row.deviceId) : row.deviceId
+                        text: row.unreadable ? row.deviceName : page.columns > 1 ? row.maker : row.maker.length > 0 ? DevicesText.makerAndId(row.maker, row.deviceId) : row.deviceId
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -437,7 +438,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: page.columns === 0
-                        text: row.linkText.length > 0 ? i18nc("@info %1 is the kind of device, %2 how it is connected, %3 the port", "%1 · %2 · port %3", row.kindText, row.linkText, row.port) : i18nc("@info %1 is the kind of device, %2 the port", "%1 · port %2", row.kindText, row.port)
+                        text: DevicesText.kindLinkPort(row.kindText, row.linkText, row.port)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -461,7 +462,7 @@ Kirigami.ScrollablePage {
 
                         QQC2.Label {
                             visible: row.anyOfModel
-                            text: i18nc("@info next to the Allow Always button", "Allow Always: any device of this model")
+                            text: Words.devicesAnyOfModel
                             color: Kirigami.Theme.disabledTextColor
                         }
                     }
@@ -469,7 +470,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: page.columns > 0 && row.anyOfModel
-                        text: i18nc("@info next to the Allow Always button", "Allow Always: any device of this model")
+                        text: Words.devicesAnyOfModel
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
                     }
@@ -539,7 +540,7 @@ Kirigami.ScrollablePage {
                     alignment: Qt.AlignRight
                     actions: [
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Allow")
+                            text: Words.devicesAllow
                             icon.name: "dialog-ok-apply"
                             enabled: row.deviceState !== "allowed" && !page.connection.busy
                             onTriggered: {
@@ -548,7 +549,7 @@ Kirigami.ScrollablePage {
                             }
                         },
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Block")
+                            text: Words.devicesBlock
                             icon.name: "dialog-cancel"
                             enabled: !page.connection.busy
                             onTriggered: {
@@ -557,7 +558,7 @@ Kirigami.ScrollablePage {
                             }
                         },
                         Kirigami.Action {
-                            text: i18nc("@action:button", "Allow Always…")
+                            text: Words.devicesAllowAlways
                             icon.name: "list-add"
                             // a rule cannot be written from a description that cannot be read
                             visible: !row.unreadable
