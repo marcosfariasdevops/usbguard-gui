@@ -692,6 +692,15 @@ impl Failure {
         }
     }
 
+    /// The system's own text, English, for the log: never shown (see [`Failure::detail`]).
+    #[must_use]
+    pub fn raw(&self) -> String {
+        match self {
+            Self::Change(failure) => failure.raw(),
+            _ => String::new(),
+        }
+    }
+
     /// Some writes went through and the journal is kept: the interrupted-change page settles it.
     #[must_use]
     pub const fn unfinished(&self) -> bool {

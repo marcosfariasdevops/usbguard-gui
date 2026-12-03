@@ -355,9 +355,7 @@ impl ffi::PresetLibrary {
             },
         );
         let store_text = match &view.store {
-            StoreState::Unreadable(why) => words::show(&Message::StoreUnreadable {
-                detail: why.clone(),
-            }),
+            StoreState::Unreadable(_) => words::show(&Message::store_unreadable()),
             StoreState::Loading | StoreState::Known => String::new(),
         };
         let unsaved = view.presets.unsaved_count();

@@ -1598,3 +1598,14 @@ mod with_store {
         assert_eq!(tracker.status(&gone), Status::None);
     }
 }
+
+#[test]
+fn the_text_logged_for_an_apply_failure_holds_no_rule_or_serial() {
+    let failure = Failure::Change(crate::first_run::Failure::Rejected {
+        rule: "allow id 1234:5678 serial \"SECRET\"".to_owned(),
+        reason: "no such parent".to_owned(),
+        unfinished: false,
+    });
+    assert_eq!(failure.raw(), "the daemon refused a rule: no such parent");
+    assert_eq!(Failure::Paused.raw(), "");
+}

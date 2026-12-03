@@ -203,7 +203,7 @@ pub fn note_not_blocked_title() -> Entry {
 
 pub fn note_not_blocked(device: &Message, detail: &str) -> Entry {
     tr(
-        "@info {device} describes the device, {detail} the system's error message",
+        "@info {device} describes the device, {detail} the reason, a clause",
         "{device}\n\nIt stays allowed: {detail}",
     )
     .with("device", device.clone())

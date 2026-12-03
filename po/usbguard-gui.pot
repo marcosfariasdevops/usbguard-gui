@@ -241,8 +241,7 @@ msgstr ""
 
 #: crates/core/src/text/message/desktop.rs
 #, rust-format
-msgctxt ""
-"@info {device} describes the device, {detail} the system's error message"
+msgctxt "@info {device} describes the device, {detail} the reason, a clause"
 msgid ""
 "{device}\n"
 "\n"
@@ -962,7 +961,7 @@ msgstr ""
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
 msgctxt "@info {device} is a device name"
-msgid "“{device}” was not changed: the USBGuard service is not running."
+msgid "“{device}” was not changed: USBGuard is not running."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
@@ -981,7 +980,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {device} is a device name, {detail} the system's error message"
+msgctxt "@info {device} is a device name, {detail} the reason, a clause"
 msgid "“{device}” was not changed: {detail}"
 msgstr ""
 
@@ -996,8 +995,7 @@ msgstr ""
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
 msgctxt "@info {rule} is a device name"
-msgid ""
-"The rule for “{rule}” was not deleted: the USBGuard service is not running."
+msgid "The rule for “{rule}” was not deleted: USBGuard is not running."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
@@ -1010,7 +1008,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {rule} is a device name, {detail} the system's error message"
+msgctxt "@info {rule} is a device name, {detail} the reason, a clause"
 msgid "The rule for “{rule}” was not deleted: {detail}"
 msgstr ""
 
@@ -1020,8 +1018,94 @@ msgid "The rules cannot be listed: the system refused to show them."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "the system did not allow it"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "USBGuard is not running"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "USBGuard is not ready yet"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "USBGuard does not answer as this app expects"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "USBGuard refused it"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt ""
+"@info {text} is a rule or a device as USBGuard wrote it; the clause ends "
+"sentences such as “Not changed: …”, keep it a clause, with no capital and no "
+"full stop"
+msgid "USBGuard holds something this app cannot read: {text}"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "the operation stopped before it finished"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "the system reported an error"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "a file could not be read"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "a file could not be written"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "the rule is not one USBGuard reads"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+msgctxt ""
+"@info a clause that ends sentences such as “Not changed: …” and “The change "
+"was not saved: …”; keep it a clause, with no capital and no full stop"
+msgid "the record of the unfinished change could not be used"
+msgstr ""
+
+#: crates/core/src/text/message/outcomes.rs
+#, rust-format
+msgctxt "@info {detail} is the reason, a clause"
 msgid "The rules cannot be listed: {detail}"
 msgstr ""
 
@@ -1037,7 +1121,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "The USB devices could not be listed: {detail}"
 msgstr ""
 
@@ -1068,7 +1152,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "Nothing was changed: {detail}"
 msgstr ""
 
@@ -1081,16 +1165,16 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "The change is still unfinished: {detail}"
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message, naming the file"
+msgctxt "@info {detail} is the reason, a clause, naming the file"
 msgid ""
-"USBGuard's rules were not touched. Move or delete the file this message "
-"names, then press Retry. {detail}"
+"USBGuard's rules were not touched: {detail}. Move or delete that file (its "
+"path is in the system journal), then press Retry."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
@@ -1103,7 +1187,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "The settings cannot be saved: {detail}. Changes made here last until the app "
 "quits."
@@ -1111,7 +1195,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {path} is a file path, {detail} the system's error message"
+msgctxt "@info {path} is a file path, {detail} the reason, a clause"
 msgid ""
 "The settings in {path} cannot be read ({detail}). The file is left as it is "
 "and the defaults are used; changes made here last until the app quits. Fix "
@@ -1128,7 +1212,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "The activity cannot be saved: {detail}. What is recorded now lasts until the "
 "app quits."
@@ -1136,7 +1220,7 @@ msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
-msgctxt "@info {path} is a file path, {detail} the system's error message"
+msgctxt "@info {path} is a file path, {detail} the reason, a clause"
 msgid ""
 "The activity in {path} cannot be read ({detail}). The file is left as it is; "
 "what is recorded now lasts until the app quits. Fix or remove the file to "
@@ -1401,19 +1485,20 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "Not changed: {detail}"
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
-msgctxt "@info {detail} is what is missing, in English"
-msgid "Not connected: this version of USBGuard is not supported ({detail})."
+msgctxt "@info"
+msgid ""
+"Not connected: this version of USBGuard is not supported. This app needs "
+"USBGuard 1.1.2 or newer."
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "Not connected: {detail}"
 msgstr ""
 
@@ -2047,14 +2132,6 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/guide.rs
 #, rust-format
-msgctxt "@info {detail} is what is missing, in English"
-msgid ""
-"This app needs USBGuard 1.1.2 or newer. The service answers, but {detail}. "
-"Update USBGuard with your distribution's package manager, then press Retry."
-msgstr ""
-
-#: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is a number of rules"
 msgid "{count} rule will be written."
 msgid_plural "{count} rules will be written."
@@ -2575,7 +2652,7 @@ msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "Changes to the ports last until the app quits: they could not be saved. "
 "{detail}"
@@ -3574,13 +3651,13 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "The change was not made: {detail}"
 msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "The change was not saved: {detail}"
 msgstr ""
 
@@ -3639,7 +3716,7 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "Not applied: {detail}"
 msgstr ""
 
@@ -3711,7 +3788,7 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "Not saved: a line of this preset is not a rule USBGuard reads ({detail}). "
 "Fix it first."
@@ -3724,7 +3801,7 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "The saved presets cannot be read: {detail}"
 msgstr ""
 
@@ -3760,13 +3837,13 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "Not imported: the file cannot be read: {detail}"
 msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "Not imported: the preset cannot be saved: {detail}"
 msgstr ""
 
@@ -3843,7 +3920,7 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "This saved preset cannot be read ({detail}). It is not used. Delete it here "
 "(asks for your password) or an administrator repairs it."
@@ -3858,7 +3935,7 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "This preset file cannot be read ({detail}). It is left as it is and not "
 "used. Fix or remove the file to see it here again."
@@ -3866,13 +3943,13 @@ msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message"
+msgctxt "@info {detail} is the reason, a clause"
 msgid "Presets cannot be saved: {detail}"
 msgstr ""
 
 #: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {path} is a folder path, {detail} the system's error message"
+msgctxt "@info {path} is a folder path, {detail} the reason, a clause"
 msgid ""
 "The presets in {path} cannot be listed ({detail}). Nothing there is changed."
 msgstr ""
@@ -3905,12 +3982,6 @@ msgid "This is not a rule."
 msgstr ""
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
-msgctxt "@info {detail} is the rule parser's message"
-msgid "This is not a rule: {detail}"
-msgstr ""
-
-#: crates/core/src/text/message/presets.rs
 msgctxt "@info"
 msgid "A rule in a preset starts with allow, block or reject."
 msgstr ""
@@ -3933,10 +4004,8 @@ msgid "That device is no longer connected. Nothing was added."
 msgstr ""
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
-msgctxt ""
-"@info {detail} is the rule parser's message, naming the line, column and word"
-msgid "Not saved: this is not a rule: {detail}"
+msgctxt "@info"
+msgid "Not saved: a line of the text is not a rule."
 msgstr ""
 
 #: crates/core/src/text/message/presets.rs

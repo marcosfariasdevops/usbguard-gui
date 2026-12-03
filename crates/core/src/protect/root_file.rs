@@ -109,15 +109,14 @@ impl RootFile {
     /// The file's text; `None` when there is no file (or no directory).
     ///
     /// # Errors
-    /// [`Error::Refused`] for a directory that is not safe; [`Error::Unreadable`] for a file that
-    /// is a link, not a regular file, not root's alone or too large; [`Error::Other`] when it
-    /// cannot be read.
+    /// [`Error::Refused`] for a directory that is not safe; [`Error::Other`] for a file that is a link,
+    /// not a regular file, not root's alone or too large, and when it cannot be read.
     pub fn read(&self) -> Result<Option<String>> {
         if !self.safe_dir()? {
             return Ok(None);
         }
         let path = self.path();
-        let unreadable = |why: &str| Error::Unreadable(format!("{}: {why}", path.display()));
+        let unreadable = |why: &str| Error::Other(format!("{}: {why}", path.display()));
         let file = match fs::OpenOptions::new()
             .read(true)
             // a FIFO would block the open; a link is not followed

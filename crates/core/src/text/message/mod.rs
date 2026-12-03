@@ -21,6 +21,7 @@ use crate::rules_view::Reach;
 use crate::store::Problem;
 pub use desktop::DeviceButton;
 use outcomes::AppFile;
+pub use outcomes::Fault;
 
 /// What a frontend shows, by a typed id: a variant per message, its values as fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -248,8 +249,8 @@ pub enum Message {
     RuleEmpty,
     /// More than one line was typed as a rule.
     RuleNotOne,
-    /// The typed text is not a rule; `detail` is the parser's message, empty for none.
-    RuleInvalid { detail: String },
+    /// The typed text is not a rule.
+    RuleInvalid,
     /// A rule in a preset has to decide.
     RuleNotDeciding,
     /// The preset changed under an open list.
@@ -259,7 +260,7 @@ pub enum Message {
     /// The device to make a rule for is not connected any more.
     AddedDeviceGone,
     /// The rule text has a line that is not a rule.
-    TextInvalidRule { detail: String },
+    TextInvalidRule,
     /// The rule text holds a NUL character.
     TextNul,
     /// The preset changed while its text was open.
@@ -291,6 +292,8 @@ pub enum Message {
     RuleChanged { rule: String },
     /// A rule was not deleted, for the reason the system gives.
     RuleFailed { rule: String, detail: String },
+    /// Why something failed, as a clause for the detail of another message; the system's own text is only logged.
+    Reason(Fault),
     /// The system refused to list the rules.
     RulesNotListedDenied,
     /// The rules could not be listed, for the reason the system gives.
@@ -563,12 +566,12 @@ impl Message {
             Self::PresetNameInvalid => presets::preset_name_invalid(),
             Self::RuleEmpty => presets::rule_empty(),
             Self::RuleNotOne => presets::rule_not_one(),
-            Self::RuleInvalid { detail } => presets::rule_invalid(detail.as_str()),
+            Self::RuleInvalid => presets::rule_invalid(),
             Self::RuleNotDeciding => presets::rule_not_deciding(),
             Self::PresetChanged => presets::preset_changed(),
             Self::RuleAtEdge => presets::rule_at_edge(),
             Self::AddedDeviceGone => presets::device_gone(),
-            Self::TextInvalidRule { detail } => presets::text_invalid_rule(detail.as_str()),
+            Self::TextInvalidRule => presets::text_invalid_rule(),
             Self::TextNul => presets::text_nul(),
             Self::TextChanged => presets::text_changed(),
             // (presets: arms above this line)
@@ -588,6 +591,7 @@ impl Message {
             Self::RuleNotRunning { rule } => outcomes::rule_not_running(rule),
             Self::RuleChanged { rule } => outcomes::rule_changed(rule),
             Self::RuleFailed { rule, detail } => outcomes::rule_failed(rule, detail),
+            Self::Reason(fault) => outcomes::fault(fault),
             Self::RulesNotListedDenied => outcomes::rules_not_listed_denied(),
             Self::RulesNotListed { detail } => outcomes::rules_not_listed(detail),
             Self::DevicesNotListedDenied => outcomes::devices_not_listed_denied(),

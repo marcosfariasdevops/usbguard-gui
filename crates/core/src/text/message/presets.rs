@@ -5,6 +5,7 @@
 
 use super::super::{Entry, tr, trn};
 use super::Message;
+use super::outcomes::Fault;
 use crate::active::Failure as ApplyFailure;
 use crate::daemon::Error as DaemonError;
 use crate::editor::EditError;
@@ -24,8 +25,8 @@ impl Message {
         match error {
             Error::Name(_) => Self::NameUnusable,
             Error::NotFound => Self::PresetGone,
-            Error::Unwritable(why) => Self::ChangeNotSaved {
-                detail: why.clone(),
+            Error::Unwritable(_) => Self::ChangeNotSaved {
+                detail: Self::explain_fault(Fault::FileUnwritable),
             },
             Error::Unparsed(count) => Self::ExportUnparsed { count: *count },
         }
@@ -39,43 +40,55 @@ impl Message {
                 DaemonError::NotAuthorized => Self::PasswordRefused,
                 DaemonError::NotRunning | DaemonError::NotReady => Self::StoreNoHelper,
                 other => Self::ChangeNotMade {
-                    detail: other.to_string(),
+                    detail: Self::explain(other),
                 },
             };
         };
-        let detail = message
-            .split_once(':')
-            .map_or("", |(_, d)| d)
-            .trim()
-            .to_owned();
         match StoreError::key_of(message) {
             "unsafeStore" => Self::StoreUnsafe,
             "damaged" => Self::StoreDamaged,
             "nameDiffers" | "changed" => Self::StoreChanged,
             "full" => Self::StoreFull { limit: MAX_PRESETS },
-            "invalidRules" => Self::StoreInvalidRules { detail },
+            "invalidRules" => Self::StoreInvalidRules {
+                detail: Self::explain_fault(Fault::RuleNotValid),
+            },
             "invalidId" => Self::StoreInvalidId,
             "notFound" => Self::PresetGone,
-            "unwritable" => Self::ChangeNotSaved { detail },
+            "unwritable" => Self::ChangeNotSaved {
+                detail: Self::explain_fault(Fault::FileUnwritable),
+            },
             "emptyName" | "invalidName" | "nameTaken" => Self::NameUnusable,
             _ => Self::ChangeNotMade {
-                detail: error.to_string(),
+                detail: Self::explain(error),
             },
+        }
+    }
+
+    /// Why the saved presets cannot be read.
+    #[must_use]
+    pub fn store_unreadable() -> Self {
+        Self::StoreUnreadable {
+            detail: Self::explain_fault(Fault::FileUnreadable),
         }
     }
 
     /// Why a file was not imported as a preset.
     #[must_use]
     pub fn import_error(error: &ImportError) -> Self {
-        let detail = error.detail();
         match error {
-            ImportError::Unreadable(_) => Self::ImportUnreadable { detail },
+            ImportError::Unreadable(_) => Self::ImportUnreadable {
+                detail: Self::explain_fault(Fault::FileUnreadable),
+            },
             ImportError::NotRegular => Self::ImportNotRegular,
             ImportError::TooLarge => Self::ImportTooLarge,
             ImportError::TooManyRules => Self::ImportTooManyRules,
             ImportError::NotUtf8 | ImportError::Nul => Self::ImportNotText,
-            ImportError::Invalid(_) => Self::ImportInvalidRule { detail },
-            ImportError::Preset(_) => Self::ImportNotSaved { detail },
+            ImportError::Invalid(_) => Self::ImportInvalidRule {
+                detail: Self::explain_fault(Fault::RuleNotValid),
+            },
+            ImportError::Preset(_) => Self::ImportNotSaved {
+                detail: Self::explain_fault(Fault::FileUnwritable),
+            },
         }
     }
 
@@ -104,9 +117,9 @@ impl Message {
         Some(match change {
             ChangeFailure::Lockout(_) => return None,
             ChangeFailure::Pending => Self::ApplyPending,
-            ChangeFailure::Rejected { rule, reason, .. } => Self::ApplyRejected {
+            ChangeFailure::Rejected { rule, .. } => Self::ApplyRejected {
                 rule: rule.clone(),
-                detail: reason.clone(),
+                detail: Self::explain_fault(Fault::Refused),
             },
             _ => match change.key() {
                 "denied" => Self::PasswordRefused,
@@ -137,7 +150,6 @@ impl Message {
     /// being saved, not one rule.
     #[must_use]
     pub fn edit_error(error: &EditError, text: bool) -> Option<Self> {
-        let detail = error.detail();
         Some(match error {
             EditError::Lockout { .. } => return None,
             EditError::NotFound => Self::PresetGone,
@@ -147,12 +159,14 @@ impl Message {
             EditError::Gone => Self::AddedDeviceGone,
             EditError::TooLarge => Self::PresetTooLarge,
             EditError::TooManyRules => Self::PresetTooManyRules,
-            EditError::Unwritable(_) => Self::ChangeNotSaved { detail },
-            EditError::Invalid(_) if text => Self::TextInvalidRule { detail },
+            EditError::Unwritable(_) => Self::ChangeNotSaved {
+                detail: Self::explain_fault(Fault::FileUnwritable),
+            },
+            EditError::Invalid(_) if text => Self::TextInvalidRule,
             EditError::Nul => Self::TextNul,
             EditError::Empty => Self::RuleEmpty,
             EditError::NotOneRule => Self::RuleNotOne,
-            EditError::Invalid(_) => Self::RuleInvalid { detail },
+            EditError::Invalid(_) => Self::RuleInvalid,
             EditError::NotDeciding => Self::RuleNotDeciding,
         })
     }
@@ -160,7 +174,7 @@ impl Message {
     /// Why a preset file cannot be used; `saved`: it is a file of the helper's store.
     #[must_use]
     pub fn damaged_preset(problem: &Problem, saved: bool) -> Self {
-        let detail = problem.detail();
+        let detail = Self::explain_fault(Fault::from(problem));
         match (problem, saved) {
             (Problem::Newer(_), true) => Self::DamagedSavedNewer,
             (Problem::Newer(_), false) => Self::DamagedNewer,
@@ -172,7 +186,7 @@ impl Message {
     /// Why the presets directory as a whole is not usable; `path` is the directory.
     #[must_use]
     pub fn directory_problem(problem: &Problem, path: &str) -> Self {
-        let detail = problem.detail();
+        let detail = Self::explain_fault(Fault::from(problem));
         match problem {
             Problem::Unwritable(_) => Self::PresetsUnwritable { detail },
             _ => Self::PresetsUnlistable {
@@ -206,7 +220,7 @@ pub(super) fn password_refused() -> Entry {
 
 pub(super) fn change_not_made(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "The change was not made: {detail}",
     )
     .with("detail", detail)
@@ -214,7 +228,7 @@ pub(super) fn change_not_made(detail: &str) -> Entry {
 
 pub(super) fn change_not_saved(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "The change was not saved: {detail}",
     )
     .with("detail", detail)
@@ -268,7 +282,7 @@ pub(super) fn apply_rejected(rule: &str, detail: &str) -> Entry {
 
 pub(super) fn apply_failed(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "Not applied: {detail}",
     )
     .with("detail", detail)
@@ -347,7 +361,7 @@ pub(super) fn store_full(limit: usize) -> Entry {
 
 pub(super) fn store_invalid_rules(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "Not saved: a line of this preset is not a rule USBGuard reads ({detail}). Fix it first.",
     )
     .with("detail", detail)
@@ -362,7 +376,7 @@ pub(super) fn store_invalid_id() -> Entry {
 
 pub(super) fn store_unreadable(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "The saved presets cannot be read: {detail}",
     )
     .with("detail", detail)
@@ -406,7 +420,7 @@ pub(super) fn import_not_regular() -> Entry {
 
 pub(super) fn import_unreadable(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "Not imported: the file cannot be read: {detail}",
     )
     .with("detail", detail)
@@ -414,7 +428,7 @@ pub(super) fn import_unreadable(detail: &str) -> Entry {
 
 pub(super) fn import_not_saved(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "Not imported: the preset cannot be saved: {detail}",
     )
     .with("detail", detail)
@@ -492,7 +506,7 @@ pub(super) fn damaged_saved_newer() -> Entry {
 }
 
 pub(super) fn damaged_saved_unreadable(detail: &str) -> Entry {
-    tr("@info {detail} is the system's error message", "This saved preset cannot be read ({detail}). It is not used. Delete it here (asks for your password) or an administrator repairs it.").with("detail", detail)
+    tr("@info {detail} is the reason, a clause", "This saved preset cannot be read ({detail}). It is not used. Delete it here (asks for your password) or an administrator repairs it.").with("detail", detail)
 }
 
 pub(super) fn damaged_newer() -> Entry {
@@ -503,12 +517,12 @@ pub(super) fn damaged_newer() -> Entry {
 }
 
 pub(super) fn damaged_unreadable(detail: &str) -> Entry {
-    tr("@info {detail} is the system's error message", "This preset file cannot be read ({detail}). It is left as it is and not used. Fix or remove the file to see it here again.").with("detail", detail)
+    tr("@info {detail} is the reason, a clause", "This preset file cannot be read ({detail}). It is left as it is and not used. Fix or remove the file to see it here again.").with("detail", detail)
 }
 
 pub(super) fn presets_unwritable(detail: &str) -> Entry {
     tr(
-        "@info {detail} is the system's error message",
+        "@info {detail} is the reason, a clause",
         "Presets cannot be saved: {detail}",
     )
     .with("detail", detail)
@@ -516,7 +530,7 @@ pub(super) fn presets_unwritable(detail: &str) -> Entry {
 
 pub(super) fn presets_unlistable(path: &str, detail: &str) -> Entry {
     tr(
-        "@info {path} is a folder path, {detail} the system's error message",
+        "@info {path} is a folder path, {detail} the reason, a clause",
         "The presets in {path} cannot be listed ({detail}). Nothing there is changed.",
     )
     .with("path", path)
@@ -542,15 +556,8 @@ pub(super) fn rule_not_one() -> Entry {
     tr("@info", "Type one rule, on one line.")
 }
 
-pub(super) fn rule_invalid(detail: &str) -> Entry {
-    if detail.is_empty() {
-        return tr("@info", "This is not a rule.");
-    }
-    tr(
-        "@info {detail} is the rule parser's message",
-        "This is not a rule: {detail}",
-    )
-    .with("detail", detail)
+pub(super) fn rule_invalid() -> Entry {
+    tr("@info", "This is not a rule.")
 }
 
 pub(super) fn rule_not_deciding() -> Entry {
@@ -578,12 +585,8 @@ pub(super) fn device_gone() -> Entry {
     )
 }
 
-pub(super) fn text_invalid_rule(detail: &str) -> Entry {
-    tr(
-        "@info {detail} is the rule parser's message, naming the line, column and word",
-        "Not saved: this is not a rule: {detail}",
-    )
-    .with("detail", detail)
+pub(super) fn text_invalid_rule() -> Entry {
+    tr("@info", "Not saved: a line of the text is not a rule.")
 }
 
 pub(super) fn text_nul() -> Entry {
@@ -710,19 +713,12 @@ fn more_samples() -> Vec<Message> {
         Message::PresetNameInvalid,
         Message::RuleEmpty,
         Message::RuleNotOne,
-        Message::RuleInvalid {
-            detail: "it failed".into(),
-        },
-        Message::RuleInvalid {
-            detail: String::new(),
-        },
+        Message::RuleInvalid,
         Message::RuleNotDeciding,
         Message::PresetChanged,
         Message::RuleAtEdge,
         Message::AddedDeviceGone,
-        Message::TextInvalidRule {
-            detail: "it failed".into(),
-        },
+        Message::TextInvalidRule,
         Message::TextNul,
         Message::TextChanged,
     ]
@@ -741,7 +737,7 @@ mod tests {
         assert_eq!(
             refused("invalidRules: line 2"),
             Message::StoreInvalidRules {
-                detail: "line 2".into()
+                detail: "the rule is not one USBGuard reads".into()
             }
         );
         assert_eq!(
@@ -781,14 +777,14 @@ mod tests {
             Message::apply_failure(&failure),
             Some(Message::ApplyRejectedHalfWay {
                 rule: "block".into(),
-                detail: "no".into()
+                detail: "USBGuard refused it".into()
             })
         );
         assert_eq!(
             Message::review_failure(&failure),
             Some(Message::ApplyRejected {
                 rule: "block".into(),
-                detail: "no".into()
+                detail: "USBGuard refused it".into()
             })
         );
     }

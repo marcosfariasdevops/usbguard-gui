@@ -19,6 +19,7 @@ use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, P
 use crate::devices::lockout_names;
 use crate::guard::{self, Lockout};
 use crate::protect::{Tightener, protective};
+use crate::text::Message;
 
 /// The daemon's `InsertedDevicePolicy` and `ImplicitPolicyTarget` at one moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -214,7 +215,7 @@ impl Outcome {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Failed(error) => error.to_string(),
+            Self::Failed(error) => Message::explain(error),
             _ => String::new(),
         }
     }

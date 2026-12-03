@@ -30,7 +30,7 @@ mod ffi {
         #[qinvokable]
         fn locked(self: &AppText, names: &QString) -> QString;
 
-        /// The protection state was not changed: `detail` is the system's error message.
+        /// The protection state was not changed: `detail` is the reason, a clause.
         #[qinvokable]
         fn not_changed(self: &AppText, detail: &QString) -> QString;
 
@@ -38,11 +38,11 @@ mod ffi {
         #[qinvokable]
         fn paused_banner(self: &AppText, left: &QString, helper: bool) -> QString;
 
-        /// The version of USBGuard is not supported: `detail` is what is missing.
+        /// The version of USBGuard is not supported.
         #[qinvokable]
-        fn not_supported(self: &AppText, detail: &QString) -> QString;
+        fn not_supported(self: &AppText) -> QString;
 
-        /// Not connected: `detail` is the system's error message.
+        /// Not connected: `detail` is the reason, a clause.
         #[qinvokable]
         fn not_connected(self: &AppText, detail: &QString) -> QString;
 
@@ -91,10 +91,8 @@ impl ffi::AppText {
         })
     }
 
-    fn not_supported(&self, detail: &QString) -> QString {
-        app(App::NotSupported {
-            detail: detail.to_string(),
-        })
+    fn not_supported(&self) -> QString {
+        app(App::NotSupported)
     }
 
     fn not_connected(&self, detail: &QString) -> QString {

@@ -51,10 +51,6 @@ mod ffi {
         #[qinvokable]
         fn kind_port(self: &GuideText, kind: &QString, port: &QString) -> QString;
 
-        /// This version of USBGuard is not supported: `detail` is what is missing.
-        #[qinvokable]
-        fn incompatible(self: &GuideText, detail: &QString) -> QString;
-
         /// Put back the `rules` old rules, with `prompts` password prompts.
         #[qinvokable]
         fn restore(self: &GuideText, rules: i32, prompts: i32) -> QString;
@@ -117,12 +113,6 @@ impl ffi::GuideText {
         guide(Guide::KindPort {
             kind: kind.to_string(),
             port: port.to_string(),
-        })
-    }
-
-    fn incompatible(&self, detail: &QString) -> QString {
-        guide(Guide::Incompatible {
-            detail: detail.to_string(),
         })
     }
 

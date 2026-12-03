@@ -189,7 +189,7 @@ fn fetch(store: &dyn SavedStore) -> Known {
         Ok(None) => Known::NoStore,
         Ok(Some(saved)) => Known::Saved(saved),
         Err(error) => {
-            log::warn!("the saved presets cannot be read: {error}");
+            log::warn!("the saved presets cannot be read: {}", error.for_log());
             Known::Unreadable(error.to_string())
         }
     }
@@ -351,7 +351,12 @@ impl Services {
                 (id, Answer::new("", message))
             }
             Err(error) => {
-                log::warn!("presets: {}: {}", action.key(), error.key());
+                log::warn!(
+                    "presets: {}: {}: {}",
+                    action.key(),
+                    error.key(),
+                    error.detail()
+                );
                 (
                     String::new(),
                     Answer::new(error.key(), Some(Message::library_error(&error))),
@@ -376,7 +381,7 @@ impl Services {
             }
             Err(error) => {
                 let key = failure(&error);
-                log::warn!("presets: {}: {key}", action.key());
+                log::warn!("presets: {}: {key}: {error}", action.key());
                 (
                     String::new(),
                     Answer::new(key, Some(Message::helper_failure(&error))),
@@ -549,7 +554,7 @@ impl Services {
                 (id, Answer::new("", Some(Message::Imported { preset })))
             }
             Err(error) => {
-                log::warn!("presets: import: {}", error.key());
+                log::warn!("presets: import: {}: {}", error.key(), error.detail());
                 (
                     String::new(),
                     Answer::new(error.key(), Some(Message::import_error(&error))),
@@ -655,7 +660,11 @@ impl Services {
                         s.done(PresetAction::Generate, made);
                     }
                     Err(failure) => {
-                        log::warn!("presets: generating failed: {}", failure.key());
+                        log::warn!(
+                            "presets: generating failed: {}: {}",
+                            failure.key(),
+                            failure.raw()
+                        );
                         let answer =
                             Answer::new(failure.key(), Some(Message::devices_failure(&failure)));
                         s.announce(PresetAction::Generate, String::new(), answer);

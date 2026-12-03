@@ -134,8 +134,9 @@ impl Services {
             }
             Heard::NotAbsorbed(error) => {
                 log::warn!(
-                    "the active preset did not take the new rule: {}",
-                    error.key()
+                    "the active preset did not take the new rule: {}: {}",
+                    error.key(),
+                    error.detail()
                 );
             }
         }
@@ -194,7 +195,11 @@ impl Services {
         let (answer, review) = match result {
             Ok(review) => (Answer::new("ok", None), Some(Box::new(review))),
             Err(failure) => {
-                log::warn!("presets: review failed: {}", failure.key());
+                log::warn!(
+                    "presets: review failed: {}: {}",
+                    failure.key(),
+                    failure.raw()
+                );
                 (
                     Answer::new(failure.key(), Message::review_failure(&failure)),
                     None,
@@ -278,7 +283,11 @@ impl Services {
                 )
             }
             Err(failure) => {
-                log::warn!("applying a preset failed: {}", failure.key());
+                log::warn!(
+                    "applying a preset failed: {}: {}",
+                    failure.key(),
+                    failure.raw()
+                );
                 (
                     Answer::new(failure.key(), Message::apply_failure(failure)),
                     failure.names(),
@@ -360,9 +369,10 @@ impl Services {
             }
             Err(error) => {
                 log::warn!(
-                    "presets: {}: {}",
+                    "presets: {}: {}: {}",
                     if into { "save into" } else { "save as" },
-                    error.key()
+                    error.key(),
+                    error.detail()
                 );
                 self.show_active();
                 Answer::new(error.key(), Some(Message::library_error(&error)))

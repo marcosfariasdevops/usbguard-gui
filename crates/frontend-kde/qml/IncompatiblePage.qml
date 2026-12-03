@@ -7,7 +7,7 @@ GuidePage {
 
     title: Words.guideUpdateTitle
     heading: Words.guideIncompatible
-    explanation: page.connection.detail.length > 0 ? GuideText.incompatible(page.connection.detail) : Words.guideIncompatibleText
+    explanation: Words.guideIncompatibleText
 
     CommandBox {
         label: Words.guideShowVersion

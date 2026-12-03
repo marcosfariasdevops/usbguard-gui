@@ -23,7 +23,7 @@ Kirigami.InlineMessage {
         case "notInstalled":
             return Words.appNotInstalled;
         case "incompatible":
-            return AppText.notSupported(connection.detail);
+            return AppText.notSupported();
         case "readsDenied":
             return Words.appReadsDenied;
         default:

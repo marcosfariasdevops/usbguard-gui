@@ -103,14 +103,14 @@ fixed! {
 pub enum Page {
     /// What Locked would stop: `names` the input devices, one per line.
     Locked { names: String },
-    /// The protection state was not changed: `detail` is the system's error message.
+    /// The protection state was not changed: `detail` is the reason, a clause.
     NotChanged { detail: String },
     /// What Paused means: `left` how long it has left in words, or empty; `helper` whether the helper that ends it is
     /// there.
     PausedBanner { left: String, helper: bool },
-    /// The version of `USBGuard` is not supported: `detail` is what is missing, in English.
-    NotSupported { detail: String },
-    /// Not connected: `detail` is the system's error message.
+    /// The version of `USBGuard` is not supported.
+    NotSupported,
+    /// Not connected: `detail` is the reason, a clause.
     NotConnected { detail: String },
     /// A command to copy, by what it is for.
     Command { label: String },
@@ -145,7 +145,7 @@ impl Page {
             )
             .with("names", names.as_str()),
             Self::NotChanged { detail } => tr(
-                "@info {detail} is the system's error message",
+                "@info {detail} is the reason, a clause",
                 "Not changed: {detail}",
             )
             .with("detail", detail.as_str()),
@@ -161,13 +161,12 @@ impl Page {
                     fixed(Fixed::PausedNoHelper),
                 ),
             },
-            Self::NotSupported { detail } => tr(
-                "@info {detail} is what is missing, in English",
-                "Not connected: this version of USBGuard is not supported ({detail}).",
-            )
-            .with("detail", detail.as_str()),
+            Self::NotSupported => tr(
+                "@info",
+                "Not connected: this version of USBGuard is not supported. This app needs USBGuard 1.1.2 or newer.",
+            ),
             Self::NotConnected { detail } => tr(
-                "@info {detail} is the system's error message",
+                "@info {detail} is the reason, a clause",
                 "Not connected: {detail}",
             )
             .with("detail", detail.as_str()),
@@ -217,9 +216,7 @@ pub(super) fn samples() -> Vec<Message> {
             Page::NotChanged {
                 detail: "No such file".into(),
             },
-            Page::NotSupported {
-                detail: "DevicePolicyChanged".into(),
-            },
+            Page::NotSupported,
             Page::NotConnected {
                 detail: "Timeout".into(),
             },

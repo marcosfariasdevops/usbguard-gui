@@ -1010,7 +1010,7 @@ mod text {
         let failure = apply_it(&presets).expect_err("rejected");
         assert_eq!(failure.key(), "rejected");
         assert_eq!(failure.rejected_rule(), refused_rule);
-        assert_eq!(failure.detail(), "Invalid rule");
+        assert_eq!(failure.detail(), "USBGuard refused it");
         assert!(!failure.unfinished());
         assert_eq!(store.read(), Ok(None));
         assert_eq!(block_on(fake.list_rules(None)).unwrap(), []);

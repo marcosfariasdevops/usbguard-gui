@@ -47,6 +47,7 @@ use crate::devices::{Kind, Row, UsbIds};
 use crate::guard::{self, Fate, Lockout};
 use crate::policy::{Options as PolicyOptions, generate_from};
 use crate::rule::{Attribute, Rule, Target};
+use crate::text::{Fault, Message};
 
 /// The longest a rule is shown, in characters.
 const RULE_LIMIT: usize = 512;
@@ -178,9 +179,22 @@ impl Failure {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
+            Self::Journal(_) => Message::explain_fault(Fault::JournalUnusable),
+            Self::Daemon { error, .. } => Message::explain(error),
+            Self::Rejected { .. } => Message::explain_fault(Fault::Refused),
+            _ => String::new(),
+        }
+    }
+
+    /// The system's own text, English, for the log: never shown (see [`Failure::detail`]). Empty for the failures that
+    /// have none.
+    #[must_use]
+    pub fn raw(&self) -> String {
+        match self {
             Self::Journal(why) => why.clone(),
-            Self::Daemon { error, .. } => error.to_string(),
-            Self::Rejected { reason, .. } => reason.clone(),
+            Self::Daemon { error, .. } => error.for_log(),
+            // not the rule: it can hold a serial number
+            Self::Rejected { reason, .. } => format!("the daemon refused a rule: {reason}"),
             _ => String::new(),
         }
     }

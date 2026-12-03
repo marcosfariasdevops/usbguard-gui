@@ -227,3 +227,16 @@ fn the_screen_lock_leaves_protection_alone_when_the_setting_is_off() {
         "{later:#?}"
     );
 }
+
+#[test]
+fn a_settings_file_problem_logs_its_text_once() {
+    super::raw_log::capture();
+    let dir = Dir::new("raw-log");
+    fs::write(dir.settings(), "version = 7\n").unwrap();
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), Some(dir.settings()));
+    let (_, problem) = settings_event(&mut ui);
+    assert_eq!(problem, Some(Problem::Newer(7)));
+    assert_eq!(super::raw_log::count(&["settings not saved: newer: 7"]), 1);
+}

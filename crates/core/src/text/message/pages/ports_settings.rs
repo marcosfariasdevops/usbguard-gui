@@ -162,7 +162,7 @@ pub enum Page {
     PortButton { name: String, contents: String },
     /// A port's tooltip: its `name` and its `state`.
     PortTooltip { name: String, state: String },
-    /// The ports' corrections could not be saved, `detail` the system's error message.
+    /// The ports' corrections could not be saved, `detail` the reason, a clause.
     PortsNotSaved { detail: String },
     /// How many ports (`count`) are hidden from the outline.
     HiddenPorts { count: u64 },
@@ -241,7 +241,7 @@ impl Page {
             Self::PortButton { name, contents } => port_button(name, contents),
             Self::PortTooltip { name, state } => port_tooltip(name, state),
             Self::PortsNotSaved { detail } => tr(
-                "@info {detail} is the system's error message",
+                "@info {detail} is the reason, a clause",
                 "Changes to the ports last until the app quits: they could not be saved. {detail}",
             )
             .with("detail", detail.as_str()),
