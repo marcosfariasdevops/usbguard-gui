@@ -2,9 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-
-// why: i18n* come from the engine's root context, see Main.qml
-// qmllint disable unqualified
+import dev.marcosfarias.usbguardgui
 
 // A command for the user to copy and run in a terminal: read-only, selectable text and a Copy button.
 // The app never runs it (ADR 0004).
@@ -44,13 +42,13 @@ ColumnLayout {
             text: box.command
 
             Accessible.role: Accessible.EditableText
-            Accessible.name: box.label.length > 0 ? i18nc("@info:accessible %1 says what the command is for", "Command: %1", box.label) : i18nc("@info:accessible", "Command")
+            Accessible.name: box.label.length > 0 ? AppText.command(box.label) : Words.appCommand
             Accessible.description: box.command
         }
 
         QQC2.Button {
             Layout.alignment: Qt.AlignTop
-            text: copiedTimer.running ? i18nc("@action:button the command was copied", "Copied") : i18nc("@action:button", "Copy")
+            text: copiedTimer.running ? Words.appCopied : Words.appCopy
             icon.name: "edit-copy"
             onClicked: {
                 area.selectAll();
@@ -58,7 +56,7 @@ ColumnLayout {
                 area.deselect();
                 copiedTimer.restart();
             }
-            Accessible.name: i18nc("@action:button accessible name", "Copy the command")
+            Accessible.name: Words.appCopyCommand
         }
     }
 

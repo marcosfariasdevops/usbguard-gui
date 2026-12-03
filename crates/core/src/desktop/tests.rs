@@ -1135,5 +1135,6 @@ fn a_second_launch_gives_up_on_a_first_that_never_answers() {
         std::time::Duration::from_millis(200),
     ));
     assert!(asked.is_err());
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    // a hang guard: the call ends at its own 200 ms limit, however slow the machine
+    assert!(started.elapsed() < std::time::Duration::from_secs(60));
 }

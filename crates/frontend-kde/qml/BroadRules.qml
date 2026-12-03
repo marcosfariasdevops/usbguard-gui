@@ -2,8 +2,10 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
+// why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
+// pragma ComponentBehavior: Bound
 // qmllint disable unqualified
 
 // The broad rules among some rules (#72), shown apart from the rest: a warning icon and heading, then each rule with why it
@@ -30,15 +32,15 @@ ColumnLayout {
     function reason(kind) {
         switch (kind) {
         case "bare":
-            return i18nc("@info why a rule is broad", "Allows every device.");
+            return Words.appBroadBare;
         case "interfaceOnly":
-            return i18nc("@info why a rule is broad", "Allows any device with this kind of interface, whoever made it.");
+            return Words.appBroadInterfaceOnly;
         case "noId":
-            return i18nc("@info why a rule is broad", "Names neither a vendor nor a device, so it can fit many devices.");
+            return Words.appBroadNoId;
         case "condition":
-            return i18nc("@info why a rule is broad", "Depends on a condition that the preset does not show.");
+            return Words.appBroadCondition;
         case "unappliable":
-            return i18nc("@info why a rule is broad", "USBGuard cannot apply a match or device rule.");
+            return Words.appBroadUnappliable;
         default:
             return "";
         }
@@ -67,7 +69,7 @@ ColumnLayout {
             Layout.fillWidth: true
             level: 4
             wrapMode: Text.Wrap
-            text: i18ncp("@title", "%1 broad rule", "%1 broad rules", root.entries.length)
+            text: AppText.broadRules(root.entries.length)
         }
     }
 
@@ -101,7 +103,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: entry.modelData.live === true
                 wrapMode: Text.Wrap
-                text: i18nc("@info a broad rule the policy has already", "Already in the policy.")
+                text: Words.appBroadInPolicy
             }
 
             QQC2.Label {
@@ -118,6 +120,6 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.entries.length > root.shown.length
         wrapMode: Text.Wrap
-        text: i18ncp("@info %1 is a number of rules not listed", "and %1 more broad rule", "and %1 more broad rules", root.entries.length - root.shown.length)
+        text: AppText.broadRulesMore(root.entries.length - root.shown.length)
     }
 }

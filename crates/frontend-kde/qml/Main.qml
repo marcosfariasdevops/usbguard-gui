@@ -5,8 +5,8 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context (KLocalization::setupLocalizedContext); the KI18n.* form needs ki18n 6.21
-// and Debian 13 ships 6.13, so qmllint cannot see them
+// why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
+// pragma ComponentBehavior: Bound
 // qmllint disable unqualified
 
 Kirigami.ApplicationWindow {
@@ -15,7 +15,7 @@ Kirigami.ApplicationWindow {
     // The page the drawer shows as current: "devices", "rules", "presets", "ports", "settings" or "about".
     property string current: "devices"
 
-    title: i18nc("@title:window", "USBGuard GUI")
+    title: Words.appTitle
     // shown when the session says so: at once, unless it started with the user's session to sit in the tray
     visible: false
     width: Kirigami.Units.gridUnit * 50
@@ -47,7 +47,7 @@ Kirigami.ApplicationWindow {
     }
 
     function lockedText() {
-        return i18nc("@info %1 is a list of device names, one per line", "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:\n%1", root.lockedNames);
+        return AppText.locked(root.lockedNames);
     }
 
     // The session answers with the question (onConfirmQuit).
@@ -185,19 +185,19 @@ Kirigami.ApplicationWindow {
                 lockedDialog.open();
                 break;
             case "denied":
-                root.showPassiveNotification(i18nc("@info", "Not changed: the password prompt was refused or cancelled."));
+                root.showPassiveNotification(Words.appNotChangedDenied);
                 break;
             case "notRunning":
-                root.showPassiveNotification(i18nc("@info", "Not changed: the USBGuard service is not running."));
+                root.showPassiveNotification(Words.appNotChangedNotRunning);
                 break;
             case "busy":
-                root.showPassiveNotification(i18nc("@info", "Not changed: another change is still running."));
+                root.showPassiveNotification(Words.appNotChangedBusy);
                 break;
             case "noHelper":
-                root.showPassiveNotification(i18nc("@info %1 is why, in words", "Not changed: %1.", appDesktop.helperMissing()));
+                root.showPassiveNotification(Words.appNotChangedNoHelper);
                 break;
             case "error":
-                root.showPassiveNotification(i18nc("@info %1 is the system's error message", "Not changed: %1", detail));
+                root.showPassiveNotification(AppText.notChanged(detail));
                 break;
             default:
                 break;
@@ -208,13 +208,13 @@ Kirigami.ApplicationWindow {
     PlainPromptDialog {
         id: lockedDialog
 
-        title: i18nc("@title:window", "Lock Out the Only Keyboard or Mouse?")
+        title: Words.appLockedTitle
         dialogType: KirigamiDialogs.PromptDialog.Warning
         plainSubtitle: root.lockedText()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Lock Anyway")
+                text: Words.appLockAnyway
                 icon.name: "object-locked"
                 onTriggered: {
                     lockedDialog.close();
@@ -227,12 +227,12 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: quitDialog
 
-        title: i18nc("@title:window", "Quit USBGuard GUI?")
+        title: Words.appQuitTitle
         subtitle: root.quitText
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Quit")
+                text: Words.appQuitButton
                 icon.name: "application-exit"
                 onTriggered: {
                     quitDialog.close();
@@ -245,12 +245,12 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: pauseDialog
 
-        title: i18nc("@title:window", "Pause USBGuard")
+        title: Words.appPauseTitle
         subtitle: appDesktop.pauseExplained()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Pause")
+                text: Words.appPauseButton
                 icon.name: "security-low"
                 onTriggered: {
                     pauseDialog.close();
@@ -263,20 +263,20 @@ Kirigami.ApplicationWindow {
             QQC2.RadioButton {
                 id: five
 
-                text: i18nc("@option:radio", "For 5 minutes")
+                text: Words.appPauseFive
             }
 
             QQC2.RadioButton {
                 id: quarter
 
                 checked: true
-                text: i18nc("@option:radio", "For 15 minutes")
+                text: Words.appPauseQuarter
             }
 
             QQC2.RadioButton {
                 id: hour
 
-                text: i18nc("@option:radio", "For 1 hour")
+                text: Words.appPauseHour
             }
         }
 
@@ -306,7 +306,7 @@ Kirigami.ApplicationWindow {
     // A sidebar beside the page when the window has room for both, as in System Settings; a drawer
     // behind the toolbar's button when it does not.
     globalDrawer: Kirigami.GlobalDrawer {
-        title: i18nc("@title", "USBGuard GUI")
+        title: Words.appTitle
         titleIcon: identity.appId
         isMenu: false
         modal: !root.wideScreen
@@ -314,7 +314,7 @@ Kirigami.ApplicationWindow {
 
         actions: [
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "Devices")
+                text: Words.appDevices
                 icon.name: "drive-removable-media-usb"
                 checkable: true
                 checked: root.current === "devices"
@@ -324,7 +324,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "Rules")
+                text: Words.appRules
                 icon.name: "view-list-details"
                 checkable: true
                 checked: root.current === "rules"
@@ -334,7 +334,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "Presets")
+                text: Words.appPresets
                 icon.name: "document-multiple"
                 checkable: true
                 checked: root.current === "presets"
@@ -344,7 +344,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "Ports")
+                text: Words.appPorts
                 icon.name: "network-wired"
                 checkable: true
                 checked: root.current === "ports"
@@ -354,7 +354,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "Activity")
+                text: Words.appActivity
                 icon.name: "view-history"
                 checkable: true
                 checked: root.current === "activity"
@@ -367,20 +367,20 @@ Kirigami.ApplicationWindow {
                 separator: true
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu protection state", "Protected")
+                text: Words.appProtected
                 icon.name: "security-high"
                 checkable: true
                 checked: appConnection.protection === "protected"
                 // Protected means the baseline: in Custom, with a baseline that allows unknown devices, it changes nothing
                 enabled: appConnection.state === "connected" && appConnection.baselineGuarded
-                tooltip: appConnection.baselineGuarded ? "" : i18nc("@info:tooltip", "USBGuard is set up to allow unknown devices, so there is no Protected state to turn back to")
+                tooltip: appConnection.baselineGuarded ? "" : Words.appNoProtected
                 onTriggered: {
                     appConnection.protect("protected", false, false);
                     checked = Qt.binding(() => appConnection.protection === "protected");
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu protection state", "Locked")
+                text: Words.appLocked
                 icon.name: "object-locked"
                 checkable: true
                 checked: appConnection.protection === "locked"
@@ -391,7 +391,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu protection state", "Paused…")
+                text: Words.appPaused
                 icon.name: "security-low"
                 checkable: true
                 checked: appConnection.protection === "paused"
@@ -406,7 +406,7 @@ Kirigami.ApplicationWindow {
                 separator: true
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "Settings")
+                text: Words.appSettings
                 icon.name: "settings-configure"
                 shortcut: StandardKey.Preferences
                 checkable: true
@@ -417,7 +417,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "About USBGuard GUI")
+                text: Words.appAbout
                 icon.name: "help-about"
                 checkable: true
                 checked: root.current === "about"
@@ -427,7 +427,7 @@ Kirigami.ApplicationWindow {
                 }
             },
             Kirigami.Action {
-                text: i18nc("@action:inmenu", "Quit")
+                text: Words.appQuit
                 icon.name: "application-exit"
                 shortcut: StandardKey.Quit
                 onTriggered: root.askQuit()
@@ -523,11 +523,11 @@ Kirigami.ApplicationWindow {
         id: checkingPage
 
         Kirigami.Page {
-            title: i18nc("@title", "USBGuard GUI")
+            title: Words.appTitle
 
             Kirigami.LoadingPlaceholder {
                 anchors.centerIn: parent
-                text: i18nc("@info", "Checking USBGuard…")
+                text: Words.appChecking
             }
         }
     }
@@ -570,7 +570,7 @@ Kirigami.ApplicationWindow {
                     componentName: identity.name,
                     desktopFileName: identity.appId,
                     version: identity.version,
-                    shortDescription: i18nc("@info", "Review, allow and block USB devices"),
+                    shortDescription: Words.appDescription,
                     copyrightStatement: identity.copyright,
                     homepage: "",
                     bugAddress: "",
@@ -586,7 +586,7 @@ Kirigami.ApplicationWindow {
                         {
                             name: identity.author,
                             emailAddress: identity.authorEmail,
-                            task: i18nc("@info:credit", "Author")
+                            task: Words.appAuthor
                         }
                     ],
                     credits: [],
