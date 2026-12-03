@@ -79,8 +79,8 @@ const ROLES: [&str; 15] = [
     "input",
     "label",
     "unreadable",
-    "link",
-    "hubName",
+    "linkText",
+    "stateText",
 ];
 
 #[cxx_qt::bridge]
@@ -478,8 +478,8 @@ impl ffi::DaemonConnection {
             10 => QVariant::from(&row.input),
             11 => text(row.label()),
             12 => QVariant::from(&row.unreadable),
-            13 => text(row.link.key()),
-            14 => text(row.link.hub()),
+            13 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
+            14 => text(&words::show(&Message::DeviceState(row.state))),
             _ => QVariant::default(),
         }
     }

@@ -30,23 +30,6 @@ Kirigami.ScrollablePage {
 
     title: i18nc("@title", "Rules")
 
-    function targetLabel(key) {
-        switch (key) {
-        case "allow":
-            return i18nc("@label what a rule does", "Allow");
-        case "block":
-            return i18nc("@label what a rule does", "Block");
-        case "reject":
-            return i18nc("@label what a rule does", "Reject");
-        case "match":
-            return i18nc("@label a rule that decides nothing", "Match only");
-        case "device":
-            return i18nc("@label a rule that decides nothing", "Device only");
-        default:
-            return i18nc("@label a rule this app cannot read", "Unreadable rule");
-        }
-    }
-
     function targetIcon(key) {
         switch (key) {
         case "allow":
@@ -59,23 +42,6 @@ Kirigami.ScrollablePage {
             return "dialog-warning";
         default:
             return "view-filter";
-        }
-    }
-
-    function reachLabel(key) {
-        switch (key) {
-        case "everyDevice":
-            return i18nc("@info the rule matches every device", "every device");
-        case "thisUnit":
-            return i18nc("@info the rule matches one device by its serial number", "this device only");
-        case "anyOfModel":
-            return i18nc("@info the rule names a model and no serial number", "any device of this model");
-        case "narrowed":
-            return i18nc("@info the rule matches devices by something other than a model", "devices that match");
-        case "noDevice":
-            return i18nc("@info the rule matches nothing: its ID has capital letters, and USBGuard only matches an ID written in lower case", "no device (its ID is not in lower case)");
-        default:
-            return "";
         }
     }
 
@@ -241,11 +207,13 @@ Kirigami.ScrollablePage {
             required property int ruleId
             required property string ruleText
             required property string target
+            required property string targetText
             required property string deviceName
             required property string vendor
             required property string product
             required property string deviceId
             required property string reach
+            required property string reachText
             required property string port
             required property string kindsText
             required property bool conditional
@@ -266,7 +234,7 @@ Kirigami.ScrollablePage {
                 }
                 return label.length > 0 ? label : i18nc("@title a rule that names no device", "Devices that match this rule");
             }
-            readonly property string decision: readable ? i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", page.targetLabel(target), page.reachLabel(reach)) : reason
+            readonly property string decision: readable ? i18nc("@info %1 is Allow, Block or Reject, %2 which devices", "%1 %2", targetText, reachText) : reason
             readonly property string details: {
                 const parts = [];
                 if (port.length > 0) {

@@ -20,23 +20,6 @@ Kirigami.ScrollablePage {
 
     title: i18nc("@title", "Activity")
 
-    function eventLabel(key) {
-        switch (key) {
-        case "pluggedAllowed":
-            return i18nc("@info a device was plugged in and USBGuard allowed it", "Plugged in and allowed");
-        case "pluggedBlocked":
-            return i18nc("@info a device was plugged in and USBGuard blocked it", "Plugged in and blocked");
-        case "pluggedRejected":
-            return i18nc("@info a device was plugged in and USBGuard rejected it", "Plugged in and rejected");
-        case "allow":
-            return i18nc("@info the user chose Allow for a device", "You chose Allow");
-        case "allowAlways":
-            return i18nc("@info the user chose Allow always for a device", "You chose Allow always");
-        default:
-            return i18nc("@info the user chose Block for a device", "You chose Block");
-        }
-    }
-
     // The outcome is never told by colour alone: each has its own icon and its own words.
     function eventIcon(key) {
         switch (key) {
@@ -132,7 +115,7 @@ Kirigami.ScrollablePage {
             required property var modelData
 
             readonly property string name: modelData.device.length > 0 ? modelData.device : i18nc("@title a device that reports no name", "Unnamed device")
-            readonly property string outcome: page.eventLabel(modelData.event)
+            readonly property string outcome: modelData.eventText
             readonly property string details: {
                 const parts = [];
                 if (modelData.port.length > 0) {

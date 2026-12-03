@@ -144,32 +144,6 @@ Kirigami.ScrollablePage {
         templateRules.open(page.active.activeId);
     }
 
-    function stateLabel(key) {
-        switch (key) {
-        case "allowed":
-            return i18nc("@label device state", "Allowed");
-        case "blocked":
-            return i18nc("@label device state", "Blocked");
-        case "rejected":
-            return i18nc("@label device state", "Rejected");
-        default:
-            return i18nc("@label device state", "Not listed by USBGuard");
-        }
-    }
-
-    function statusLabel(port) {
-        switch (port.status) {
-        case "empty":
-            return i18nc("@label port state", "Empty");
-        case "allowed":
-            return i18nc("@label port state", "Allowed");
-        case "blocked":
-            return i18nc("@label port state", "Blocked");
-        default:
-            return i18nc("@label port state", "Not listed by USBGuard");
-        }
-    }
-
     function statusIcon(status) {
         switch (status) {
         case "allowed":
@@ -291,19 +265,6 @@ Kirigami.ScrollablePage {
         return line === undefined ? null : line.port;
     }
 
-    function sideLabel(key) {
-        switch (key) {
-        case "left":
-            return i18nc("@label side of the computer", "Left");
-        case "right":
-            return i18nc("@label side of the computer", "Right");
-        case "back":
-            return i18nc("@label side of the computer", "Back");
-        default:
-            return i18nc("@label side of the computer", "Front");
-        }
-    }
-
     // The side the port is drawn on: the user's, else the firmware's; "" for none or hidden.
     function sideOf(port) {
         if (port === null || port.hidden) {
@@ -313,7 +274,7 @@ Kirigami.ScrollablePage {
     }
 
     function accessibleName(port) {
-        return i18nc("@info accessible name of a port: %1 its name, %2 what is in it, %3 its state", "%1: %2, %3", page.portName(port), page.contents(port), page.statusLabel(port));
+        return i18nc("@info accessible name of a port: %1 its name, %2 what is in it, %3 its state", "%1: %2, %3", page.portName(port), page.contents(port), port.statusText);
     }
 
     function open(port) {
@@ -329,17 +290,6 @@ Kirigami.ScrollablePage {
         return rulePorts.split(", ").some(name => page.chosen.viaPorts.indexOf(name) >= 0);
     }
 
-    function targetLabel(key) {
-        switch (key) {
-        case "allow":
-            return i18nc("@label rule target", "Allow");
-        case "block":
-            return i18nc("@label rule target", "Block");
-        default:
-            return i18nc("@label rule target", "Reject");
-        }
-    }
-
     // A port on the outline: what is in it and its state, as text and icon.
     component PortButton: QQC2.Button {
         id: button
@@ -352,8 +302,8 @@ Kirigami.ScrollablePage {
         display: QQC2.AbstractButton.TextUnderIcon
         Layout.maximumWidth: Kirigami.Units.gridUnit * 9
         Accessible.name: page.accessibleName(button.modelData)
-        Accessible.description: page.statusLabel(button.modelData)
-        QQC2.ToolTip.text: i18nc("@info:tooltip %1 is a port's name, %2 its state", "%1 · %2", page.portName(button.modelData), page.statusLabel(button.modelData))
+        Accessible.description: button.modelData.statusText
+        QQC2.ToolTip.text: i18nc("@info:tooltip %1 is a port's name, %2 its state", "%1 · %2", page.portName(button.modelData), button.modelData.statusText)
         QQC2.ToolTip.visible: button.hovered || button.visualFocus
         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         onClicked: page.open(button.modelData)
@@ -398,7 +348,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     text: {
-                        const parts = [page.portName(row.port), page.statusLabel(row.port)];
+                        const parts = [page.portName(row.port), row.port.statusText];
                         if (!row.port.external) {
                             parts.push(i18nc("@label a port wired inside the computer", "Internal"));
                         }
@@ -916,7 +866,7 @@ Kirigami.ScrollablePage {
 
                     Kirigami.FormData.label: i18nc("@label:listbox", "Side:")
                     Accessible.name: i18nc("@label:listbox", "Side")
-                    model: [page.chosen !== null && page.chosen.firmwareSide.length > 0 ? i18nc("@item:inlistbox %1 is the side the firmware gives", "As the firmware says (%1)", page.sideLabel(page.chosen.firmwareSide)) : i18nc("@item:inlistbox", "As the firmware says (none)"), page.sideLabel("left"), page.sideLabel("right"), page.sideLabel("back"), page.sideLabel("front")]
+                    model: [page.chosen !== null && page.chosen.firmwareSide.length > 0 ? i18nc("@item:inlistbox %1 is the side the firmware gives", "As the firmware says (%1)", page.chosen.firmwareSideText) : i18nc("@item:inlistbox", "As the firmware says (none)"), page.outline.sideNames.left, page.outline.sideNames.right, page.outline.sideNames.back, page.outline.sideNames.front]
                     currentIndex: page.chosen === null ? 0 : Math.max(0, sideBox.keys.indexOf(page.chosen.side))
                     onActivated: index => page.connection.placePort(page.chosenId, sideBox.keys[index])
                 }
@@ -1067,7 +1017,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     spacing: Kirigami.Units.largeSpacing
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: i18nc("@info accessible name of a device: %1 name, %2 state", "%1, %2", page.nameOf(device.modelData.label), page.stateLabel(device.modelData.state))
+                    Accessible.name: i18nc("@info accessible name of a device: %1 name, %2 state", "%1, %2", page.nameOf(device.modelData.label), device.modelData.stateText)
 
                     Kirigami.Icon {
                         Accessible.ignored: true
@@ -1089,7 +1039,7 @@ Kirigami.ScrollablePage {
                         }
 
                         QQC2.Label {
-                            text: page.stateLabel(device.modelData.state)
+                            text: device.modelData.stateText
                             color: Kirigami.Theme.disabledTextColor
                         }
                     }
@@ -1169,14 +1119,14 @@ Kirigami.ScrollablePage {
                     id: rule
 
                     required property string port
-                    required property string target
+                    required property string targetText
                     required property string label
                     required property string ruleText
 
                     Layout.fillWidth: true
                     visible: page.namesChosen(rule.port)
                     onVisibleChanged: rulesForPort.recount()
-                    text: i18nc("@info %1 is Allow, Block or Reject, %2 the device or the rule's text", "%1: %2", page.targetLabel(rule.target), rule.label.length > 0 ? rule.label : rule.ruleText)
+                    text: i18nc("@info %1 is Allow, Block or Reject, %2 the device or the rule's text", "%1: %2", rule.targetText, rule.label.length > 0 ? rule.label : rule.ruleText)
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                 }

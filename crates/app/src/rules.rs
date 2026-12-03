@@ -32,7 +32,7 @@ use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, diff, error_key
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 15] = [
+const ROLES: [&str; 17] = [
     "ruleId",
     "ruleText",
     "target",
@@ -48,6 +48,8 @@ const ROLES: [&str; 15] = [
     "reason",
     "label",
     "readable",
+    "targetText",
+    "reachText",
 ];
 
 /// What the connection thread reaches the GUI thread's model through, and the model the connection
@@ -265,6 +267,8 @@ impl ffi::RulesModel {
             12 => text(&row.problem),
             13 => text(row.label()),
             14 => QVariant::from(&row.readable()),
+            15 => text(&words::show(&Message::rule_target(row.target))),
+            16 => text(&Message::reach_text(row.reach)),
             _ => QVariant::default(),
         }
     }

@@ -35,7 +35,7 @@ use crate::saved;
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 14] = [
+const ROLES: [&str; 16] = [
     "ruleText",
     "rawText",
     "target",
@@ -50,6 +50,8 @@ const ROLES: [&str; 14] = [
     "comment",
     "label",
     "disabled",
+    "targetText",
+    "reachText",
 ];
 
 #[cxx_qt::bridge]
@@ -369,6 +371,8 @@ impl ffi::PresetRules {
             11 => text(&row.comment),
             12 => text(row.label()),
             13 => QVariant::from(disabled),
+            14 => text(&words::show(&Message::rule_target(row.target))),
+            15 => text(&Message::reach_text(row.reach)),
             _ => QVariant::default(),
         }
     }

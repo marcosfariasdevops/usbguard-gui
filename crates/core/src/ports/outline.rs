@@ -347,7 +347,7 @@ impl Outline {
             .collect();
         json!({
             "placed": self.placed(),
-            "sideNames": Side::ALL.map(|s| (s.key(), text::show(&Message::PortSide(s)).text)).into_iter().collect::<serde_json::Map<_, _>>(),
+            "sideNames": Side::ALL.map(|s| (s.key().to_owned(), Value::from(text::show(&Message::PortSide(s)).text))).into_iter().collect::<serde_json::Map<_, _>>(),
             "hidden": self.hidden,
             "sides": sides,
             "ports": self.unplaced.iter().map(entry_json).collect::<Vec<_>>(),

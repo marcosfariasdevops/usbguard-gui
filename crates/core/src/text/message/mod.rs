@@ -66,7 +66,7 @@ pub enum Message {
     },
     /// Protection could not be turned back on.
     ProtectionFailed,
-    /// The app is not connected to the USBGuard service.
+    /// The app is not connected to the `USBGuard` service.
     ProtectionNotConnected,
     /// What not being connected means, in a tooltip.
     ProtectionNotConnectedHint,

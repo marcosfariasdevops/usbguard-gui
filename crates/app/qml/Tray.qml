@@ -33,40 +33,6 @@ QtObject {
         return i18nc("@info", "the USBGuard GUI helper that turns protection back on without a password is missing or not allowed");
     }
 
-    function stateLabel(key) {
-        switch (key) {
-        case "protected":
-            return i18nc("@label protection state", "Protected");
-        case "locked":
-            return i18nc("@label protection state", "Locked");
-        case "paused":
-            return tray.pausedLeft.length > 0 ? i18nc("@label protection state, %1 is how long it has left", "Paused (%1)", tray.pausedLeft) : i18nc("@label protection state", "Paused");
-        case "custom":
-            return i18nc("@label protection state", "Custom");
-        case "failed":
-            return i18nc("@label protection state", "Protection could not be turned back on");
-        default:
-            return i18nc("@label protection state", "Not connected");
-        }
-    }
-
-    function stateText(key) {
-        switch (key) {
-        case "protected":
-            return i18nc("@info:tooltip", "USBGuard decides by the policy; unknown devices are blocked.");
-        case "locked":
-            return i18nc("@info:tooltip", "Every device plugged in from now on is blocked. Devices already connected keep working.");
-        case "paused":
-            return tray.pausedLeft.length > 0 ? i18nc("@info:tooltip %1 is how long Paused has left", "Devices no rule matches are allowed when plugged in. Block rules still apply. %1", tray.pausedLeft) : i18nc("@info:tooltip", "Devices no rule matches are allowed when plugged in. Block rules still apply.");
-        case "custom":
-            return i18nc("@info:tooltip", "USBGuard runs with settings the app did not make. Open the window for details.");
-        case "failed":
-            return tray.failure;
-        default:
-            return i18nc("@info:tooltip", "The app cannot reach the USBGuard service.");
-        }
-    }
-
     function icon(key) {
         switch (key) {
         case "protected":
@@ -144,7 +110,7 @@ QtObject {
             });
         } else {
             items.push({
-                label: tray.stateLabel(now),
+                label: tray.desktop.protectionName(now, tray.pausedLeft),
                 checked: true,
                 enabled: false
             });
@@ -173,8 +139,8 @@ QtObject {
     function update() {
         const look = {
             icon: tray.icon(tray.shown),
-            title: i18nc("@title tray icon, %1 is the protection state", "USBGuard GUI: %1", tray.stateLabel(tray.shown)),
-            tooltip: tray.stateText(tray.shown),
+            title: i18nc("@title tray icon, %1 is the protection state", "USBGuard GUI: %1", tray.desktop.protectionName(tray.shown, tray.pausedLeft)),
+            tooltip: tray.shown === "failed" ? tray.failure : tray.desktop.protectionHint(tray.shown, tray.pausedLeft),
             attention: tray.shown === "paused" || tray.shown === "failed"
         };
         tray.desktop.setTray(JSON.stringify(look), JSON.stringify(tray.menu()));

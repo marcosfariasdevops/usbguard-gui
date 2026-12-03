@@ -22,36 +22,6 @@ msgid "Activity"
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
-msgctxt "@info a device was plugged in and USBGuard allowed it"
-msgid "Plugged in and allowed"
-msgstr ""
-
-#: crates/app/qml/ActivityPage.qml
-msgctxt "@info a device was plugged in and USBGuard blocked it"
-msgid "Plugged in and blocked"
-msgstr ""
-
-#: crates/app/qml/ActivityPage.qml
-msgctxt "@info a device was plugged in and USBGuard rejected it"
-msgid "Plugged in and rejected"
-msgstr ""
-
-#: crates/app/qml/ActivityPage.qml
-msgctxt "@info the user chose Allow for a device"
-msgid "You chose Allow"
-msgstr ""
-
-#: crates/app/qml/ActivityPage.qml
-msgctxt "@info the user chose Allow always for a device"
-msgid "You chose Allow always"
-msgstr ""
-
-#: crates/app/qml/ActivityPage.qml
-msgctxt "@info the user chose Block for a device"
-msgid "You chose Block"
-msgstr ""
-
-#: crates/app/qml/ActivityPage.qml
 msgctxt "@action:button"
 msgid "Clear…"
 msgstr ""
@@ -223,41 +193,6 @@ msgstr ""
 #: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
 msgctxt "@title"
 msgid "Devices"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml
-msgctxt "@info how a device is connected"
-msgid "Built in"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml
-msgctxt "@info how a device is connected"
-msgid "Plugged into the computer"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml
-msgctxt "@info how a device is connected"
-msgid "Behind a hub"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml
-msgctxt "@info how a device is connected, %1 is the hub's name"
-msgid "Behind hub “%1”"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
-msgctxt "@label device state"
-msgid "Allowed"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
-msgctxt "@label device state"
-msgid "Blocked"
-msgstr ""
-
-#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
-msgctxt "@label device state"
-msgid "Rejected"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
@@ -1196,28 +1131,8 @@ msgid "Refresh"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
-msgctxt "@label device state"
-msgid "Not listed by USBGuard"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
 msgctxt "@label port state"
 msgid "Empty"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label port state"
-msgid "Allowed"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label port state"
-msgid "Blocked"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label port state"
-msgid "Not listed by USBGuard"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1290,44 +1205,9 @@ msgid "This port's template rules were changed by hand."
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Left"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Right"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Back"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Front"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
 msgctxt ""
 "@info accessible name of a port: %1 its name, %2 what is in it, %3 its state"
 msgid "%1: %2, %3"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label rule target"
-msgid "Allow"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label rule target"
-msgid "Block"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label rule target"
-msgid "Reject"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1403,8 +1283,28 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Back"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Left"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@label the outline of the computer"
 msgid "This computer"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Right"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Front"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1693,58 +1593,6 @@ msgstr ""
 #: crates/app/qml/PresetRulesPage.qml
 msgctxt "@title %1 is the name of a preset"
 msgid "Rules of “%1”"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@label what a rule does"
-msgid "Allow"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@label what a rule does"
-msgid "Block"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@label what a rule does"
-msgid "Reject"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@label a rule that decides nothing"
-msgid "Match only"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@label a rule that decides nothing"
-msgid "Device only"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@info the rule matches every device"
-msgid "every device"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@info the rule matches one device by its serial number"
-msgid "this device only"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@info the rule names a model and no serial number"
-msgid "any device of this model"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt ""
-"@info the rule matches nothing: its ID has capital letters, and USBGuard "
-"only matches an ID written in lower case"
-msgid "no device (its ID is not in lower case)"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
-msgctxt "@info the rule matches devices by something other than a model"
-msgid "devices that match"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
@@ -3066,11 +2914,6 @@ msgid "Allow reading for the user at the computer"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
-msgctxt "@label a rule this app cannot read"
-msgid "Unreadable rule"
-msgstr ""
-
-#: crates/app/qml/RulesPage.qml
 msgctxt "@info"
 msgid "The rules are shown while USBGuard is connected"
 msgstr ""
@@ -3155,78 +2998,6 @@ msgctxt "@info"
 msgid ""
 "the USBGuard GUI helper that turns protection back on without a password is "
 "missing or not allowed"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@label protection state"
-msgid "Protected"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@label protection state"
-msgid "Locked"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@label protection state"
-msgid "Paused"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@label protection state, %1 is how long it has left"
-msgid "Paused (%1)"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@label protection state"
-msgid "Custom"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@label protection state"
-msgid "Protection could not be turned back on"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@label protection state"
-msgid "Not connected"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip"
-msgid "USBGuard decides by the policy; unknown devices are blocked."
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip"
-msgid ""
-"Every device plugged in from now on is blocked. Devices already connected "
-"keep working."
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip"
-msgid ""
-"Devices no rule matches are allowed when plugged in. Block rules still apply."
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip %1 is how long Paused has left"
-msgid ""
-"Devices no rule matches are allowed when plugged in. Block rules still "
-"apply. %1"
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip"
-msgid ""
-"USBGuard runs with settings the app did not make. Open the window for "
-"details."
-msgstr ""
-
-#: crates/app/qml/Tray.qml
-msgctxt "@info:tooltip"
-msgid "The app cannot reach the USBGuard service."
 msgstr ""
 
 #: crates/app/qml/Tray.qml
@@ -3568,6 +3339,223 @@ msgstr ""
 #: crates/core/src/text/message/mod.rs
 msgctxt "@item:inlistbox kind of USB device"
 msgid "Bluetooth adapters"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label device state"
+msgid "Allowed"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label device state"
+msgid "Blocked"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label device state"
+msgid "Rejected"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label device state"
+msgid "Not listed by USBGuard"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label port state"
+msgid "Allowed"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label port state"
+msgid "Blocked"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label port state"
+msgid "Not listed by USBGuard"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info how a device is connected"
+msgid "Built in"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info how a device is connected"
+msgid "Plugged into the computer"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info how a device is connected"
+msgid "Behind a hub"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+#, rust-format
+msgctxt "@info how a device is connected, {hub} is the hub's name"
+msgid "Behind hub “{hub}”"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label what a rule does"
+msgid "Allow"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label what a rule does"
+msgid "Block"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label what a rule does"
+msgid "Reject"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label a rule that decides nothing"
+msgid "Match only"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label a rule that decides nothing"
+msgid "Device only"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label a rule this app cannot read"
+msgid "Unreadable rule"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info the rule matches every device"
+msgid "every device"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info the rule matches one device by its serial number"
+msgid "this device only"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info the rule names a model and no serial number"
+msgid "any device of this model"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info the rule matches devices by something other than a model"
+msgid "devices that match"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt ""
+"@info the rule matches nothing: its ID has capital letters, and USBGuard "
+"only matches an ID written in lower case"
+msgid "no device (its ID is not in lower case)"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info a device was plugged in and USBGuard allowed it"
+msgid "Plugged in and allowed"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info a device was plugged in and USBGuard blocked it"
+msgid "Plugged in and blocked"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info a device was plugged in and USBGuard rejected it"
+msgid "Plugged in and rejected"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info the user chose Allow for a device"
+msgid "You chose Allow"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info the user chose Allow always for a device"
+msgid "You chose Allow always"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info the user chose Block for a device"
+msgid "You chose Block"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label protection state"
+msgid "Protected"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label protection state"
+msgid "Locked"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label protection state"
+msgid "Paused"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+#, rust-format
+msgctxt "@label protection state, {left} is how long it has left"
+msgid "Paused ({left})"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label protection state"
+msgid "Custom"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label protection state"
+msgid "Protection could not be turned back on"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@label protection state"
+msgid "Not connected"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info:tooltip"
+msgid "USBGuard decides by the policy; unknown devices are blocked."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info:tooltip"
+msgid ""
+"Every device plugged in from now on is blocked. Devices already connected "
+"keep working."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info:tooltip"
+msgid ""
+"Devices no rule matches are allowed when plugged in. Block rules still apply."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+#, rust-format
+msgctxt "@info:tooltip {left} is how long Paused has left"
+msgid ""
+"Devices no rule matches are allowed when plugged in. Block rules still "
+"apply. {left}"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info:tooltip"
+msgid ""
+"USBGuard runs with settings the app did not make. Open the window for "
+"details."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info:tooltip"
+msgid "The app cannot reach the USBGuard service."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs

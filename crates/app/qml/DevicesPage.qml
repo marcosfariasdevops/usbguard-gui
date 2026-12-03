@@ -47,31 +47,6 @@ Kirigami.ScrollablePage {
         elide: Text.ElideRight
     }
 
-    // How a device reaches the computer, in words; empty when the daemon does not say.
-    function linkLabel(key, hub) {
-        switch (key) {
-        case "builtIn":
-            return i18nc("@info how a device is connected", "Built in");
-        case "computer":
-            return i18nc("@info how a device is connected", "Plugged into the computer");
-        case "hub":
-            return hub.length > 0 ? i18nc("@info how a device is connected, %1 is the hub's name", "Behind hub “%1”", hub) : i18nc("@info how a device is connected", "Behind a hub");
-        default:
-            return "";
-        }
-    }
-
-    function stateLabel(key) {
-        switch (key) {
-        case "allowed":
-            return i18nc("@label device state", "Allowed");
-        case "blocked":
-            return i18nc("@label device state", "Blocked");
-        default:
-            return i18nc("@label device state", "Rejected");
-        }
-    }
-
     function stateIcon(key) {
         switch (key) {
         case "allowed":
@@ -407,21 +382,21 @@ Kirigami.ScrollablePage {
             required property string label
             // the daemon describes it in words this app cannot read: deviceName is that text
             required property bool unreadable
-            // how it reaches the computer: builtIn, computer, hub (behind hubName, empty when not listed) or unknown
-            required property string link
-            required property string hubName
+            // how it reaches the computer, in words; empty when the daemon does not say
+            required property string linkText
+            // the device's state in words
+            required property string stateText
 
             readonly property string title: unreadable ? i18nc("@label a device this app cannot read", "Unreadable device") : page.nameOf(label)
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
-            readonly property string linkText: page.linkLabel(link, hubName)
 
             width: ListView.view.width
             hoverEnabled: false
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: linkText.length > 0 ? i18nc("@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, %4 port, %5 state", "%1, %2, %3, port %4, %5", title, kindText, linkText, port, page.stateLabel(deviceState)) : i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, page.stateLabel(deviceState))
+            Accessible.name: linkText.length > 0 ? i18nc("@info accessible name of a device: %1 name, %2 kind, %3 how it is connected, %4 port, %5 state", "%1, %2, %3, port %4, %5", title, kindText, linkText, port, stateText) : i18nc("@info accessible name of a device: %1 name, %2 kind, %3 port, %4 state", "%1, %2, port %3, %4", title, kindText, port, stateText)
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -480,7 +455,7 @@ Kirigami.ScrollablePage {
                         }
 
                         QQC2.Label {
-                            text: page.stateLabel(row.deviceState)
+                            text: row.stateText
                             font.bold: true
                         }
 
@@ -548,7 +523,7 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: page.stateLabel(row.deviceState)
+                        text: row.stateText
                         font.bold: true
                         elide: Text.ElideRight
                     }
