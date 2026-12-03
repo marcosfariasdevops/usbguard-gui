@@ -607,3 +607,54 @@ fn set_active_preset_asks_polkit_before_the_store_or_the_daemon() {
     ));
     assert_eq!(result, Err(Error::NotAuthorized));
 }
+
+#[test]
+fn the_state_goes_over_the_bus_and_each_change_is_announced() {
+    use futures_util::StreamExt;
+    use zbus::MessageStream;
+
+    let dirs = Dirs::new("bus");
+    let reach = Timed::new();
+    let service =
+        Service::new(reach.clone(), FakeAuthority::new(true), |_| {}).with_keeping(dirs.keeping());
+    let (server_end, client_end) = UnixStream::pair().unwrap();
+    let server = connection::Builder::unix_stream(server_end)
+        .server(zbus::Guid::generate())
+        .p2p()
+        .serve_at(OBJECT_PATH, service);
+    let client = connection::Builder::unix_stream(client_end).p2p();
+    let (server, client) =
+        block_on(async { futures_util::try_join!(server.build(), client.build()) }).unwrap();
+    let mut messages = MessageStream::from(&client);
+    let reply = block_on(client.call_method(
+        None::<&str>,
+        OBJECT_PATH,
+        Some(INTERFACE),
+        "Pause",
+        &(15_u32,),
+    ))
+    .unwrap();
+    assert_eq!(reply.body().deserialize::<u64>().unwrap(), 1_900);
+    let announced = block_on(async {
+        while let Some(Ok(message)) = messages.next().await {
+            if message
+                .header()
+                .member()
+                .is_some_and(|m| m.as_str() == STATE_CHANGED)
+            {
+                return true;
+            }
+        }
+        false
+    });
+    assert!(announced);
+    let reply =
+        block_on(client.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), "ReadState", &()))
+            .unwrap();
+    let map: std::collections::HashMap<String, zbus::OwnedVariant> =
+        reply.body().deserialize().unwrap();
+    let read = from_wire(&map);
+    assert!(read.can_pause);
+    assert_eq!(read.paused_until(), Some(1_900));
+    drop(server);
+}
