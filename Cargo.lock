@@ -1036,11 +1036,11 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "cxx-qt-lib-extras",
- "futures-channel",
  "futures-executor",
  "log",
  "serde_json",
  "usbguard-gui-core",
+ "usbguard-gui-session",
  "zbus",
 ]
 

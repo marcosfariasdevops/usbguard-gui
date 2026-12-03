@@ -1,10 +1,8 @@
 //! The rules of the policy as a `QAbstractListModel`, next to [`crate::connection`]'s device list.
 //!
-//! The connection thread owns the one daemon handle, so this object has none: it sends
-//! `Command::Refresh` and `Command::Remove` down the connection's channel and receives `Update::Rules`
-//! and `Update::Removed` from it, queued onto the GUI thread. The two objects meet in [`LINK`], which
-//! each fills in when it is created; the app has one of each. Like the device list this file only
-//! converts and forwards: the rows, the changes between two listings and what Delete does are in
+//! The session (ADR 0024) lists the rules, deletes them and works out the changes between two
+//! listings; this object asks it to and plays what it hands over into the model. Like the device
+//! list this file only converts and forwards: the rows and what Delete does are in
 //! `usbguard_gui_core::rules_view`.
 
 // why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
@@ -14,17 +12,17 @@
 )]
 
 use core::pin::Pin;
-use std::sync::Mutex;
 
-use cxx_qt::{CxxQtThread, CxxQtType, Threading};
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use futures_channel::mpsc::UnboundedSender;
-use usbguard_gui_core::connection::Command;
-use usbguard_gui_core::daemon::{Error, RuleId, RuleLine};
-use usbguard_gui_core::devices::{Change, UsbIds};
-use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, diff, error_key, rows};
+use usbguard_gui_core::daemon::{Error, RuleId};
+use usbguard_gui_core::devices::Change;
+use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, error_key};
+use usbguard_gui_session::{Event, Rules, Session};
+
+use crate::session;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -47,60 +45,6 @@ const ROLES: [&str; 15] = [
     "label",
     "readable",
 ];
-
-/// What the connection thread reaches the GUI thread's model through, and the model the connection
-/// through.
-struct Link {
-    commands: Option<UnboundedSender<Command>>,
-    model: Option<CxxQtThread<ffi::RulesModel>>,
-}
-
-static LINK: Mutex<Link> = Mutex::new(Link {
-    commands: None,
-    model: None,
-});
-
-fn link() -> std::sync::MutexGuard<'static, Link> {
-    // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
-    LINK.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// The connection tells this file how to ask it for things. Called once, before its thread starts.
-pub fn connect(commands: UnboundedSender<Command>) {
-    link().commands = Some(commands);
-}
-
-/// Runs on the connection thread: a listing arrived or failed.
-pub fn listed(result: &Result<Vec<RuleLine>, Error>, ids: &UsbIds) {
-    let Some(model) = link().model.clone() else {
-        return;
-    };
-    let result = result
-        .as_ref()
-        .map(|lines| rows(lines, ids))
-        .map_err(Clone::clone);
-    // why: a failed queue means the model is gone, and nobody is left to tell
-    model.queue(move |object| object.apply(result)).ok();
-}
-
-/// Runs on the connection thread: a delete ended.
-pub fn removed(removal: Removal, outcome: RemoveOutcome) {
-    if let Some(model) = link().model.clone() {
-        // why: as above
-        model
-            .queue(move |object| object.finish(&removal, &outcome))
-            .ok();
-    }
-}
-
-/// Runs on the connection thread: the daemon is not reachable, so the rules are not known.
-pub fn cleared() {
-    if let Some(model) = link().model.clone() {
-        // why: as above
-        model.queue(ffi::RulesModel::clear).ok();
-    }
-}
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -203,7 +147,7 @@ mod ffi {
 
         /// Delete the rule with this id. `confirmed`: the user has seen the lock-out warning.
         #[qinvokable]
-        fn remove_rule(self: Pin<&mut RulesModel>, rule_id: i32, confirmed: bool);
+        fn remove_rule(self: &RulesModel, rule_id: i32, confirmed: bool);
     }
 
     impl cxx_qt::Threading for RulesModel {}
@@ -218,7 +162,6 @@ pub struct RulesModelRust {
     rule_count: i32,
     busy: bool,
     rows: Vec<Row>,
-    next_ticket: u64,
 }
 
 fn text(value: &str) -> QVariant {
@@ -280,68 +223,45 @@ impl ffi::RulesModel {
         names
     }
 
-    // why: a Qt invokable has to take self; the channel it sends on is shared by every model
+    // why: a Qt invokable has to take self; the session it asks is the frontend's one
     #[expect(
         clippy::unused_self,
-        reason = "a Qt invokable has to take self; the channel it sends on is shared by every model"
+        reason = "a Qt invokable has to take self; the session it asks is the frontend's one"
     )]
     fn refresh(&self) {
-        // why: a send fails only when the thread has ended, and then there is nothing to ask
-        if let Some(commands) = &link().commands {
-            commands.unbounded_send(Command::Refresh).ok();
+        session::with(Session::refresh_rules);
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it asks is the frontend's one"
+    )]
+    fn remove_rule(&self, rule_id: i32, confirmed: bool) {
+        if let Ok(id) = u32::try_from(rule_id) {
+            session::with(|session| session.remove_rule(RuleId(id), confirmed));
         }
     }
 
-    fn remove_rule(mut self: Pin<&mut Self>, rule_id: i32, confirmed: bool) {
-        let Ok(id) = u32::try_from(rule_id) else {
-            return;
-        };
-        if *self.busy() {
-            return;
-        }
-        let Some(raw) = self
-            .rust()
-            .rows
-            .iter()
-            .find(|row| row.id.0 == id)
-            .map(|row| row.raw.clone())
-        else {
-            return;
-        };
-        let ticket = self.rust().next_ticket + 1;
-        self.as_mut().rust_mut().next_ticket = ticket;
-        let removal = Removal {
-            ticket,
-            id: RuleId(id),
-            text: raw,
-            confirmed,
-        };
-        let sent = link()
-            .commands
-            .as_ref()
-            .is_some_and(|commands| commands.unbounded_send(Command::Remove(removal)).is_ok());
-        if sent {
-            self.set_busy(true);
-        }
-    }
-
-    /// Runs on the GUI thread, queued by the connection thread.
-    fn apply(mut self: Pin<&mut Self>, result: Result<Vec<Row>, Error>) {
-        match result {
-            Ok(new) => {
-                // Counts only: a rule can hold a device serial, which is never logged.
-                log::info!("{} rules listed", new.len());
+    /// Runs on the GUI thread: shows one event of the session's.
+    fn hear(mut self: Pin<&mut Self>, event: Event) {
+        match event {
+            Event::Rules(Rules::Listed { rows, changes, .. }) => {
                 self.as_mut().set_problem(QString::default());
                 self.as_mut().set_problem_detail(QString::default());
-                self.as_mut().replace(new);
+                self.as_mut().replace(rows, changes);
                 self.set_loaded(true);
             }
-            Err(error) => {
-                log::warn!("listing the rules failed: {error}");
-                self.as_mut().set_problem(QString::from(error_key(&error)));
-                self.set_problem_detail(QString::from(error.to_string().as_str()));
-            }
+            Event::Rules(Rules::Failed(error)) => self.failed(&error),
+            Event::Rules(Rules::Cleared) => self.clear(),
+            Event::RulesBusy(busy) => self.set_busy(busy),
+            Event::RuleRemoved { removal, outcome } => self.finish(&removal, &outcome),
+            _ => {}
         }
+    }
+
+    fn failed(mut self: Pin<&mut Self>, error: &Error) {
+        self.as_mut().set_problem(QString::from(error_key(error)));
+        self.set_problem_detail(QString::from(error.to_string().as_str()));
     }
 
     /// Runs on the GUI thread: the daemon is not reachable.
@@ -349,12 +269,13 @@ impl ffi::RulesModel {
         self.as_mut().set_loaded(false);
         self.as_mut().set_problem(QString::default());
         self.as_mut().set_problem_detail(QString::default());
-        self.replace(Vec::new());
+        self.replace(Vec::new(), None);
     }
 
-    /// Plays the changes from the rows now to `new` into the model, so a view keeps its place.
-    fn replace(mut self: Pin<&mut Self>, new: Vec<Row>) {
-        if let Some(changes) = diff(&self.rust().rows, &new) {
+    /// Plays `changes`, which turn the rows now into `new`, into the model, so a view keeps its
+    /// place; with none, the rows are replaced as a whole.
+    fn replace(mut self: Pin<&mut Self>, new: Vec<Row>, changes: Option<Vec<Change>>) {
+        if let Some(changes) = changes {
             self.as_mut().play(changes, &new);
         } else {
             // SAFETY: see `begin_remove_rows` in `play`: the same bracket, around the replacement of every row.
@@ -400,9 +321,7 @@ impl ffi::RulesModel {
         }
     }
 
-    fn finish(mut self: Pin<&mut Self>, removal: &Removal, outcome: &RemoveOutcome) {
-        log::info!("rule removal: {}", outcome.key());
-        self.as_mut().set_busy(false);
+    fn finish(self: Pin<&mut Self>, removal: &Removal, outcome: &RemoveOutcome) {
         let names = match outcome {
             RemoveOutcome::NeedsConfirmation { names, .. } => names.join("\n"),
             _ => String::new(),
@@ -418,8 +337,16 @@ impl ffi::RulesModel {
 
 impl cxx_qt::Initialize for ffi::RulesModel {
     fn initialize(self: Pin<&mut Self>) {
-        link().model = Some(self.qt_thread());
-        // the listing made on connecting went to nobody if this object is newer than the connection
-        self.refresh();
+        let object = self.qt_thread();
+        session::listen(move |event| {
+            if matches!(
+                event,
+                Event::Rules(_) | Event::RulesBusy(_) | Event::RuleRemoved { .. }
+            ) {
+                let event = event.clone();
+                // why: a failed queue means the model is gone, and nobody is left to tell
+                object.queue(move |object| object.hear(event)).ok();
+            }
+        });
     }
 }

@@ -210,19 +210,24 @@ impl Log {
     /// The entries for the QML, newest first: `[{time, device, port, event}]`.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let entries: Vec<_> = self
-            .entries()
-            .iter()
-            .rev()
-            .map(|e| {
-                json!({
-                    "time": e.time,
-                    "device": e.device,
-                    "port": e.port,
-                    "event": e.event.key(),
-                })
-            })
-            .collect();
-        serde_json::Value::Array(entries).to_string()
+        to_json(self.entries())
     }
+}
+
+/// `entries` (oldest first) for the QML, newest first: `[{time, device, port, event}]`.
+#[must_use]
+pub fn to_json(entries: &[Entry]) -> String {
+    let entries: Vec<_> = entries
+        .iter()
+        .rev()
+        .map(|e| {
+            json!({
+                "time": e.time,
+                "device": e.device,
+                "port": e.port,
+                "event": e.event.key(),
+            })
+        })
+        .collect();
+    serde_json::Value::Array(entries).to_string()
 }

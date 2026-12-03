@@ -19,6 +19,7 @@ mod platform;
 mod presets;
 mod rules;
 mod saved;
+mod session;
 mod settings;
 mod setup;
 

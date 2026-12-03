@@ -1,0 +1,93 @@
+//! The KDE frontend's side of the session (ADR 0024): it starts the one [`Session`] and hands its
+//! events to the bridges that listen.
+//!
+//! The session runs every closure it has for the UI thread through the queue of the object that
+//! started it ([`start`]); there each event goes to every listener ([`listen`]). The listeners,
+//! the session's handle and the last value of the events that are snapshots live on the UI thread
+//! alone, so no lock and nothing shared between threads holds them. A bridge QML creates after a
+//! snapshot was sent gets it as it starts listening; a rule listing reaches it as a whole list.
+
+use std::cell::RefCell;
+
+use cxx_qt::{CxxQtThread, Threading};
+use usbguard_gui_session::{Event, Parts, Rules, Session};
+
+/// A bridge that takes the session's events.
+type Listener = Box<dyn Fn(&Event)>;
+
+/// What the UI thread keeps of the session.
+#[derive(Default)]
+struct Hub {
+    session: Option<Session>,
+    listeners: Vec<Listener>,
+    /// The last activity, Helper state and rule listing, for a listener that comes later.
+    snapshots: Vec<Event>,
+}
+
+thread_local! {
+    static HUB: RefCell<Hub> = RefCell::new(Hub::default());
+}
+
+/// Starts the session, once; every closure it has for the UI thread is queued on `object`'s.
+pub fn start<T: Threading + 'static>(object: CxxQtThread<T>) {
+    if HUB.with(|hub| hub.borrow().session.is_some()) {
+        return;
+    }
+    let session = Session::start(
+        Parts::system(),
+        move |job| {
+            // why: a failed queue means the object is gone, and with it the window
+            object.queue(move |_| job()).ok();
+        },
+        |event| dispatch(&event),
+    );
+    HUB.with(|hub| hub.borrow_mut().session = Some(session));
+}
+
+/// Runs `command` on the session, once it is started.
+pub fn with(command: impl FnOnce(&Session)) {
+    let session = HUB.with(|hub| hub.borrow().session.clone());
+    if let Some(session) = session {
+        command(&session);
+    }
+}
+
+/// Hands every event from now on to `listener`, on the UI thread, beginning with the snapshots
+/// sent so far.
+pub fn listen(listener: impl Fn(&Event) + 'static) {
+    let snapshots = HUB.with(|hub| hub.borrow().snapshots.clone());
+    for snapshot in &snapshots {
+        listener(snapshot);
+    }
+    HUB.with(|hub| hub.borrow_mut().listeners.push(Box::new(listener)));
+}
+
+/// Runs on the UI thread: one event from the session.
+fn dispatch(event: &Event) {
+    HUB.with(|hub| {
+        if let Some(snapshot) = snapshot(event) {
+            let mut hub = hub.borrow_mut();
+            hub.snapshots
+                .retain(|kept| std::mem::discriminant(kept) != std::mem::discriminant(&snapshot));
+            hub.snapshots.push(snapshot);
+        }
+        let hub = hub.borrow();
+        for listener in &hub.listeners {
+            listener(event);
+        }
+    });
+}
+
+/// The event as a listener that comes later takes it, for the events that say what is.
+fn snapshot(event: &Event) -> Option<Event> {
+    match event {
+        Event::Activity(_) | Event::Helper(_) | Event::Rules(Rules::Cleared) => Some(event.clone()),
+        // a listing that comes later replaces the rows it has, which may be none
+        Event::Rules(Rules::Listed { lines, rows, .. }) => Some(Event::Rules(Rules::Listed {
+            lines: lines.clone(),
+            rows: rows.clone(),
+            changes: None,
+        })),
+        _ => None,
+    }
+}

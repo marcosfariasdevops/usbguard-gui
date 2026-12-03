@@ -2,99 +2,28 @@
 //! moved to (ADR 0025), whether it still equals it, and applying a preset. Everything it decides is `usbguard_gui_core::active`;
 //! this file converts and forwards.
 //!
-//! The live rules come from the connection loop's listings (on connecting, on window focus, on the
-//! page's timer, after each request), which [`listed`] hands over from the connection thread, the
-//! way `rules.rs` gets them. An Allow always is announced by [`allow_always_started`] and
-//! [`allow_always_ended`], so its rule can go into a preset that is not modified. A review or an
-//! apply runs on a thread of its own with its own connection, as the first-run assistant's do.
+//! The live rules come from the session's listings (on connecting, on window focus, on its clock,
+//! after each request), as does the Helper's state; the session also says when an Allow always
+//! starts and ends, so its rule can go into a preset that is not modified. A review or an apply
+//! runs on a thread of its own with its own connection, as the first-run assistant's do.
 
 use core::pin::Pin;
-use std::sync::Mutex;
 use std::thread;
 
-use cxx_qt::{CxxQtThread, CxxQtType, Threading};
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use usbguard_gui_core::active::{self, Failure, Heard, Review, Tracker};
 use usbguard_gui_core::apply::{Outcome, Resolution, Store, Via};
 use usbguard_gui_core::connection::Connector;
-use usbguard_gui_core::daemon::{Error, RuleLine, SystemBus};
+use usbguard_gui_core::daemon::{RuleLine, SystemBus};
 use usbguard_gui_core::first_run;
 use usbguard_gui_core::presets::{Preset, Presets};
-use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::broad_json;
 use usbguard_gui_core::store::{File, State, state_path};
+use usbguard_gui_session::{Event, Rules};
 
 use crate::helper::{self, Ask};
-use crate::saved;
-
-static LINK: Mutex<Option<CxxQtThread<ffi::ActivePreset>>> = Mutex::new(None);
-
-fn link() -> Option<CxxQtThread<ffi::ActivePreset>> {
-    // why: nothing panics while holding the lock, so it is never poisoned; if it were, the data is still plain
-    LINK.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
-}
-
-/// Runs on the connection thread: a listing arrived, or failed (`None`: the rules are not known).
-pub fn listed(result: &Result<Vec<RuleLine>, Error>) {
-    if let Some(object) = link() {
-        let live = result.as_ref().ok().cloned();
-        // why: a failed queue means the object is gone, and nobody is left to tell
-        object.queue(move |object| object.heard(live)).ok();
-    }
-}
-
-/// Runs on any thread: the Helper's state was read (ADR 0025); `None` without a Helper that
-/// answers, and then there is no active preset.
-pub fn helper_state(state: Option<&HelperState>) {
-    if let Some(object) = link() {
-        let active = state.and_then(|state| state.active_preset.clone());
-        let helper = state.is_some();
-        // why: a failed queue means the object is gone, and nobody is left to tell
-        object
-            .queue(move |mut object| {
-                object
-                    .as_mut()
-                    .rust_mut()
-                    .tracker
-                    .set_active(active, helper);
-                object.show();
-            })
-            .ok();
-    }
-}
-
-/// Runs on any thread: an Allow always was sent to the loop.
-pub fn allow_always_started() {
-    if let Some(object) = link() {
-        // why: as above
-        object
-            .queue(|mut object| {
-                let rust = object.as_mut().rust_mut();
-                let rust = rust.get_mut();
-                rust.tracker.allow_always_started(&rust.presets);
-            })
-            .ok();
-    }
-}
-
-/// Runs on the connection thread, before the listing that follows the request: an Allow always
-/// ended; `changed`: it may have written to the policy.
-pub fn allow_always_ended(changed: bool) {
-    if let Some(object) = link() {
-        // why: as above
-        object
-            .queue(move |mut object| {
-                object
-                    .as_mut()
-                    .rust_mut()
-                    .tracker
-                    .allow_always_ended(changed);
-            })
-            .ok();
-    }
-}
+use crate::{saved, session};
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -606,13 +535,50 @@ impl ffi::ActivePreset {
     }
 }
 
+impl ffi::ActivePreset {
+    /// Runs on the GUI thread: takes in one event of the session's.
+    fn hear(mut self: Pin<&mut Self>, event: Event) {
+        match event {
+            Event::Rules(Rules::Listed { lines, .. }) => self.heard(Some(lines)),
+            Event::Rules(Rules::Failed(_) | Rules::Cleared) => self.heard(None),
+            // without a Helper that answers there is no active preset
+            Event::Helper(state) => {
+                let helper = state.is_some();
+                let active = state.and_then(|state| state.active_preset);
+                self.as_mut().rust_mut().tracker.set_active(active, helper);
+                self.show();
+            }
+            Event::AllowAlwaysStarted => {
+                let rust = self.as_mut().rust_mut();
+                let rust = rust.get_mut();
+                rust.tracker.allow_always_started(&rust.presets);
+            }
+            Event::AllowAlwaysEnded { changed } => {
+                self.as_mut().rust_mut().tracker.allow_always_ended(changed);
+            }
+            _ => {}
+        }
+    }
+}
+
 impl cxx_qt::Initialize for ffi::ActivePreset {
     fn initialize(self: Pin<&mut Self>) {
-        *LINK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self.qt_thread());
+        let object = self.qt_thread();
+        session::listen(move |event| {
+            if matches!(
+                event,
+                Event::Rules(_)
+                    | Event::Helper(_)
+                    | Event::AllowAlwaysStarted
+                    | Event::AllowAlwaysEnded { .. }
+            ) {
+                let event = event.clone();
+                // why: a failed queue means the object is gone, and nobody is left to tell
+                object.queue(move |object| object.hear(event)).ok();
+            }
+        });
         self.checked();
-        // a state read before this object was linked did not reach it
+        // a state read before this object was listening is not lost, but it may be old
         helper::ask(Ask::Read);
     }
 }
