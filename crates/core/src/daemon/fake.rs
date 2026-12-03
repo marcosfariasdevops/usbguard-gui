@@ -50,6 +50,8 @@ pub enum Failure {
     /// The daemon is gone from the bus as the call is made: [`Error::NotRunning`], and it stays
     /// gone until [`FakeDaemon::start`].
     DaemonVanished,
+    /// The daemon answers with an error of its own: [`Error::Other`].
+    Fails,
 }
 
 /// A USB device a test plugs in.
@@ -431,6 +433,7 @@ impl FakeDaemon {
         if let Some((_, failure)) = at.and_then(|at| state.failures.remove(at)) {
             return Err(match failure {
                 Failure::PolkitDenied => Error::NotAuthorized,
+                Failure::Fails => Error::Other("the call failed".to_owned()),
                 Failure::DaemonVanished => {
                     state.stop();
                     Error::NotRunning

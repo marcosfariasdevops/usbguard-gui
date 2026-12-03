@@ -44,9 +44,17 @@ struct Rig {
 
 impl Rig {
     fn start(bus: &FakeBus) -> Self {
+        Self::start_with(bus, true)
+    }
+
+    /// [`Rig::start`] for an app that runs the background part (`background`), or one that only
+    /// shows its window.
+    fn start_with(bus: &FakeBus, background: bool) -> Self {
         let pool = LocalPool::new();
         let (commands, receiver) = unbounded();
-        let keeper = Rc::new(RefCell::new(Keeper::new(commands.clone())));
+        let mut kept = Keeper::new(commands.clone());
+        assert_eq!(kept.background(background, START), NONE);
+        let keeper = Rc::new(RefCell::new(kept));
         let notices = Rc::new(RefCell::new(Vec::new()));
         let outcomes = Rc::new(RefCell::new(Vec::new()));
         let clock = Rc::new(Cell::new(START));
@@ -600,6 +608,39 @@ fn a_paused_that_ended_while_no_frontend_ran_is_offered_and_blocked_once() {
     assert_eq!(rig.hold(), None, "settled");
     let rig = Rig::start(&bus);
     assert_eq!(rig.notices(), NONE, "once");
+}
+
+#[test]
+fn only_the_app_that_runs_the_background_part_blocks_what_paused_let_in() {
+    let bus = bus(Some(true));
+    let helper = bus.root_helper();
+    futures_executor::block_on(crate::protect::Tightener::pause(&helper, 5)).unwrap();
+    let stick = bus.fake.plug(stick());
+    futures_executor::block_on(helper.end()).unwrap();
+    let mut rig = Rig::start_with(&bus, false);
+    assert_eq!(ended(&rig.notices()), None);
+    rig.wait(GRACE_SECONDS * 2);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+    assert!(
+        rig.hold().is_some(),
+        "left for the app that runs the background part"
+    );
+
+    // it takes the background part over: the ended hold is dealt with as at a start
+    let now = rig.clock.get();
+    let notices = rig.keeper.borrow_mut().background(true, now);
+    rig.notices.borrow_mut().extend(notices);
+    rig.settle();
+    let notices = rig.notices();
+    assert_eq!(ended(&notices), Some((true, vec![stick])));
+    assert_eq!(
+        block_at(&notices),
+        Some(now + GRACE_SECONDS),
+        "counted from now"
+    );
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Block));
+    assert_eq!(rig.hold(), None, "settled");
 }
 
 #[test]
