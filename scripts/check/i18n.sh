@@ -1,18 +1,28 @@
 #!/bin/sh
-# Fails on a user-visible string in the QML that does not go through ki18n, and while po/<name>.pot is not what
+# Fails on words in the QML that do not come from the shared code, and while po/<name>.pot is not what
 # scripts/i18n/extract.sh extracts now. For the Rust messages (ADR 0026) it also fails on a message without a context, on a
 # glossary term spelled otherwise than docs/glossary.md spells it, on a translation in po/<lang>.po whose placeholders are
 # not the message's or that lost the message's mnemonic, on a tr() or trn() whose context or words are not literals (which
 # extraction leaves out), and on a string literal in the Rust that reads like a sentence for the user but does not go
-# through the text module (see "Rust text" below for how that is told). A string is "user-visible" when it is the value of one of the
-# properties below; the value must be a i18n*() call (or an expression without a string literal). qsTr is
-# refused too: the app translates with ki18n (ADR 0006). A property whose value spans several lines is not read.
+# through the text module (see "Rust text" below for how that is told), and on a message of a frontend's own that is not on
+# the allowlist in docs/frontends.md.
+#
+# The QML (ADR 0026: no QML file holds a translatable string; the pages show the shared code's messages through the Words
+# singleton and the page bridges) fails, line by line, a comment left out, on:
+# - a translation call: i18n, i18nc, i18np, i18ncp, the xi18n* and KI18n.* forms, qsTr*, QT_TR_NOOP;
+# - a string literal that reaches a user-visible property (one of props below, at the start of a line or after { or ;),
+#   directly or through an expression, also as the argument of a call (a sentence picked by a string key); the empty
+#   string is no text and passes, and a value that goes on past its line is read on its first line only;
+# - anywhere else, a string literal that reads like words: a word of two letters or more, a space, another word. Keys,
+#   icon names, separators and markup ("emblem-success", " · ", "<span>") have no such run and pass.
+# There is no allowlist for the QML: words a frontend must own are a message in its Rust, on the allowlist in
+# docs/frontends.md.
 # Prints one line per miss and exits 1 if there is any. Run it in the dev box: sh scripts/dev/box sh scripts/check/i18n.sh
 set -eu
 cd "$(dirname "$0")/../.."
 name=$(sed -n 's/^name *= *"\(.*\)"$/\1/p' .standard.toml)
 
-props='text|title|subtitle|description|label|placeholderText|toolTip|headerText|displayName|checkedText|summary|helpfulAction|explanation|Accessible\.name|Accessible\.description|ToolTip\.text|Kirigami\.FormData\.label|Kirigami\.Settings\.[A-Za-z]+Text'
+props='text|title|subtitle|description|label|placeholderText|toolTip|headerText|displayName|checkedText|summary|helpfulAction|explanation|heading|intro|plainText|Accessible\.name|Accessible\.description|ToolTip\.text|Kirigami\.FormData\.label|Kirigami\.Settings\.[A-Za-z]+Text'
 misses=$(mktemp)
 pot=$(mktemp)
 trap 'rm -f "$misses" "$pot"' EXIT
@@ -20,33 +30,47 @@ trap 'rm -f "$misses" "$pot"' EXIT
 find crates -name '*.qml' -not -path '*/target/*' | LC_ALL=C sort | while IFS= read -r file; do
     # why: props goes in through the environment, awk -v would read its backslashes as escapes
     PROPS="$props" awk '
-        function strip(s,   prev, head, call, name, rest) {
-            # peel calls from the inside: a ki18n call vanishes, a call of anything else becomes X (or keeps a quote
-            # when its arguments hold a literal), so what is left holds only literals outside a translation
+        function strip(s,   prev, head, call, rest) {
+            # peel calls from the inside: a call becomes X, or keeps a quote when its arguments hold a literal (a
+            # sentence picked by a string), so what is left holds a quote only where a literal reaches the property
             do {
                 prev = s
                 if (match(s, /[A-Za-z0-9_.]*\([^()]*\)/)) {
                     head = substr(s, 1, RSTART - 1)
                     call = substr(s, RSTART, RLENGTH)
                     rest = substr(s, RSTART + RLENGTH)
-                    name = call; sub(/\(.*$/, "", name)
-                    if (name ~ /^(KI18n\.)?x?i18n[a-z]*$/) call = ""
-                    else if (call ~ /["\x27`]/) call = "\""
-                    else call = "X"
-                    s = head call rest
+                    s = head (call ~ /["\x27`]/ ? "\"" : "X") rest
                 }
             } while (s != prev)
             return s
         }
-        /^[ \t]*\/\// { next }
-        /qsTr[a-zA-Z]*\(|QT_TR(ANSLATE)?_NOOP/ { print FILENAME ":" NR ": qsTr is not used; translate with i18n*"; next }
+        /^[ \t]*(\/\/|import[ \t])/ { next }
         {
-            line = $0
-            if (match(line, "^[ \t]*(" ENVIRON["PROPS"] ")[ \t]*:[ \t]*")) {
-                value = substr(line, RLENGTH + 1)
-                sub(/[ \t]*\/\/.*$/, "", value)
-                value = strip(value)
-                if (value ~ /["\x27`]/) print FILENAME ":" NR ": untranslated string, wrap it in i18n*(): " $0
+            code = $0
+            sub(/[ \t]+\/\/.*$/, "", code)
+            if (code ~ /(^|[^A-Za-z0-9_.])(KI18n\.)?x?i18n[a-z]*[ \t]*\(|qsTr[a-zA-Z]*[ \t]*\(|QT_TR(ANSLATE)?_NOOP/) {
+                print FILENAME ":" FNR ": a translation call in QML; the words are a message of the shared code: " $0
+                next
+            }
+            rest = code
+            while (match(rest, "(^|[{;])[ \t]*(" ENVIRON["PROPS"] ")[ \t]*:[ \t]*")) {
+                rest = substr(rest, RSTART + RLENGTH)
+                value = rest
+                sub(/;.*$/, "", value)
+                gsub(/""|\x27\x27/, "", value)
+                if (strip(value) ~ /["\x27`]/) {
+                    print FILENAME ":" FNR ": a string in a user-visible property; show a message of the shared code: " $0
+                    next
+                }
+            }
+            line = code
+            while (match(line, /"([^"\\]|\\.)*"|\x27([^\x27\\]|\\.)*\x27|`[^`]*`/)) {
+                s = substr(line, RSTART + 1, RLENGTH - 2)
+                line = substr(line, RSTART + RLENGTH)
+                if (s ~ /[A-Za-z][a-z]+[ \t]+[A-Za-z][a-z]*/) {
+                    print FILENAME ":" FNR ": a string that reads like words; show a message of the shared code: " $0
+                    next
+                }
             }
         }
     ' "$file"
@@ -91,7 +115,7 @@ cmp -s "$pot" "po/$name.pot" || echo "po/$name.pot: out of date, run sh scripts/
 # The catalog's Rust messages: contexts and glossary spelling in the template, placeholders and mnemonics in each language.
 # why: python3 (in the box's image) reads the .po format; a message is the Rust's when a reference names a .rs file
 # shellcheck disable=SC2046
-python3 - "po/$name.pot" docs/glossary.md $(find po -name '*.po' | LC_ALL=C sort) >> "$misses" <<'EOF'
+python3 - "po/$name.pot" "$pot" docs/glossary.md docs/frontends.md $(find po -name '*.po' | LC_ALL=C sort) >> "$misses" <<'EOF'
 import re, sys
 
 def entries(path):
@@ -161,7 +185,7 @@ for root in ["crates/core/src/text", *sorted(map(str, pathlib.Path("crates").glo
             print(f"{path}:{line}: {call.group(1)}() takes its context and words as literals, or extraction leaves it out")
 
 rust = lambda e: ".rs" in e["refs"]
-template, glossary, translations = sys.argv[1], sys.argv[2], sys.argv[3:]
+template, fresh, glossary, frontends, translations = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
 terms = re.findall(r"^\| \*\*(.+?)\*\*", open(glossary, encoding="utf-8").read(), re.M)
 for e in filter(rust, entries(template)):
     where = f'{template}: "{e["id"]}"'
@@ -172,6 +196,16 @@ for e in filter(rust, entries(template)):
             for found in re.findall(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.I):
                 if found[1:] != term[1:]:
                     print(f'{where}: "{found}" is spelled "{term}" (docs/glossary.md)')
+# A frontend's own message (a tr or trn under crates/frontend-*/src) is on the allowlist, the table under "The text a
+# frontend may own" in docs/frontends.md, one row each: | frontend | `words` | why |. A row whose words no frontend has is
+# stale. Read from the template as extraction gives it now (fresh), so a message just added is found.
+own = re.search(r"^## The text a frontend may own$(.*?)(?=^## )", open(frontends, encoding="utf-8").read(), re.M | re.S)
+allowed = set(re.findall(r"^\|[^|\n]+\|\s*`([^`]+)`\s*\|", own.group(1) if own else "", re.M))
+mine = {e["id"] for e in entries(fresh) if "crates/frontend-" in e["refs"]}
+for words in sorted(mine - allowed):
+    print(f'"{words}": a message of a frontend\'s own that is not on the allowlist ({frontends})')
+for words in sorted(allowed - mine):
+    print(f'{frontends}: "{words}": on the allowlist, but no frontend has this message')
 for po in translations:
     for e in filter(rust, entries(po)):
         if "fuzzy" in e["flags"]:

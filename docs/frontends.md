@@ -32,7 +32,12 @@ What a frontend needs and the session lacks is a gap in the shared code: add it 
 ## The text a frontend may own
 Only text specific to its toolkit or its layout, each string on the allowlist below with its reason, declared in the frontend's Rust with the text module's constructors and extracted into the same template ([ADR 0026](adr/0026-user-facing-text-in-core.md)). Text the toolkit brings itself (standard buttons, its About page's own labels) is the toolkit's.
 
-The allowlist is a table here, one row per message: the frontend, the message, and why it is the frontend's. It is empty: the KDE pages that have not moved into the catalog yet still have QML `i18n*` calls translated with ki18n (#242).
+The allowlist is a table here, one row per message: the frontend, the message's words in backticks, and why it is the frontend's. `scripts/check/i18n.sh` fails on a message of a frontend's own (a `tr` or `trn` under `crates/frontend-*/src`) that has no row, and on a row no frontend has. It is empty: every word the KDE pages show is the shared code's.
+
+| Frontend | Message | Why |
+|---|---|---|
+
+The QML holds no words. `scripts/check/i18n.sh` fails on a translation call (`i18n*`, `xi18n*`, `qsTr`), on a string literal that reaches a user-visible property (`text`, `title`, `placeholderText`, `ToolTip.text`, `Accessible.name` and the others it lists), and on any string literal in the QML that reads like words (two words in a row); keys, icon names, separators and markup pass. Qt's and Kirigami's own text (standard buttons, the About page's labels) is theirs.
 
 ## The pages' words
 The words of the pages, the window and its dialogs are messages of `crates/core/src/text/message/pages`, one file per page group, so work on one group's pages touches no other group's files: `app` (the window in `Main.qml`, the banners, `CommandBox.qml`, `BroadRules.qml`, and words more than one group uses), `devices` (Devices, Rules, Activity), `presets` (Presets and a preset's rules and text), `ports_settings` (Ports, Settings) and `guide` (the first-run and setup pages, an interrupted change). Every group is registered already.
