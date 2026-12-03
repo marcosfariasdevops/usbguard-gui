@@ -107,7 +107,11 @@ Kirigami.ScrollablePage {
     }
 
     // Applying is refused while Paused: the rules' outcome is judged against what Paused allows.
-    readonly property bool canApply: page.library.canApply(page.connection.state, page.connection.protection, page.active.busy)
+    readonly property bool canApply: page.library.canApply
+    // What the library judges Apply by (the rows' applyEnabled and applyTooltip, canApply): handed over whenever one changes.
+    readonly property var applyFacts: [page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status]
+    onApplyFactsChanged: page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status)
+    Component.onCompleted: page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status)
 
     readonly property bool takesRules: page.mode === "new"
     readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
@@ -287,7 +291,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsFromDevices
             icon.name: "drive-removable-media-usb"
-            enabled: page.connection.state === "connected" && !page.library.busy
+            enabled: page.connection.connected && !page.library.busy
             onTriggered: page.openDialog("generate", "", "")
         },
         Kirigami.Action {
@@ -859,8 +863,9 @@ Kirigami.ScrollablePage {
             required property bool unsaved
 
             readonly property bool isActive: !damaged && presetId === page.active.activeId
-            // Whether Apply works and why not, decided by the shared code from the facts the window has.
-            readonly property var applyOffer: page.library.applyOffer(presetId, page.connection.state, page.connection.protection, page.active.busy, page.active.activeId, page.active.status)
+            // Whether Apply works and why not, decided by the shared code from the facts the window gives the library.
+            required property bool applyEnabled
+            required property string applyTooltip
             readonly property bool notReviewed: !damaged && page.active.unreviewed.split("\n").indexOf(presetId) >= 0
 
             readonly property string summary: damaged ? reason : PresetsText.summary(row.isActive ? page.active.status : "", row.unsaved, row.saved, row.notReviewed, ruleCount, broadCount, disabledCount, unreadableLines)
@@ -931,8 +936,8 @@ Kirigami.ScrollablePage {
                             icon.name: "dialog-ok-apply"
                             visible: !row.damaged
                             // with the store only the saved copy is applied: a draft never saved cannot be
-                            enabled: row.applyOffer.enabled
-                            tooltip: row.applyOffer.tooltip
+                            enabled: row.applyEnabled
+                            tooltip: row.applyTooltip
                             onTriggered: page.askApply(row.presetId, row.name)
                         },
                         Kirigami.Action {
