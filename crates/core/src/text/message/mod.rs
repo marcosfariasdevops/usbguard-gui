@@ -142,23 +142,23 @@ pub enum Message {
     ApplyUnparsed { count: usize },
     /// Apply refused: the preset is a draft that was never saved.
     ApplyNotSaved,
-    /// Apply failed: the USBGuard service is not running.
+    /// Apply failed: the `USBGuard` service is not running.
     ApplyNotRunning,
     /// Apply refused: an earlier change is unfinished.
     ApplyPending,
-    /// USBGuard refused a rule of the preset and nothing was changed.
+    /// `USBGuard` refused a rule of the preset and nothing was changed.
     ApplyRejected { rule: String, detail: String },
     /// Apply failed for a reason that has no sentence of its own.
     ApplyFailed { detail: String },
     /// A preset was applied.
     Applied { preset: String },
-    /// USBGuard refused a rule after some changes went through.
+    /// `USBGuard` refused a rule after some changes went through.
     ApplyRejectedHalfWay { rule: String, detail: String },
     /// An apply stopped after some changes went through.
     ApplyHalfWay,
-    /// The active preset now holds the rules USBGuard has.
+    /// The active preset now holds the rules `USBGuard` has.
     PresetSavedInto { preset: String },
-    /// A new preset holds the rules USBGuard has and is the active one.
+    /// A new preset holds the rules `USBGuard` has and is the active one.
     PresetSavedAsActive { preset: String },
     /// The helper that keeps the saved presets is not running.
     StoreNoHelper,

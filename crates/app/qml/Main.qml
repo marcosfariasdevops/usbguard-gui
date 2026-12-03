@@ -248,7 +248,7 @@ Kirigami.ApplicationWindow {
     PresetRules {
         id: appPresetRules
 
-        onEdited: (action, key, detail, names, position) => {
+        onEdited: (action, key, names, position, text) => {
             if (key === "") {
                 presetLibrary.reload();
                 activePreset.reload();

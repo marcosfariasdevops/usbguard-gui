@@ -22,6 +22,36 @@ msgid "Activity"
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
+msgctxt "@info a device was plugged in and USBGuard allowed it"
+msgid "Plugged in and allowed"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info a device was plugged in and USBGuard blocked it"
+msgid "Plugged in and blocked"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info a device was plugged in and USBGuard rejected it"
+msgid "Plugged in and rejected"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info the user chose Allow for a device"
+msgid "You chose Allow"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info the user chose Allow always for a device"
+msgid "You chose Allow always"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info the user chose Block for a device"
+msgid "You chose Block"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
 msgctxt "@action:button"
 msgid "Clear…"
 msgstr ""
@@ -29,6 +59,28 @@ msgstr ""
 #: crates/app/qml/ActivityPage.qml
 msgctxt "@info:tooltip"
 msgid "Remove every entry from the activity"
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info %1 is a file path"
+msgid ""
+"The activity in %1 was saved by a newer version of the app. It is left as it "
+"is; what is recorded now lasts until the app quits."
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"The activity cannot be saved: %1. What is recorded now lasts until the app "
+"quits."
+msgstr ""
+
+#: crates/app/qml/ActivityPage.qml
+msgctxt "@info %1 is a file path, %2 the system's error message"
+msgid ""
+"The activity in %1 cannot be read (%2). The file is left as it is; what is "
+"recorded now lasts until the app quits. Fix or remove the file to save it "
+"again."
 msgstr ""
 
 #: crates/app/qml/ActivityPage.qml
@@ -195,6 +247,41 @@ msgctxt "@title"
 msgid "Devices"
 msgstr ""
 
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected"
+msgid "Built in"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected"
+msgid "Plugged into the computer"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected"
+msgid "Behind a hub"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info how a device is connected, %1 is the hub's name"
+msgid "Behind hub “%1”"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
+msgctxt "@label device state"
+msgid "Allowed"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
+msgctxt "@label device state"
+msgid "Blocked"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
+msgctxt "@label device state"
+msgid "Rejected"
+msgstr ""
+
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 #: crates/app/qml/Notifications.qml crates/app/qml/PortsPage.qml
 #: crates/app/qml/Tray.qml
@@ -202,10 +289,79 @@ msgctxt "@item device without a name"
 msgid "Unnamed device"
 msgstr ""
 
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"Blocking “%1” leaves no keyboard or mouse that is known to keep working. You "
+"may not be able to allow anything again from this computer."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"Blocking “%1” may leave no keyboard or mouse working, depending on "
+"conditions in the rules. You may not be able to allow anything again from "
+"this computer."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt ""
+"@info %1 is why blocking is risky, %2 a list of device names, one per line"
+msgid ""
+"%1\n"
+"\n"
+"These would stop working:\n"
+"%2"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"The rule for “%1” was added, but it was not allowed to work now: the "
+"password prompt was refused or cancelled. It is still blocked."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
+msgctxt "@info %1 is a device name"
+msgid "“%1” was not changed: the password prompt was refused or cancelled."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
+msgctxt "@info %1 is a device name"
+msgid "“%1” was not changed: the USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
+msgctxt "@info %1 is a device name"
+msgid "“%1” is no longer connected, so nothing was changed."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"“%1” is allowed now, but an earlier rule still blocks it when it is plugged "
+"in again. Review the rules."
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/Notifications.qml
+msgctxt "@info %1 is a device name, %2 the system's error message"
+msgid "“%1” was not changed: %2"
+msgstr ""
+
 #: crates/app/qml/DevicesPage.qml crates/app/qml/GeneratePolicyPage.qml
 #: crates/app/qml/RulesPage.qml
 msgctxt "@info"
 msgid "Waiting for the password prompt…"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml crates/app/qml/PortsPage.qml
+msgctxt "@title:window"
+msgid "Block a Keyboard or Mouse?"
+msgstr ""
+
+#: crates/app/qml/DevicesPage.qml
+msgctxt "@title:window"
+msgid "Block the Only Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/DevicesPage.qml
@@ -365,6 +521,58 @@ msgid "Not Now"
 msgstr ""
 
 #: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "The system refused to list the USB devices."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid "The USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The USB devices could not be listed: %1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"Nothing was changed: no keyboard or mouse would work after the next restart. "
+"These would stop working:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "Nothing was changed: there is no device to allow."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "Nothing was changed: the password prompt was refused or cancelled."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info"
+msgid "The USBGuard service stopped. Nothing more was changed."
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "Nothing was changed: %1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the next restart. Tick your keyboard "
+"or mouse, or you could not use this computer. These would stop working:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/GeneratePolicyPage.qml
 msgctxt "@title:window"
 msgid "Write These Rules?"
 msgstr ""
@@ -520,9 +728,39 @@ msgctxt "@label the name of a change in the password prompt"
 msgid "the rules of the unfinished change"
 msgstr ""
 
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid ""
+"Nothing more was changed: the password prompt was refused or cancelled. The "
+"change is still unfinished."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The change is still unfinished: %1"
+msgstr ""
+
 #: crates/app/qml/InterruptedChangePage.qml crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "Working… a password prompt may be waiting."
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@title:window"
+msgid "Finish the Change?"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@title:window"
+msgid "Restore the Old Rules?"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the next restart. These would stop "
+"working:\n"
+"%1"
 msgstr ""
 
 #: crates/app/qml/InterruptedChangePage.qml
@@ -533,6 +771,13 @@ msgstr ""
 #: crates/app/qml/InterruptedChangePage.qml
 msgctxt "@info"
 msgid "The record of an unfinished change cannot be read"
+msgstr ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info %1 is the system's error message, naming the file"
+msgid ""
+"USBGuard's rules were not touched. Move or delete the file this message "
+"names, then press Retry. %1"
 msgstr ""
 
 #: crates/app/qml/InterruptedChangePage.qml
@@ -583,6 +828,11 @@ msgid "This asks for your password once."
 msgid_plural "This asks for your password %1 times."
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/app/qml/InterruptedChangePage.qml
+msgctxt "@info"
+msgid "No keyboard or mouse would work after the next restart."
+msgstr ""
 
 #: crates/app/qml/InterruptedChangePage.qml
 msgctxt "@action:button"
@@ -1056,26 +1306,6 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name"
-msgid "“%1” was not changed: the password prompt was refused or cancelled."
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name"
-msgid "“%1” was not changed: the USBGuard service is not running."
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name"
-msgid "“%1” is no longer connected, so nothing was changed."
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info %1 is a device name, %2 the system's error message"
-msgid "“%1” was not changed: %2"
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
 msgctxt "@title notification"
 msgid "Device not changed"
 msgstr ""
@@ -1131,8 +1361,28 @@ msgid "Refresh"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@label device state"
+msgid "Not listed by USBGuard"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@label port state"
 msgid "Empty"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label port state"
+msgid "Allowed"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label port state"
+msgid "Blocked"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label port state"
+msgid "Not listed by USBGuard"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1178,6 +1428,14 @@ msgid "A name such as “Laptop alone” or “Laptop + dock”."
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"With this template the preset leaves no keyboard or mouse that is known to "
+"keep working. These would stop working once it is applied:\n"
+"%1"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt "@info"
 msgid "No template: the preset's other rules decide what this port lets in."
 msgstr ""
@@ -1205,9 +1463,44 @@ msgid "This port's template rules were changed by hand."
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Left"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Right"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Back"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label side of the computer"
+msgid "Front"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
 msgctxt ""
 "@info accessible name of a port: %1 its name, %2 what is in it, %3 its state"
 msgid "%1: %2, %3"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label rule target"
+msgid "Allow"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label rule target"
+msgid "Block"
+msgstr ""
+
+#: crates/app/qml/PortsPage.qml
+msgctxt "@label rule target"
+msgid "Reject"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1283,28 +1576,8 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Back"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Left"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
 msgctxt "@label the outline of the computer"
 msgid "This computer"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Right"
-msgstr ""
-
-#: crates/app/qml/PortsPage.qml
-msgctxt "@label side of the computer"
-msgid "Front"
 msgstr ""
 
 #: crates/app/qml/PortsPage.qml
@@ -1596,78 +1869,85 @@ msgid "Rules of “%1”"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label what a rule does"
+msgid "Allow"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label what a rule does"
+msgid "Block"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label what a rule does"
+msgid "Reject"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label a rule that decides nothing"
+msgid "Match only"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@label a rule that decides nothing"
+msgid "Device only"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule matches every device"
+msgid "every device"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule matches one device by its serial number"
+msgid "this device only"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule names a model and no serial number"
+msgid "any device of this model"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt ""
+"@info the rule matches nothing: its ID has capital letters, and USBGuard "
+"only matches an ID written in lower case"
+msgid "no device (its ID is not in lower case)"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@info the rule matches devices by something other than a model"
+msgid "devices that match"
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
 msgctxt "@item a rule that names no device"
 msgid "this rule"
 msgstr ""
 
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info"
-msgid "Type a rule."
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
+msgctxt "@title:window"
+msgid "Delete the Rule for a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info"
-msgid "Type one rule, on one line."
+msgctxt "@title:window"
+msgid "Disable the Rule for a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info"
-msgid "This is not a rule."
+msgctxt "@title:window"
+msgid "Enable the Rule for a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info %1 is the rule parser's message"
-msgid "This is not a rule: %1"
+msgctxt "@title:window"
+msgid "Stop a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info"
-msgid "A rule in a preset starts with allow, block or reject."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetTextPage.qml
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "That preset no longer exists."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info"
-msgid ""
-"The preset changed while the list was open, so nothing was changed. The list "
-"is up to date now; try again."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info"
-msgid "The rule cannot move further."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml
-msgctxt "@info"
-msgid "That device is no longer connected. Nothing was added."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetTextPage.qml
-msgctxt "@info"
-msgid "Not saved: a preset holds at most 1 MiB of rules."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetTextPage.qml
-msgctxt "@info"
-msgid "Not saved: a preset holds at most 10 000 rules."
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetTextPage.qml
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "The change was not saved: %1"
-msgstr ""
-
-#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetTextPage.qml
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "The change was not made: %1"
+msgctxt "@title:window"
+msgid "Move the Rule for a Keyboard or Mouse?"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml crates/app/qml/RulesPage.qml
@@ -1721,6 +2001,11 @@ msgctxt "@info:tooltip"
 msgid "Make the rules USBGuard has this preset's"
 msgstr ""
 
+#: crates/app/qml/PresetRulesPage.qml crates/app/qml/PresetTextPage.qml
+msgctxt "@info"
+msgid "That preset no longer exists."
+msgstr ""
+
 #: crates/app/qml/PresetRulesPage.qml
 msgctxt "@info"
 msgid "Checking the connected devices…"
@@ -1752,6 +2037,17 @@ msgid ""
 "device decides it, and a device no rule matches gets the default for unknown "
 "devices. Changes are saved in the preset; USBGuard's rules change only when "
 "the preset is applied."
+msgstr ""
+
+#: crates/app/qml/PresetRulesPage.qml
+msgctxt "@info %1 is a device name, %2 a list of device names, one per line"
+msgid ""
+"After this change to the rule for “%1”, no keyboard or mouse would keep "
+"working once this preset is applied and they are plugged in again. You may "
+"not be able to allow anything again from this computer.\n"
+"\n"
+"These would stop working:\n"
+"%2"
 msgstr ""
 
 #: crates/app/qml/PresetRulesPage.qml
@@ -1954,24 +2250,6 @@ msgid "Rule Text of “%1”"
 msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
-msgctxt ""
-"@info %1 is the rule parser's message, naming the line, column and word"
-msgid "Not saved: this is not a rule: %1"
-msgstr ""
-
-#: crates/app/qml/PresetTextPage.qml
-msgctxt "@info"
-msgid "Not saved: the text holds a NUL character, which rule text cannot have."
-msgstr ""
-
-#: crates/app/qml/PresetTextPage.qml
-msgctxt "@info"
-msgid ""
-"The preset changed elsewhere while this text was open, so it was not saved. "
-"Discard your changes to see the preset as it is now."
-msgstr ""
-
-#: crates/app/qml/PresetTextPage.qml
 msgctxt "@info"
 msgid "Saved in the preset. USBGuard's rules do not change."
 msgstr ""
@@ -1999,6 +2277,22 @@ msgstr ""
 #: crates/app/qml/PresetTextPage.qml
 msgctxt "@info:tooltip"
 msgid "Save or discard your changes first"
+msgstr ""
+
+#: crates/app/qml/PresetTextPage.qml
+msgctxt "@title:window"
+msgid "Save Rules That Stop Every Keyboard and Mouse?"
+msgstr ""
+
+#: crates/app/qml/PresetTextPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"With these rules no keyboard or mouse would keep working once this preset is "
+"applied and they are plugged in again. You may not be able to allow anything "
+"again from this computer.\n"
+"\n"
+"These would stop working:\n"
+"%1"
 msgstr ""
 
 #: crates/app/qml/PresetTextPage.qml
@@ -2089,57 +2383,6 @@ msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
-msgid ""
-"Not applied: USB protection is paused. End Paused first, then apply the "
-"preset."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Not applied: %1 line of this preset is not understood. Fix or remove it "
-"first."
-msgid_plural ""
-"Not applied: %1 lines of this preset are not understood. Fix or remove them "
-"first."
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Not applied: this preset is not saved yet. Save it first."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Nothing was changed: the password prompt was refused or cancelled."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Not applied: the USBGuard service is not running."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Not applied: an earlier change to the rules is unfinished. Settle it first."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is a rule, %2 USBGuard's reason"
-msgid ""
-"USBGuard did not take the rule “%1”: %2. Nothing was changed. Fix the rule "
-"in the preset, then apply it again."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "Not applied: %1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
 msgid "The rules USBGuard has are already these. Nothing is written."
 msgstr ""
 
@@ -2186,194 +2429,6 @@ msgid "Duplicate"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Another preset already has this name."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"A name has at most 100 characters, single spaces between words, and no line "
-"breaks, invisible characters, double quotes or parentheses."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "Presets cannot be saved: %1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is a folder path, %2 the system's error message"
-msgid "The presets in %1 cannot be listed (%2). Nothing there is changed."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"This saved preset was saved by a newer version of the app. It is not used. "
-"Delete it here (asks for your password) or an administrator repairs it."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid ""
-"This saved preset cannot be read (%1). It is not used. Delete it here (asks "
-"for your password) or an administrator repairs it."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"This preset was saved by a newer version of the app. It is left as it is and "
-"not used."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid ""
-"This preset file cannot be read (%1). It is left as it is and not used. Fix "
-"or remove the file to see it here again."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt ""
-"@info %1 is the rule parser's message, naming the line, column and word"
-msgid "Not imported: the file has a line that is not a rule: %1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Not imported: the file is over 1 MiB. A preset holds at most 1 MiB of rules."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Not imported: the file has more than 10 000 rules."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Not imported: the file is not text in USBGuard's rule language."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Not imported: only a regular file can be imported, not a folder, a pipe or a "
-"device."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "Not imported: the file cannot be read: %1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "Not imported: the preset cannot be saved: %1"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Nothing was changed: the helper that keeps the saved presets is not running."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Nothing was changed: the folder of the saved presets is not safe (not owned "
-"by the system, or open to other users). An administrator has to fix it."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Nothing was changed: the saved copy of this preset cannot be read."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Nothing was changed: the saved presets changed while the password prompt was "
-"open. Look at the list again, then try once more."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the most saved presets there can be"
-msgid "Not saved: there are already %1 saved presets. Delete one first."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid ""
-"Not saved: a line of this preset is not a rule USBGuard reads (%1). Fix it "
-"first."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "Not saved: the preset's file name cannot be used for a saved preset."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the name of a preset"
-msgid ""
-"Imported as “%1”. Nothing is applied: Apply shows what would change first."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the name of a preset"
-msgid "“%1” is exported as a USBGuard rule file."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the name of a preset"
-msgid ""
-"Preset “%1” allows the devices that are allowed now. The rules USBGuard has "
-"now are unchanged."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the name of a preset"
-msgid "“%1” is saved. Only a password can change it now."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "%1 preset is saved."
-msgid_plural "%1 presets are saved."
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"Not exported: %1 line of this preset is not understood, so the file would "
-"not be rules USBGuard reads. Fix or remove it first."
-msgid_plural ""
-"Not exported: %1 lines of this preset are not understood, so the file would "
-"not be rules USBGuard reads. Fix or remove them first."
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "The connected devices cannot be read: the system refused to show them."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"The connected devices cannot be read: the USBGuard service is not running."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid "That name cannot be used. Choose another."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
 msgctxt "@action:button"
 msgid "New Preset…"
 msgstr ""
@@ -2405,37 +2460,6 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the name of a preset"
-msgid ""
-"“%1” is applied: USBGuard has its rules, and the connected devices follow "
-"them."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is a rule, %2 USBGuard's reason"
-msgid ""
-"USBGuard did not take the rule “%1”: %2. The change stopped half way; settle "
-"it on the page that follows, then fix the rule in the preset."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info"
-msgid ""
-"The change stopped half way. The rules USBGuard has now are kept safe; "
-"settle the change on the page that follows."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the name of a preset"
-msgid "“%1” holds the rules USBGuard has and is the active preset."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the name of a preset"
-msgid "“%1” now holds the rules USBGuard has."
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "Reading the connected devices…"
 msgstr ""
@@ -2451,11 +2475,6 @@ msgstr ""
 #: crates/app/qml/PresetsPage.qml
 msgctxt "@info"
 msgid "Reading the saved presets…"
-msgstr ""
-
-#: crates/app/qml/PresetsPage.qml
-msgctxt "@info %1 is the system's error message"
-msgid "The saved presets cannot be read: %1"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -2544,6 +2563,13 @@ msgctxt "@info %1 says how many password prompts it takes"
 msgid ""
 "The rules USBGuard has become the preset's, in its order, and the connected "
 "devices follow them now. %1"
+msgstr ""
+
+#: crates/app/qml/PresetsPage.qml
+msgctxt "@info %1 is a list of device names, one per line"
+msgid ""
+"No keyboard or mouse would work after the change. These would stop working:\n"
+"%1"
 msgstr ""
 
 #: crates/app/qml/PresetsPage.qml
@@ -2914,6 +2940,76 @@ msgid "Allow reading for the user at the computer"
 msgstr ""
 
 #: crates/app/qml/RulesPage.qml
+msgctxt "@label a rule this app cannot read"
+msgid "Unreadable rule"
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info"
+msgid "The rules cannot be listed: the system refused to show them."
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid "The rules cannot be listed: %1"
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"Deleting the rule for “%1” leaves no keyboard or mouse that is known to keep "
+"working after it is plugged in again. You may not be able to allow anything "
+"again from this computer."
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"Deleting the rule for “%1” may leave no keyboard or mouse working after it "
+"is plugged in again, depending on conditions in the rules. You may not be "
+"able to allow anything again from this computer."
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt ""
+"@info %1 is why deleting is risky, %2 a list of device names, one per line"
+msgid ""
+"%1\n"
+"\n"
+"These would stop working:\n"
+"%2"
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"The rule for “%1” was not deleted: the password prompt was refused or "
+"cancelled."
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a device name"
+msgid "The rule for “%1” was not deleted: the USBGuard service is not running."
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a device name"
+msgid ""
+"The rules changed while the list was open, so the rule for “%1” was not "
+"deleted. The list is up to date now; delete it again if you still want to."
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@info %1 is a device name, %2 the system's error message"
+msgid "The rule for “%1” was not deleted: %2"
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
+msgctxt "@title:window"
+msgid "Delete the Rule for Your Only Keyboard or Mouse?"
+msgstr ""
+
+#: crates/app/qml/RulesPage.qml
 msgctxt "@info"
 msgid "The rules are shown while USBGuard is connected"
 msgstr ""
@@ -2941,6 +3037,50 @@ msgstr ""
 #: crates/app/qml/SettingsPage.qml
 msgctxt "@title"
 msgid "Settings"
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path"
+msgid ""
+"The settings in %1 were saved by a newer version of the app. They are left "
+"as they are; changes made here last until the app quits."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"The settings cannot be saved: %1. Changes made here last until the app quits."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path, %2 the system's error message"
+msgid ""
+"The settings in %1 cannot be read (%2). The file is left as it is and the "
+"defaults are used; changes made here last until the app quits. Fix or remove "
+"the file to save settings again."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path"
+msgid ""
+"The state in %1 was saved by a newer version of the app. It is left as it "
+"is, and Paused is not offered: the app could not keep a record of when "
+"Paused ends."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is the system's error message"
+msgid ""
+"The app's state cannot be saved: %1. Paused is not offered: the app could "
+"not keep a record of when Paused ends."
+msgstr ""
+
+#: crates/app/qml/SettingsPage.qml
+msgctxt "@info %1 is a file path, %2 the system's error message"
+msgid ""
+"The state in %1 cannot be read (%2). The file is left as it is, and Paused "
+"is not offered: the app could not keep a record of when Paused ends. Fix or "
+"remove the file, then start the app again."
 msgstr ""
 
 #: crates/app/qml/SettingsPage.qml
@@ -3001,6 +3141,78 @@ msgid ""
 msgstr ""
 
 #: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Protected"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Locked"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Paused"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state, %1 is how long it has left"
+msgid "Paused (%1)"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Custom"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Protection could not be turned back on"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@label protection state"
+msgid "Not connected"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid "USBGuard decides by the policy; unknown devices are blocked."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Every device plugged in from now on is blocked. Devices already connected "
+"keep working."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid ""
+"Devices no rule matches are allowed when plugged in. Block rules still apply."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip %1 is how long Paused has left"
+msgid ""
+"Devices no rule matches are allowed when plugged in. Block rules still "
+"apply. %1"
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid ""
+"USBGuard runs with settings the app did not make. Open the window for "
+"details."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
+msgctxt "@info:tooltip"
+msgid "The app cannot reach the USBGuard service."
+msgstr ""
+
+#: crates/app/qml/Tray.qml
 msgctxt "@item:inmenu device state"
 msgid "Allowed"
 msgstr ""
@@ -3053,170 +3265,6 @@ msgstr ""
 #: crates/app/qml/Tray.qml
 msgctxt "@info:tooltip %1 is why, in words"
 msgid "Protection could not be turned back on: %1"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-msgctxt "@title:window asks before blocking the only keyboard or mouse"
-msgid "Block the Only Keyboard or Mouse?"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-msgctxt ""
-"@title:window asks before blocking a keyboard or mouse that may be the only "
-"one"
-msgid "Block a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid ""
-"Blocking “{device}” leaves no keyboard or mouse that is known to keep "
-"working. You may not be able to allow anything again from this computer."
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid ""
-"Blocking “{device}” may leave no keyboard or mouse working, depending on "
-"conditions in the rules. You may not be able to allow anything again from "
-"this computer."
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt ""
-"@info {why} is why blocking is risky, {names} a list of device names, one "
-"per line"
-msgid ""
-"{why}\n"
-"\n"
-"These would stop working:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-msgctxt ""
-"@title:window asks before deleting the rule of the only keyboard or mouse"
-msgid "Delete the Rule for Your Only Keyboard or Mouse?"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-msgctxt ""
-"@title:window asks before deleting the rule of a keyboard or mouse that may "
-"be the only one"
-msgid "Delete the Rule for a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid ""
-"Deleting the rule for “{device}” leaves no keyboard or mouse that is known "
-"to keep working after it is plugged in again. You may not be able to allow "
-"anything again from this computer."
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid ""
-"Deleting the rule for “{device}” may leave no keyboard or mouse working "
-"after it is plugged in again, depending on conditions in the rules. You may "
-"not be able to allow anything again from this computer."
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt ""
-"@info {why} is why deleting is risky, {names} a list of device names, one "
-"per line"
-msgid ""
-"{why}\n"
-"\n"
-"These would stop working:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt ""
-"@info {device} is a device name, {names} a list of device names, one per line"
-msgid ""
-"After this change to the rule for “{device}”, no keyboard or mouse would "
-"keep working once this preset is applied and they are plugged in again. You "
-"may not be able to allow anything again from this computer.\n"
-"\n"
-"These would stop working:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-msgctxt ""
-"@title:window asks before saving the text of a preset that leaves no "
-"keyboard or mouse"
-msgid "Save Rules That Stop Every Keyboard and Mouse?"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {names} is a list of device names, one per line"
-msgid ""
-"With these rules no keyboard or mouse would keep working once this preset is "
-"applied and they are plugged in again. You may not be able to allow anything "
-"again from this computer.\n"
-"\n"
-"These would stop working:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-msgctxt ""
-"@title:window asks before writing a port template that leaves no keyboard or "
-"mouse"
-msgid "Block a Keyboard or Mouse?"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {names} is a list of device names, one per line"
-msgid ""
-"With this template the preset leaves no keyboard or mouse that is known to "
-"keep working. These would stop working once it is applied:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {names} is a list of device names, one per line"
-msgid ""
-"No keyboard or mouse would work after the next restart. These would stop "
-"working:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-msgctxt ""
-"@info warns that no keyboard or mouse would work after the next restart"
-msgid "No keyboard or mouse would work after the next restart."
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {names} is a list of device names, one per line"
-msgid ""
-"No keyboard or mouse would work after the change. These would stop working:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/lockout.rs
-#, rust-format
-msgctxt "@info {names} is a list of device names, one per line"
-msgid ""
-"No keyboard or mouse would work after the next restart. Tick your keyboard "
-"or mouse, or you could not use this computer. These would stop working:\n"
-"{names}"
 msgstr ""
 
 #: crates/core/src/text/message/mod.rs
@@ -3341,438 +3389,381 @@ msgctxt "@item:inlistbox kind of USB device"
 msgid "Bluetooth adapters"
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@label device state"
-msgid "Allowed"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label device state"
-msgid "Blocked"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label device state"
-msgid "Rejected"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label device state"
-msgid "Not listed by USBGuard"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label port state"
-msgid "Allowed"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label port state"
-msgid "Blocked"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label port state"
-msgid "Not listed by USBGuard"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info how a device is connected"
-msgid "Built in"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info how a device is connected"
-msgid "Plugged into the computer"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info how a device is connected"
-msgid "Behind a hub"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
+#: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info how a device is connected, {hub} is the hub's name"
-msgid "Behind hub “{hub}”"
+msgctxt "@info {detail} is the system's error message"
+msgid "The change was not made: {detail}"
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@label what a rule does"
-msgid "Allow"
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {detail} is the system's error message"
+msgid "The change was not saved: {detail}"
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@label what a rule does"
-msgid "Block"
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not saved: a preset holds at most 1 MiB of rules."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@label what a rule does"
-msgid "Reject"
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not saved: a preset holds at most 10 000 rules."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@label a rule that decides nothing"
-msgid "Match only"
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"Not applied: USB protection is paused. End Paused first, then apply the "
+"preset."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@label a rule that decides nothing"
-msgid "Device only"
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {count} is the number of lines that are not understood"
+msgid ""
+"Not applied: {count} line of this preset is not understood. Fix or remove it "
+"first."
+msgid_plural ""
+"Not applied: {count} lines of this preset are not understood. Fix or remove "
+"them first."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not applied: this preset is not saved yet. Save it first."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@label a rule this app cannot read"
-msgid "Unreadable rule"
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not applied: the USBGuard service is not running."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@info the rule matches every device"
-msgid "every device"
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"Not applied: an earlier change to the rules is unfinished. Settle it first."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@info the rule matches one device by its serial number"
-msgid "this device only"
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {rule} is a rule, {detail} USBGuard's reason"
+msgid ""
+"USBGuard did not take the rule “{rule}”: {detail}. Nothing was changed. Fix "
+"the rule in the preset, then apply it again."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@info the rule names a model and no serial number"
-msgid "any device of this model"
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {detail} is the system's error message"
+msgid "Not applied: {detail}"
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@info the rule matches devices by something other than a model"
-msgid "devices that match"
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid ""
+"“{preset}” is applied: USBGuard has its rules, and the connected devices "
+"follow them."
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {rule} is a rule, {detail} USBGuard's reason"
+msgid ""
+"USBGuard did not take the rule “{rule}”: {detail}. The change stopped half "
+"way; settle it on the page that follows, then fix the rule in the preset."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"The change stopped half way. The rules USBGuard has now are kept safe; "
+"settle the change on the page that follows."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid "“{preset}” now holds the rules USBGuard has."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid "“{preset}” holds the rules USBGuard has and is the active preset."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"Nothing was changed: the helper that keeps the saved presets is not running."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"Nothing was changed: the folder of the saved presets is not safe (not owned "
+"by the system, or open to other users). An administrator has to fix it."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Nothing was changed: the saved copy of this preset cannot be read."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"Nothing was changed: the saved presets changed while the password prompt was "
+"open. Look at the list again, then try once more."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {limit} is the most saved presets there can be"
+msgid "Not saved: there are already {limit} saved presets. Delete one first."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {detail} is the system's error message"
+msgid ""
+"Not saved: a line of this preset is not a rule USBGuard reads ({detail}). "
+"Fix it first."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not saved: the preset's file name cannot be used for a saved preset."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {detail} is the system's error message"
+msgid "The saved presets cannot be read: {detail}"
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
 msgctxt ""
-"@info the rule matches nothing: its ID has capital letters, and USBGuard "
-"only matches an ID written in lower case"
-msgid "no device (its ID is not in lower case)"
+"@info {detail} is the rule parser's message, naming the line, column and word"
+msgid "Not imported: the file has a line that is not a rule: {detail}"
 msgstr ""
 
-#: crates/core/src/text/message/names.rs
-msgctxt "@info a device was plugged in and USBGuard allowed it"
-msgid "Plugged in and allowed"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info a device was plugged in and USBGuard blocked it"
-msgid "Plugged in and blocked"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info a device was plugged in and USBGuard rejected it"
-msgid "Plugged in and rejected"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info the user chose Allow for a device"
-msgid "You chose Allow"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info the user chose Allow always for a device"
-msgid "You chose Allow always"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info the user chose Block for a device"
-msgid "You chose Block"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label protection state"
-msgid "Protected"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label protection state"
-msgid "Locked"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label protection state"
-msgid "Paused"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-#, rust-format
-msgctxt "@label protection state, {left} is how long it has left"
-msgid "Paused ({left})"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label protection state"
-msgid "Custom"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label protection state"
-msgid "Protection could not be turned back on"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@label protection state"
-msgid "Not connected"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info:tooltip"
-msgid "USBGuard decides by the policy; unknown devices are blocked."
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info:tooltip"
-msgid ""
-"Every device plugged in from now on is blocked. Devices already connected "
-"keep working."
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info:tooltip"
-msgid ""
-"Devices no rule matches are allowed when plugged in. Block rules still apply."
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-#, rust-format
-msgctxt "@info:tooltip {left} is how long Paused has left"
-msgid ""
-"Devices no rule matches are allowed when plugged in. Block rules still "
-"apply. {left}"
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info:tooltip"
-msgid ""
-"USBGuard runs with settings the app did not make. Open the window for "
-"details."
-msgstr ""
-
-#: crates/core/src/text/message/names.rs
-msgctxt "@info:tooltip"
-msgid "The app cannot reach the USBGuard service."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid ""
-"The rule for “{device}” was added, but it was not allowed to work now: the "
-"password prompt was refused or cancelled. It is still blocked."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid ""
-"“{device}” was not changed: the password prompt was refused or cancelled."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid "“{device}” was not changed: the USBGuard service is not running."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid "“{device}” is no longer connected, so nothing was changed."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {device} is a device name"
-msgid ""
-"“{device}” is allowed now, but an earlier rule still blocks it when it is "
-"plugged in again. Review the rules."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {device} is a device name, {detail} the system's error message"
-msgid "“{device}” was not changed: {detail}"
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {rule} is a device name"
-msgid ""
-"The rule for “{rule}” was not deleted: the password prompt was refused or "
-"cancelled."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {rule} is a device name"
-msgid ""
-"The rule for “{rule}” was not deleted: the USBGuard service is not running."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {rule} is a device name"
-msgid ""
-"The rules changed while the list was open, so the rule for “{rule}” was not "
-"deleted. The list is up to date now; delete it again if you still want to."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {rule} is a device name, {detail} the system's error message"
-msgid "The rule for “{rule}” was not deleted: {detail}"
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-msgctxt "@info"
-msgid "The rules cannot be listed: the system refused to show them."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {detail} is the system's error message"
-msgid "The rules cannot be listed: {detail}"
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-msgctxt "@info"
-msgid "The system refused to list the USB devices."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-msgctxt "@info"
-msgid "The USBGuard service is not running."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {detail} is the system's error message"
-msgid "The USB devices could not be listed: {detail}"
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {names} is a list of device names, one per line"
-msgid ""
-"Nothing was changed: no keyboard or mouse would work after the next restart. "
-"These would stop working:\n"
-"{names}"
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-msgctxt "@info"
-msgid "Nothing was changed: there is no device to allow."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-msgctxt "@info"
-msgid "The USBGuard service stopped. Nothing more was changed."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {detail} is the system's error message"
-msgid "Nothing was changed: {detail}"
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
 msgctxt "@info"
 msgid ""
-"Nothing more was changed: the password prompt was refused or cancelled. The "
-"change is still unfinished."
+"Not imported: the file is over 1 MiB. A preset holds at most 1 MiB of rules."
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not imported: the file has more than 10 000 rules."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not imported: the file is not text in USBGuard's rule language."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"Not imported: only a regular file can be imported, not a folder, a pipe or a "
+"device."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
 #, rust-format
 msgctxt "@info {detail} is the system's error message"
-msgid "The change is still unfinished: {detail}"
+msgid "Not imported: the file cannot be read: {detail}"
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {detail} is the system's error message, naming the file"
-msgid ""
-"USBGuard's rules were not touched. Move or delete the file this message "
-"names, then press Retry. {detail}"
+msgctxt "@info {detail} is the system's error message"
+msgid "Not imported: the preset cannot be saved: {detail}"
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {path} is a file path"
+msgctxt "@info {preset} is the name of a preset"
 msgid ""
-"The settings in {path} were saved by a newer version of the app. They are "
-"left as they are; changes made here last until the app quits."
+"Imported as “{preset}”. Nothing is applied: Apply shows what would change "
+"first."
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid "“{preset}” is exported as a USBGuard rule file."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid ""
+"Preset “{preset}” allows the devices that are allowed now. The rules "
+"USBGuard has now are unchanged."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {preset} is the name of a preset"
+msgid "“{preset}” is saved. Only a password can change it now."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {count} is the number of presets"
+msgid "{count} preset is saved."
+msgid_plural "{count} presets are saved."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {count} is the number of lines that are not understood"
+msgid ""
+"Not exported: {count} line of this preset is not understood, so the file "
+"would not be rules USBGuard reads. Fix or remove it first."
+msgid_plural ""
+"Not exported: {count} lines of this preset are not understood, so the file "
+"would not be rules USBGuard reads. Fix or remove them first."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "The connected devices cannot be read: the system refused to show them."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"The connected devices cannot be read: the USBGuard service is not running."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "That name cannot be used. Choose another."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"This saved preset was saved by a newer version of the app. It is not used. "
+"Delete it here (asks for your password) or an administrator repairs it."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
 #, rust-format
 msgctxt "@info {detail} is the system's error message"
 msgid ""
-"The settings cannot be saved: {detail}. Changes made here last until the app "
-"quits."
+"This saved preset cannot be read ({detail}). It is not used. Delete it here "
+"(asks for your password) or an administrator repairs it."
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {path} is a file path, {detail} the system's error message"
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
 msgid ""
-"The settings in {path} cannot be read ({detail}). The file is left as it is "
-"and the defaults are used; changes made here last until the app quits. Fix "
-"or remove the file to save settings again."
+"This preset was saved by a newer version of the app. It is left as it is and "
+"not used."
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {path} is a file path"
-msgid ""
-"The state in {path} was saved by a newer version of the app. It is left as "
-"it is, and Paused is not offered: the app could not keep a record of when "
-"Paused ends."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
 #, rust-format
 msgctxt "@info {detail} is the system's error message"
 msgid ""
-"The app's state cannot be saved: {detail}. Paused is not offered: the app "
-"could not keep a record of when Paused ends."
+"This preset file cannot be read ({detail}). It is left as it is and not "
+"used. Fix or remove the file to see it here again."
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {path} is a file path, {detail} the system's error message"
-msgid ""
-"The state in {path} cannot be read ({detail}). The file is left as it is, "
-"and Paused is not offered: the app could not keep a record of when Paused "
-"ends. Fix or remove the file, then start the app again."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {path} is a file path"
-msgid ""
-"The activity in {path} was saved by a newer version of the app. It is left "
-"as it is; what is recorded now lasts until the app quits."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
 #, rust-format
 msgctxt "@info {detail} is the system's error message"
-msgid ""
-"The activity cannot be saved: {detail}. What is recorded now lasts until the "
-"app quits."
+msgid "Presets cannot be saved: {detail}"
 msgstr ""
 
-#: crates/core/src/text/message/outcomes.rs
+#: crates/core/src/text/message/presets.rs
 #, rust-format
-msgctxt "@info {path} is a file path, {detail} the system's error message"
+msgctxt "@info {path} is a folder path, {detail} the system's error message"
 msgid ""
-"The activity in {path} cannot be read ({detail}). The file is left as it is; "
-"what is recorded now lasts until the app quits. Fix or remove the file to "
-"save it again."
+"The presets in {path} cannot be listed ({detail}). Nothing there is changed."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Another preset already has this name."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"A name has at most 100 characters, single spaces between words, and no line "
+"breaks, invisible characters, double quotes or parentheses."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Type a rule."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Type one rule, on one line."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "This is not a rule."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt "@info {detail} is the rule parser's message"
+msgid "This is not a rule: {detail}"
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "A rule in a preset starts with allow, block or reject."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"The preset changed while the list was open, so nothing was changed. The list "
+"is up to date now; try again."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "The rule cannot move further."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "That device is no longer connected. Nothing was added."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+#, rust-format
+msgctxt ""
+"@info {detail} is the rule parser's message, naming the line, column and word"
+msgid "Not saved: this is not a rule: {detail}"
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid "Not saved: the text holds a NUL character, which rule text cannot have."
+msgstr ""
+
+#: crates/core/src/text/message/presets.rs
+msgctxt "@info"
+msgid ""
+"The preset changed elsewhere while this text was open, so it was not saved. "
+"Discard your changes to see the preset as it is now."
 msgstr ""

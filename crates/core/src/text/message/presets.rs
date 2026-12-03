@@ -543,6 +543,9 @@ pub(super) fn rule_not_one() -> Entry {
 }
 
 pub(super) fn rule_invalid(detail: &str) -> Entry {
+    if detail.is_empty() {
+        return tr("@info", "This is not a rule.");
+    }
     tr(
         "@info {detail} is the rule parser's message",
         "This is not a rule: {detail}",
@@ -600,7 +603,7 @@ pub(super) fn text_changed() -> Entry {
 /// One message of each of this file's variants, with values.
 #[cfg(test)]
 pub fn samples() -> Vec<Message> {
-    vec![
+    let mut all = vec![
         Message::PresetGone,
         Message::PasswordRefused,
         Message::ChangeNotMade {
@@ -662,6 +665,15 @@ pub fn samples() -> Vec<Message> {
         Message::ImportNotSaved {
             detail: "it failed".into(),
         },
+    ];
+    all.extend(more_samples());
+    all
+}
+
+/// The rest of them.
+#[cfg(test)]
+fn more_samples() -> Vec<Message> {
+    vec![
         Message::Imported {
             preset: "Home dock".into(),
         },
@@ -700,6 +712,9 @@ pub fn samples() -> Vec<Message> {
         Message::RuleNotOne,
         Message::RuleInvalid {
             detail: "it failed".into(),
+        },
+        Message::RuleInvalid {
+            detail: String::new(),
         },
         Message::RuleNotDeciding,
         Message::PresetChanged,

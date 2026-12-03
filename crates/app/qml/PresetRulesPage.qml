@@ -114,47 +114,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function ruleProblemText(key, detail) {
-        switch (key) {
-        case "empty":
-            return i18nc("@info", "Type a rule.");
-        case "notOneRule":
-            return i18nc("@info", "Type one rule, on one line.");
-        case "invalidRule":
-            return detail.length > 0 ? i18nc("@info %1 is the rule parser's message", "This is not a rule: %1", detail) : i18nc("@info", "This is not a rule.");
-        case "notDeciding":
-            return i18nc("@info", "A rule in a preset starts with allow, block or reject.");
-        default:
-            return "";
-        }
-    }
-
-    function failureText(key, detail) {
-        switch (key) {
-        case "notFound":
-            return i18nc("@info", "That preset no longer exists.");
-        case "changed":
-            return i18nc("@info", "The preset changed while the list was open, so nothing was changed. The list is up to date now; try again.");
-        case "atEdge":
-            return i18nc("@info", "The rule cannot move further.");
-        case "gone":
-            return i18nc("@info", "That device is no longer connected. Nothing was added.");
-        case "tooLarge":
-            return i18nc("@info", "Not saved: a preset holds at most 1 MiB of rules.");
-        case "tooManyRules":
-            return i18nc("@info", "Not saved: a preset holds at most 10 000 rules.");
-        case "unwritable":
-            return i18nc("@info %1 is the system's error message", "The change was not saved: %1", detail);
-        case "empty":
-        case "notOneRule":
-        case "invalidRule":
-        case "notDeciding":
-            return page.ruleProblemText(key, detail);
-        default:
-            return i18nc("@info %1 is the system's error message", "The change was not made: %1", detail);
-        }
-    }
-
     function confirmText() {
         switch (page.pendingAction) {
         case "delete":
@@ -174,7 +133,7 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.rules
 
-        function onEdited(action, key, detail, names, position) {
+        function onEdited(action, key, names, position, text) {
             switch (key) {
             case "":
                 if (position >= 0) {
@@ -187,7 +146,7 @@ Kirigami.ScrollablePage {
                 lockoutDialog.open();
                 break;
             default:
-                page.show(key === "atEdge" ? Kirigami.MessageType.Information : Kirigami.MessageType.Error, page.failureText(key, detail));
+                page.show(key === "atEdge" ? Kirigami.MessageType.Information : Kirigami.MessageType.Error, text);
             }
         }
     }
@@ -322,7 +281,7 @@ Kirigami.ScrollablePage {
         id: addDialog
 
         readonly property string problemKey: typed.checked ? page.rules.ruleProblem(ruleField.text) : ""
-        readonly property string problemText: typed.checked ? page.ruleProblemText(addDialog.problemKey, page.rules.ruleProblemDetail(ruleField.text)) : ""
+        readonly property string problemText: typed.checked ? page.rules.ruleProblemText(ruleField.text) : ""
         readonly property bool canAdd: typed.checked ? addDialog.problemKey.length === 0 : deviceBox.currentIndex >= 0
 
         title: i18nc("@title:window", "Add Rule")

@@ -74,8 +74,8 @@ mod ffi {
         /// The rules of the preset `presetId` (`presetName`), in order: the first that matches a
         /// device decides it. `found` is false when no preset has that id. `unreadableLines` counts
         /// the lines the parser does not understand, which are kept and not listed. `busy` is true
-        /// while an edit reads the connected devices. `textProblem` and `textProblemDetail` are
-        /// what `checkText` found, as `edited`'s keys and details; empty when the text can be
+        /// while an edit reads the connected devices. `textProblem` and `textProblemText` are
+        /// what `checkText` found, as `edited`'s keys and the words for them; empty when the text can be
         /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
         /// 1, the column in characters), else 0.
         #[qobject]
@@ -88,7 +88,7 @@ mod ffi {
         #[qproperty(i32, unreadable_lines)]
         #[qproperty(bool, busy)]
         #[qproperty(QString, text_problem)]
-        #[qproperty(QString, text_problem_detail)]
+        #[qproperty(QString, text_problem_text)]
         #[qproperty(i32, text_problem_line)]
         #[qproperty(i32, text_problem_column)]
         type PresetRules = super::PresetRulesRust;
@@ -111,18 +111,17 @@ mod ffi {
         /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`,
         /// `text` or `portTemplate`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
         /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
-        /// `empty`, `notOneRule`, `invalidRule` (`detail`: the parser's words with the line, column
-        /// and token), `nul`, `notDeciding`,
-        /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`detail`: the system's words).
+        /// `empty`, `notOneRule`, `invalidRule`, `nul`, `notDeciding`,
+        /// `gone`, `tooLarge`, `tooManyRules` or `unwritable`. `text` says why, empty for a lock-out.
         /// `position` is the rule's place after the edit, -1 for none.
         #[qsignal]
         fn edited(
             self: Pin<&mut PresetRules>,
             action: &QString,
             key: &QString,
-            detail: &QString,
             names: &QString,
             position: i32,
+            text: &QString,
         );
 
         /// Lists the rules of this preset, read again from its file.
@@ -137,9 +136,9 @@ mod ffi {
         #[qinvokable]
         fn rule_problem(self: &PresetRules, text: &QString) -> QString;
 
-        /// The parser's words for why a typed rule cannot be added, or empty.
+        /// The words for why a typed rule cannot be added, or empty.
         #[qinvokable]
-        fn rule_problem_detail(self: &PresetRules, text: &QString) -> QString;
+        fn rule_problem_text(self: &PresetRules, text: &QString) -> QString;
 
         /// The preset's whole text as it is stored: its rules in canonical form, with its comments
         /// and blank lines.
@@ -271,7 +270,7 @@ pub struct PresetRulesRust {
     unreadable_lines: i32,
     busy: bool,
     text_problem: QString,
-    text_problem_detail: QString,
+    text_problem_text: QString,
     text_problem_line: i32,
     text_problem_column: i32,
     presets: Presets,
@@ -290,7 +289,7 @@ impl Default for PresetRulesRust {
             unreadable_lines: 0,
             busy: false,
             text_problem: QString::default(),
-            text_problem_detail: QString::default(),
+            text_problem_text: QString::default(),
             text_problem_line: 0,
             text_problem_column: 0,
             presets: saved::open(),
@@ -439,13 +438,12 @@ impl ffi::PresetRules {
 
     // why: as above
     #[expect(clippy::unused_self, reason = "as above")]
-    fn rule_problem_detail(&self, text: &QString) -> QString {
-        QString::from(
-            parse_one(&text.to_string())
-                .err()
-                .map_or_else(String::new, |e| e.detail())
-                .as_str(),
-        )
+    fn rule_problem_text(&self, text: &QString) -> QString {
+        let said = parse_one(&text.to_string())
+            .err()
+            .and_then(|error| Message::edit_error(&error, false))
+            .map_or_else(String::new, |message| words::show(&message));
+        QString::from(said.as_str())
     }
 
     fn text(&self) -> QString {
@@ -458,16 +456,20 @@ impl ffi::PresetRules {
 
     fn check_text(mut self: Pin<&mut Self>, text: &QString) {
         let error = parse_text(&text.to_string()).err();
-        let (key, detail) = error
-            .as_ref()
-            .map_or_else(Default::default, |e| (e.key(), e.detail()));
+        let (key, said) = error.as_ref().map_or_else(Default::default, |e| {
+            let message = Message::edit_error(e, true);
+            (
+                e.key(),
+                message.map_or_else(String::new, |m| words::show(&m)),
+            )
+        });
         let (line, column) = match &error {
             Some(EditError::Invalid(at)) => (index_of(at.line), index_of(at.column)),
             _ => (0, 0),
         };
         self.as_mut().set_text_problem(QString::from(key));
         self.as_mut()
-            .set_text_problem_detail(QString::from(detail.as_str()));
+            .set_text_problem_text(QString::from(said.as_str()));
         self.as_mut().set_text_problem_line(line);
         self.set_text_problem_column(column);
     }
@@ -702,7 +704,7 @@ impl ffi::PresetRules {
         position: i32,
         result: &Result<(), EditError>,
     ) {
-        let (key, detail, names, position) = match result {
+        let (key, text, names, position) = match result {
             Ok(()) => (String::new(), String::new(), String::new(), position),
             Err(error) => {
                 log::warn!("rule editor: {action}: {}", error.key());
@@ -710,16 +712,18 @@ impl ffi::PresetRules {
                     EditError::Lockout { names, .. } => names.join("\n"),
                     _ => String::new(),
                 };
-                (error.key().to_owned(), error.detail(), names, -1)
+                let text = Message::edit_error(error, action == "text")
+                    .map_or_else(String::new, |message| words::show(&message));
+                (error.key().to_owned(), text, names, -1)
             }
         };
         self.as_mut().show();
         self.edited(
             &QString::from(action),
             &QString::from(key.as_str()),
-            &QString::from(detail.as_str()),
             &QString::from(names.as_str()),
             position,
+            &QString::from(text.as_str()),
         );
     }
 }

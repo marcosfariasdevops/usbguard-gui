@@ -125,21 +125,13 @@ pub fn delete(id: &str) -> Result<(), Error> {
     through(async |conn| protect::delete_preset_through(conn, id).await)
 }
 
-/// A stable name for the QML, and the words that go with it, for a change through the helper.
-pub fn failure(error: &Error) -> (&'static str, String) {
+/// A stable name for the QML, which decides by it how to show the message, for a change through the helper.
+pub fn failure(error: &Error) -> &'static str {
     match error {
-        Error::NotAuthorized => ("denied", String::new()),
-        Error::NotRunning | Error::NotReady => ("noHelper", String::new()),
-        Error::Refused(message) => {
-            let key = StoreError::key_of(message);
-            let detail = message
-                .split_once(':')
-                .map_or("", |(_, d)| d)
-                .trim()
-                .to_owned();
-            (store_key(key), detail)
-        }
-        other => ("error", other.to_string()),
+        Error::NotAuthorized => "denied",
+        Error::NotRunning | Error::NotReady => "noHelper",
+        Error::Refused(message) => store_key(StoreError::key_of(message)),
+        _ => "error",
     }
 }
 

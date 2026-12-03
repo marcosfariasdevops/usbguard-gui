@@ -40,8 +40,6 @@ Kirigami.ScrollablePage {
     property string mode: ""
     property string targetId: ""
     property string targetName: ""
-    // The name the last action was for, to say it in the message that follows.
-    property string actingName: ""
     // The broad rules of the preset just imported, as JSON, shown under the message until the next action.
     property string importedBroad: "[]"
 
@@ -112,6 +110,7 @@ Kirigami.ScrollablePage {
 
     readonly property bool takesRules: page.mode === "new"
     readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
+    readonly property string nameText: page.library.nameProblemText(nameField.text, page.mode === "rename" ? page.targetId : "")
     readonly property bool canSave: page.nameKey.length === 0
 
     function openDialog(mode, id, name) {
@@ -143,7 +142,6 @@ Kirigami.ScrollablePage {
 
     function save() {
         const name = nameField.text.trim();
-        page.actingName = name;
         message.visible = false;
         editor.close();
         switch (page.mode) {
@@ -191,29 +189,6 @@ Kirigami.ScrollablePage {
         page.active.review(id);
     }
 
-    function failureText(key, detail) {
-        switch (key) {
-        case "paused":
-            return i18nc("@info", "Not applied: USB protection is paused. End Paused first, then apply the preset.");
-        case "unparsed":
-            return i18ncp("@info", "Not applied: %1 line of this preset is not understood. Fix or remove it first.", "Not applied: %1 lines of this preset are not understood. Fix or remove them first.", Number(detail));
-        case "notFound":
-            return i18nc("@info", "That preset no longer exists.");
-        case "notSaved":
-            return i18nc("@info", "Not applied: this preset is not saved yet. Save it first.");
-        case "denied":
-            return i18nc("@info", "Nothing was changed: the password prompt was refused or cancelled.");
-        case "notRunning":
-            return i18nc("@info", "Not applied: the USBGuard service is not running.");
-        case "pending":
-            return i18nc("@info", "Not applied: an earlier change to the rules is unfinished. Settle it first.");
-        case "rejected":
-            return i18nc("@info %1 is a rule, %2 USBGuard's reason", "USBGuard did not take the rule “%1”: %2. Nothing was changed. Fix the rule in the preset, then apply it again.", page.active.rejectedRule, detail);
-        default:
-            return i18nc("@info %1 is the system's error message", "Not applied: %1", detail);
-        }
-    }
-
     function promptsText() {
         if (page.active.prompts === 0) {
             return i18nc("@info", "The rules USBGuard has are already these. Nothing is written.");
@@ -251,37 +226,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function nameProblemText() {
-        switch (page.nameKey) {
-        case "nameTaken":
-            return i18nc("@info", "Another preset already has this name.");
-        case "invalidName":
-            return i18nc("@info", "A name has at most 100 characters, single spaces between words, and no line breaks, invisible characters, double quotes or parentheses.");
-        default:
-            return "";
-        }
-    }
-
-    function directoryText() {
-        if (page.library.problem === "unwritable") {
-            return i18nc("@info %1 is the system's error message", "Presets cannot be saved: %1", page.library.problemDetail);
-        }
-        return i18nc("@info %1 is a folder path, %2 the system's error message", "The presets in %1 cannot be listed (%2). Nothing there is changed.", page.library.path, page.library.problemDetail);
-    }
-
-    function damagedText(problem, detail, saved) {
-        if (saved) {
-            if (problem === "newer") {
-                return i18nc("@info", "This saved preset was saved by a newer version of the app. It is not used. Delete it here (asks for your password) or an administrator repairs it.");
-            }
-            return i18nc("@info %1 is the system's error message", "This saved preset cannot be read (%1). It is not used. Delete it here (asks for your password) or an administrator repairs it.", detail);
-        }
-        if (problem === "newer") {
-            return i18nc("@info", "This preset was saved by a newer version of the app. It is left as it is and not used.");
-        }
-        return i18nc("@info %1 is the system's error message", "This preset file cannot be read (%1). It is left as it is and not used. Fix or remove the file to see it here again.", detail);
-    }
-
     // Save: show what changes in the saved copy first; the dialog's Save asks for the password.
     function askSave(id, name) {
         page.saveId = id;
@@ -311,103 +255,21 @@ Kirigami.ScrollablePage {
         exportDialog.open();
     }
 
-    function importErrorText(key, detail) {
-        switch (key) {
-        case "invalidRule":
-            return i18nc("@info %1 is the rule parser's message, naming the line, column and word", "Not imported: the file has a line that is not a rule: %1", detail);
-        case "tooLarge":
-            return i18nc("@info", "Not imported: the file is over 1 MiB. A preset holds at most 1 MiB of rules.");
-        case "tooManyRules":
-            return i18nc("@info", "Not imported: the file has more than 10 000 rules.");
-        case "notUtf8":
-        case "nul":
-            return i18nc("@info", "Not imported: the file is not text in USBGuard's rule language.");
-        case "notRegular":
-            return i18nc("@info", "Not imported: only a regular file can be imported, not a folder, a pipe or a device.");
-        case "unreadable":
-            return i18nc("@info %1 is the system's error message", "Not imported: the file cannot be read: %1", detail);
-        default:
-            return i18nc("@info %1 is the system's error message", "Not imported: the preset cannot be saved: %1", detail);
-        }
-    }
-
-    // A change through the helper's store that was refused, or "" for a key it does not give.
-    function storeErrorText(key, detail) {
-        switch (key) {
-        case "noHelper":
-            return i18nc("@info", "Nothing was changed: the helper that keeps the saved presets is not running.");
-        case "unsafeStore":
-            return i18nc("@info", "Nothing was changed: the folder of the saved presets is not safe (not owned by the system, or open to other users). An administrator has to fix it.");
-        case "damaged":
-            return i18nc("@info", "Nothing was changed: the saved copy of this preset cannot be read.");
-        case "nameDiffers":
-        case "changed":
-            return i18nc("@info", "Nothing was changed: the saved presets changed while the password prompt was open. Look at the list again, then try once more.");
-        case "full":
-            return i18nc("@info %1 is the most saved presets there can be", "Not saved: there are already %1 saved presets. Delete one first.", detail);
-        case "invalidRules":
-            return i18nc("@info %1 is the system's error message", "Not saved: a line of this preset is not a rule USBGuard reads (%1). Fix it first.", detail);
-        case "invalidId":
-            return i18nc("@info", "Not saved: the preset's file name cannot be used for a saved preset.");
-        default:
-            return "";
-        }
-    }
-
-    function finished(action, id, key, detail) {
-        const name = page.actingName;
+    // How a change that ended is shown: its words come with it, only the kind of message is decided here.
+    function finished(action, id, key, text) {
         page.importedBroad = "[]";
-        if (page.storeErrorText(key, detail) !== "") {
-            page.show(Kirigami.MessageType.Error, page.storeErrorText(key, detail));
+        if (key !== "") {
+            const warning = key === "notFound" || key === "emptyName" || key === "invalidName" || key === "nameTaken";
+            page.show(warning ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
             return;
         }
-        if (key === "denied" && action !== "generate") {
-            page.show(Kirigami.MessageType.Error, i18nc("@info", "Nothing was changed: the password prompt was refused or cancelled."));
-            return;
+        if (action === "import") {
+            page.importedBroad = page.library.broadRules(id);
+            list.currentIndex = page.library.rowOf(id);
+            list.positionViewAtIndex(list.currentIndex, ListView.Contain);
         }
-        if (action === "import" && key !== "") {
-            page.show(Kirigami.MessageType.Error, page.importErrorText(key, detail));
-            return;
-        }
-        switch (key) {
-        case "":
-            if (action === "import") {
-                page.importedBroad = page.library.broadRules(id);
-                list.currentIndex = page.library.rowOf(id);
-                list.positionViewAtIndex(list.currentIndex, ListView.Contain);
-                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "Imported as “%1”. Nothing is applied: Apply shows what would change first.", page.library.nameOf(id)));
-            } else if (action === "export") {
-                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "“%1” is exported as a USBGuard rule file.", page.targetName));
-            } else if (action === "generate") {
-                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "Preset “%1” allows the devices that are allowed now. The rules USBGuard has now are unchanged.", name));
-            } else if (action === "save") {
-                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "“%1” is saved. Only a password can change it now.", page.library.nameOf(id)));
-            } else if (action === "saveAll") {
-                page.show(Kirigami.MessageType.Positive, i18ncp("@info", "%1 preset is saved.", "%1 presets are saved.", Number(detail)));
-            }
-            break;
-        case "notFound":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info", "That preset no longer exists."));
-            break;
-        case "unparsed":
-            page.show(Kirigami.MessageType.Error, i18ncp("@info", "Not exported: %1 line of this preset is not understood, so the file would not be rules USBGuard reads. Fix or remove it first.", "Not exported: %1 lines of this preset are not understood, so the file would not be rules USBGuard reads. Fix or remove them first.", Number(detail)));
-            break;
-        case "unwritable":
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is the system's error message", "The change was not saved: %1", detail));
-            break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, i18nc("@info", "The connected devices cannot be read: the system refused to show them."));
-            break;
-        case "notRunning":
-            page.show(Kirigami.MessageType.Error, i18nc("@info", "The connected devices cannot be read: the USBGuard service is not running."));
-            break;
-        case "emptyName":
-        case "invalidName":
-        case "nameTaken":
-            page.show(Kirigami.MessageType.Warning, i18nc("@info", "That name cannot be used. Choose another."));
-            break;
-        default:
-            page.show(Kirigami.MessageType.Error, i18nc("@info %1 is the system's error message", "The change was not made: %1", detail));
+        if (text !== "") {
+            page.show(Kirigami.MessageType.Positive, text);
         }
     }
 
@@ -448,54 +310,43 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.library
 
-        function onFinished(action, id, key, detail) {
-            page.finished(action, id, key, detail);
+        function onFinished(action, id, key, text) {
+            page.finished(action, id, key, text);
         }
     }
 
     Connections {
         target: page.active
 
-        function onReviewDone(id, key, detail) {
+        function onReviewDone(id, key, text) {
             if (id !== page.applyId) {
                 return;
             }
             if (key === "ok") {
                 applyDialog.open();
             } else {
-                page.show(Kirigami.MessageType.Error, page.failureText(key, detail));
+                page.show(Kirigami.MessageType.Error, text);
             }
         }
 
-        function onApplyDone(id, key, detail, names, unfinished) {
+        function onApplyDone(id, key, names, text) {
             switch (key) {
             case "done":
-                page.show(Kirigami.MessageType.Positive, i18nc("@info %1 is the name of a preset", "“%1” is applied: USBGuard has its rules, and the connected devices follow them.", page.applyName));
+                page.show(Kirigami.MessageType.Positive, text);
                 break;
             case "lockout":
                 page.active.review(id);
                 break;
-            case "rejected":
-                if (unfinished) {
-                    page.show(Kirigami.MessageType.Error, i18nc("@info %1 is a rule, %2 USBGuard's reason", "USBGuard did not take the rule “%1”: %2. The change stopped half way; settle it on the page that follows, then fix the rule in the preset.", page.active.rejectedRule, detail));
-                } else {
-                    page.show(Kirigami.MessageType.Error, page.failureText(key, detail));
-                }
-                break;
             default:
-                if (unfinished) {
-                    page.show(Kirigami.MessageType.Error, i18nc("@info", "The change stopped half way. The rules USBGuard has now are kept safe; settle the change on the page that follows."));
-                } else {
-                    page.show(Kirigami.MessageType.Error, page.failureText(key, detail));
-                }
+                page.show(Kirigami.MessageType.Error, text);
             }
         }
 
-        function onSaved(action, key, detail) {
+        function onSaved(action, key, text) {
             if (key === "") {
-                page.show(Kirigami.MessageType.Positive, action === "saveInto" ? i18nc("@info %1 is the name of a preset", "“%1” now holds the rules USBGuard has.", page.active.activeName) : i18nc("@info %1 is the name of a preset", "“%1” holds the rules USBGuard has and is the active preset.", page.actingName));
+                page.show(Kirigami.MessageType.Positive, text);
             } else {
-                page.finished(action, "", key, detail);
+                page.finished(action, "", key, text);
             }
         }
     }
@@ -543,7 +394,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.library.storeProblem === "unreadable"
             type: Kirigami.MessageType.Error
-            text: i18nc("@info %1 is the system's error message", "The saved presets cannot be read: %1", page.library.storeDetail)
+            text: page.library.storeText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
             actions: [
@@ -612,7 +463,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.library.problem.length > 0
             type: Kirigami.MessageType.Warning
-            text: page.directoryText()
+            text: page.library.problemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -707,7 +558,7 @@ Kirigami.ScrollablePage {
                     visible: text.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.negativeTextColor
-                    text: page.nameProblemText()
+                    text: page.nameText
                 }
             }
 
@@ -950,7 +801,6 @@ Kirigami.ScrollablePage {
                 icon.name: "edit-delete"
                 onTriggered: {
                     deleteDialog.close();
-                    page.actingName = page.targetName;
                     message.visible = false;
                     page.library.removePreset(page.targetId);
                 }
@@ -1011,8 +861,7 @@ Kirigami.ScrollablePage {
             required property int disabledCount
             required property int broadCount
             required property bool damaged
-            required property string problem
-            required property string detail
+            required property string reason
             required property bool saved
             required property bool unsaved
 
@@ -1021,7 +870,7 @@ Kirigami.ScrollablePage {
 
             readonly property string summary: {
                 if (damaged) {
-                    return page.damagedText(problem, detail, saved);
+                    return reason;
                 }
                 const parts = [];
                 if (row.isActive) {

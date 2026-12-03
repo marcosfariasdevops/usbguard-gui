@@ -55,34 +55,6 @@ Kirigami.Page {
         message.visible = true;
     }
 
-    function problemText(key, detail) {
-        switch (key) {
-        case "invalidRule":
-            return i18nc("@info %1 is the rule parser's message, naming the line, column and word", "Not saved: this is not a rule: %1", detail);
-        case "nul":
-            return i18nc("@info", "Not saved: the text holds a NUL character, which rule text cannot have.");
-        case "tooLarge":
-            return i18nc("@info", "Not saved: a preset holds at most 1 MiB of rules.");
-        case "tooManyRules":
-            return i18nc("@info", "Not saved: a preset holds at most 10 000 rules.");
-        default:
-            return "";
-        }
-    }
-
-    function failureText(key, detail) {
-        switch (key) {
-        case "notFound":
-            return i18nc("@info", "That preset no longer exists.");
-        case "changed":
-            return i18nc("@info", "The preset changed elsewhere while this text was open, so it was not saved. Discard your changes to see the preset as it is now.");
-        case "unwritable":
-            return i18nc("@info %1 is the system's error message", "The change was not saved: %1", detail);
-        default:
-            return page.problemText(key, detail) || i18nc("@info %1 is the system's error message", "The change was not made: %1", detail);
-        }
-    }
-
     // Puts the cursor where the parser stopped.
     function goToProblem() {
         const lines = textArea.text.split("\n");
@@ -116,7 +88,7 @@ Kirigami.Page {
     Connections {
         target: page.rules
 
-        function onEdited(action, key, detail, names, position) {
+        function onEdited(action, key, names, position, text) {
             if (action !== "text" || !page.saving) {
                 return;
             }
@@ -131,7 +103,7 @@ Kirigami.Page {
                 lockoutDialog.open();
                 break;
             default:
-                page.show(Kirigami.MessageType.Error, page.failureText(key, detail));
+                page.show(Kirigami.MessageType.Error, text);
             }
         }
     }
@@ -238,7 +210,7 @@ Kirigami.Page {
             Layout.fillWidth: true
             visible: page.checked && page.rules.textProblem.length > 0
             type: Kirigami.MessageType.Error
-            text: page.problemText(page.rules.textProblem, page.rules.textProblemDetail)
+            text: page.rules.textProblemText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
             actions: [
