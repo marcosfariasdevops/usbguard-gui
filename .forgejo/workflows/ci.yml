@@ -209,6 +209,8 @@ jobs:
   # usbguard-gui-common). A pull request builds a frontend's packages when it touches what they are made of (scripts/ci/changes.sh), so a
   # change to one frontend does not build another's; a push always. A new frontend is an entry in the matrix of both package jobs
   package-build:
+    # why: a stable check name per frontend (the image tag in the matrix would otherwise be part of it), as branch protection names it
+    name: package-build (${{ matrix.frontend }})
     if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
     runs-on: docker
     timeout-minutes: 30
