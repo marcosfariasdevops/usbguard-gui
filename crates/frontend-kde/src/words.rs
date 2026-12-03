@@ -328,6 +328,7 @@ mod ffi {
         #[qproperty(QString, ports_settings_tray_note, cxx_name = "portsSettingsTrayNote", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_screen_lock, cxx_name = "portsSettingsScreenLock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_locked_while_locked, cxx_name = "portsSettingsLockedWhileLocked", READ, CONSTANT)]
+        #[qproperty(QString, ports_settings_lock_unavailable, cxx_name = "portsSettingsLockUnavailable", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_lock_note, cxx_name = "portsSettingsLockNote", READ, CONSTANT)]
         // guide
         #[qproperty(QString, guide_set_up_title, cxx_name = "guideSetUpTitle", READ, CONSTANT)]
@@ -692,6 +693,7 @@ pub struct WordsRust {
     ports_settings_tray_note: QString,
     ports_settings_screen_lock: QString,
     ports_settings_locked_while_locked: QString,
+    ports_settings_lock_unavailable: QString,
     ports_settings_lock_note: QString,
     // guide
     guide_set_up_title: QString,
@@ -1060,6 +1062,7 @@ impl Default for WordsRust {
             ports_settings_tray_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TrayNote)),
             ports_settings_screen_lock: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ScreenLock)),
             ports_settings_locked_while_locked: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockedWhileLocked)),
+            ports_settings_lock_unavailable: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockUnavailable)),
             ports_settings_lock_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockNote)),
             // guide
             guide_set_up_title: say(Fixed::Guide(pages::guide::Fixed::SetUpTitle)),

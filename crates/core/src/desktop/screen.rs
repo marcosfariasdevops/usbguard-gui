@@ -331,6 +331,11 @@ async fn native(session: &Connection, system: Option<&Connection>) -> BoxStream<
         hint: hint.0,
     };
     let shown = now.now();
+    log::info!(
+        "screen lock sources: a locker is evidenced: {}, the screen is locked: {}",
+        shown.0,
+        shown.1
+    );
     let updates = stream::select_all([
         saver.1.map(Update::Saver).boxed(),
         gnome.1.map(Update::Gnome).boxed(),
