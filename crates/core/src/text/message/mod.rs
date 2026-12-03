@@ -7,8 +7,14 @@ mod outcomes;
 mod presets;
 
 use super::{Entry, Value, tr};
+use crate::activity::Event;
+use crate::daemon::DeviceTarget;
 use crate::devices::Kind;
 use crate::ports::templates::Kind as PortKind;
+use crate::ports::{Side, Status};
+use crate::protection::Protection;
+use crate::rule::Target;
+use crate::rules_view::Reach;
 use crate::store::Problem;
 use outcomes::AppFile;
 
@@ -26,6 +32,44 @@ pub enum Message {
     /// A kind of device a port can be kept for, in the list a port template picks from.
     PortKind(PortKind),
     // Names of things: device and protection states, how a device is connected, rule targets and reach, port sides and status, activity events.
+    /// The state of a device: Allowed, Blocked or Rejected.
+    DeviceState(DeviceTarget),
+    /// A device the daemon does not list, in a port.
+    DeviceUnlisted,
+    /// Whether what is in a port is allowed, taken together.
+    PortStatus(Status),
+    /// A side of the computer a port is on.
+    PortSide(Side),
+    /// A device that is part of the computer.
+    LinkBuiltIn,
+    /// A device in a port of the computer itself.
+    LinkComputer,
+    /// A device in a port of a hub or a dock; `hub` is the hub's name, empty when it is not known.
+    LinkHub { hub: String },
+    /// What a rule does with a matching device.
+    RuleTarget(Target),
+    /// A rule this app cannot read.
+    RuleUnreadable,
+    /// Which devices a rule matches.
+    RuleReach(Reach),
+    /// What happened, as the activity lists it.
+    ActivityEvent(Event),
+    /// The protection state's name; `left` is how long Paused has left, or empty.
+    ProtectionName {
+        protection: Protection,
+        left: String,
+    },
+    /// What the protection state means, in a tooltip; `left` is how long Paused has left, or empty.
+    ProtectionHint {
+        protection: Protection,
+        left: String,
+    },
+    /// Protection could not be turned back on.
+    ProtectionFailed,
+    /// The app is not connected to the USBGuard service.
+    ProtectionNotConnected,
+    /// What not being connected means, in a tooltip.
+    ProtectionNotConnectedHint,
     // (names: variants above this line)
 
     // The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
@@ -169,6 +213,22 @@ impl Message {
             ),
             Self::PortKind(kind) => port_kind_name(*kind),
             // names
+            Self::DeviceState(state) => names::device_state(*state),
+            Self::DeviceUnlisted => names::device_unlisted(),
+            Self::PortStatus(status) => names::port_status(*status),
+            Self::PortSide(side) => names::port_side(*side),
+            Self::LinkBuiltIn => names::link_built_in(),
+            Self::LinkComputer => names::link_computer(),
+            Self::LinkHub { hub } => names::link_hub(hub),
+            Self::RuleTarget(target) => names::rule_target(*target),
+            Self::RuleUnreadable => names::rule_unreadable(),
+            Self::RuleReach(reach) => names::rule_reach(*reach),
+            Self::ActivityEvent(event) => names::activity_event(*event),
+            Self::ProtectionName { protection, left } => names::protection_name(*protection, left),
+            Self::ProtectionHint { protection, left } => names::protection_hint(*protection, left),
+            Self::ProtectionFailed => names::protection_failed(),
+            Self::ProtectionNotConnected => names::protection_not_connected(),
+            Self::ProtectionNotConnectedHint => names::protection_not_connected_hint(),
             // (names: arms above this line)
 
             // lockout

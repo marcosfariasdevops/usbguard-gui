@@ -21,6 +21,7 @@ use crate::daemon::DeviceTarget;
 use crate::devices::text::{LIMIT as TEXT_LIMIT, sanitize};
 use crate::devices::{Action, Outcome, Row};
 use crate::store::{Document, File, Problem, state_path};
+use crate::text::{self, Message};
 
 /// How many entries are kept: the oldest go first.
 pub const LIMIT: usize = 500;
@@ -220,6 +221,7 @@ impl Log {
                     "device": e.device,
                     "port": e.port,
                     "event": e.event.key(),
+                    "eventText": text::show(&Message::ActivityEvent(e.event)).text,
                 })
             })
             .collect();
