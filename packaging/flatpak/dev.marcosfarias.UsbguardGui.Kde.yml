@@ -7,8 +7,9 @@ sdk: org.kde.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 command: usbguard-gui-kde
-# why: flatpak-builder moves share/locale into a .Locale extension, which core's catalog reader does not look in (it reads
-# `locale` under XDG_DATA_DIRS, ADR 0026), so the app's own catalog stays in /app/share/locale
+# why: by default flatpak-builder moves share/locale into a separate .Locale extension, which only exists on a system that has
+# installed it for the user's language; the app reads its catalog from locale under XDG_DATA_DIRS (ADR 0026), so it stays
+# in /app/share/locale
 separate-locales: false
 finish-args:
   - --share=ipc

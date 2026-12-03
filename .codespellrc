@@ -1,4 +1,4 @@
 # why: crates/core/tests/data holds rules files with deliberately mangled words (a fuzz corpus for the parser); the po files
-# are in other languages than the dictionary's
+# and the glossary's pt_BR table are in Portuguese, which the dictionary does not know
 [codespell]
-skip = crates/core/tests/data/*,po/*.po
+skip = crates/core/tests/data/*,po/*.po,docs/glossary.pt_BR.md

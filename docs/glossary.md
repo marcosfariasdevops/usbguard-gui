@@ -68,51 +68,6 @@ The state of the computer as a whole, derived from two daemon parameters: `Inser
 | **Helper** | `usbguard-gui-helper`, the small service that turns protection back on without a password prompt ([ADR 0007](adr/0007-protect-helper.md)) and applies a whole rule change behind one password prompt that names it ([ADR 0015](adr/0015-apply-rules-with-one-prompt.md)). It also keeps the saved presets in `/var/lib/usbguard-gui/presets`, which only it writes ([ADR 0020](adr/0020-presets-in-a-root-owned-store.md)), and the state every USBGuard GUI app shares ([ADR 0025](adr/0025-helper-keeps-paused-and-the-active-preset.md)): Paused, which it starts behind its own password prompt and ends at the deadline, and the active preset. Without the password it can only tighten, read the saved presets and that state, and keep its own books. | Daemon, Backend, Agent |
 | **Password prompt** | The system's authentication dialog (polkit). Every change to the policy, and Paused, asks for it, and nothing is cached ([ADR 0004](adr/0004-usbguard-over-dbus.md)). Paused asks through the Helper every time, in a prompt that says how many minutes ([ADR 0025](adr/0025-helper-keeps-paused-and-the-active-preset.md)). With the helper installed a rule change (a preset, an edit, an import) is one prompt, and settling an unfinished change one more; saving, renaming or deleting a saved preset is one prompt each, and the prompt for applying a saved preset names it, while rules that are not a saved preset are said to be so; without it, one prompt per rule written or removed and per device changed, and the app says how many before it starts ([ADR 0015](adr/0015-apply-rules-with-one-prompt.md)). Turning protection back on, ending Paused included, goes through the helper and does not ask ([ADR 0007](adr/0007-protect-helper.md)). | Sudo, Root, Admin login, Privileges |
 
-## In Portuguese (pt_BR)
+## Translations
 
-The words `po/pt_BR.po` uses for the terms above, in KDE's own pt_BR vocabulary where it has one (Permitir, Bloquear, Aplicar, Salvar). A translation writes a term as here and not as under "Avoid". On a button or a menu item the first word only is capitalized, as KDE's Portuguese writes it.
-
-| Term | pt_BR | Avoid |
-|---|---|---|
-| Allow | Permitir | Autorizar, Liberar, Desbloquear, Habilitar |
-| Allow always | Permitir sempre | Sempre permitir, Confiar, Lista branca |
-| Block | Bloquear | Negar, Desabilitar, Banir, Lista negra |
-| Reject | Rejeitar | Remover, Ejetar, Desconectar |
-| Protected | Protegido | Seguro, Ativado |
-| Locked | Travado (never "Bloqueado", which is Blocked) | Bloqueado, Trancado, Restrito |
-| Paused | Pausado | Desativado, Desligado, Desprotegido |
-| Custom | Personalizado | Desconhecido, Outro, Modificado |
-| Not connected | Não conectado | Offline, Desconectado, Parado |
-| Device | dispositivo | Periférico, Aparelho, Pen drive |
-| Rule | regra | Entrada, Filtro |
-| Policy | política | Configuração, Perfil |
-| Default for unknown devices | Padrão para dispositivos desconhecidos | |
-| Preset | predefinição | Perfil, Modelo, Preset |
-| Draft | rascunho | Cópia, Temporário |
-| Save | Salvar | Gravar |
-| Disabled rule | regra desativada | Regra inativa, Regra comentada |
-| Rule text | texto das regras | Texto bruto, Código, Script |
-| Import | Importar | Carregar, Abrir, Restaurar |
-| Broad rule | regra ampla | Regra perigosa, Regra arriscada |
-| Not reviewed | Não revisada | Não verificada, Não confiável, Pendente |
-| Export | Exportar | Salvar como, Backup |
-| Apply | Aplicar | Carregar, Ativar, Restaurar |
-| Active preset | predefinição ativa | Predefinição atual, Predefinição selecionada |
-| Modified | Modificada | Alterada, Divergente, Fora de sincronia |
-| Save into preset | Salvar na predefinição | Atualizar predefinição, Sobrescrever |
-| Re-apply preset | Aplicar a predefinição novamente | Redefinir, Reverter, Recarregar |
-| Port | porta | Conector, Slot, Entrada |
-| External device | dispositivo externo | Removível |
-| Hub | hub | Concentrador, Dock |
-| Built in | integrado | Interno, Embutido |
-| Held back | retido | Ignorado, Pendente, Órfão |
-| Rule template | modelo de regras | Regra de porta |
-| Port layout | disposição das portas | Perfil, Esquema |
-| Reset to Firmware | Restaurar do firmware | Restaurar padrões, Reverter |
-| USBGuard | USBGuard | Daemon, Servidor, Firewall |
-| USBGuard GUI | USBGuard GUI | Cliente, Frontend |
-| Activity | Atividade | Histórico, Registro, Eventos |
-| Tray icon | ícone da bandeja | Ícone de notificação, Systray |
-| Running in the background | Execução em segundo plano | Minimizado, Modo daemon |
-| Helper | auxiliar | Daemon, Agente |
-| Password prompt | pedido de senha | Sudo, Login de administrador |
+[`docs/glossary.pt_BR.md`](glossary.pt_BR.md) gives the Portuguese (Brazil) word for each term above, which `po/pt_BR.po` uses. A translation of a message writes a term as its language's table does.
