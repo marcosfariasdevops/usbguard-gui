@@ -9,6 +9,8 @@ mod presets;
 use super::{Entry, Value, tr};
 use crate::devices::Kind;
 use crate::ports::templates::Kind as PortKind;
+use crate::store::Problem;
+pub use outcomes::AppFile;
 
 /// What a frontend shows, by a typed id: a variant per message, its values as fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +35,62 @@ pub enum Message {
     // (presets: variants above this line)
 
     // Errors and outcomes of the devices, the rules, the first run and the settings, state and activity files.
+    /// What a device without a name is called in a sentence.
+    DeviceWithoutName,
+    /// What a rule that names no device is called in a sentence.
+    RuleWithoutName,
+    /// Allow always wrote its rule, but the password prompt for allowing the device now was refused.
+    DeviceRuleAddedNotAllowed { device: String },
+    /// The password prompt for a change to a device was refused or cancelled.
+    DeviceDenied { device: String },
+    /// A device was not changed because USBGuard is not running.
+    DeviceNotRunning { device: String },
+    /// A device is no longer connected.
+    DeviceGone { device: String },
+    /// A device was allowed, but an earlier rule still blocks it when it is plugged in again.
+    DeviceShadowed { device: String },
+    /// A device was not changed, for the reason the system gives.
+    DeviceFailed { device: String, detail: String },
+    /// The password prompt for deleting a rule was refused or cancelled.
+    RuleDenied { rule: String },
+    /// A rule was not deleted because USBGuard is not running.
+    RuleNotRunning { rule: String },
+    /// A rule was not deleted because the rules changed while the list was open.
+    RuleChanged { rule: String },
+    /// A rule was not deleted, for the reason the system gives.
+    RuleFailed { rule: String, detail: String },
+    /// The system refused to list the rules.
+    RulesNotListedDenied,
+    /// The rules could not be listed, for the reason the system gives.
+    RulesNotListed { detail: String },
+    /// The system refused to list the USB devices of the first run.
+    DevicesNotListedDenied,
+    /// The USBGuard service is not running.
+    ServiceNotRunning,
+    /// The USB devices of the first run could not be listed, for the reason the system gives.
+    DevicesNotListed { detail: String },
+    /// The first-run rules were not written: no keyboard or mouse would work after the next restart.
+    WriteLockedOut { names: String },
+    /// The first-run rules were not written: no device is chosen.
+    WriteNothingChosen,
+    /// The password prompt for the first-run rules was refused or cancelled.
+    WriteDenied,
+    /// The service stopped while the first-run rules were being written.
+    WriteServiceStopped,
+    /// The first-run rules were not written, for the reason the system gives.
+    WriteFailed { detail: String },
+    /// The password prompt for settling an unfinished change was refused or cancelled.
+    SettleDenied,
+    /// An unfinished change is still unfinished, for the reason the system gives.
+    SettleFailed { detail: String },
+    /// The record of an unfinished change cannot be read, with the system's text naming the file.
+    JournalUnreadable { detail: String },
+    /// Why a file of the app is not used, and what that means for it.
+    FileProblem {
+        file: AppFile,
+        problem: Problem,
+        path: String,
+    },
     // (outcomes: variants above this line)
 }
 
@@ -72,6 +130,38 @@ impl Message {
             // (presets: arms above this line)
 
             // outcomes
+            Self::DeviceWithoutName => outcomes::device_without_name(),
+            Self::RuleWithoutName => outcomes::rule_without_name(),
+            Self::DeviceRuleAddedNotAllowed { device } => {
+                outcomes::device_rule_added_not_allowed(device)
+            }
+            Self::DeviceDenied { device } => outcomes::device_denied(device),
+            Self::DeviceNotRunning { device } => outcomes::device_not_running(device),
+            Self::DeviceGone { device } => outcomes::device_gone(device),
+            Self::DeviceShadowed { device } => outcomes::device_shadowed(device),
+            Self::DeviceFailed { device, detail } => outcomes::device_failed(device, detail),
+            Self::RuleDenied { rule } => outcomes::rule_denied(rule),
+            Self::RuleNotRunning { rule } => outcomes::rule_not_running(rule),
+            Self::RuleChanged { rule } => outcomes::rule_changed(rule),
+            Self::RuleFailed { rule, detail } => outcomes::rule_failed(rule, detail),
+            Self::RulesNotListedDenied => outcomes::rules_not_listed_denied(),
+            Self::RulesNotListed { detail } => outcomes::rules_not_listed(detail),
+            Self::DevicesNotListedDenied => outcomes::devices_not_listed_denied(),
+            Self::ServiceNotRunning => outcomes::service_not_running(),
+            Self::DevicesNotListed { detail } => outcomes::devices_not_listed(detail),
+            Self::WriteLockedOut { names } => outcomes::write_locked_out(names),
+            Self::WriteNothingChosen => outcomes::write_nothing_chosen(),
+            Self::WriteDenied => outcomes::write_denied(),
+            Self::WriteServiceStopped => outcomes::write_service_stopped(),
+            Self::WriteFailed { detail } => outcomes::write_failed(detail),
+            Self::SettleDenied => outcomes::settle_denied(),
+            Self::SettleFailed { detail } => outcomes::settle_failed(detail),
+            Self::JournalUnreadable { detail } => outcomes::journal_unreadable(detail),
+            Self::FileProblem {
+                file,
+                problem,
+                path,
+            } => outcomes::file_problem(*file, problem, path),
             // (outcomes: arms above this line)
         }
     }
