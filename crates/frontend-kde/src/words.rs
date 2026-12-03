@@ -72,6 +72,49 @@ mod ffi {
         #[qproperty(QString, app_broad_unappliable, cxx_name = "appBroadUnappliable", READ, CONSTANT)]
         #[qproperty(QString, app_broad_in_policy, cxx_name = "appBroadInPolicy", READ, CONSTANT)]
         // devices
+        #[qproperty(QString, devices_devices_title, cxx_name = "devicesDevicesTitle", READ, CONSTANT)]
+        #[qproperty(QString, devices_unnamed_device, cxx_name = "devicesUnnamedDevice", READ, CONSTANT)]
+        #[qproperty(QString, devices_waiting_for_prompt, cxx_name = "devicesWaitingForPrompt", READ, CONSTANT)]
+        #[qproperty(QString, devices_block_anyway, cxx_name = "devicesBlockAnyway", READ, CONSTANT)]
+        #[qproperty(QString, devices_always_title, cxx_name = "devicesAlwaysTitle", READ, CONSTANT)]
+        #[qproperty(QString, devices_always_button, cxx_name = "devicesAlwaysButton", READ, CONSTANT)]
+        #[qproperty(QString, devices_only_this_port, cxx_name = "devicesOnlyThisPort", READ, CONSTANT)]
+        #[qproperty(QString, devices_two_prompts, cxx_name = "devicesTwoPrompts", READ, CONSTANT)]
+        #[qproperty(QString, devices_column_name, cxx_name = "devicesColumnName", READ, CONSTANT)]
+        #[qproperty(QString, devices_column_kind, cxx_name = "devicesColumnKind", READ, CONSTANT)]
+        #[qproperty(QString, devices_column_connection, cxx_name = "devicesColumnConnection", READ, CONSTANT)]
+        #[qproperty(QString, devices_column_port, cxx_name = "devicesColumnPort", READ, CONSTANT)]
+        #[qproperty(QString, devices_column_usb_id, cxx_name = "devicesColumnUsbId", READ, CONSTANT)]
+        #[qproperty(QString, devices_column_state, cxx_name = "devicesColumnState", READ, CONSTANT)]
+        #[qproperty(QString, devices_no_devices, cxx_name = "devicesNoDevices", READ, CONSTANT)]
+        #[qproperty(QString, devices_unreadable_device, cxx_name = "devicesUnreadableDevice", READ, CONSTANT)]
+        #[qproperty(QString, devices_any_of_model, cxx_name = "devicesAnyOfModel", READ, CONSTANT)]
+        #[qproperty(QString, devices_allow, cxx_name = "devicesAllow", READ, CONSTANT)]
+        #[qproperty(QString, devices_block, cxx_name = "devicesBlock", READ, CONSTANT)]
+        #[qproperty(QString, devices_allow_always, cxx_name = "devicesAllowAlways", READ, CONSTANT)]
+        #[qproperty(QString, devices_rules_title, cxx_name = "devicesRulesTitle", READ, CONSTANT)]
+        #[qproperty(QString, devices_this_rule, cxx_name = "devicesThisRule", READ, CONSTANT)]
+        #[qproperty(QString, devices_delete_anyway, cxx_name = "devicesDeleteAnyway", READ, CONSTANT)]
+        #[qproperty(QString, devices_rules_not_connected, cxx_name = "devicesRulesNotConnected", READ, CONSTANT)]
+        #[qproperty(QString, devices_loading_rules, cxx_name = "devicesLoadingRules", READ, CONSTANT)]
+        #[qproperty(QString, devices_no_rules, cxx_name = "devicesNoRules", READ, CONSTANT)]
+        #[qproperty(QString, devices_no_rules_explained, cxx_name = "devicesNoRulesExplained", READ, CONSTANT)]
+        #[qproperty(QString, devices_rule_not_understood, cxx_name = "devicesRuleNotUnderstood", READ, CONSTANT)]
+        #[qproperty(QString, devices_every_device, cxx_name = "devicesEveryDevice", READ, CONSTANT)]
+        #[qproperty(QString, devices_matching_devices, cxx_name = "devicesMatchingDevices", READ, CONSTANT)]
+        #[qproperty(QString, devices_under_condition, cxx_name = "devicesUnderCondition", READ, CONSTANT)]
+        #[qproperty(QString, devices_rule_text, cxx_name = "devicesRuleText", READ, CONSTANT)]
+        #[qproperty(QString, devices_show_rule_text, cxx_name = "devicesShowRuleText", READ, CONSTANT)]
+        #[qproperty(QString, devices_hide_rule_text, cxx_name = "devicesHideRuleText", READ, CONSTANT)]
+        #[qproperty(QString, devices_delete, cxx_name = "devicesDelete", READ, CONSTANT)]
+        #[qproperty(QString, devices_activity_title, cxx_name = "devicesActivityTitle", READ, CONSTANT)]
+        #[qproperty(QString, devices_clear, cxx_name = "devicesClear", READ, CONSTANT)]
+        #[qproperty(QString, devices_clear_tooltip, cxx_name = "devicesClearTooltip", READ, CONSTANT)]
+        #[qproperty(QString, devices_clear_title, cxx_name = "devicesClearTitle", READ, CONSTANT)]
+        #[qproperty(QString, devices_clear_text, cxx_name = "devicesClearText", READ, CONSTANT)]
+        #[qproperty(QString, devices_clear_button, cxx_name = "devicesClearButton", READ, CONSTANT)]
+        #[qproperty(QString, devices_nothing_yet, cxx_name = "devicesNothingYet", READ, CONSTANT)]
+        #[qproperty(QString, devices_nothing_yet_explained, cxx_name = "devicesNothingYetExplained", READ, CONSTANT)]
         // presets
         // ports_settings
         // guide
@@ -79,10 +122,6 @@ mod ffi {
     }
 }
 
-#[expect(
-    clippy::struct_field_names,
-    reason = "a field is named after its group, and one group has messages so far"
-)]
 pub struct WordsRust {
     // app
     app_title: QString,
@@ -136,6 +175,49 @@ pub struct WordsRust {
     app_broad_unappliable: QString,
     app_broad_in_policy: QString,
     // devices
+    devices_devices_title: QString,
+    devices_unnamed_device: QString,
+    devices_waiting_for_prompt: QString,
+    devices_block_anyway: QString,
+    devices_always_title: QString,
+    devices_always_button: QString,
+    devices_only_this_port: QString,
+    devices_two_prompts: QString,
+    devices_column_name: QString,
+    devices_column_kind: QString,
+    devices_column_connection: QString,
+    devices_column_port: QString,
+    devices_column_usb_id: QString,
+    devices_column_state: QString,
+    devices_no_devices: QString,
+    devices_unreadable_device: QString,
+    devices_any_of_model: QString,
+    devices_allow: QString,
+    devices_block: QString,
+    devices_allow_always: QString,
+    devices_rules_title: QString,
+    devices_this_rule: QString,
+    devices_delete_anyway: QString,
+    devices_rules_not_connected: QString,
+    devices_loading_rules: QString,
+    devices_no_rules: QString,
+    devices_no_rules_explained: QString,
+    devices_rule_not_understood: QString,
+    devices_every_device: QString,
+    devices_matching_devices: QString,
+    devices_under_condition: QString,
+    devices_rule_text: QString,
+    devices_show_rule_text: QString,
+    devices_hide_rule_text: QString,
+    devices_delete: QString,
+    devices_activity_title: QString,
+    devices_clear: QString,
+    devices_clear_tooltip: QString,
+    devices_clear_title: QString,
+    devices_clear_text: QString,
+    devices_clear_button: QString,
+    devices_nothing_yet: QString,
+    devices_nothing_yet_explained: QString,
     // presets
     // ports_settings
     // guide
@@ -196,6 +278,49 @@ impl Default for WordsRust {
             app_broad_unappliable: say(Fixed::App(pages::app::Fixed::BroadUnappliable)),
             app_broad_in_policy: say(Fixed::App(pages::app::Fixed::BroadInPolicy)),
             // devices
+            devices_devices_title: say(Fixed::Devices(pages::devices::Fixed::DevicesTitle)),
+            devices_unnamed_device: say(Fixed::Devices(pages::devices::Fixed::UnnamedDevice)),
+            devices_waiting_for_prompt: say(Fixed::Devices(pages::devices::Fixed::WaitingForPrompt)),
+            devices_block_anyway: say(Fixed::Devices(pages::devices::Fixed::BlockAnyway)),
+            devices_always_title: say(Fixed::Devices(pages::devices::Fixed::AlwaysTitle)),
+            devices_always_button: say(Fixed::Devices(pages::devices::Fixed::AlwaysButton)),
+            devices_only_this_port: say(Fixed::Devices(pages::devices::Fixed::OnlyThisPort)),
+            devices_two_prompts: say(Fixed::Devices(pages::devices::Fixed::TwoPrompts)),
+            devices_column_name: say(Fixed::Devices(pages::devices::Fixed::ColumnName)),
+            devices_column_kind: say(Fixed::Devices(pages::devices::Fixed::ColumnKind)),
+            devices_column_connection: say(Fixed::Devices(pages::devices::Fixed::ColumnConnection)),
+            devices_column_port: say(Fixed::Devices(pages::devices::Fixed::ColumnPort)),
+            devices_column_usb_id: say(Fixed::Devices(pages::devices::Fixed::ColumnUsbId)),
+            devices_column_state: say(Fixed::Devices(pages::devices::Fixed::ColumnState)),
+            devices_no_devices: say(Fixed::Devices(pages::devices::Fixed::NoDevices)),
+            devices_unreadable_device: say(Fixed::Devices(pages::devices::Fixed::UnreadableDevice)),
+            devices_any_of_model: say(Fixed::Devices(pages::devices::Fixed::AnyOfModel)),
+            devices_allow: say(Fixed::Devices(pages::devices::Fixed::Allow)),
+            devices_block: say(Fixed::Devices(pages::devices::Fixed::Block)),
+            devices_allow_always: say(Fixed::Devices(pages::devices::Fixed::AllowAlways)),
+            devices_rules_title: say(Fixed::Devices(pages::devices::Fixed::RulesTitle)),
+            devices_this_rule: say(Fixed::Devices(pages::devices::Fixed::ThisRule)),
+            devices_delete_anyway: say(Fixed::Devices(pages::devices::Fixed::DeleteAnyway)),
+            devices_rules_not_connected: say(Fixed::Devices(pages::devices::Fixed::RulesNotConnected)),
+            devices_loading_rules: say(Fixed::Devices(pages::devices::Fixed::LoadingRules)),
+            devices_no_rules: say(Fixed::Devices(pages::devices::Fixed::NoRules)),
+            devices_no_rules_explained: say(Fixed::Devices(pages::devices::Fixed::NoRulesExplained)),
+            devices_rule_not_understood: say(Fixed::Devices(pages::devices::Fixed::RuleNotUnderstood)),
+            devices_every_device: say(Fixed::Devices(pages::devices::Fixed::EveryDevice)),
+            devices_matching_devices: say(Fixed::Devices(pages::devices::Fixed::MatchingDevices)),
+            devices_under_condition: say(Fixed::Devices(pages::devices::Fixed::UnderCondition)),
+            devices_rule_text: say(Fixed::Devices(pages::devices::Fixed::RuleText)),
+            devices_show_rule_text: say(Fixed::Devices(pages::devices::Fixed::ShowRuleText)),
+            devices_hide_rule_text: say(Fixed::Devices(pages::devices::Fixed::HideRuleText)),
+            devices_delete: say(Fixed::Devices(pages::devices::Fixed::Delete)),
+            devices_activity_title: say(Fixed::Devices(pages::devices::Fixed::ActivityTitle)),
+            devices_clear: say(Fixed::Devices(pages::devices::Fixed::Clear)),
+            devices_clear_tooltip: say(Fixed::Devices(pages::devices::Fixed::ClearTooltip)),
+            devices_clear_title: say(Fixed::Devices(pages::devices::Fixed::ClearTitle)),
+            devices_clear_text: say(Fixed::Devices(pages::devices::Fixed::ClearText)),
+            devices_clear_button: say(Fixed::Devices(pages::devices::Fixed::ClearButton)),
+            devices_nothing_yet: say(Fixed::Devices(pages::devices::Fixed::NothingYet)),
+            devices_nothing_yet_explained: say(Fixed::Devices(pages::devices::Fixed::NothingYetExplained)),
             // presets
             // ports_settings
             // guide
