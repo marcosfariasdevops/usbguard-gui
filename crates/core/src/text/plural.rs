@@ -30,6 +30,9 @@ pub enum Op {
 /// How deep parentheses and conditions may nest: real rules nest a few levels, and a limit keeps a hostile header
 /// from exhausting the stack.
 const MAX_DEPTH: usize = 64;
+/// How many terms an expression may hold: real rules hold a few dozen, and a long chain such as `1+1+…+n` nests as
+/// deep as it is long, so evaluating or dropping it would exhaust the stack.
+const MAX_NODES: usize = 256;
 
 impl Plural {
     /// English's rule, and what a catalog without a usable header gets.
@@ -45,6 +48,7 @@ impl Plural {
             tokens: tokens(text)?,
             at: 0,
             depth: 0,
+            nodes: 0,
         };
         let expression = parser.ternary()?;
         (parser.at == parser.tokens.len()).then_some(expression)
@@ -163,6 +167,7 @@ struct Parser {
     tokens: Vec<Token>,
     at: usize,
     depth: usize,
+    nodes: usize,
 }
 
 /// The binary operators by precedence, loosest first.
@@ -193,6 +198,12 @@ impl Parser {
         (self.depth <= MAX_DEPTH).then_some(())
     }
 
+    /// Counts one more node of the tree, and refuses past [`MAX_NODES`].
+    fn grow(&mut self) -> Option<()> {
+        self.nodes += 1;
+        (self.nodes <= MAX_NODES).then_some(())
+    }
+
     fn ternary(&mut self) -> Option<Plural> {
         self.deeper()?;
         let test = self.binary(0)?;
@@ -202,6 +213,7 @@ impl Parser {
                 return None;
             }
             let otherwise = self.ternary()?;
+            self.grow()?;
             Plural::If(Box::new(test), Box::new(then), Box::new(otherwise))
         } else {
             test
@@ -221,6 +233,7 @@ impl Parser {
             }
             self.at += 1;
             let right = self.binary(level + 1)?;
+            self.grow()?;
             left = Plural::Binary(op, Box::new(left), Box::new(right));
         }
         Some(left)
@@ -231,14 +244,17 @@ impl Parser {
             self.deeper()?;
             let inner = self.unary()?;
             self.depth -= 1;
+            self.grow()?;
             return Some(Plural::Not(Box::new(inner)));
         }
         match self.peek()? {
             Token::N => {
+                self.grow()?;
                 self.at += 1;
                 Some(Plural::N)
             }
             Token::Number(value) => {
+                self.grow()?;
                 self.at += 1;
                 Some(Plural::Number(value))
             }
@@ -297,5 +313,13 @@ mod tests {
         assert_eq!(Plural::parse(&deep), None);
         let nots = format!("{}n", "!".repeat(200));
         assert_eq!(Plural::parse(&nots), None);
+    }
+
+    #[test]
+    fn refuses_a_chain_too_long_to_evaluate() {
+        let chain = format!("{}n", "1+".repeat(2_000_000));
+        assert_eq!(Plural::parse(&chain), None);
+        let short = format!("{}n", "1+".repeat(100));
+        assert_eq!(Plural::parse(&short).map(|rule| rule.eval(1)), Some(101));
     }
 }
