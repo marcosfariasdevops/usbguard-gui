@@ -5,7 +5,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
-// why: i18n* come from the engine's root context, see Main.qml
+// why: applicationWindow() is Kirigami's, which qmllint cannot resolve
 // qmllint disable unqualified
 
 // A preset as rule text, the advanced view: the whole preset in USBGuard's rule language, one rule per line, with its
@@ -34,7 +34,7 @@ Kirigami.Page {
     readonly property bool canSave: page.rules.found && page.changed && page.valid && !page.rules.busy
     readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
 
-    title: page.rules.found ? i18nc("@title %1 is the name of a preset", "Rule Text of “%1”", page.rules.presetName) : i18nc("@title", "Rule Text")
+    title: page.rules.found ? PresetsText.ruleTextOf(page.rules.presetName) : Words.presetsRuleTextTitle
 
     function load() {
         page.original = page.rules.text();
@@ -96,7 +96,7 @@ Kirigami.Page {
             switch (key) {
             case "":
                 page.load();
-                page.show(Kirigami.MessageType.Positive, page.isActive ? i18nc("@info", "Saved. USBGuard's rules change when the preset is applied.") : i18nc("@info", "Saved in the preset. USBGuard's rules do not change."));
+                page.show(Kirigami.MessageType.Positive, page.isActive ? Words.presetsSavedActive : Words.presetsSavedInactive);
                 break;
             case "lockout":
                 page.lockoutNames = names;
@@ -110,15 +110,15 @@ Kirigami.Page {
 
     actions: [
         Kirigami.Action {
-            text: i18nc("@action:button", "Save")
+            text: Words.presetsSave
             icon.name: "document-save"
             enabled: page.canSave
             shortcut: StandardKey.Save
-            tooltip: i18nc("@info:tooltip", "Save the text in the preset")
+            tooltip: Words.presetsSaveTextHint
             onTriggered: page.save(false)
         },
         Kirigami.Action {
-            text: i18nc("@action:button", "Discard Changes")
+            text: Words.presetsDiscardChangesNow
             icon.name: "edit-undo"
             enabled: page.changed
             onTriggered: {
@@ -128,11 +128,11 @@ Kirigami.Page {
             }
         },
         Kirigami.Action {
-            text: i18nc("@action:button", "Apply…")
+            text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
             visible: page.isActive && page.active.status === "modified"
             enabled: !page.changed && page.connection.state === "connected" && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
-            tooltip: page.changed ? i18nc("@info:tooltip", "Save or discard your changes first") : i18nc("@info:tooltip", "Make the rules USBGuard has this preset's")
+            tooltip: page.changed ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
     ]
@@ -146,7 +146,7 @@ Kirigami.Page {
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Save Anyway")
+                text: Words.presetsSaveAnyway
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();
@@ -159,13 +159,13 @@ Kirigami.Page {
     KirigamiDialogs.PromptDialog {
         id: discardDialog
 
-        title: i18nc("@title:window", "Discard Your Changes?")
-        subtitle: i18nc("@info", "The rule text was changed and not saved. Going back discards the changes.")
+        title: Words.presetsDiscardYoursTitle
+        subtitle: Words.presetsDiscardText
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: i18nc("@action:button", "Discard")
+                text: Words.presetsDiscard
                 icon.name: "edit-delete-remove"
                 onTriggered: {
                     discardDialog.close();
@@ -184,7 +184,7 @@ Kirigami.Page {
             Layout.fillWidth: true
             visible: !page.rules.found
             type: Kirigami.MessageType.Warning
-            text: i18nc("@info", "That preset no longer exists.")
+            text: Words.presetsPresetGone
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -193,7 +193,7 @@ Kirigami.Page {
             Layout.fillWidth: true
             visible: page.isActive && page.active.status === "modified" && !page.changed
             type: Kirigami.MessageType.Information
-            text: i18nc("@info %1 is the name of a preset", "“%1” is the active preset and has changed: the rules USBGuard has are not these until you apply it.", page.rules.presetName)
+            text: PresetsText.changedActive(page.rules.presetName)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -203,7 +203,7 @@ Kirigami.Page {
             visible: page.rules.found
             wrapMode: Text.Wrap
             color: Kirigami.Theme.disabledTextColor
-            text: i18nc("@info", "One rule per line in USBGuard's rule language; lines starting with # are comments. USBGuard checks the rules from the top and the first that matches a device decides it. Saving keeps the text in the preset; USBGuard's rules change only when the preset is applied.")
+            text: Words.presetsTextExplained
         }
 
         Kirigami.InlineMessage {
@@ -215,7 +215,7 @@ Kirigami.Page {
             Accessible.name: text
             actions: [
                 Kirigami.Action {
-                    text: i18nc("@action:button", "Go to Error")
+                    text: Words.presetsGoToError
                     icon.name: "go-jump"
                     visible: page.rules.textProblemLine > 0
                     onTriggered: page.goToProblem()
@@ -244,8 +244,8 @@ Kirigami.Page {
                 textFormat: TextEdit.PlainText
                 selectByMouse: true
                 persistentSelection: true
-                placeholderText: i18nc("@info:placeholder", "allow id 1234:5678 name \"Example\"")
-                Accessible.name: i18nc("@label:textbox", "Rule text")
+                placeholderText: Words.presetsRulesPlaceholder
+                Accessible.name: Words.presetsRuleTextAccessible
                 onTextChanged: checkTimer.restart()
             }
         }
