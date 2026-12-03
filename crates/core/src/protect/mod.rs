@@ -27,17 +27,27 @@
 
 mod config;
 mod idle;
+mod keep;
 mod presets;
+mod root_file;
 mod state;
 #[cfg(test)]
 mod tests;
+mod timer;
 
 pub use config::{Configured, PATH as CONFIG_PATH};
 pub use idle::{Calls, Idle, Step};
+pub use keep::{
+    HOLD_FILE, Keeping, PAUSE_ACTION, READ_STATE_ACTION, RUN_DIRECTORY, STATE_FILE, Verdict,
+    end_paused, end_value, judge, lock_for_screen, pause, read_state as read_state_for,
+    set_active_preset, settle, unlock_for_screen,
+};
 pub use presets::{
     Listed, apply_preset, delete_preset, delete_preset_through, list_presets, read_preset,
     rename_preset, rename_preset_through, save_preset, save_preset_through, saved_presets,
 };
+pub use root_file::RootFile;
+pub use timer::{END_UNIT, Systemd, TIMER_UNIT, booted, calendar};
 
 pub use state::{
     HelperState, STATE_CHANGED, end_paused_through, from_wire, lock_for_screen_through,
@@ -47,11 +57,13 @@ pub use state::{
 
 use idle::Busy;
 
+use std::collections::HashMap;
 use std::future::Future;
 
 use zbus::message::{Flags, Header};
+use zbus::object_server::SignalEmitter;
 use zbus::proxy::MethodFlags;
-use zbus::{Connection, fdo, interface};
+use zbus::{Connection, OwnedVariant, fdo, interface};
 
 use crate::apply::{self, ApplyError, Left, Options, Outcome, Plan};
 use crate::daemon::{
@@ -215,6 +227,33 @@ pub trait Reach {
     /// The daemon's configured policy, read anew for every call ([`Configured::STRICTEST`] when
     /// it cannot be read).
     fn configured(&self) -> Configured;
+
+    /// The time, in seconds since the epoch.
+    fn now(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs())
+    }
+
+    /// Whether there is a timer to keep the deadline of Paused (systemd runs): without one Paused
+    /// is not offered (ADR 0025).
+    fn can_schedule(&self) -> bool {
+        false
+    }
+
+    /// Has the timer end Paused at `deadline` (seconds since the epoch), `length` seconds from
+    /// now, replacing the one there is.
+    fn schedule(&self, deadline: u64, length: u64) -> impl Future<Output = Result<()>> + Send {
+        let _ = (deadline, length);
+        std::future::ready(Err(Error::Refused(
+            "there is no timer to keep the deadline".to_owned(),
+        )))
+    }
+
+    /// Removes the timer; none is fine.
+    fn unschedule(&self) -> impl Future<Output = Result<()>> + Send {
+        std::future::ready(Ok(()))
+    }
 }
 
 /// Sets `change` for `sender` when polkit allows the caller and the value is protective, and
@@ -438,6 +477,8 @@ pub struct Service<R, A> {
     reach: R,
     authority: A,
     store: Option<PresetStore>,
+    /// The hold and the active preset (ADR 0025), once [`Service::with_keeping`] gave them.
+    keeping: Option<Keeping>,
     /// Called as each call starts and ends, also one that is dropped or panics, so the helper
     /// knows when it is idle ([`Calls::note`]).
     activity: Box<dyn Fn(bool) + Send + Sync>,
@@ -449,6 +490,7 @@ impl<R, A> Service<R, A> {
             reach,
             authority,
             store: None,
+            keeping: None,
             activity: Box::new(activity),
         }
     }
@@ -462,10 +504,40 @@ impl<R, A> Service<R, A> {
         }
     }
 
+    /// The service that keeps the hold and the active preset in `keeping`.
+    #[must_use]
+    pub fn with_keeping(self, keeping: Keeping) -> Self {
+        Self {
+            keeping: Some(keeping),
+            ..self
+        }
+    }
+
+    fn keeping(&self) -> Result<&Keeping> {
+        self.keeping
+            .as_ref()
+            .ok_or_else(|| Error::Refused("this helper keeps no state".to_owned()))
+    }
+
     fn store(&self) -> Result<&PresetStore> {
         self.store
             .as_ref()
             .ok_or_else(|| Error::Refused("this helper keeps no presets".to_owned()))
+    }
+}
+
+impl<R, A> Service<R, A>
+where
+    R: Reach + Send + Sync + 'static,
+    A: Authority + Send + Sync + 'static,
+{
+    /// Emits `StateChanged` when the hold or the active preset changed.
+    async fn announce(&self, emitter: &SignalEmitter<'_>) {
+        if self.keeping.as_ref().is_some_and(Keeping::take_changed)
+            && let Err(error) = Self::state_changed(emitter).await
+        {
+            log::warn!("cannot announce a change of the state: {error}");
+        }
     }
 }
 
@@ -554,6 +626,7 @@ where
     async fn set_parameter(
         &self,
         #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
         name: String,
         value: String,
     ) -> fdo::Result<String> {
@@ -564,10 +637,162 @@ where
             None => Err(Error::Refused(format!(
                 "unknown parameter or value {name}={value}"
             ))),
-            Some(change) => protect(&self.reach, &self.authority, &sender, change).await,
+            Some(change) => {
+                let set = protect(&self.reach, &self.authority, &sender, change).await;
+                // a protective ImplicitPolicyTarget ends a running Paused, as EndPaused does
+                if set.is_ok()
+                    && matches!(change, Parameter::ImplicitPolicyTarget(_))
+                    && let Some(keeping) = &self.keeping
+                {
+                    keep::implicit_set(&self.reach, keeping).await;
+                }
+                set
+            }
         };
+        self.announce(&emitter).await;
         result.map(|old| old.value().to_owned()).map_err(to_fdo)
     }
+
+    /// The hold, whether Paused can be offered, and the active preset (ADR 0025).
+    async fn read_state(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<HashMap<String, OwnedVariant>> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match self.keeping() {
+            Ok(keeping) => keep::read_state(&self.reach, &self.authority, keeping, &sender).await,
+            Err(error) => Err(error),
+        };
+        self.announce(&emitter).await;
+        result.map(|state| to_wire(&state)).map_err(to_fdo)
+    }
+
+    /// Starts Paused for `minutes` (5, 15 or 60) behind a password prompt, or gives a running one
+    /// a new deadline; returns the deadline in seconds since the epoch.
+    async fn pause(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        minutes: u32,
+    ) -> fdo::Result<u64> {
+        let _busy = Busy::new(&*self.activity);
+        let (sender, interactive) = (sender_of(&header), interactive_of(&header));
+        let result = match self.keeping() {
+            Ok(keeping) => {
+                keep::pause(
+                    &self.reach,
+                    &self.authority,
+                    keeping,
+                    (&sender, interactive),
+                    minutes,
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        self.announce(&emitter).await;
+        result.map_err(to_fdo)
+    }
+
+    /// Ends Paused now; with no Paused it changes nothing.
+    async fn end_paused(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match self.keeping() {
+            Ok(keeping) => keep::end_paused(&self.reach, &self.authority, keeping, &sender).await,
+            Err(error) => Err(error),
+        };
+        self.announce(&emitter).await;
+        result.map_err(to_fdo)
+    }
+
+    /// Locked while the screen is locked.
+    async fn lock_for_screen(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match self.keeping() {
+            Ok(keeping) => {
+                keep::lock_for_screen(&self.reach, &self.authority, keeping, &sender).await
+            }
+            Err(error) => Err(error),
+        };
+        self.announce(&emitter).await;
+        result.map_err(to_fdo)
+    }
+
+    /// Leaves the Locked the screen lock switched on.
+    async fn unlock_for_screen(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match self.keeping() {
+            Ok(keeping) => {
+                keep::unlock_for_screen(&self.reach, &self.authority, keeping, &sender).await
+            }
+            Err(error) => Err(error),
+        };
+        self.announce(&emitter).await;
+        result.map_err(to_fdo)
+    }
+
+    /// Forgets an ended hold.
+    async fn settle(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match self.keeping() {
+            Ok(keeping) => keep::settle(&self.reach, &self.authority, keeping, &sender).await,
+            Err(error) => Err(error),
+        };
+        self.announce(&emitter).await;
+        result.map_err(to_fdo)
+    }
+
+    /// Makes a saved preset the active one, when its enabled rules are the live policy's.
+    async fn set_active_preset(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        id: String,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let sender = sender_of(&header);
+        let result = match (self.store(), self.keeping()) {
+            (Ok(store), Ok(keeping)) => {
+                keep::set_active_preset(
+                    &self.reach,
+                    store,
+                    &self.authority,
+                    keeping,
+                    (&sender, &id),
+                )
+                .await
+            }
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        };
+        self.announce(&emitter).await;
+        result.map_err(to_fdo)
+    }
+
+    /// Says that the hold or the active preset changed; a frontend then calls `ReadState`.
+    #[zbus(signal)]
+    async fn state_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// Blocks a connected device that the policy would not let in, until it is unplugged.
     async fn block_device(&self, #[zbus(header)] header: Header<'_>, id: u32) -> fdo::Result<()> {
@@ -695,6 +920,7 @@ where
     async fn delete_preset(
         &self,
         #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
         id: String,
     ) -> fdo::Result<()> {
         let _busy = Busy::new(&*self.activity);
@@ -703,14 +929,26 @@ where
             Ok(store) => delete_preset(store, &self.authority, (&sender, interactive), &id).await,
             Err(error) => Err(error),
         };
+        if result.is_ok()
+            && let Some(keeping) = &self.keeping
+        {
+            keeping.deleted(&id);
+        }
+        self.announce(&emitter).await;
         result.map_err(to_fdo)
     }
 
     /// Moves the rules from `expected` to the saved preset `id` behind one password prompt that
     /// names it; `target` must be what the store holds.
+    // why: the bus signature is fixed (ADR 0020), and the header and the emitter are zbus's own
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the bus signature is fixed, and the header and the emitter are zbus's own"
+    )]
     async fn apply_preset(
         &self,
         #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
         id: String,
         expected: Vec<String>,
         target: Vec<String>,
@@ -741,6 +979,12 @@ where
                 .await
             }
         };
+        if result.is_ok()
+            && let Some(keeping) = &self.keeping
+        {
+            keeping.applied(&id);
+        }
+        self.announce(&emitter).await;
         result.map_err(apply_to_fdo).map(|o| outcome_on_wire(&o))
     }
 }

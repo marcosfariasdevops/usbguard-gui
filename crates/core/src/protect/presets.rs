@@ -49,7 +49,7 @@ impl From<StoreError> for Error {
 }
 
 /// Refuses what depends only on the call: an id a name never makes (empty allowed when `new`).
-fn checked_id(id: &str, new: bool) -> Result<()> {
+pub(super) fn checked_id(id: &str, new: bool) -> Result<()> {
     if (new && id.is_empty()) || valid_id(id) {
         Ok(())
     } else {
