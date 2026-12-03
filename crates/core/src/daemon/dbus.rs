@@ -161,7 +161,7 @@ impl DBusDaemon {
 }
 
 /// The bus itself. Calls to it start no service.
-async fn bus(conn: &Connection) -> Result<DBusProxy<'static>> {
+pub(crate) async fn bus(conn: &Connection) -> Result<DBusProxy<'static>> {
     DBusProxy::builder(conn)
         .cache_properties(CacheProperties::No)
         .build()
@@ -179,8 +179,8 @@ async fn name_has_owner(conn: &Connection) -> Result<bool> {
 }
 
 /// A proxy call's outcome as this module's [`Result`].
-fn wire<T>(reply: zbus::Result<T>) -> Result<T> {
-    reply.map_err(|e| from_zbus(&e))
+pub(crate) fn wire<T, E: Into<zbus::Error>>(reply: std::result::Result<T, E>) -> Result<T> {
+    reply.map_err(|e| from_zbus(&e.into()))
 }
 
 pub(crate) async fn call_on<B, R>(

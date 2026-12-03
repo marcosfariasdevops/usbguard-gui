@@ -9,11 +9,11 @@
 use std::collections::HashMap;
 
 use futures_util::StreamExt;
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant};
 
+use super::proxy::helper;
 use super::{BUS_NAME, INTERFACE, OBJECT_PATH};
-use crate::daemon::{Error, Result, call_on};
+use crate::daemon::{Error, Result, wire};
 use crate::protection::Hold;
 
 /// The signal that says the hold or the active preset changed.
@@ -118,16 +118,7 @@ pub fn from_wire<S: std::hash::BuildHasher>(map: &HashMap<String, OwnedVariant, 
 /// [`Error::NotAuthorized`] when polkit does not allow this session; [`Error::NotRunning`] when
 /// the Helper is not installed; [`Error::Incompatible`] for a Helper without the method.
 pub async fn read_state(conn: &Connection) -> Result<HelperState> {
-    let map: HashMap<String, OwnedVariant> = call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "ReadState",
-        MethodFlags::empty(),
-        &(),
-    )
-    .await?;
+    let map = wire(helper(conn).await?.read_state().await)?;
     Ok(from_wire(&map))
 }
 
@@ -141,30 +132,7 @@ pub async fn read_state(conn: &Connection) -> Result<HelperState> {
 /// [`Error::NotRunning`] when the Helper or the daemon is not there.
 pub async fn pause_through(conn: &Connection, minutes: u64) -> Result<u64> {
     let minutes = u32::try_from(minutes).map_err(|_| Error::Refused("too long".to_owned()))?;
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "Pause",
-        MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        &(minutes,),
-    )
-    .await
-}
-
-/// A method of the Helper's that takes nothing and answers nothing, without a prompt.
-async fn call_plain(conn: &Connection, method: &str) -> Result<()> {
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        method,
-        MethodFlags::empty(),
-        &(),
-    )
-    .await
+    wire(helper(conn).await?.pause(minutes).await)
 }
 
 /// Asks the Helper on `conn` to end Paused now. Never prompts; with no Paused it changes nothing.
@@ -172,7 +140,7 @@ async fn call_plain(conn: &Connection, method: &str) -> Result<()> {
 /// # Errors
 /// [`Error::NotAuthorized`], [`Error::NotRunning`], the daemon's own errors.
 pub async fn end_paused_through(conn: &Connection) -> Result<()> {
-    call_plain(conn, "EndPaused").await
+    wire(helper(conn).await?.end_paused().await)
 }
 
 /// Asks the Helper on `conn` for Locked while the screen is locked. Never prompts.
@@ -180,7 +148,7 @@ pub async fn end_paused_through(conn: &Connection) -> Result<()> {
 /// # Errors
 /// As [`end_paused_through`].
 pub async fn lock_for_screen_through(conn: &Connection) -> Result<()> {
-    call_plain(conn, "LockForScreen").await
+    wire(helper(conn).await?.lock_for_screen().await)
 }
 
 /// Asks the Helper on `conn` to leave the Locked of [`lock_for_screen_through`]. Never prompts.
@@ -188,7 +156,7 @@ pub async fn lock_for_screen_through(conn: &Connection) -> Result<()> {
 /// # Errors
 /// As [`end_paused_through`].
 pub async fn unlock_for_screen_through(conn: &Connection) -> Result<()> {
-    call_plain(conn, "UnlockForScreen").await
+    wire(helper(conn).await?.unlock_for_screen().await)
 }
 
 /// Asks the Helper on `conn` to forget an ended hold (`ended` and `present`). Never prompts.
@@ -196,7 +164,7 @@ pub async fn unlock_for_screen_through(conn: &Connection) -> Result<()> {
 /// # Errors
 /// As [`end_paused_through`].
 pub async fn settle_through(conn: &Connection) -> Result<()> {
-    call_plain(conn, "Settle").await
+    wire(helper(conn).await?.settle().await)
 }
 
 /// Asks the Helper on `conn` to make the saved preset `id` the active one; it does only when the
@@ -206,16 +174,7 @@ pub async fn settle_through(conn: &Connection) -> Result<()> {
 /// [`Error::Refused`] for a preset that is not saved or does not equal the live policy; as
 /// [`end_paused_through`].
 pub async fn set_active_preset_through(conn: &Connection, id: &str) -> Result<()> {
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "SetActivePreset",
-        MethodFlags::empty(),
-        &(id,),
-    )
-    .await
+    wire(helper(conn).await?.set_active_preset(id).await)
 }
 
 /// The Helper's `StateChanged` signals on `conn`, one item each. Does not start the Helper.

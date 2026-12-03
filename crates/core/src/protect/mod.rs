@@ -29,6 +29,7 @@ mod config;
 mod idle;
 mod keep;
 mod presets;
+mod proxy;
 mod root_file;
 mod state;
 #[cfg(test)]
@@ -68,7 +69,7 @@ use zbus::{Connection, OwnedVariant, fdo, interface};
 use crate::apply::{self, ApplyError, Left, Options, Outcome, Plan};
 use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error, InsertedDevicePolicy, Parameter,
-    ParameterName, Result, call_on,
+    ParameterName, Result, call_on, wire,
 };
 use crate::devices::text::sanitize;
 use crate::guard::{Fate, fate};
@@ -1174,31 +1175,13 @@ impl HelperClient {
 /// # Errors
 /// The bus's own errors.
 pub async fn installed(conn: &Connection) -> Result<bool> {
-    let (bus, path) = ("org.freedesktop.DBus", "/org/freedesktop/DBus");
-    let owned: bool = call_on(
-        conn,
-        bus,
-        path,
-        bus,
-        "NameHasOwner",
-        MethodFlags::empty(),
-        &(BUS_NAME,),
-    )
-    .await?;
-    if owned {
+    let bus = crate::daemon::bus(conn).await?;
+    let name = wire(zbus::names::BusName::try_from(BUS_NAME))?;
+    if wire(bus.name_has_owner(name).await)? {
         return Ok(true);
     }
-    let names: Vec<String> = call_on(
-        conn,
-        bus,
-        path,
-        bus,
-        "ListActivatableNames",
-        MethodFlags::empty(),
-        &(),
-    )
-    .await?;
-    Ok(names.iter().any(|n| n == BUS_NAME))
+    let names = wire(bus.list_activatable_names().await)?;
+    Ok(names.iter().any(|n| n.as_str() == BUS_NAME))
 }
 
 /// Asks the helper on `conn` to set `change`, starting it if needed, and returns the value the
@@ -1209,16 +1192,12 @@ pub async fn installed(conn: &Connection) -> Result<bool> {
 /// polkit does not allow this session; [`Error::NotRunning`] when the helper is not installed or
 /// the daemon is not running.
 pub async fn set(conn: &Connection, change: Parameter) -> Result<Parameter> {
-    let old: String = call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "SetParameter",
-        MethodFlags::empty(),
-        &(change.name().name(), change.value()),
-    )
-    .await?;
+    let old = wire(
+        proxy::helper(conn)
+            .await?
+            .set_parameter(change.name().name(), change.value())
+            .await,
+    )?;
     Parameter::parse(change.name(), &old)
         .ok_or_else(|| Error::Incompatible(format!("the helper returned {old:?}")))
 }
@@ -1230,16 +1209,7 @@ pub async fn set(conn: &Connection, change: Parameter) -> Result<Parameter> {
 /// [`Error::NotAuthorized`] when polkit does not allow this session; [`Error::NotRunning`] when the
 /// helper is not installed or the daemon is not running.
 pub async fn block_device(conn: &Connection, device: DeviceHandle) -> Result<()> {
-    call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        "BlockDevice",
-        MethodFlags::empty(),
-        &(device.0,),
-    )
-    .await
+    wire(proxy::helper(conn).await?.block_device(device.0).await)
 }
 
 /// Asks the helper on `conn` to move the rules from `expected` to `target`, starting it if needed.
@@ -1258,7 +1228,7 @@ pub async fn apply_rules_through(
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
-    apply_through_helper(conn, ("ApplyRules", label), expected, target, options).await
+    apply_through_helper(conn, (Apply::Rules, label), expected, target, options).await
 }
 
 /// Asks the helper on `conn` to move the rules from `expected` to the saved preset `id`, whose
@@ -1273,34 +1243,56 @@ pub async fn apply_preset_through(
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
-    apply_through_helper(conn, ("ApplyPreset", id), expected, target, options).await
+    apply_through_helper(conn, (Apply::Preset, id), expected, target, options).await
+}
+
+/// Which of the Helper's two ways to apply a change.
+#[derive(Clone, Copy)]
+enum Apply {
+    /// `ApplyRules`, whose first argument is the change's label.
+    Rules,
+    /// `ApplyPreset`, whose first argument is the saved preset's id.
+    Preset,
 }
 
 /// `ApplyRules` or `ApplyPreset`, which take the same arguments after the method's own first one.
 async fn apply_through_helper(
     conn: &Connection,
-    (method, first): (&str, &str),
+    (method, first): (Apply, &str),
     expected: &[Rule],
     target: &[Rule],
     options: Options,
 ) -> std::result::Result<Outcome, ApplyError> {
     let lines = |rules: &[Rule]| rules.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let answer: Result<(u32, u32, u32, Vec<u32>)> = call_on(
-        conn,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE,
-        method,
-        MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        &(
-            first,
-            lines(expected),
-            lines(target),
-            u32::try_from(options.other_inputs).unwrap_or(u32::MAX),
-            options.allow_lockout,
-        ),
-    )
-    .await;
+    let (expected, target) = (lines(expected), lines(target));
+    let other_inputs = u32::try_from(options.other_inputs).unwrap_or(u32::MAX);
+    let answer = match proxy::helper(conn).await {
+        Ok(helper) => wire(match method {
+            Apply::Rules => {
+                helper
+                    .apply_rules(
+                        first,
+                        &expected,
+                        &target,
+                        other_inputs,
+                        options.allow_lockout,
+                    )
+                    .await
+            }
+            Apply::Preset => {
+                helper
+                    .apply_preset(
+                        first,
+                        &expected,
+                        &target,
+                        other_inputs,
+                        options.allow_lockout,
+                    )
+                    .await
+            }
+        }),
+        Err(error) => Err(error),
+    };
     let count = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
     match answer {
         Ok((appended, removed, devices_updated, gone)) => Ok(Outcome {
