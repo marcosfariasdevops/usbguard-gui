@@ -9,6 +9,7 @@ publish.workspace = true
 # why: the Helper shows no text and links no catalog reader (ADR 0026): no "catalog" feature
 usbguard-gui-core = { path = "../core", default-features = false }
 futures-executor.workspace = true
+log.workspace = true
 zbus.workspace = true
 
 [lints]

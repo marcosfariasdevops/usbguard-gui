@@ -646,14 +646,6 @@ msgstr ""
 #: crates/app/qml/Main.qml
 msgctxt "@info"
 msgid ""
-"Paused ends when you quit: devices that no rule matches are blocked again. "
-"You will get no notifications about blocked devices until you start the app "
-"again."
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@info"
-msgid ""
 "The USBGuard service keeps protecting this computer, but you will get no "
 "notifications about blocked devices until you start the app again."
 msgstr ""
@@ -684,13 +676,6 @@ msgid "Not changed: %1."
 msgstr ""
 
 #: crates/app/qml/Main.qml
-msgctxt "@info"
-msgid ""
-"Not paused: the app cannot keep a record of when Paused ends. Settings says "
-"why."
-msgstr ""
-
-#: crates/app/qml/Main.qml
 msgctxt "@info %1 is the system's error message"
 msgid "Not changed: %1"
 msgstr ""
@@ -717,32 +702,7 @@ msgstr ""
 
 #: crates/app/qml/Main.qml
 msgctxt "@title:window"
-msgid "Paused Could Not Be Ended"
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@info %1 is the reason"
-msgid ""
-"Paused could not be ended: %1. If you quit now, devices that no rule matches "
-"stay allowed until you start the app again, which then ends Paused."
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@action:button"
-msgid "Quit Anyway"
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@title:window"
 msgid "Pause USBGuard"
-msgstr ""
-
-#: crates/app/qml/Main.qml
-msgctxt "@info"
-msgid ""
-"While Paused, a USB device that no rule matches is allowed when it is "
-"plugged in. Block rules still apply. Paused ends on its own, when the screen "
-"locks, and when you quit the app."
 msgstr ""
 
 #: crates/app/qml/Main.qml
@@ -996,18 +956,6 @@ msgid_plural ""
 "them."
 msgstr[0] ""
 msgstr[1] ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info"
-msgid "Devices that no rule matches are blocked again."
-msgstr ""
-
-#: crates/app/qml/Notifications.qml
-msgctxt "@info"
-msgid ""
-"Paused was still on when the app started, past the time it should have "
-"ended, so it was ended now."
-msgstr ""
 
 #: crates/app/qml/Notifications.qml
 msgctxt "@title notification"
@@ -3229,6 +3177,46 @@ msgctxt "@info:tooltip"
 msgid "The app cannot reach the USBGuard service."
 msgstr ""
 
+#: crates/core/src/text/message/names.rs
+msgctxt "@info:tooltip"
+msgid "Paused could not be ended. The USBGuard GUI helper tries again."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info"
+msgid ""
+"While Paused, a USB device that no rule matches is allowed when it is "
+"plugged in. Block rules still apply. Paused ends on its own, also when the "
+"app is not running, and when the screen locks. It asks for the "
+"administrator's password each time."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+#, rust-format
+msgctxt "@info {count} is a number of minutes"
+msgid ""
+"Paused goes on after you quit and ends on its own in {count} minute. You "
+"will get no notifications about blocked devices until you start the app "
+"again."
+msgid_plural ""
+"Paused goes on after you quit and ends on its own in {count} minutes. You "
+"will get no notifications about blocked devices until you start the app "
+"again."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info"
+msgid ""
+"Paused ended while the app was not running. Devices that no rule matches are "
+"blocked again."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info"
+msgid "Devices that no rule matches are blocked again."
+msgstr ""
+
 #: crates/core/src/text/message/outcomes.rs
 #, rust-format
 msgctxt "@info {device} is a device name"
@@ -3401,32 +3389,6 @@ msgid ""
 "The settings in {path} cannot be read ({detail}). The file is left as it is "
 "and the defaults are used; changes made here last until the app quits. Fix "
 "or remove the file to save settings again."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {path} is a file path"
-msgid ""
-"The state in {path} was saved by a newer version of the app. It is left as "
-"it is, and Paused is not offered: the app could not keep a record of when "
-"Paused ends."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {detail} is the system's error message"
-msgid ""
-"The app's state cannot be saved: {detail}. Paused is not offered: the app "
-"could not keep a record of when Paused ends."
-msgstr ""
-
-#: crates/core/src/text/message/outcomes.rs
-#, rust-format
-msgctxt "@info {path} is a file path, {detail} the system's error message"
-msgid ""
-"The state in {path} cannot be read ({detail}). The file is left as it is, "
-"and Paused is not offered: the app could not keep a record of when Paused "
-"ends. Fix or remove the file, then start the app again."
 msgstr ""
 
 #: crates/core/src/text/message/outcomes.rs

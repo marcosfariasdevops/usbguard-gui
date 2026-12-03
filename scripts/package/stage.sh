@@ -17,6 +17,7 @@ install -Dm644 "packaging/helper/$APP_ID.Helper1.service" "$dest/usr/share/dbus-
 install -Dm644 "packaging/helper/$APP_ID.Helper1.conf" "$dest/usr/share/dbus-1/system.d/$APP_ID.Helper1.conf"
 install -Dm644 "packaging/helper/$APP_ID.policy" "$dest/usr/share/polkit-1/actions/$APP_ID.policy"
 install -Dm644 "packaging/helper/$NAME-helper.service" "$dest/usr/lib/systemd/system/$NAME-helper.service"
+install -Dm644 "packaging/helper/$NAME-end-paused.service" "$dest/usr/lib/systemd/system/$NAME-end-paused.service"
 install -Dm644 "packaging/$APP_ID.desktop" "$dest/usr/share/applications/$APP_ID.desktop"
 install -Dm644 "packaging/$APP_ID.svg" "$dest/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
 mkdir -p "$dest/usr/share/metainfo"

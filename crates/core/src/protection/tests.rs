@@ -123,69 +123,9 @@ fn applying_the_steps_reaches_the_state() {
 
 mod hold {
     use super::*;
-    use crate::protection::{
-        Due, PAUSE_LONGEST, baseline_after_restart, due, held_values, hold_for, values_of,
-    };
+    use crate::protection::{baseline_after_restart, held_values, hold_for, values_of};
 
     const NOW: u64 = 1_800_000_000;
-
-    #[test]
-    fn paused_waits_for_its_deadline_then_ends() {
-        let hold = hold_for(BASE, Some(NOW + 60), false);
-        assert_eq!(due(Protection::Paused, Some(&hold), NOW, false), Due::Wait);
-        assert_eq!(
-            due(Protection::Paused, Some(&hold), NOW + 60, false),
-            Due::EndPaused { late: false }
-        );
-    }
-
-    #[test]
-    fn a_paused_found_at_start_past_its_deadline_or_without_one_ends_and_is_told() {
-        let past = hold_for(BASE, Some(NOW - 1), false);
-        assert_eq!(
-            due(Protection::Paused, Some(&past), NOW, true),
-            Due::EndPaused { late: true }
-        );
-        assert_eq!(
-            due(Protection::Paused, None, NOW, true),
-            Due::EndPaused { late: true }
-        );
-        let future = hold_for(BASE, Some(NOW + 600), false);
-        assert_eq!(due(Protection::Paused, Some(&future), NOW, true), Due::Wait);
-    }
-
-    #[test]
-    fn a_paused_made_elsewhere_gets_the_default_length() {
-        assert_eq!(
-            due(Protection::Paused, None, NOW, false),
-            Due::Adopt {
-                paused_until: NOW + 15 * 60
-            }
-        );
-    }
-
-    #[test]
-    fn a_hold_the_state_has_left_is_forgotten() {
-        let paused = hold_for(BASE, Some(NOW + 600), false);
-        assert_eq!(
-            due(Protection::Protected, Some(&paused), NOW, false),
-            Due::Forget
-        );
-        assert_eq!(
-            due(Protection::Custom, Some(&paused), NOW, false),
-            Due::Forget
-        );
-        let screen = hold_for(BASE, None, true);
-        assert_eq!(
-            due(Protection::Locked, Some(&screen), NOW, false),
-            Due::Wait
-        );
-        assert_eq!(
-            due(Protection::Protected, Some(&screen), NOW, false),
-            Due::Forget
-        );
-        assert_eq!(due(Protection::Protected, None, NOW, false), Due::Wait);
-    }
 
     #[test]
     fn a_hold_goes_back_to_the_values_it_names_and_never_to_loose_ones() {
@@ -195,20 +135,6 @@ mod hold {
         assert_eq!(values_of(&loose), None);
         loose.implicit = "sideways".to_owned();
         assert_eq!(values_of(&loose), None);
-    }
-
-    #[test]
-    fn a_clock_set_back_leaves_no_more_than_the_longest_paused() {
-        let hold = hold_for(BASE, Some(NOW + 60 * 60), false);
-        assert_eq!(due(Protection::Paused, Some(&hold), NOW, false), Due::Wait);
-        // the clock went back an hour: two hours would be left
-        let back = NOW - 60 * 60;
-        assert_eq!(
-            due(Protection::Paused, Some(&hold), back, false),
-            Due::Shorten {
-                paused_until: back + PAUSE_LONGEST * 60
-            }
-        );
     }
 
     #[test]

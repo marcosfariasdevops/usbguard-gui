@@ -70,6 +70,14 @@ pub enum Message {
     ProtectionNotConnected,
     /// What not being connected means, in a tooltip.
     ProtectionNotConnectedHint,
+    /// Why the protection state is `failed` when Paused could not be ended and the Helper tries again.
+    ProtectionEndFailedHint,
+    /// What Paused does, before it is turned on.
+    PauseExplained,
+    /// What quitting while Paused means, with the minutes it has left.
+    QuitWhilePaused { minutes: u64 },
+    /// That Paused has ended; `late` when it ended while the app was not running.
+    PausedEnded { late: bool },
     // (names: variants above this line)
 
     // The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
@@ -354,6 +362,10 @@ impl Message {
             Self::ProtectionFailed => names::protection_failed(),
             Self::ProtectionNotConnected => names::protection_not_connected(),
             Self::ProtectionNotConnectedHint => names::protection_not_connected_hint(),
+            Self::ProtectionEndFailedHint => names::protection_end_failed_hint(),
+            Self::PauseExplained => names::pause_explained(),
+            Self::QuitWhilePaused { minutes } => names::quit_while_paused(*minutes),
+            Self::PausedEnded { late } => names::paused_ended(*late),
             // (names: arms above this line)
 
             // lockout

@@ -21,6 +21,21 @@ fn checked_mnemonic_tags() -> Vec<String> {
 }
 
 #[test]
+fn paused_words_count_the_minutes_and_say_when_it_ended_late() {
+    use super::Message;
+    let english = Text::english();
+    let quit = |minutes| english.show(&Message::QuitWhilePaused { minutes }).text;
+    assert!(quit(1).contains("in 1 minute."), "{}", quit(1));
+    assert!(quit(5).contains("in 5 minutes."), "{}", quit(5));
+    let ended = |late| english.show(&Message::PausedEnded { late }).text;
+    assert!(ended(true).starts_with("Paused ended while the app was not running."));
+    assert_eq!(
+        ended(false),
+        "Devices that no rule matches are blocked again."
+    );
+}
+
+#[test]
 fn the_i18n_check_and_the_roles_agree_on_which_tags_take_a_mnemonic() {
     let checked = checked_mnemonic_tags();
     assert!(!checked.is_empty(), "no MNEMONIC_TAGS line in i18n.sh");

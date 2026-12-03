@@ -1,9 +1,8 @@
-//! Paused ends on its own, against the connection loop and the fake daemon, with a clock the tests
-//! move by hand and nobody at the keyboard.
+//! What the session does about Paused and the screen lock, against the connection loop, the fake
+//! daemon and a fake Helper that keeps the hold, with a clock the tests move by hand and nobody at
+//! the keyboard.
 
 use std::cell::{Cell, RefCell};
-use std::fs;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
@@ -12,53 +11,23 @@ use futures_util::task::LocalSpawnExt;
 
 use super::*;
 use crate::connection::run_from;
-use crate::connection::tests::{FakeHelper, TestBus};
-use crate::daemon::{Daemon, InsertedDevicePolicy, PluggedDevice};
-use crate::protection::Outcome;
-use crate::store::{STATE_FILE, parse};
+use crate::connection::tests::TestBus;
+use crate::daemon::{Daemon, InsertedDevicePolicy, Parameter, PluggedDevice};
+use crate::protect::HelperState;
+use crate::protection::{Outcome, hold_for, values_of};
 
 const START: u64 = 1_800_000_000;
 const NONE: [Notice; 0] = [];
 
-/// A directory of its own under the system's temporary directory, removed when dropped.
-struct Dir(PathBuf);
-
-impl Dir {
-    fn new(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("usbguard-gui-keeper-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn file(&self) -> PathBuf {
-        self.0.join(STATE_FILE)
-    }
-
-    /// The hold on disk.
-    fn stored(&self) -> Option<Hold> {
-        let text = fs::read_to_string(self.file()).ok()?;
-        parse::<State>(&text).unwrap().hold
-    }
-
-    fn store(&self, hold: &Hold) {
-        let mut file = File::<State>::open(Some(self.file()));
-        file.save(State {
-            hold: Some(hold.clone()),
-            ..State::default()
-        })
-        .unwrap();
-    }
+/// What the keeper was told of the Helper's state.
+#[derive(PartialEq)]
+enum Told {
+    Nothing,
+    State(Option<HelperState>),
 }
 
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// The app: the loop, the keeper in its report callback, and a clock.
+/// The app: the loop, the keeper in its report callback, the Helper's state handed to it as each
+/// `StateChanged` would, and a clock.
 struct Rig {
     pool: LocalPool,
     bus: TestBus,
@@ -66,59 +35,121 @@ struct Rig {
     keeper: Rc<RefCell<Keeper>>,
     notices: Rc<RefCell<Vec<Notice>>>,
     clock: Rc<Cell<u64>>,
+    /// What the keeper was last told of the Helper's state, once it was told.
+    told: Told,
+    /// What the protection requests the tests made ended with.
+    outcomes: Rc<RefCell<Vec<(u64, Outcome)>>>,
     next_ticket: u64,
 }
 
 impl Rig {
-    fn start(bus: &TestBus, dir: &Dir) -> Self {
-        let mut pool = LocalPool::new();
+    fn start(bus: &TestBus) -> Self {
+        let pool = LocalPool::new();
         let (commands, receiver) = unbounded();
-        let keeper = Rc::new(RefCell::new(Keeper::new(
-            File::open(Some(dir.file())),
-            commands.clone(),
-        )));
-        let hold = keeper.borrow().hold().cloned();
+        let keeper = Rc::new(RefCell::new(Keeper::new(commands.clone())));
         let notices = Rc::new(RefCell::new(Vec::new()));
+        let outcomes = Rc::new(RefCell::new(Vec::new()));
         let clock = Rc::new(Cell::new(START));
-        let (k, n, c, owned) = (
+        let (k, n, c, o, owned) = (
             Rc::clone(&keeper),
             Rc::clone(&notices),
             Rc::clone(&clock),
+            Rc::clone(&outcomes),
             bus.clone(),
         );
         pool.spawner()
             .spawn_local(async move {
-                run_from(&owned, receiver, hold, |update| {
+                run_from(&owned, receiver, None, |update| {
+                    if let Update::Protected { request, outcome } = &update {
+                        o.borrow_mut().push((request.ticket, outcome.clone()));
+                    }
                     n.borrow_mut().extend(k.borrow_mut().hear(&update, c.get()));
                 })
                 .await;
             })
             .unwrap();
-        pool.run_until_stalled();
-        Self {
+        let mut rig = Self {
             pool,
             bus: bus.clone(),
             commands,
             keeper,
             notices,
             clock,
+            told: Told::Nothing,
+            outcomes,
             next_ticket: 0,
+        };
+        rig.settle();
+        rig
+    }
+
+    /// What the Helper's `ReadState` answers: nothing without a Helper.
+    fn read_state(&self) -> Option<HelperState> {
+        self.bus
+            .bus()
+            .helper
+            .map(|_| self.bus.held.lock().unwrap().state.clone())
+    }
+
+    /// Lets the loop run, and tells the keeper of each change to the Helper's state, as the app's
+    /// watcher does on `StateChanged`; acts on `Settle` as the app does.
+    fn settle(&mut self) {
+        loop {
+            self.bus.held.lock().unwrap().now = self.clock.get();
+            self.pool.run_until_stalled();
+            let settles = self
+                .notices
+                .borrow()
+                .iter()
+                .filter(|n| **n == Notice::Settle)
+                .count();
+            if settles > 0 {
+                self.notices.borrow_mut().retain(|n| *n != Notice::Settle);
+                self.bus.held.lock().unwrap().settle();
+            }
+            let state = self.read_state();
+            if self.told == Told::State(state.clone()) {
+                break;
+            }
+            self.told = Told::State(state.clone());
+            let notices = self
+                .keeper
+                .borrow_mut()
+                .helper_state(state, self.clock.get());
+            self.notices.borrow_mut().extend(notices);
         }
     }
 
-    fn settle(&mut self) {
-        self.pool.run_until_stalled();
+    /// Sends a request the way the app does for a state the user chose.
+    fn protect(&mut self, wanted: Wanted) {
+        self.next_ticket += 1;
+        self.commands
+            .unbounded_send(Command::Protect(Request {
+                ticket: self.next_ticket,
+                wanted,
+                confirmed: true,
+                unattended: false,
+                check_only: false,
+            }))
+            .unwrap();
+        self.settle();
     }
 
-    /// The user chooses Paused for `minutes`.
-    fn pause(&mut self, minutes: u64) {
+    /// The user chooses Paused for `minutes`; `false` when it is not offered.
+    fn pause(&mut self, minutes: u64) -> bool {
         self.next_ticket += 1;
-        let command = self
-            .keeper
-            .borrow_mut()
-            .pause(self.next_ticket, minutes)
-            .unwrap();
+        let command = self.keeper.borrow_mut().pause(self.next_ticket, minutes);
+        let Some(command) = command else {
+            return false;
+        };
         self.commands.unbounded_send(command).unwrap();
+        self.settle();
+        true
+    }
+
+    /// The Helper's timer fires at the deadline, whether or not the app runs.
+    fn timer(&mut self) {
+        futures_executor::block_on(self.bus.root_helper().end()).unwrap();
         self.settle();
     }
 
@@ -177,28 +208,22 @@ impl Rig {
             .unwrap();
     }
 
+    /// The notices since the last call, without the requests to read the Helper's state again,
+    /// which the rig answers on every change anyway.
     fn notices(&self) -> Vec<Notice> {
         std::mem::take(&mut *self.notices.borrow_mut())
+            .into_iter()
+            .filter(|n| *n != Notice::ReadState)
+            .collect()
     }
 
     fn values(&self) -> Values {
-        let Parameter::InsertedDevicePolicy(inserted) = futures_executor::block_on(
-            self.bus
-                .fake
-                .get_parameter(crate::daemon::ParameterName::InsertedDevicePolicy),
-        )
-        .unwrap() else {
-            unreachable!()
-        };
-        let Parameter::ImplicitPolicyTarget(implicit) = futures_executor::block_on(
-            self.bus
-                .fake
-                .get_parameter(crate::daemon::ParameterName::ImplicitPolicyTarget),
-        )
-        .unwrap() else {
-            unreachable!()
-        };
-        Values { inserted, implicit }
+        futures_executor::block_on(crate::connection::read_values(&self.bus.fake)).unwrap()
+    }
+
+    /// The Helper's hold.
+    fn hold(&self) -> Option<Hold> {
+        self.bus.held.lock().unwrap().state.hold.clone()
     }
 }
 
@@ -209,18 +234,25 @@ fn paused_values() -> Values {
     }
 }
 
+fn locked_values() -> Values {
+    Values {
+        inserted: InsertedDevicePolicy::Block,
+        ..Values::DEFAULT
+    }
+}
+
 fn bus(helper: Option<bool>) -> TestBus {
     let bus = TestBus::new(true, true);
     bus.bus().helper = helper;
     bus
 }
 
+fn set(bus: &TestBus, change: Parameter) {
+    futures_executor::block_on(bus.fake.set_parameter(change)).unwrap();
+}
+
 fn set_paused(bus: &TestBus) {
-    futures_executor::block_on(
-        bus.fake
-            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)),
-    )
-    .unwrap();
+    set(bus, Parameter::ImplicitPolicyTarget(DeviceTarget::Allow));
 }
 
 fn ended(notices: &[Notice]) -> Option<(bool, Vec<DeviceHandle>)> {
@@ -228,271 +260,6 @@ fn ended(notices: &[Notice]) -> Option<(bool, Vec<DeviceHandle>)> {
         Notice::PausedEnded { late, let_in, .. } => Some((*late, let_in.clone())),
         _ => None,
     })
-}
-
-#[test]
-fn choosing_paused_stores_the_deadline() {
-    let dir = Dir::new("stores");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.notices();
-    rig.pause(5);
-    assert_eq!(rig.values(), paused_values());
-    assert_eq!(rig.keeper.borrow().deadline(), Some(START + 5 * 60));
-    assert!(rig.notices().contains(&Notice::Deadline(Some(START + 300))));
-    let stored = dir.stored().expect("the hold is on disk");
-    assert_eq!(stored.paused_until, Some(START + 300));
-    assert_eq!(values_of(&stored), Some(Values::DEFAULT));
-}
-
-#[test]
-fn a_length_that_is_not_offered_gets_the_default() {
-    let dir = Dir::new("default");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(7);
-    assert_eq!(
-        rig.keeper.borrow().deadline(),
-        Some(START + PAUSE_DEFAULT * 60)
-    );
-}
-
-#[test]
-fn paused_ends_at_its_deadline_with_nobody_there() {
-    let dir = Dir::new("ends");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(5);
-    rig.notices();
-    rig.wait(299);
-    assert_eq!(rig.values(), paused_values());
-    assert_eq!(rig.notices(), NONE);
-    rig.wait(1);
-    assert_eq!(rig.values(), Values::DEFAULT);
-    let notices = rig.notices();
-    assert_eq!(ended(&notices), Some((false, Vec::new())));
-    assert!(notices.contains(&Notice::Deadline(None)));
-    assert_eq!(dir.stored(), None);
-}
-
-#[test]
-fn when_ending_fails_the_user_is_told_and_it_is_tried_again_later() {
-    let dir = Dir::new("fails");
-    // the helper refuses the caller: nobody is there to answer a password prompt
-    let mut rig = Rig::start(&bus(Some(false)), &dir);
-    rig.pause(5);
-    rig.notices();
-    rig.wait(300);
-    assert_eq!(rig.values(), paused_values(), "Paused is still on");
-    assert_eq!(
-        rig.notices(),
-        [Notice::EndFailed(Outcome::NoHelper)],
-        "the tray gets an error to show, not Protected"
-    );
-    assert!(dir.stored().is_some(), "the hold stays");
-    rig.wait(RETRY_SECONDS - 1);
-    assert_eq!(rig.notices(), NONE, "no new attempt yet");
-    rig.wait(1);
-    assert_eq!(rig.notices(), [Notice::EndFailed(Outcome::NoHelper)]);
-}
-
-#[test]
-fn without_the_helper_ending_fails_the_same_way() {
-    let dir = Dir::new("nohelper");
-    dir.store(&hold_for(Values::DEFAULT, Some(START - 1), false));
-    let bus = bus(None);
-    set_paused(&bus);
-    let rig = Rig::start(&bus, &dir);
-    assert_eq!(rig.notices(), [Notice::EndFailed(Outcome::NoHelper)]);
-    assert_eq!(rig.values(), paused_values());
-}
-
-#[test]
-fn a_paused_left_behind_past_its_deadline_ends_at_start_and_the_user_is_told() {
-    let dir = Dir::new("left");
-    dir.store(&hold_for(Values::DEFAULT, Some(START - 60), false));
-    let bus = bus(Some(true));
-    set_paused(&bus);
-    let mut rig = Rig::start(&bus, &dir);
-    assert_eq!(rig.values(), Values::DEFAULT);
-    let notices = rig.notices();
-    assert_eq!(ended(&notices), Some((true, Vec::new())));
-    assert_eq!(dir.stored(), None);
-    rig.wait(1);
-    assert_eq!(rig.notices(), NONE);
-}
-
-#[test]
-fn a_paused_found_without_a_deadline_ends_at_start_and_the_user_is_told() {
-    let dir = Dir::new("missing");
-    dir.store(&hold_for(Values::DEFAULT, None, false));
-    let bus = bus(Some(true));
-    set_paused(&bus);
-    let rig = Rig::start(&bus, &dir);
-    assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(ended(&rig.notices()), Some((true, Vec::new())));
-}
-
-#[test]
-fn an_allowing_state_found_at_start_with_no_hold_is_the_administrators_own() {
-    let dir = Dir::new("no-hold");
-    let bus = bus(Some(true));
-    set_paused(&bus);
-    let mut rig = Rig::start(&bus, &dir);
-    assert_eq!(
-        rig.values(),
-        paused_values(),
-        "there is nothing to go back to"
-    );
-    rig.wait(PAUSE_DEFAULT * 60 * 2);
-    assert_eq!(rig.notices(), NONE);
-}
-
-#[test]
-fn a_paused_still_inside_its_deadline_at_start_goes_on() {
-    let dir = Dir::new("inside");
-    dir.store(&hold_for(Values::DEFAULT, Some(START + 600), false));
-    let bus = bus(Some(true));
-    set_paused(&bus);
-    let mut rig = Rig::start(&bus, &dir);
-    assert_eq!(rig.values(), paused_values());
-    assert_eq!(rig.keeper.borrow().deadline(), Some(START + 600));
-    assert_eq!(rig.notices(), NONE);
-    rig.wait(600);
-    assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(ended(&rig.notices()), Some((false, Vec::new())));
-}
-
-#[test]
-fn a_paused_made_elsewhere_while_running_gets_the_default_length() {
-    let dir = Dir::new("elsewhere");
-    let bus = bus(Some(true));
-    let mut rig = Rig::start(&bus, &dir);
-    set_paused(&bus);
-    rig.settle();
-    assert_eq!(
-        rig.keeper.borrow().deadline(),
-        Some(START + PAUSE_DEFAULT * 60)
-    );
-    rig.wait(PAUSE_DEFAULT * 60);
-    assert_eq!(rig.values(), Values::DEFAULT);
-}
-
-#[test]
-fn devices_let_in_while_paused_are_listed_when_it_ends() {
-    let dir = Dir::new("let-in");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    let before = rig
-        .bus
-        .fake
-        .plug(PluggedDevice::new(0x1111, 0x0001, "Before"));
-    rig.pause(5);
-    rig.notices();
-    let stick = rig
-        .bus
-        .fake
-        .plug(PluggedDevice::new(0x2222, 0x0002, "Stick"));
-    rig.settle();
-    assert_eq!(rig.notices(), [Notice::LetIn(stick)]);
-    rig.wait(300);
-    let notices = rig.notices();
-    assert_eq!(ended(&notices), Some((false, vec![stick])));
-    assert!(!ended(&notices).unwrap().1.contains(&before));
-    // and the stick stays allowed: ending Paused changes what happens to the next device only
-    let devices = futures_executor::block_on(
-        rig.bus
-            .fake
-            .list_devices(&crate::rule::Rule::new(crate::rule::Target::Match)),
-    )
-    .unwrap();
-    assert!(
-        devices
-            .iter()
-            .any(|d| d.handle == stick && d.target == DeviceTarget::Allow)
-    );
-}
-
-#[test]
-fn a_device_plugged_in_while_protected_is_not_let_in() {
-    let dir = Dir::new("protected");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.notices();
-    let _stick = rig
-        .bus
-        .fake
-        .plug(PluggedDevice::new(0x2222, 0x0002, "Stick"));
-    rig.settle();
-    assert_eq!(rig.notices(), NONE);
-}
-
-#[test]
-fn ending_by_hand_forgets_the_hold_and_lists_what_came_in() {
-    let dir = Dir::new("by-hand");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(60);
-    let stick = rig
-        .bus
-        .fake
-        .plug(PluggedDevice::new(0x2222, 0x0002, "Stick"));
-    rig.settle();
-    rig.notices();
-    // quitting while Paused ends it first
-    let now = rig.clock.get();
-    rig.keeper.borrow_mut().end_now(now);
-    rig.settle();
-    assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(ended(&rig.notices()), Some((false, vec![stick])));
-    assert_eq!(dir.stored(), None);
-}
-
-#[test]
-fn quitting_with_nobody_to_answer_ends_through_the_helper_and_never_loosens() {
-    let bus = bus(Some(true));
-    set_paused(&bus);
-    let hold = hold_for(Values::DEFAULT, Some(START + 600), false);
-    let helper = FakeHelper {
-        fake: bus.fake.clone(),
-        allowed: true,
-    };
-    futures_executor::block_on(end_with(&helper, &hold)).unwrap();
-    let rig_values = futures_executor::block_on(
-        bus.fake
-            .get_parameter(crate::daemon::ParameterName::ImplicitPolicyTarget),
-    )
-    .unwrap();
-    assert_eq!(
-        rig_values,
-        Parameter::ImplicitPolicyTarget(DeviceTarget::Block)
-    );
-    // a hold that names loose values, or none the app knows, changes nothing
-    let mut loose = hold.clone();
-    loose.implicit = "allow".to_owned();
-    assert!(futures_executor::block_on(end_with(&helper, &loose)).is_err());
-    let refused = FakeHelper {
-        allowed: false,
-        ..helper
-    };
-    assert_eq!(
-        futures_executor::block_on(end_with(&refused, &hold)),
-        Err(Error::NotAuthorized)
-    );
-}
-
-#[test]
-fn a_locked_baseline_is_kept_when_paused_ends() {
-    let dir = Dir::new("locked-baseline");
-    let bus = bus(Some(true));
-    futures_executor::block_on(bus.fake.set_parameter(Parameter::InsertedDevicePolicy(
-        InsertedDevicePolicy::Reject,
-    )))
-    .unwrap();
-    let mut rig = Rig::start(&bus, &dir);
-    rig.pause(5);
-    rig.wait(300);
-    assert_eq!(
-        rig.values(),
-        Values {
-            inserted: InsertedDevicePolicy::Reject,
-            implicit: DeviceTarget::Block
-        }
-    );
 }
 
 fn stick() -> PluggedDevice {
@@ -513,12 +280,13 @@ fn target(rig: &Rig, handle: DeviceHandle) -> Option<DeviceTarget> {
     .map(|d| d.target)
 }
 
-/// Paused for five minutes, with `plug` plugged in meanwhile, up to the moment it ends.
+/// Paused for five minutes, with `plug` plugged in meanwhile, up to the moment the Helper ends it.
 fn let_in_then_end(rig: &mut Rig, plug: PluggedDevice) -> DeviceHandle {
-    rig.pause(5);
+    assert!(rig.pause(5));
     let handle = rig.bus.fake.plug(plug);
     rig.settle();
     rig.wait(300);
+    rig.timer();
     handle
 }
 
@@ -534,9 +302,193 @@ fn block_at(notices: &[Notice]) -> Option<u64> {
 }
 
 #[test]
-fn devices_let_in_while_paused_are_blocked_after_the_grace_period() {
-    let dir = Dir::new("grace");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+fn paused_goes_through_the_helper_which_keeps_the_deadline() {
+    let bus = bus(Some(true));
+    let before = bus.fake.plug(PluggedDevice::new(0x1111, 0x0001, "Before"));
+    let mut rig = Rig::start(&bus);
+    rig.notices();
+    assert!(rig.pause(5));
+    assert_eq!(rig.values(), paused_values());
+    assert_eq!(rig.keeper.borrow().deadline(), Some(START + 5 * 60));
+    assert_eq!(rig.keeper.borrow().shown(), Some(Protection::Paused));
+    assert!(rig.notices().contains(&Notice::Deadline(Some(START + 300))));
+    let hold = rig.hold().expect("the Helper's hold");
+    assert_eq!(values_of(&hold), Some(Values::DEFAULT));
+    assert_eq!(hold.present, [before.0]);
+}
+
+#[test]
+fn a_length_that_is_not_offered_gets_the_default() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    assert!(rig.pause(7));
+    assert_eq!(
+        rig.keeper.borrow().deadline(),
+        Some(START + PAUSE_DEFAULT * 60)
+    );
+}
+
+#[test]
+fn paused_leaves_locked_first() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    rig.protect(Wanted::Locked);
+    assert_eq!(rig.values(), locked_values());
+    assert!(rig.pause(15));
+    assert_eq!(rig.values(), paused_values());
+    assert_eq!(
+        rig.hold().as_ref().and_then(values_of),
+        Some(Values::DEFAULT)
+    );
+}
+
+#[test]
+fn paused_is_offered_only_when_the_helper_can_keep_a_deadline() {
+    let no_timer = bus(Some(true));
+    no_timer.held.lock().unwrap().state.can_pause = false;
+    let mut rig = Rig::start(&no_timer);
+    assert!(!rig.keeper.borrow().can_pause());
+    assert!(!rig.pause(5));
+    assert_eq!(rig.values(), Values::DEFAULT);
+    let mut rig = Rig::start(&bus(None));
+    assert!(!rig.keeper.borrow().can_pause());
+    assert!(!rig.pause(5));
+    assert_eq!(rig.values(), Values::DEFAULT);
+}
+
+#[test]
+fn a_paused_the_helper_refuses_changes_nothing_and_is_reported() {
+    let mut rig = Rig::start(&bus(Some(false)));
+    assert!(rig.pause(5));
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(rig.keeper.borrow().deadline(), None);
+    assert_eq!(
+        rig.outcomes.borrow().last(),
+        Some(&(1, Outcome::Failed(Error::NotAuthorized)))
+    );
+}
+
+#[test]
+fn the_session_never_ends_paused_the_helper_does() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    assert!(rig.pause(5));
+    rig.notices();
+    rig.wait(600);
+    assert_eq!(rig.values(), paused_values(), "no clock in the session");
+    assert_eq!(rig.notices(), NONE);
+    rig.timer();
+    assert_eq!(rig.values(), Values::DEFAULT);
+    let notices = rig.notices();
+    assert_eq!(ended(&notices), Some((false, Vec::new())));
+    assert!(notices.contains(&Notice::Deadline(None)));
+    assert_eq!(rig.hold(), None, "settled: nothing was let in");
+}
+
+#[test]
+fn devices_let_in_while_paused_are_listed_when_it_ends() {
+    let bus = bus(Some(true));
+    let before = bus.fake.plug(PluggedDevice::new(0x1111, 0x0001, "Before"));
+    let mut rig = Rig::start(&bus);
+    assert!(rig.pause(5));
+    rig.notices();
+    let stick = rig
+        .bus
+        .fake
+        .plug(PluggedDevice::new(0x2222, 0x0002, "Stick"));
+    rig.settle();
+    assert_eq!(rig.notices(), [Notice::LetIn(stick)]);
+    rig.timer();
+    let notices = rig.notices();
+    assert_eq!(ended(&notices), Some((false, vec![stick])));
+    assert!(!ended(&notices).unwrap().1.contains(&before));
+    // and the stick stays allowed: ending Paused changes what happens to the next device only
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+}
+
+#[test]
+fn a_device_plugged_in_while_protected_is_not_let_in() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    rig.notices();
+    let _stick = rig
+        .bus
+        .fake
+        .plug(PluggedDevice::new(0x2222, 0x0002, "Stick"));
+    rig.settle();
+    assert_eq!(rig.notices(), NONE);
+}
+
+#[test]
+fn protected_chosen_by_hand_ends_paused_and_lists_what_came_in() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    assert!(rig.pause(60));
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.notices();
+    rig.protect(Wanted::Protected);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(ended(&rig.notices()), Some((false, vec![stick])));
+    assert!(
+        rig.hold().is_some_and(|h| h.ended.is_some()),
+        "until the block"
+    );
+}
+
+#[test]
+fn an_allowing_state_with_no_hold_is_custom_and_left_alone() {
+    let admin = bus(Some(true));
+    set_paused(&admin);
+    let mut rig = Rig::start(&admin);
+    assert_eq!(rig.keeper.borrow().shown(), Some(Protection::Custom));
+    assert_eq!(rig.keeper.borrow().deadline(), None);
+    rig.screen(true, false);
+    rig.wait(PAUSE_DEFAULT * 60 * 2);
+    assert_eq!(
+        rig.values(),
+        paused_values(),
+        "there is nothing to go back to"
+    );
+    assert_eq!(rig.notices(), NONE);
+    // made elsewhere while the app runs: the same
+    let elsewhere = bus(Some(true));
+    let mut rig = Rig::start(&elsewhere);
+    set_paused(&elsewhere);
+    rig.settle();
+    assert_eq!(rig.keeper.borrow().shown(), Some(Protection::Custom));
+    assert_eq!(rig.keeper.borrow().deadline(), None);
+}
+
+#[test]
+fn a_paused_found_at_start_is_judged_by_the_helpers_baseline() {
+    let bus = bus(Some(true));
+    futures_executor::block_on(crate::protect::Tightener::pause(&bus.root_helper(), 15)).unwrap();
+    let mut rig = Rig::start(&bus);
+    assert_eq!(rig.keeper.borrow().shown(), Some(Protection::Paused));
+    assert_eq!(rig.keeper.borrow().deadline(), Some(15 * 60));
+    rig.protect(Wanted::Protected);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(rig.keeper.borrow().shown(), Some(Protection::Protected));
+}
+
+#[test]
+fn a_locked_baseline_is_kept_when_paused_ends() {
+    let bus = bus(Some(true));
+    set(
+        &bus,
+        Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Reject),
+    );
+    let mut rig = Rig::start(&bus);
+    assert!(rig.pause(5));
+    rig.timer();
+    assert_eq!(
+        rig.values(),
+        Values {
+            inserted: InsertedDevicePolicy::Reject,
+            implicit: DeviceTarget::Block
+        }
+    );
+}
+
+#[test]
+fn devices_let_in_while_paused_are_blocked_after_the_grace_period_then_settled() {
+    let mut rig = Rig::start(&bus(Some(true)));
     let stick = let_in_then_end(&mut rig, stick());
     let end = rig.clock.get();
     assert_eq!(
@@ -544,6 +496,7 @@ fn devices_let_in_while_paused_are_blocked_after_the_grace_period() {
         Some(end + GRACE_SECONDS),
         "the user is told when"
     );
+    assert!(rig.hold().is_some_and(|h| h.ended.is_some()));
     rig.wait(GRACE_SECONDS - 1);
     assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
     assert_eq!(rig.notices(), NONE);
@@ -553,14 +506,14 @@ fn devices_let_in_while_paused_are_blocked_after_the_grace_period() {
         rig.notices(),
         [Notice::LetInBlocked(vec![(stick, LetIn::Blocked)])]
     );
+    assert_eq!(rig.hold(), None, "settled");
     rig.wait(GRACE_SECONDS);
     assert_eq!(rig.notices(), NONE, "once");
 }
 
 #[test]
 fn a_device_allowed_always_in_the_grace_period_stays() {
-    let dir = Dir::new("grace-always");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     let stick = let_in_then_end(&mut rig, stick());
     futures_executor::block_on(
         rig.bus
@@ -580,8 +533,7 @@ fn a_device_allowed_always_in_the_grace_period_stays() {
 
 #[test]
 fn the_last_keyboard_is_kept_and_the_user_is_told() {
-    let dir = Dir::new("grace-last");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     let keyboard = let_in_then_end(&mut rig, PluggedDevice::new(0x3333, 0x0003, "Keyboard"));
     rig.notices();
     rig.wait(GRACE_SECONDS);
@@ -594,21 +546,21 @@ fn the_last_keyboard_is_kept_and_the_user_is_told() {
 
 #[test]
 fn a_keyboard_is_blocked_when_another_input_remains() {
-    let dir = Dir::new("grace-keyboard");
     let bus = bus(Some(true));
     bus.bus().other_inputs = 1;
-    let mut rig = Rig::start(&bus, &dir);
+    let mut rig = Rig::start(&bus);
     let keyboard = let_in_then_end(&mut rig, PluggedDevice::new(0x3333, 0x0003, "Keyboard"));
     rig.wait(GRACE_SECONDS);
     assert_eq!(target(&rig, keyboard), Some(DeviceTarget::Block));
 }
 
 #[test]
-fn paused_again_in_the_grace_period_blocks_nothing() {
-    let dir = Dir::new("grace-again");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+fn paused_again_in_the_grace_period_blocks_nothing_and_keeps_the_list() {
+    let bus = bus(Some(true));
+    let before = bus.fake.plug(PluggedDevice::new(0x1111, 0x0001, "Before"));
+    let mut rig = Rig::start(&bus);
     let stick = let_in_then_end(&mut rig, stick());
-    rig.pause(5);
+    assert!(rig.pause(5));
     rig.notices();
     rig.wait(GRACE_SECONDS);
     assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
@@ -617,48 +569,93 @@ fn paused_again_in_the_grace_period_blocks_nothing() {
             .iter()
             .any(|n| matches!(n, Notice::LetInBlocked(_)))
     );
+    assert_eq!(rig.hold().map(|h| h.present), Some(vec![before.0]));
+    rig.timer();
+    assert_eq!(ended(&rig.notices()), Some((false, vec![stick])));
 }
 
 #[test]
-fn without_the_helper_nothing_is_promised_or_blocked() {
-    let dir = Dir::new("grace-nohelper");
-    let mut rig = Rig::start(&bus(None), &dir);
-    rig.pause(5);
+fn a_paused_that_ended_while_no_frontend_ran_is_offered_and_blocked_once() {
+    let bus = bus(Some(true));
+    let before = bus.fake.plug(PluggedDevice::new(0x1111, 0x0001, "Before"));
+    let helper = bus.root_helper();
+    futures_executor::block_on(crate::protect::Tightener::pause(&helper, 5)).unwrap();
+    let stick = bus.fake.plug(stick());
+    futures_executor::block_on(helper.end()).unwrap();
+    let mut rig = Rig::start(&bus);
+    let notices = rig.notices();
+    assert_eq!(ended(&notices), Some((true, vec![stick])));
+    assert!(!ended(&notices).unwrap().1.contains(&before));
+    assert_eq!(
+        block_at(&notices),
+        Some(START + GRACE_SECONDS),
+        "counted from now"
+    );
+    rig.wait(GRACE_SECONDS);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Block));
+    assert_eq!(
+        rig.notices(),
+        [Notice::LetInBlocked(vec![(stick, LetIn::Blocked)])]
+    );
+    assert_eq!(rig.hold(), None, "settled");
+    let rig = Rig::start(&bus);
+    assert_eq!(rig.notices(), NONE, "once");
+}
+
+#[test]
+fn a_paused_that_ended_unseen_and_let_nothing_in_is_settled_quietly() {
+    let bus = bus(Some(true));
+    let helper = bus.root_helper();
+    futures_executor::block_on(crate::protect::Tightener::pause(&helper, 5)).unwrap();
+    futures_executor::block_on(helper.end()).unwrap();
+    let rig = Rig::start(&bus);
+    assert_eq!(rig.notices(), NONE);
+    assert_eq!(rig.hold(), None);
+}
+
+#[test]
+fn an_end_that_failed_shows_the_error_and_blocks_nothing() {
+    let bus = bus(Some(true));
+    let helper = bus.root_helper();
+    futures_executor::block_on(crate::protect::Tightener::pause(&helper, 5)).unwrap();
+    let stick = bus.fake.plug(stick());
+    if let Some(hold) = bus.held.lock().unwrap().state.hold.as_mut() {
+        hold.end_failed = true;
+    }
+    let mut rig = Rig::start(&bus);
+    assert!(rig.keeper.borrow().end_failed());
+    rig.wait(GRACE_SECONDS * 2);
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+    assert_eq!(ended(&rig.notices()), None);
+    // the Helper's retry succeeds
+    rig.timer();
+    assert!(!rig.keeper.borrow().end_failed());
+    assert_eq!(ended(&rig.notices()), Some((false, vec![stick])));
+}
+
+#[test]
+fn without_the_helper_nothing_is_offered_or_blocked() {
+    let bus = bus(None);
+    let mut rig = Rig::start(&bus);
+    assert!(!rig.pause(5));
+    set_paused(&bus);
     let stick = rig.bus.fake.plug(stick());
     rig.settle();
     rig.notices();
     // Paused ended some other way, with the daemon's own prompt
-    futures_executor::block_on(
-        rig.bus
-            .fake
-            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Block)),
-    )
-    .unwrap();
+    set(&bus, Parameter::ImplicitPolicyTarget(DeviceTarget::Block));
     rig.settle();
-    assert_eq!(block_at(&rig.notices()), None);
     rig.wait(GRACE_SECONDS);
     assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
-    assert!(
-        !rig.notices()
-            .iter()
-            .any(|n| matches!(n, Notice::LetInBlocked(_)))
-    );
-}
-
-fn locked_values() -> Values {
-    Values {
-        inserted: InsertedDevicePolicy::Block,
-        ..Values::DEFAULT
-    }
+    assert_eq!(rig.notices(), NONE);
 }
 
 #[test]
 fn the_screen_lock_switches_to_locked_and_back_with_nobody_there() {
-    let dir = Dir::new("screen");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     rig.screen(true, true);
     assert_eq!(rig.values(), locked_values());
-    assert!(dir.stored().is_some_and(|h| h.screen_lock));
+    assert!(rig.hold().is_some_and(|h| h.screen_lock));
     rig.notices();
     let stick = rig.bus.fake.plug(stick());
     rig.settle();
@@ -668,51 +665,46 @@ fn the_screen_lock_switches_to_locked_and_back_with_nobody_there() {
     assert!(rig.notices().contains(&Notice::Unlocked {
         blocked: vec![stick]
     }));
-    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.hold(), None);
 }
 
 #[test]
 fn the_screen_lock_changes_nothing_while_the_setting_is_off_or_without_the_helper() {
-    let dir = Dir::new("screen-off");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     rig.screen(true, false);
     assert_eq!(rig.values(), Values::DEFAULT);
-    let dir = Dir::new("screen-nohelper");
-    let mut rig = Rig::start(&bus(None), &dir);
+    let mut rig = Rig::start(&bus(None));
     rig.screen(true, true);
     assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.hold(), None);
 }
 
 #[test]
 fn a_locked_chosen_by_hand_stays_after_unlock() {
-    let dir = Dir::new("screen-by-hand");
     let bus = bus(Some(true));
-    let mut rig = Rig::start(&bus, &dir);
-    futures_executor::block_on(
-        bus.fake
-            .set_parameter(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block)),
-    )
-    .unwrap();
+    let mut rig = Rig::start(&bus);
+    set(
+        &bus,
+        Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block),
+    );
     rig.settle();
     rig.screen(true, true);
     rig.screen(false, true);
     assert_eq!(rig.values(), locked_values());
-    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.hold(), None);
 }
 
 #[test]
 fn the_screen_lock_ends_paused_and_unlock_goes_back_to_protected() {
-    let dir = Dir::new("screen-paused");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(60);
+    let mut rig = Rig::start(&bus(Some(true)));
+    assert!(rig.pause(60));
     let stick = rig.bus.fake.plug(stick());
     rig.settle();
     rig.notices();
     rig.screen(true, true);
     assert_eq!(rig.values(), locked_values());
     assert_eq!(ended(&rig.notices()), Some((false, vec![stick])));
-    let hold = dir.stored().expect("the screen lock's hold");
+    let hold = rig.hold().expect("the screen lock's hold");
     assert!(hold.screen_lock);
     assert_eq!(hold.paused_until, None);
     // the grace period runs out behind the lock screen
@@ -720,12 +712,51 @@ fn the_screen_lock_ends_paused_and_unlock_goes_back_to_protected() {
     assert_eq!(target(&rig, stick), Some(DeviceTarget::Block));
     rig.screen(false, true);
     assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(rig.hold(), None);
+}
+
+#[test]
+fn the_screen_lock_ends_paused_with_the_helper_even_with_the_setting_off() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    assert!(rig.pause(60));
+    rig.notices();
+    rig.screen(true, false);
+    assert_eq!(rig.values(), Values::DEFAULT, "Protected, not Locked");
+    assert_eq!(ended(&rig.notices()), Some((false, Vec::new())));
+    assert_eq!(rig.hold(), None);
+    rig.screen(false, false);
+    assert_eq!(rig.values(), Values::DEFAULT);
+}
+
+#[test]
+fn an_end_at_the_screen_lock_that_fails_is_told_and_tried_again() {
+    let bus = bus(Some(true));
+    let mut rig = Rig::start(&bus);
+    assert!(rig.pause(60));
+    rig.notices();
+    bus.bus().helper = Some(false);
+    // the loop holds the helper it connected with: connect again to meet the refusing one
+    rig.commands.unbounded_send(Command::Retry).unwrap();
+    rig.settle();
+    rig.notices();
+    rig.screen(true, false);
+    assert_eq!(rig.values(), paused_values());
+    assert_eq!(
+        rig.notices(),
+        [Notice::EndFailed(Outcome::Failed(Error::NotAuthorized))]
+    );
+    rig.wait(RETRY_SECONDS - 1);
+    assert_eq!(rig.notices(), NONE, "no new attempt yet");
+    rig.wait(1);
+    assert_eq!(
+        rig.notices(),
+        [Notice::EndFailed(Outcome::Failed(Error::NotAuthorized))]
+    );
 }
 
 #[test]
 fn a_failed_switch_is_told_and_tried_again() {
-    let dir = Dir::new("screen-fails");
-    let mut rig = Rig::start(&bus(Some(false)), &dir);
+    let mut rig = Rig::start(&bus(Some(false)));
     rig.notices();
     rig.screen(true, true);
     assert_eq!(rig.values(), Values::DEFAULT);
@@ -733,7 +764,7 @@ fn a_failed_switch_is_told_and_tried_again() {
         rig.notices(),
         [Notice::ScreenFailed {
             locking: true,
-            outcome: Outcome::NoHelper
+            outcome: Outcome::Failed(Error::NotAuthorized)
         }]
     );
     rig.wait(RETRY_SECONDS - 1);
@@ -744,8 +775,7 @@ fn a_failed_switch_is_told_and_tried_again() {
 
 #[test]
 fn a_lock_answered_busy_is_tried_again() {
-    let dir = Dir::new("screen-lock-busy");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     let stick = rig.bus.fake.plug(stick());
     rig.settle();
     rig.occupy(stick);
@@ -754,14 +784,13 @@ fn a_lock_answered_busy_is_tried_again() {
     assert_eq!(rig.keeper.borrow().retry_at(), Some(START + 2));
     rig.wait(2);
     assert_eq!(rig.values(), locked_values());
-    assert!(dir.stored().is_some_and(|h| h.screen_lock));
+    assert!(rig.hold().is_some_and(|h| h.screen_lock));
     assert_eq!(rig.keeper.borrow().retry_at(), None);
 }
 
 #[test]
 fn an_unlock_answered_busy_is_tried_again() {
-    let dir = Dir::new("screen-unlock-busy");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     let stick = rig.bus.fake.plug(stick());
     rig.settle();
     rig.screen(true, true);
@@ -777,13 +806,12 @@ fn an_unlock_answered_busy_is_tried_again() {
             .iter()
             .any(|n| matches!(n, Notice::Unlocked { .. }))
     );
-    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.hold(), None);
 }
 
 #[test]
 fn an_unlock_that_fails_is_told_and_tried_again() {
-    let dir = Dir::new("screen-unlock-fails");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     rig.screen(true, true);
     rig.notices();
     rig.bus.fake.fail_next(
@@ -799,54 +827,64 @@ fn an_unlock_that_fails_is_told_and_tried_again() {
     );
     rig.wait(RETRY_SECONDS);
     assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.hold(), None);
 }
 
 #[test]
-fn an_unlock_while_the_lock_is_asked_goes_back_when_the_reply_comes_first() {
-    // the fake daemon answers before its signal arrives
-    let dir = Dir::new("screen-unlock-in-flight");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+fn an_unlock_while_the_lock_is_asked_goes_back() {
+    let mut rig = Rig::start(&bus(Some(true)));
     rig.screen_unsettled(true, true);
     rig.screen_unsettled(false, true);
     rig.settle();
     assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.hold(), None);
 }
 
 #[test]
-fn an_unlock_while_the_lock_is_asked_goes_back_when_the_signal_comes_first() {
-    let dir = Dir::new("screen-unlock-signal-first");
+fn a_switch_waits_for_the_helpers_state_before_the_next_one() {
     let (commands, mut receiver) = unbounded();
-    let mut keeper = Keeper::new(File::open(Some(dir.file())), commands);
+    let mut keeper = Keeper::new(commands);
+    let mut asked = || {
+        std::iter::from_fn(|| receiver.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::Helper { request, call } => Some((request, call)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
     let reported = |now| Update::Protection {
         now,
         baseline: Values::DEFAULT,
         helper: true,
     };
-    let mut asked = || {
-        std::iter::from_fn(|| receiver.try_recv().ok())
-            .filter_map(|command| match command {
-                Command::Protect(request) => Some(request),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
     keeper.hear(&reported(Values::DEFAULT), START);
+    keeper.helper_state(Some(HelperState::default()), START);
     keeper.screen(true, true, START);
-    let [lock] = asked().try_into().expect("Locked is asked for");
-    assert_eq!(lock.ticket, LOCK_TICKET);
+    let [(lock, call)]: [(Request, HelperCall); 1] =
+        asked().try_into().expect("Locked is asked for");
+    assert_eq!(call, HelperCall::LockForScreen);
     keeper.screen(false, true, START);
     keeper.hear(&reported(locked_values()), START);
-    keeper.hear(
+    let notices = keeper.hear(
         &Update::Protected {
             request: lock,
             outcome: Outcome::Done,
         },
         START,
     );
-    let [unlock] = asked().try_into().expect("back to Protected at once");
-    assert_eq!(unlock.ticket, UNLOCK_TICKET);
+    assert!(notices.contains(&Notice::ReadState));
+    assert_eq!(
+        asked(),
+        [],
+        "the hold is not judged before the Helper is read"
+    );
+    let held = HelperState {
+        hold: Some(hold_for(Values::DEFAULT, None, true)),
+        ..HelperState::default()
+    };
+    keeper.helper_state(Some(held.clone()), START);
+    let [(unlock, call)]: [(Request, HelperCall); 1] = asked().try_into().expect("back at once");
+    assert_eq!(call, HelperCall::UnlockForScreen);
     keeper.hear(&reported(Values::DEFAULT), START);
     keeper.hear(
         &Update::Protected {
@@ -855,41 +893,10 @@ fn an_unlock_while_the_lock_is_asked_goes_back_when_the_signal_comes_first() {
         },
         START,
     );
-    assert_eq!(keeper.hold(), None);
-    assert_eq!(dir.stored(), None);
-}
-
-#[test]
-fn ending_by_hand_while_busy_is_tried_again() {
-    let dir = Dir::new("end-busy");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    let stick = rig.bus.fake.plug(stick());
-    rig.settle();
-    rig.pause(60);
-    rig.occupy(stick);
-    let now = rig.clock.get();
-    rig.keeper.borrow_mut().end_now(now);
-    rig.settle();
-    assert_eq!(rig.values(), paused_values(), "busy: still Paused");
-    rig.wait(2);
-    assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(dir.stored(), None);
-}
-
-#[test]
-fn a_screen_lock_left_behind_ends_at_start_when_the_screen_is_unlocked() {
-    let dir = Dir::new("screen-left");
-    dir.store(&hold_for(Values::DEFAULT, None, true));
-    let bus = bus(Some(true));
-    futures_executor::block_on(
-        bus.fake
-            .set_parameter(Parameter::InsertedDevicePolicy(InsertedDevicePolicy::Block)),
-    )
-    .unwrap();
-    let mut rig = Rig::start(&bus, &dir);
-    rig.screen(false, true);
-    assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(dir.stored(), None);
+    // a state read before the unlock still shows the hold: not asked twice
+    keeper.helper_state(Some(held), START);
+    keeper.helper_state(Some(HelperState::default()), START);
+    assert_eq!(asked(), []);
 }
 
 /// `org.usbguard1` gets a new owner. The fake keeps its values, as the daemon does when only
@@ -902,109 +909,54 @@ fn new_bridge(rig: &mut Rig) {
 
 #[test]
 fn a_new_bridge_keeps_paused_and_its_deadline() {
-    let dir = Dir::new("bridge-paused");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(5);
+    let mut rig = Rig::start(&bus(Some(true)));
+    assert!(rig.pause(5));
     new_bridge(&mut rig);
     assert_eq!(rig.values(), paused_values());
     assert_eq!(rig.keeper.borrow().deadline(), Some(START + 300));
-    assert!(rig.keeper.borrow().paused(), "still read as Paused");
+    assert_eq!(
+        rig.keeper.borrow().shown(),
+        Some(Protection::Paused),
+        "still read as Paused"
+    );
     rig.notices();
-    rig.wait(300);
+    rig.timer();
     assert_eq!(rig.values(), Values::DEFAULT);
     assert_eq!(ended(&rig.notices()), Some((false, Vec::new())));
-    assert_eq!(dir.stored(), None);
 }
 
 #[test]
 fn a_new_bridge_keeps_the_screen_lock_hold() {
-    let dir = Dir::new("bridge-screen");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
+    let mut rig = Rig::start(&bus(Some(true)));
     rig.screen(true, true);
     assert_eq!(rig.values(), locked_values());
     new_bridge(&mut rig);
-    assert!(dir.stored().is_some_and(|h| h.screen_lock));
+    assert_eq!(rig.keeper.borrow().shown(), Some(Protection::Locked));
     rig.screen(false, true);
     assert_eq!(rig.values(), Values::DEFAULT);
-    assert_eq!(dir.stored(), None);
+    assert_eq!(rig.hold(), None);
 }
 
 #[test]
-fn a_daemon_back_to_its_configuration_forgets_the_hold() {
-    let dir = Dir::new("daemon-restart");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(5);
+fn a_hold_the_helper_drops_leaves_nothing_to_end_or_block() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    assert!(rig.pause(5));
+    let _stick = rig.bus.fake.plug(stick());
+    rig.settle();
     rig.bus.stop();
     rig.bus.fake.start();
-    futures_executor::block_on(
-        rig.bus
-            .fake
-            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Block)),
-    )
-    .unwrap();
+    set(
+        &rig.bus,
+        Parameter::ImplicitPolicyTarget(DeviceTarget::Block),
+    );
+    // the daemon restarted with its configuration: the Helper finds the hold stale
+    rig.bus.held.lock().unwrap().state.hold = None;
     rig.bus.start();
     rig.settle();
-    assert_eq!(dir.stored(), None);
     assert_eq!(rig.keeper.borrow().deadline(), None);
     rig.notices();
-    rig.wait(300);
+    rig.wait(GRACE_SECONDS);
     assert_eq!(rig.notices(), NONE);
     assert_eq!(rig.values(), Values::DEFAULT);
-}
-
-#[test]
-fn the_screen_lock_ends_paused_with_the_helper_even_with_the_setting_off() {
-    let dir = Dir::new("screen-ends-paused");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(60);
-    rig.notices();
-    rig.screen(true, false);
-    assert_eq!(rig.values(), Values::DEFAULT, "Protected, not Locked");
-    assert_eq!(ended(&rig.notices()), Some((false, Vec::new())));
-    assert_eq!(dir.stored(), None);
-    rig.screen(false, false);
-    assert_eq!(rig.values(), Values::DEFAULT);
-}
-
-#[test]
-fn without_the_helper_the_screen_lock_leaves_paused_alone() {
-    let dir = Dir::new("screen-paused-nohelper");
-    let bus = bus(None);
-    let mut rig = Rig::start(&bus, &dir);
-    set_paused(&bus);
-    rig.settle();
-    rig.notices();
-    rig.screen(true, false);
-    rig.screen(true, true);
-    assert_eq!(rig.values(), paused_values());
-    assert_eq!(rig.notices(), NONE);
-    assert!(dir.stored().is_some(), "the hold stays");
-}
-
-#[test]
-fn paused_is_refused_before_any_prompt_while_the_hold_cannot_be_stored() {
-    let dir = Dir::new("refused");
-    fs::write(dir.file(), "version = 99\n").unwrap();
-    let (commands, mut receiver) = unbounded();
-    let mut keeper = Keeper::new(File::open(Some(dir.file())), commands.clone());
-    assert_eq!(keeper.pause(1, 5), Err(crate::store::Problem::Newer(99)));
-    let mut homeless = Keeper::new(File::open(None), commands);
-    assert!(matches!(
-        homeless.pause(2, 5),
-        Err(crate::store::Problem::Unwritable(_))
-    ));
-    assert!(receiver.try_recv().is_err(), "nothing was sent to the loop");
-}
-
-#[test]
-fn a_clock_set_back_leaves_no_more_than_the_longest_paused() {
-    let dir = Dir::new("clock-back");
-    let mut rig = Rig::start(&bus(Some(true)), &dir);
-    rig.pause(60);
-    let back = START - 60 * 60;
-    rig.clock.set(back);
-    rig.wait(0);
-    let longest = back + crate::protection::PAUSE_LONGEST * 60;
-    assert_eq!(rig.keeper.borrow().deadline(), Some(longest));
-    assert_eq!(dir.stored().and_then(|h| h.paused_until), Some(longest));
+    assert!(rig.hold().is_none());
 }

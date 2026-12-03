@@ -1,6 +1,6 @@
-//! Names of things: device and protection states, how a device is connected, rule targets and reach, port sides and status, activity events.
+//! Names of things: device and protection states, how a device is connected, rule targets and reach, port sides and status, activity events, and what Paused does and how it ends.
 
-use super::super::{Entry, tr};
+use super::super::{Entry, tr, trn};
 use super::Message;
 use crate::activity::Event;
 use crate::daemon::DeviceTarget;
@@ -223,6 +223,40 @@ pub fn protection_not_connected_hint() -> Entry {
     )
 }
 
+pub fn protection_end_failed_hint() -> Entry {
+    tr(
+        "@info:tooltip",
+        "Paused could not be ended. The USBGuard GUI helper tries again.",
+    )
+}
+
+pub fn pause_explained() -> Entry {
+    tr(
+        "@info",
+        "While Paused, a USB device that no rule matches is allowed when it is plugged in. Block rules still apply. Paused ends on its own, also when the app is not running, and when the screen locks. It asks for the administrator's password each time.",
+    )
+}
+
+pub fn quit_while_paused(minutes: u64) -> Entry {
+    trn(
+        "@info {count} is a number of minutes",
+        "Paused goes on after you quit and ends on its own in {count} minute. You will get no notifications about blocked devices until you start the app again.",
+        "Paused goes on after you quit and ends on its own in {count} minutes. You will get no notifications about blocked devices until you start the app again.",
+        minutes,
+    )
+}
+
+pub fn paused_ended(late: bool) -> Entry {
+    if late {
+        tr(
+            "@info",
+            "Paused ended while the app was not running. Devices that no rule matches are blocked again.",
+        )
+    } else {
+        tr("@info", "Devices that no rule matches are blocked again.")
+    }
+}
+
 /// One message of each of this file's variants, with values.
 #[cfg(all(test, feature = "catalog"))]
 pub fn samples() -> Vec<Message> {
@@ -236,6 +270,12 @@ pub fn samples() -> Vec<Message> {
         Message::ProtectionFailed,
         Message::ProtectionNotConnected,
         Message::ProtectionNotConnectedHint,
+        Message::ProtectionEndFailedHint,
+        Message::PauseExplained,
+        Message::QuitWhilePaused { minutes: 1 },
+        Message::QuitWhilePaused { minutes: 5 },
+        Message::PausedEnded { late: true },
+        Message::PausedEnded { late: false },
     ];
     all.extend(
         [

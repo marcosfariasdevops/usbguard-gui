@@ -13,8 +13,6 @@ use crate::store::Problem;
 pub enum AppFile {
     /// The settings of the Settings page.
     Settings,
-    /// The state file, which keeps when Paused ends.
-    State,
     /// The activity log.
     Activity,
 }
@@ -149,12 +147,6 @@ impl Message {
     #[must_use]
     pub fn settings_problem(problem: &Problem, path: &str) -> Self {
         Self::file_problem(AppFile::Settings, problem, path)
-    }
-
-    /// Why the state file is not used, which is why Paused is not offered.
-    #[must_use]
-    pub fn state_problem(problem: &Problem, path: &str) -> Self {
-        Self::file_problem(AppFile::State, problem, path)
     }
 
     /// Why the activity file is not used.
@@ -380,22 +372,6 @@ pub(super) fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Entr
         )
         .with("path", path)
         .with("detail", detail),
-        (AppFile::State, Problem::Newer(_)) => tr(
-            "@info {path} is a file path",
-            "The state in {path} was saved by a newer version of the app. It is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends.",
-        )
-        .with("path", path),
-        (AppFile::State, Problem::Unwritable(_)) => tr(
-            "@info {detail} is the system's error message",
-            "The app's state cannot be saved: {detail}. Paused is not offered: the app could not keep a record of when Paused ends.",
-        )
-        .with("detail", detail),
-        (AppFile::State, Problem::Unreadable(_)) => tr(
-            "@info {path} is a file path, {detail} the system's error message",
-            "The state in {path} cannot be read ({detail}). The file is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends. Fix or remove the file, then start the app again.",
-        )
-        .with("path", path)
-        .with("detail", detail),
         (AppFile::Activity, Problem::Newer(_)) => tr(
             "@info {path} is a file path",
             "The activity in {path} was saved by a newer version of the app. It is left as it is; what is recorded now lasts until the app quits.",
@@ -457,7 +433,7 @@ pub fn samples() -> Vec<Message> {
         Message::SettleFailed { detail: detail() },
         Message::JournalUnreadable { detail: detail() },
     ];
-    for file in [AppFile::Settings, AppFile::State, AppFile::Activity] {
+    for file in [AppFile::Settings, AppFile::Activity] {
         for problem in [
             Problem::Unreadable(detail()),
             Problem::Newer(2),
@@ -561,10 +537,6 @@ mod tests {
             })
             .text
         };
-        assert_eq!(
-            shown(AppFile::State, Problem::Newer(2)),
-            "The state in /a/b was saved by a newer version of the app. It is left as it is, and Paused is not offered: the app could not keep a record of when Paused ends."
-        );
         assert_eq!(
             shown(AppFile::Activity, Problem::Unreadable("bad".into())),
             "The activity in /a/b cannot be read (bad). The file is left as it is; what is recorded now lasts until the app quits. Fix or remove the file to save it again."

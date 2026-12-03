@@ -32,17 +32,6 @@ Kirigami.ScrollablePage {
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
-
-        // The state file keeps when Paused ends; without it Paused is not offered (ADR 0010).
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: page.connection.stateProblem.length > 0
-            position: Kirigami.InlineMessage.Position.Header
-            type: Kirigami.MessageType.Warning
-            text: page.connection.stateProblemText
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
     }
 
     Kirigami.FormLayout {

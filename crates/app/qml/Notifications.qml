@@ -124,7 +124,7 @@ QtObject {
                 })).filter(d => d.device.label !== undefined && d.device.state === "allowed");
         notes.desktop.notify("paused-ended", JSON.stringify({
             title: i18nc("@title notification", "Paused has ended"),
-            body: notes.paragraphs(late ? i18nc("@info", "Paused was still on when the app started, past the time it should have ended, so it was ended now.") : i18nc("@info", "Devices that no rule matches are blocked again."), devices.length === 0 ? "" : (blockAt > 0 ? i18np("%1 device was allowed while it was on. It is blocked in a minute unless you choose Allow Always for it.", "%1 devices were allowed while it was on. They are blocked in a minute, except those you choose Allow Always for.", devices.length) : i18np("%1 device was allowed while it was on. It stays allowed until you block it.", "%1 devices were allowed while it was on. They stay allowed until you block them.", devices.length))),
+            body: notes.paragraphs(notes.desktop.pausedEnded(late), devices.length === 0 ? "" : (blockAt > 0 ? i18np("%1 device was allowed while it was on. It is blocked in a minute unless you choose Allow Always for it.", "%1 devices were allowed while it was on. They are blocked in a minute, except those you choose Allow Always for.", devices.length) : i18np("%1 device was allowed while it was on. It stays allowed until you block it.", "%1 devices were allowed while it was on. They stay allowed until you block them.", devices.length))),
             icon: "security-high",
             urgent: late
         }));
