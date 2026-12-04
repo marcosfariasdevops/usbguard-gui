@@ -49,7 +49,7 @@ use usbguard_gui_core::connection::{Connector, State};
 use usbguard_gui_core::daemon::SystemBus;
 /// The daemon's names a command and an event carry: a device, a rule, a listed rule line and why
 /// a call failed. A frontend takes them from here, never from the daemon client (ADR 0024).
-pub use usbguard_gui_core::daemon::{DeviceHandle, Error, RuleId, RuleLine};
+pub use usbguard_gui_core::daemon::{DeviceHandle, DeviceTarget, Error, RuleId, RuleLine};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row, UsbIds};
 use usbguard_gui_core::keeper::LetIn;
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
