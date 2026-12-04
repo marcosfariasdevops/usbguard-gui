@@ -6,8 +6,8 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::connection::State;
-use usbguard_gui_core::text::pages::{Page, app};
-use usbguard_gui_session::{Event, Guide, Order, QuitReason, Session};
+use usbguard_gui_core::text::pages::{Page, app, devices};
+use usbguard_gui_session::{DeviceAsk, DeviceHandle, Event, Guide, Order, QuitReason, Session};
 
 use crate::session;
 use crate::text;
@@ -75,9 +75,15 @@ mod imp {
         #[template_child]
         pub content_page: TemplateChild<adw::NavigationPage>,
         #[template_child]
+        pub clear: TemplateChild<gtk::Button>,
+        #[template_child]
         pub banner: TemplateChild<adw::Banner>,
         #[template_child]
         pub stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub devices: TemplateChild<crate::devices::DevicesPage>,
+        #[template_child]
+        pub activity: TemplateChild<crate::activity::ActivityPage>,
         #[template_child]
         pub guide: TemplateChild<crate::guide::GuidePage>,
         #[template_child]
@@ -96,6 +102,8 @@ mod imp {
 
         fn class_init(klass: &mut Self::Class) {
             <crate::guide::GuidePage as gtk::prelude::StaticType>::static_type();
+            <crate::devices::DevicesPage as gtk::prelude::StaticType>::static_type();
+            <crate::activity::ActivityPage as gtk::prelude::StaticType>::static_type();
             klass.bind_template();
         }
 
@@ -153,14 +161,7 @@ impl Window {
         imp.sections.connect_row_activated(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, row| {
-                window
-                    .imp()
-                    .section
-                    .set(usize::try_from(row.index()).unwrap_or_default());
-                window.show_page();
-                window.imp().split.set_show_content(true);
-            }
+            move |_, row| window.show_section(usize::try_from(row.index()).unwrap_or_default())
         ));
         imp.sections
             .select_row(imp.sections.row_at_index(0).as_ref());
@@ -182,7 +183,16 @@ impl Window {
         let retry = gio::ActionEntry::builder("retry")
             .activate(|_: &Self, _, _| session::with(Session::retry))
             .build();
-        self.add_action_entries([retry]);
+        let clear = gio::ActionEntry::builder("clear-activity")
+            .activate(|window: &Self, _, _| window.imp().activity.ask_clear())
+            .build();
+        self.add_action_entries([retry, clear]);
+        self.action_set_enabled("clear-activity", false);
+        let clear_words = text::devices(devices::Fixed::Clear);
+        imp.clear
+            .set_tooltip_text(Some(&text::devices(devices::Fixed::ClearTooltip)));
+        imp.clear
+            .update_property(&[gtk::accessible::Property::Label(&clear_words)]);
 
         imp.checking.set_title(&text::app(app::Fixed::Checking));
         imp.banner
@@ -203,6 +213,7 @@ impl Window {
     pub fn handle(&self, event: &Event) {
         match event {
             Event::Connection(state) => {
+                self.imp().devices.set_connected(state.is_connected());
                 self.imp().connection.replace(Some(state.clone()));
                 self.show_banner();
                 self.show_page();
@@ -212,6 +223,18 @@ impl Window {
                 self.show_page();
             }
             Event::Window(order) => self.obey(order),
+            Event::Devices { rows, changes } => self.imp().devices.show_rows(rows, changes),
+            Event::Busy(busy) => self.imp().devices.set_busy(*busy),
+            Event::DeviceFinished {
+                handle,
+                outcome,
+                row,
+                ..
+            } => self.imp().devices.finished(*handle, outcome, row.as_ref()),
+            Event::Activity(view) => {
+                self.imp().activity.show(view);
+                self.action_set_enabled("clear-activity", self.imp().activity.has_entries());
+            }
             _ => {}
         }
     }
@@ -221,6 +244,14 @@ impl Window {
         self.imp()
             .toasts
             .add_toast(adw::Toast::new(&glib::markup_escape_text(words)));
+    }
+
+    /// Says `words`, about something that failed, until the user dismisses them.
+    pub fn alert(&self, words: &str) {
+        let toast = adw::Toast::new(&glib::markup_escape_text(words));
+        toast.set_timeout(0);
+        toast.set_priority(adw::ToastPriority::High);
+        self.imp().toasts.add_toast(toast);
     }
 
     /// The banner: where the app stands with `USBGuard`, while it is not connected.
@@ -265,12 +296,37 @@ impl Window {
             imp.stack.set_visible_child_name(section.name);
             imp.content_page.set_title(&text::app(section.word));
         }
+        imp.clear
+            .set_visible(imp.stack.visible_child_name().as_deref() == Some("activity"));
+    }
+
+    /// Shows the section at `index`, as a click on its row does.
+    fn show_section(&self, index: usize) {
+        let imp = self.imp();
+        imp.section.set(index);
+        imp.sections.select_row(
+            imp.sections
+                .row_at_index(i32::try_from(index).unwrap_or_default())
+                .as_ref(),
+        );
+        self.show_page();
+        imp.split.set_show_content(true);
+    }
+
+    /// Shows the device `handle` on the Devices page; `ask` says whether to raise the window, and what to ask there.
+    fn show_device(&self, handle: DeviceHandle, ask: DeviceAsk) {
+        self.show_section(0);
+        let listed = self.imp().devices.show_device(handle, ask);
+        if !listed || ask != DeviceAsk::Nothing {
+            self.present();
+        }
     }
 
     /// Does what the session orders.
     fn obey(&self, order: &Order) {
         match order {
-            Order::Show | Order::ShowDevice { .. } => self.present(),
+            Order::Show => self.present(),
+            Order::ShowDevice { handle, ask } => self.show_device(*handle, *ask),
             Order::Hide => self.set_visible(false),
             Order::Raise { token } => {
                 if let Some(token) = token {
@@ -329,6 +385,15 @@ impl Window {
         )
     }
 
+    /// The Devices and Activity pages.
+    pub fn pages(&self) -> Pages {
+        let imp = self.imp();
+        Pages {
+            devices: imp.devices.get(),
+            activity: imp.activity.get(),
+        }
+    }
+
     /// Chooses the section at `index`, as a click on its row does.
     pub fn choose(&self, index: i32) {
         let imp = self.imp();
@@ -336,4 +401,11 @@ impl Window {
             row.emit_activate();
         }
     }
+}
+
+/// The pages a test reads.
+#[cfg(test)]
+pub struct Pages {
+    pub devices: crate::devices::DevicesPage,
+    pub activity: crate::activity::ActivityPage,
 }

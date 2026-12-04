@@ -48,7 +48,15 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
 
         child: Adw.ToolbarView {
           [top]
-          Adw.HeaderBar {}
+          Adw.HeaderBar {
+            [end]
+            // why: its tooltip and name, core's words, are set in Rust (window.rs), as the .blp holds no words
+            Button clear {
+              icon-name: "edit-clear-all-symbolic";
+              action-name: "win.clear-activity";
+              visible: false;
+            }
+          }
 
           [top]
           Adw.Banner banner {
@@ -62,7 +70,7 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
             StackPage {
               name: "devices";
 
-              child: Box {};
+              child: $UsbguardGuiDevicesPage devices {};
             }
 
             StackPage {
@@ -86,7 +94,7 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
             StackPage {
               name: "activity";
 
-              child: Box {};
+              child: $UsbguardGuiActivityPage activity {};
             }
 
             StackPage {

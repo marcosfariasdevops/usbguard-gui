@@ -1,7 +1,7 @@
 //! The GNOME adapter for the shared code's messages (ADR 0026, ADR 0030): turns a finished message into the form the
 //! GNOME HIG asks of its role, by the role alone. The words, their translation and their values are core's.
 
-use usbguard_gui_core::text::pages::{self, Page, app, guide};
+use usbguard_gui_core::text::pages::{self, Page, app, devices, guide};
 use usbguard_gui_core::text::{self, Message, Role, Shown};
 
 /// The message, finished and in GNOME's form, with its mnemonic as GTK writes it (`_` before the letter), for a widget
@@ -29,6 +29,21 @@ pub fn show_fixed(fixed: app::Fixed) -> String {
 /// A word of the first-run and setup pages.
 pub fn guide(fixed: guide::Fixed) -> String {
     plain(&Message::Fixed(pages::Fixed::Guide(fixed)))
+}
+
+/// A word of the Devices, Rules and Activity pages.
+pub fn devices(fixed: devices::Fixed) -> String {
+    plain(&Message::Fixed(pages::Fixed::Devices(fixed)))
+}
+
+/// A word of the Devices, Rules and Activity pages with its mnemonic, for a button or a dialog's response.
+pub fn show_devices(fixed: devices::Fixed) -> String {
+    show(&Message::Fixed(pages::Fixed::Devices(fixed)))
+}
+
+/// A message of the Devices, Rules and Activity pages made from values.
+pub fn devices_page(page: devices::Page) -> String {
+    plain(&Message::Page(Page::Devices(page)))
 }
 
 /// A page's message made from values.
