@@ -4,5 +4,8 @@
     <file preprocess="xml-stripblanks">window.ui</file>
     <file preprocess="xml-stripblanks">guide_page.ui</file>
     <file preprocess="xml-stripblanks">command_box.ui</file>
+    <file preprocess="xml-stripblanks">devices_page.ui</file>
+    <file preprocess="xml-stripblanks">device_row.ui</file>
+    <file preprocess="xml-stripblanks">activity_page.ui</file>
   </gresource>
 </gresources>

@@ -10,6 +10,8 @@ use usbguard_gui_core::text::pages::app;
 use usbguard_gui_session::desktop as seam;
 use usbguard_gui_session::{Session, StartUp, start_up};
 
+mod activity;
+mod devices;
 mod guide;
 mod session;
 mod text;
