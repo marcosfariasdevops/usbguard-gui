@@ -14,6 +14,8 @@ use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::text::{Message, port_text};
 
+use usbguard_gui_session::{Banner, ProtectionView, Tone};
+
 use crate::keys;
 use crate::text as words;
 
@@ -71,6 +73,38 @@ pub fn list_of<'a, T: ToVariant + 'a>(items: impl IntoIterator<Item = &'a T>) ->
 /// The text of a catalog message, in KDE's form.
 fn say(message: &Message) -> QVariant {
     text(&words::show(message))
+}
+
+/// A banner as the session says it: `{shown, text, tone, action}`; `tone` is `information`, `warning` or `error`,
+/// `action` whether it offers its button. With no banner, `shown` is false and `text` empty.
+pub fn banner(banner: Option<&Banner>) -> QVariant {
+    map([
+        ("shown", flag(banner.is_some())),
+        (
+            "text",
+            banner.map_or_else(|| text(""), |banner| say(&banner.words)),
+        ),
+        (
+            "tone",
+            text(banner.map_or(Tone::Information, |banner| banner.tone).key()),
+        ),
+        ("action", flag(banner.is_some_and(|banner| banner.action))),
+    ])
+}
+
+/// What the protection menu offers, by the key of each state: `{protected, locked, paused}`, each
+/// `{enabled, checked, hint}`; `hint` says why it cannot be chosen, or is empty.
+pub fn choices(view: &ProtectionView) -> QVariant {
+    map(view.choices().map(|choice| {
+        (
+            choice.wanted.key(),
+            map([
+                ("enabled", flag(choice.enabled)),
+                ("checked", flag(choice.checked)),
+                ("hint", choice.hint.as_ref().map_or_else(|| text(""), say)),
+            ]),
+        )
+    }))
 }
 
 impl ToVariant for Plugged {

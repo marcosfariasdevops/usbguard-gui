@@ -23,6 +23,7 @@
 //! ADR 0024). Every event reaches the frontend's handler through the closure, in the order the
 //! session made them; the session never names a toolkit or a bus interface of the desktop.
 
+mod banner;
 pub mod desktop;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -30,9 +31,11 @@ mod helper;
 mod identity;
 mod logging;
 mod run;
+mod section;
 mod services;
 mod settings;
 mod start;
+mod state_view;
 #[cfg(test)]
 mod tests;
 mod window;
@@ -58,10 +61,12 @@ use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal, RemoveOutcome};
 use usbguard_gui_core::store::{self, File};
 
+pub use banner::{Banner, Tone, connection_banner};
 use desktop::{Desktop, Heard, Report};
 pub use helper::{Changes, HelperLink, SystemHelper};
 pub use identity::Identity;
 use run::{Inner, Input};
+pub use section::Section;
 pub use services::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, PresetAction,
     PresetRules, PresetsEvent, PresetsView, Problem, Reach, SavedStore, ServiceParts, StoreState,
@@ -69,6 +74,7 @@ pub use services::{
 };
 pub use settings::{Setting, SettingsView};
 pub use start::{Arguments, Launch, StartUp, Started, start_up};
+pub use state_view::{Choice, Headline, StateIcon};
 use window::Window;
 pub use window::{DeviceAsk, ICON_WAIT, Order, QuitReason, ui_failed};
 

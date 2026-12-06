@@ -1,5 +1,5 @@
 //! The bridge of the `Words` object, `words.rs`, from core's page messages without values
-//! (`usbguard_gui_core::text::pages::Fixed::all`): a constant property each, named after its group and variant
+//! (`usbguard_gui_core::text::pages::Fixed::all`), less the ones the session says finished: a constant property each, named after its group and variant
 //! (`app::Fixed::Quit` is `Words.appQuit`), its value the message in KDE's form. A test, since only Rust can list
 //! the enum: it fails while `words.rs` is not what it gives, and with `UPDATE_WORDS` set prints it between two marks
 //! for `scripts/i18n/words.sh`, which writes it (a frontend reads no file, `scripts/check/boundary.sh`).
@@ -11,7 +11,22 @@ const BEGIN: &str = "// BEGIN words.rs";
 const END: &str = "// END words.rs";
 /// Clippy's `too-many-lines-threshold` in `clippy.toml`.
 const TOO_MANY_LINES: usize = 100;
-use usbguard_gui_core::text::pages::{Fixed, GROUPS};
+use usbguard_gui_core::text::pages::{Fixed, GROUPS, app};
+
+/// The words the session hands the QML finished, in a banner's text or a choice's hint (`variant.rs`): no page names
+/// them, so they have no property.
+const SAID_BY_THE_SESSION: [app::Fixed; 10] = [
+    app::Fixed::NoProtected,
+    app::Fixed::LockedBanner,
+    app::Fixed::PausedBanner,
+    app::Fixed::PausedNoHelper,
+    app::Fixed::CustomBanner,
+    app::Fixed::Connecting,
+    app::Fixed::NotRunning,
+    app::Fixed::NotInstalled,
+    app::Fixed::ReadsDenied,
+    app::Fixed::NoAnswer,
+];
 
 /// `ports_settings` as `PortsSettings`.
 fn camel(snake: &str) -> String {
@@ -42,6 +57,7 @@ fn snake(camel: &str) -> String {
 fn names() -> Vec<(String, String, String, &'static str)> {
     Fixed::all()
         .into_iter()
+        .filter(|fixed| !matches!(fixed, Fixed::App(said) if SAID_BY_THE_SESSION.contains(said)))
         .map(|fixed| {
             let (group, variant) = fixed.name();
             let property = format!("{}{variant}", camel(group));

@@ -23,9 +23,10 @@ use usbguard_gui_core::connection::State;
 use usbguard_gui_core::daemon::{DeviceTarget, PluggedDevice};
 use usbguard_gui_core::devices::{Action, Outcome};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
+use usbguard_gui_core::text::{self, Message};
 use usbguard_gui_session::desktop::Heard;
 use usbguard_gui_session::fake::{FakeBus, FakeStore, Shown};
-use usbguard_gui_session::{DeviceHandle, Event, PresetsEvent, QuitReason};
+use usbguard_gui_session::{DeviceHandle, Event, PresetsEvent, QuitReason, StateIcon};
 
 #[test]
 fn a_headless_frontend_runs_the_session_from_start_to_quit() {
@@ -121,6 +122,11 @@ fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
     });
 }
 
+/// The words of `message` with no adapter, as the headless frontend shows them.
+fn said(message: &Message) -> String {
+    text::show(message).text
+}
+
 /// Pauses protection for 15 minutes; the session shows the time left.
 fn pauses(app: &mut Frontend) {
     app.ui.mark();
@@ -130,14 +136,26 @@ fn pauses(app: &mut Frontend) {
         _ => None,
     });
     assert_eq!(done, (Wanted::Paused, protection::Outcome::Done));
-    app.until("Paused with its time left", |event| match event {
+    let view = app.until("Paused with its time left", |event| match event {
         Event::Protection(view)
             if view.shown == Some(Protection::Paused) && view.paused_left == Some(15 * 60) =>
         {
-            Some(())
+            Some(view.clone())
         }
         _ => None,
     });
+    // what a frontend shows of it is the session's: Paused is checked and not offered again, the headline names it,
+    // and the banner offers the way back
+    let offered = view
+        .choices()
+        .map(|choice| (choice.enabled, choice.checked));
+    assert_eq!(offered, [(true, false), (true, false), (false, true)]);
+    assert_eq!(view.headline(said).icon, StateIcon::Paused);
+    assert_eq!(
+        view.banner(said).map(|banner| banner.action),
+        Some(true),
+        "the banner offers Back to Protected"
+    );
 }
 
 /// With a status icon shown, closing the window hides it and the app keeps running; Quit asks

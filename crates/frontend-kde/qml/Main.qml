@@ -82,9 +82,11 @@ Kirigami.ApplicationWindow {
     }
 
     // The first-run page the state calls for, as the session says, or "" when the pages of the drawer
-    // apply. The pages of the drawer only make sense while connected with a policy; the About page
-    // always does.
+    // apply. Which of the drawer's pages it covers is the session's too (pageOver).
     readonly property string guide: appSetup.guide
+
+    // What the protection menu offers, as the session says: {protected, locked, paused}, each {enabled, checked, hint}.
+    readonly property var choices: appConnection.protectionChoices
 
     function show(page, component) {
         if (root.current === page && pageStack.depth > 0) {
@@ -95,7 +97,8 @@ Kirigami.ApplicationWindow {
         root.place();
     }
 
-    // Puts the page for the state, or else the current page of the drawer, on the stack.
+    // Puts the page the session says the state calls for over the current page of the drawer, or else that page, on
+    // the stack.
     function place() {
         pageStack.clear();
         const pages = {
@@ -107,9 +110,8 @@ Kirigami.ApplicationWindow {
             "interrupted": interruptedPage,
             "generate": generatePage
         };
-        // an unfinished change shows over the presets too: applying one may have left it
-        const guided = root.guide in pages && (root.guide === "interrupted" || (root.current !== "about" && root.current !== "settings" && root.current !== "presets" && root.current !== "activity"));
-        pageStack.push(guided ? pages[root.guide] : root.shown);
+        const over = appSetup.pageOver(root.current);
+        pageStack.push(over in pages ? pages[over] : root.shown);
     }
 
     onGuideChanged: root.place()
@@ -299,7 +301,6 @@ Kirigami.ApplicationWindow {
         ProtectionBanner {
             Layout.fillWidth: true
             connection: appConnection
-            pausedLeft: appConnection.pausedLeftText
         }
     }
 
@@ -370,36 +371,34 @@ Kirigami.ApplicationWindow {
                 text: Words.appProtected
                 icon.name: "security-high"
                 checkable: true
-                checked: appConnection.protection === "protected"
-                // Protected means the baseline: in Custom, with a baseline that allows unknown devices, it changes nothing
-                enabled: appConnection.connected && appConnection.baselineGuarded
-                tooltip: appConnection.baselineGuarded ? "" : Words.appNoProtected
+                checked: root.choices.protected.checked
+                enabled: root.choices.protected.enabled
+                tooltip: root.choices.protected.hint
                 onTriggered: {
                     appConnection.protect("protected", false, false);
-                    checked = Qt.binding(() => appConnection.protection === "protected");
+                    checked = Qt.binding(() => root.choices.protected.checked);
                 }
             },
             Kirigami.Action {
                 text: Words.appLocked
                 icon.name: "object-locked"
                 checkable: true
-                checked: appConnection.protection === "locked"
-                enabled: appConnection.connected
+                checked: root.choices.locked.checked
+                enabled: root.choices.locked.enabled
                 onTriggered: {
                     appConnection.protect("locked", false, false);
-                    checked = Qt.binding(() => appConnection.protection === "locked");
+                    checked = Qt.binding(() => root.choices.locked.checked);
                 }
             },
             Kirigami.Action {
                 text: Words.appPaused
                 icon.name: "security-low"
                 checkable: true
-                checked: appConnection.protection === "paused"
-                // the helper starts and ends Paused; it is offered only when the helper can keep the deadline (ADR 0025)
-                enabled: appConnection.connected && appConnection.canPause && appConnection.protection !== "paused" && appConnection.protection !== "custom"
+                checked: root.choices.paused.checked
+                enabled: root.choices.paused.enabled
                 onTriggered: {
                     pauseDialog.open();
-                    checked = Qt.binding(() => appConnection.protection === "paused");
+                    checked = Qt.binding(() => root.choices.paused.checked);
                 }
             },
             Kirigami.Action {

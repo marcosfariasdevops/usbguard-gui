@@ -10,7 +10,7 @@ use usbguard_gui_core::daemon::PluggedDevice;
 use usbguard_gui_core::first_run::Selection;
 use usbguard_gui_core::rule::parse_rule;
 use usbguard_gui_session::fake::FakeStore;
-use usbguard_gui_session::{Event, FirstRunEvent, Guide, Problem};
+use usbguard_gui_session::{Event, FirstRunEvent, Guide, Problem, Section};
 
 use crate::common::{Frontend, Home, bus};
 
@@ -25,9 +25,13 @@ fn the_policy_is_generated_from_the_connected_devices() {
     app.until("the empty policy", |event| {
         (*event == Event::PolicyEmpty(true)).then_some(())
     });
-    app.until("the page to write a first policy", |event| {
-        (*event == Event::Guide(Guide::Generate)).then_some(())
+    let guide = app.until("the page to write a first policy", |event| match event {
+        Event::Guide(guide @ Guide::Generate) => Some(*guide),
+        _ => None,
     });
+    // which section it covers is the session's answer: the ones that read the daemon, not the presets
+    assert_eq!(guide.over(Section::Devices), Guide::Generate);
+    assert_eq!(guide.over(Section::Presets), Guide::None);
 
     app.ui.mark();
     app.ui.session().list_candidates();

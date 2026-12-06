@@ -5,10 +5,10 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::protection::{Outcome, PAUSE_CHOICES, PAUSE_DEFAULT, Protection, Wanted};
+use usbguard_gui_core::protection::{Outcome, PAUSE_CHOICES, PAUSE_DEFAULT, Wanted};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{Page, app};
-use usbguard_gui_session::{Error, ProtectionView};
+use usbguard_gui_session::{Error, ProtectionView, StateIcon};
 
 use crate::session;
 use crate::text;
@@ -28,22 +28,15 @@ const LENGTHS: [(u64, app::Fixed); 3] = [
     (PAUSE_CHOICES[2], app::Fixed::PauseHour),
 ];
 
-/// The state a choice leads to.
-const fn reached(wanted: Wanted) -> Protection {
-    match wanted {
-        Wanted::Protected => Protection::Protected,
-        Wanted::Locked => Protection::Locked,
-        Wanted::Paused => Protection::Paused,
-    }
-}
-
-/// The icon that goes with a state's name: the state is never told by the icon alone.
-const fn icon(protection: Protection) -> &'static str {
-    match protection {
-        Protection::Protected => "security-high-symbolic",
-        Protection::Locked => "changes-prevent-symbolic",
-        Protection::Paused => "security-low-symbolic",
-        Protection::Custom => "security-medium-symbolic",
+/// The name in the icon theme of the icon that goes with a state's name.
+const fn icon(icon: StateIcon) -> &'static str {
+    match icon {
+        StateIcon::Protected => "security-high-symbolic",
+        StateIcon::Locked => "changes-prevent-symbolic",
+        StateIcon::Paused => "security-low-symbolic",
+        StateIcon::Custom => "security-medium-symbolic",
+        StateIcon::Failed => "dialog-error-symbolic",
+        StateIcon::NotConnected => "network-offline-symbolic",
     }
 }
 
@@ -85,82 +78,39 @@ impl Window {
         }
     }
 
-    /// The state as the session last sent it: the button's name, icon and hint, which choices are offered, the banner.
+    /// The state as the session last sent it: the button's name, icon and hint, which choices are offered, the
+    /// banner. The session says each of them; this only puts them on the widgets.
     pub(crate) fn show_protection(&self, view: &ProtectionView) {
         let imp = self.imp();
-        let left = view.left().map_or_default(|left| text::plain(&left));
-        let (name, hint, icon) = match view.shown {
-            None => (
-                Message::ProtectionNotConnected,
-                Message::ProtectionNotConnectedHint,
-                "network-offline-symbolic",
-            ),
-            // why: the Helper could not end Paused and tries again: an error, never shown as Protected
-            Some(_) if view.end_failed => (
-                Message::ProtectionFailed,
-                Message::ProtectionEndFailedHint,
-                "dialog-error-symbolic",
-            ),
-            Some(protection) => (
-                Message::ProtectionName {
-                    protection,
-                    left: left.clone(),
-                },
-                Message::ProtectionHint {
-                    protection,
-                    left: left.clone(),
-                },
-                icon(protection),
-            ),
-        };
-        let name = text::plain(&name);
-        imp.protection_icon.set_icon_name(Some(icon));
+        let headline = view.headline(text::plain);
+        let name = text::plain(&headline.name);
+        imp.protection_icon.set_icon_name(Some(icon(headline.icon)));
         imp.protection_label.set_label(&name);
         imp.protection_button
-            .set_tooltip_text(Some(&text::plain(&hint)));
+            .set_tooltip_text(Some(&text::plain(&headline.hint)));
         imp.protection_button
             .update_property(&[gtk::accessible::Property::Label(&name)]);
 
-        for (wanted, _) in CHOICES {
+        for choice in view.choices() {
             let Some(action) = self
-                .lookup_action(wanted.key())
+                .lookup_action(choice.wanted.key())
                 .and_downcast::<gio::SimpleAction>()
             else {
                 continue;
             };
-            let offered = view.shown.is_some()
-                && match wanted {
-                    // Protected means the baseline: with one that allows unknown devices it changes nothing
-                    Wanted::Protected => view.baseline_guarded,
-                    Wanted::Locked => true,
-                    // the Helper starts and ends Paused; it is offered only when it can keep the deadline (ADR 0025)
-                    Wanted::Paused => {
-                        view.can_pause
-                            && !matches!(view.shown, Some(Protection::Paused | Protection::Custom))
-                    }
-                };
-            action.set_enabled(offered);
-            action.set_state(&(view.shown == Some(reached(wanted))).to_variant());
+            action.set_enabled(choice.enabled);
+            action.set_state(&choice.checked.to_variant());
         }
 
-        let words = match view.shown {
-            Some(_) if view.end_failed => Some(text::plain(&Message::ProtectionEndFailedHint)),
-            Some(Protection::Locked) => Some(text::app(app::Fixed::LockedBanner)),
-            Some(Protection::Paused) => Some(text::page(Page::App(app::Page::PausedBanner {
-                left,
-                helper: view.helper,
-            }))),
-            Some(Protection::Custom) => Some(text::app(app::Fixed::CustomBanner)),
-            Some(Protection::Protected) | None => None,
-        };
-        let back = view.shown != Some(Protection::Custom);
+        let banner = view.banner(text::plain);
+        let back = banner.as_ref().is_some_and(|banner| banner.action);
         imp.protection_banner.set_button_label(
             back.then(|| text::app(app::Fixed::BackToProtected))
                 .as_deref(),
         );
+        imp.protection_banner.set_revealed(banner.is_some());
         imp.protection_banner
-            .set_title(words.as_deref().unwrap_or_default());
-        imp.protection_banner.set_revealed(words.is_some());
+            .set_title(&banner.map_or_else(String::new, |banner| text::plain(&banner.words)));
     }
 
     /// A change of state ended, whoever asked for it: the warning before Locked, or why nothing changed.
