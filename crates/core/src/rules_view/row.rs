@@ -1,7 +1,7 @@
 //! A listed rule as a row of the rules page, and the changes between two listings.
 
 use crate::daemon::{Error, RuleId, RuleLine};
-use crate::devices::text::{LIMIT, sanitize};
+use crate::devices::text::{LIMIT, maker, sanitize};
 use crate::devices::{Change, Kind, UsbIds};
 use crate::rule::{Attribute, DeviceId, Rule, Target};
 
@@ -188,6 +188,13 @@ impl Row {
     #[must_use]
     pub const fn readable(&self) -> bool {
         self.target.is_some()
+    }
+
+    /// Who made the device the rule names and what it is, from the USB ID database: the vendor and the product, the
+    /// ones that are known; empty when neither is.
+    #[must_use]
+    pub fn maker(&self) -> String {
+        maker(&self.vendor, &self.product)
     }
 
     /// The device's name, or its ID, or the empty string: how to name the rule's device.

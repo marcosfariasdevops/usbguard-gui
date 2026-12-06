@@ -85,6 +85,12 @@ impl CallOut {
 }
 
 impl Candidate {
+    /// Who made it and what it is ([`Row::maker`]); empty when the USB ID database does not say.
+    #[must_use]
+    pub fn maker(&self) -> String {
+        self.row.maker()
+    }
+
     /// What is said about it in the list, if anything.
     #[must_use]
     pub const fn call_out(&self) -> Option<CallOut> {
