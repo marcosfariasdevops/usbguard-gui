@@ -12,7 +12,7 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::Change;
 use usbguard_gui_core::rule::Target;
-use usbguard_gui_core::rules_view::{Reach, Removal, RemoveOutcome, Row};
+use usbguard_gui_core::rules_view::{Reach, Removal, RemoveOutcome, Row, Status};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::{Fixed, Page as Devices};
@@ -382,24 +382,18 @@ impl RulesPage {
     /// The list, or the page that says why there is none.
     fn show_status(&self) {
         let imp = self.imp();
-        let empty = imp.rows.borrow().is_empty();
-        let status = if !imp.connected.get() {
-            Some((text::devices(Fixed::RulesNotConnected), None))
-        } else if !imp.loaded.get() && !imp.problem.is_revealed() {
-            Some((text::devices(Fixed::LoadingRules), None))
-        } else if imp.loaded.get() && empty {
-            Some((
-                text::devices(Fixed::NoRules),
-                Some(text::devices(Fixed::NoRulesExplained)),
-            ))
-        } else {
-            None
-        };
-        if let Some((title, description)) = status {
-            imp.status.set_title(&title);
+        let status = Status::of(
+            imp.connected.get(),
+            imp.loaded.get(),
+            imp.problem.is_revealed(),
+            imp.rows.borrow().len(),
+        );
+        if let Some(status) = status {
+            imp.status
+                .set_title(&text::plain(&Message::rules_status(status)));
             imp.status.set_description(
-                description
-                    .map(|description| glib::markup_escape_text(&description))
+                Message::rules_status_explained(status)
+                    .map(|explained| glib::markup_escape_text(&text::plain(&explained)))
                     .as_deref(),
             );
             imp.stack.set_visible_child_name("status");

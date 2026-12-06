@@ -11,7 +11,6 @@ use usbguard_gui_session::{
     connection_banner,
 };
 
-use crate::guide::Explained;
 use crate::session;
 use crate::text;
 
@@ -396,15 +395,20 @@ impl Window {
         let imp = self.imp();
         let entry = SECTIONS.get(imp.section.get()).unwrap_or(&SECTIONS[0]);
         let before = imp.stack.visible_child_name();
-        let (page, title) = match imp.guide_state.get().over(entry.section) {
-            Guide::None => (entry.section.key(), text::app(entry.word)),
-            Guide::Interrupted => ("interrupted", text::guide(guide::Fixed::UnfinishedTitle)),
-            Guide::Generate => ("generate", text::guide(guide::Fixed::SetUpTitle)),
-            Guide::Checking => ("checking", text::app(entry.word)),
-            Guide::NotInstalled => ("guide", imp.guide.show(Explained::NotInstalled)),
-            Guide::NotRunning => ("guide", imp.guide.show(Explained::NotRunning)),
-            Guide::Incompatible => ("guide", imp.guide.show(Explained::Incompatible)),
-            Guide::ReadsDenied => ("guide", imp.guide.show(Explained::ReadsDenied)),
+        let over = imp.guide_state.get().over(entry.section);
+        let (page, title) = if let Some(explained) = over.explained() {
+            ("guide", imp.guide.show(explained))
+        } else {
+            match over {
+                Guide::Interrupted => ("interrupted", text::guide(guide::Fixed::UnfinishedTitle)),
+                Guide::Generate => ("generate", text::guide(guide::Fixed::SetUpTitle)),
+                Guide::Checking => ("checking", text::app(entry.word)),
+                Guide::None
+                | Guide::NotInstalled
+                | Guide::NotRunning
+                | Guide::Incompatible
+                | Guide::ReadsDenied => (entry.section.key(), text::app(entry.word)),
+            }
         };
         imp.stack.set_visible_child_name(page);
         imp.content_page.set_title(&title);
@@ -511,6 +515,7 @@ impl Window {
         let imp = self.imp();
         Pages {
             devices: imp.devices.get(),
+            guide: imp.guide.get(),
             rules: imp.rules.get(),
             interrupted: imp.interrupted.get(),
             generate: imp.generate.get(),
@@ -533,6 +538,7 @@ impl Window {
 #[cfg(test)]
 pub struct Pages {
     pub devices: crate::devices::DevicesPage,
+    pub guide: crate::guide::GuidePage,
     pub rules: crate::rules::RulesPage,
     pub interrupted: crate::interrupted::InterruptedPage,
     pub generate: crate::generate::GeneratePage,

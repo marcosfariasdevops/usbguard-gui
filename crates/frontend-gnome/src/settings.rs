@@ -1,7 +1,8 @@
 //! Settings (`ui/settings_dialog.blp`), at parity with the KDE Settings page: start with the session and in the
 //! background (GNOME's form of "minimized to the tray": GNOME has no tray), and Locked while the screen is locked with
 //! why it may not work and the only keyboards or mice it would stop. The session reads and writes the settings file
-//! (ADR 0009) and does what each switch means; the dialog shows what the session says and forwards each change. A file
+//! (ADR 0009), does what each switch means and says which of them can be used and why not; the dialog shows what the
+//! session says and forwards each change. A file
 //! this version cannot use is named and left alone, and the dialog says so.
 
 use adw::prelude::*;
@@ -150,13 +151,12 @@ impl SettingsDialog {
 
     /// The settings as the session says this run uses them, and why the file is not used, if it is not.
     pub fn show(&self, view: &SettingsView) {
-        use ports_settings::Fixed;
         let imp = self.imp();
         imp.view.replace(Some(view.clone()));
         imp.showing.set(true);
         imp.autostart.set_active(view.settings.autostart);
         imp.background.set_active(view.settings.start_minimized);
-        imp.background.set_sensitive(view.settings.autostart);
+        imp.background.set_sensitive(view.start_minimized_usable());
         imp.lock.set_active(view.settings.lock_on_screen_lock);
         imp.showing.set(false);
         let path = view
@@ -170,19 +170,9 @@ impl SettingsDialog {
         imp.problem
             .set_label(problem.as_deref().unwrap_or_default());
         imp.problem_group.set_visible(problem.is_some());
-        let usable = view.screen_lock_available && view.helper_keeps_state;
-        // turning it off stays possible, as the way out of a lock kept after its source went
+        imp.lock.set_sensitive(view.lock_usable());
         imp.lock
-            .set_sensitive(usable || view.settings.lock_on_screen_lock);
-        let note = if !view.screen_lock_available {
-            Fixed::LockUnavailable
-        } else if view.helper_keeps_state {
-            Fixed::LockNote
-        } else {
-            Fixed::LockHelperOld
-        };
-        imp.lock
-            .set_subtitle(&glib::markup_escape_text(&words(note)));
+            .set_subtitle(&glib::markup_escape_text(&text::plain(&view.lock_note())));
         imp.screen_lock.set_visible(imp.helper.get());
     }
 

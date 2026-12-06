@@ -1,14 +1,14 @@
 //! The first run (`ui/generate_page.blp`): `USBGuard` runs with no rules, so it blocks every device; the user chooses the
 //! connected devices to allow and the rules for them are written, after a confirmation, through the password prompt.
 //! A device left unticked gets no rule and stays blocked. What is offered, what is ticked at first, the rules a choice
-//! writes, what it costs, whether it would leave no keyboard or mouse and what follows each answer are core's and the
+//! writes, what it costs, whether it would leave no keyboard or mouse, when Apply can be used and what follows each answer are core's and the
 //! session's; this page keeps what is ticked ([`Selection`]), forwards it and shows what it is told. Nothing is changed until the user asks (ADR 0009).
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::Kind;
-use usbguard_gui_core::first_run::{Candidate, Selection};
+use usbguard_gui_core::first_run::{self, Candidate, Selection};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{self, Page, app, guide};
 use usbguard_gui_session::{Answer, FirstRunEvent, Session};
@@ -280,6 +280,9 @@ impl GeneratePage {
     fn show_review(&self) {
         let imp = self.imp();
         let review = imp.review.borrow().clone();
+        let busy = imp.busy.get();
+        imp.apply
+            .set_sensitive(first_run::may_apply(review.as_ref(), busy));
         let (rules, prompts, lockout) = review.map_or_else(
             || (Vec::new(), 0, Vec::new()),
             |review| {
@@ -306,9 +309,6 @@ impl GeneratePage {
                 names: lockout.clone(),
             }));
         imp.lockout.set_revealed(!lockout.is_empty() && !applying);
-        let busy = imp.busy.get();
-        imp.apply
-            .set_sensitive(!rules.is_empty() && lockout.is_empty() && !busy);
         imp.not_now.set_sensitive(!busy);
         imp.list.set_sensitive(!busy);
     }
