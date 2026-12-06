@@ -2,6 +2,7 @@
 //! what a frontend sees from connecting to a daemon restart. The UI thread is this test's thread,
 //! which runs the closures the session hands it; the Helper's clock is the session's.
 
+mod action;
 mod desktop;
 mod outside;
 mod raw_log;
@@ -66,6 +67,16 @@ impl Frontend {
         Self::launch_waiting(bus, desktop, settings_file, launch, ICON_WAIT)
     }
 
+    /// [`Self::launch`] with the wait of an action of the desktop file set to `action_wait`.
+    fn launch_acting(
+        bus: &FakeBus,
+        desktop: Desktop,
+        launch: Launch,
+        action_wait: Duration,
+    ) -> Self {
+        Self::launch_timed(bus, desktop, None, launch, ICON_WAIT, action_wait)
+    }
+
     /// [`Self::launch`] with the wait for a status icon set to `icon_wait`.
     fn launch_waiting(
         bus: &FakeBus,
@@ -73,6 +84,19 @@ impl Frontend {
         settings_file: Option<PathBuf>,
         launch: Launch,
         icon_wait: Duration,
+    ) -> Self {
+        let action_wait = crate::ACTION_WAIT;
+        Self::launch_timed(bus, desktop, settings_file, launch, icon_wait, action_wait)
+    }
+
+    /// [`Self::launch`] with both waits set.
+    fn launch_timed(
+        bus: &FakeBus,
+        desktop: Desktop,
+        settings_file: Option<PathBuf>,
+        launch: Launch,
+        icon_wait: Duration,
+        action_wait: Duration,
     ) -> Self {
         let (helper, state_changed) = FakeLink::new(bus);
         let (jobs_in, jobs) = channel::<Job>();
@@ -89,6 +113,7 @@ impl Frontend {
             desktop,
             launch,
             icon_wait,
+            action_wait,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
             services: crate::fake::without_files(bus),

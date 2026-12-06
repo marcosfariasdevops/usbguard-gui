@@ -15,6 +15,10 @@ use zbus::connection;
 use super::*;
 use crate::rule::parse_rule;
 
+/// How long the test's bus lets an activated service start before it kills it. On a loaded host
+/// the bus may need seconds to start even `touch` (#309), so the limit is far above any load.
+const START_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// A bus for one test whose only service is an `org.usbguard1` that, when activated, leaves a mark
 /// and exits. Stopped and removed when dropped.
 struct Bus {
@@ -50,7 +54,7 @@ impl Bus {
   <type>session</type>
   <listen>unix:dir={}</listen>
   <servicedir>{}</servicedir>
-  <limit name="service_start_timeout">1000</limit>
+  <limit name="service_start_timeout">{START_TIMEOUT_MS}</limit>
   <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
     <allow eavesdrop="true"/>
@@ -59,7 +63,8 @@ impl Bus {
 </busconfig>
 "#,
                 dir.display(),
-                services.display()
+                services.display(),
+                START_TIMEOUT_MS = START_TIMEOUT.as_millis()
             ),
         )
         .unwrap();
@@ -157,16 +162,18 @@ fn nothing_the_client_does_starts_a_stopped_daemon() {
         !bus.activated_within(Duration::from_millis(300)),
         "the client started org.usbguard1"
     );
-    // The control: a call without NO_AUTO_START does start it, so the check above can fail.
-    let _ = block_on(conn.call_method(
-        Some(SERVICE),
-        "/org/usbguard1",
-        Some(SERVICE),
-        "getParameter",
-        &("InsertedDevicePolicy",),
-    ));
+    // The control: a call without NO_AUTO_START does start it, so the check above can fail. The
+    // call is sent and its answer not waited for: the service never takes the name, so the bus
+    // answers only when its start timeout is over. The mark is waited for as long as the bus lets
+    // the service start, and the wait ends as soon as the mark is there (#309).
+    let call = zbus::Message::method_call("/org/usbguard1", "getParameter")
+        .destination(SERVICE)
+        .interface(SERVICE)
+        .build(&("InsertedDevicePolicy",))
+        .unwrap();
+    block_on(conn.send(&call)).unwrap();
     assert!(
-        bus.activated_within(Duration::from_secs(5)),
+        bus.activated_within(START_TIMEOUT),
         "the bus does not activate org.usbguard1, so the test proves nothing"
     );
 }

@@ -3,6 +3,7 @@
 //! one channel, keeps the keeper, the rows, the tickets, the ports and the activity log, and wakes
 //! by itself for its clocks.
 
+mod action;
 mod desktop;
 mod notes;
 mod tray;
@@ -187,6 +188,7 @@ pub fn run(mut inner: Inner, inbox: &Receiver<Input>) {
         }
         inner.on_clock();
         inner.show_protection();
+        inner.act_asked(Instant::now());
         inner.show_tray();
     }
 }
@@ -253,11 +255,16 @@ impl Inner {
     /// How long until a clock is due; `None` while none runs.
     fn wait(&self) -> Option<Duration> {
         let now = Instant::now();
-        [self.next_tick, self.next_listing, self.outside.icon_due()]
-            .into_iter()
-            .flatten()
-            .min()
-            .map(|at| at.saturating_duration_since(now))
+        [
+            self.next_tick,
+            self.next_listing,
+            self.outside.icon_due(),
+            self.outside.asked.due(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|at| at.saturating_duration_since(now))
     }
 
     /// The clocks: the rule listing while connected, and the tick while the keeper waits on a time.
@@ -437,6 +444,7 @@ impl Inner {
             Vec::new()
         };
         self.connected = matches!(state, State::Connected { .. });
+        self.outside.asked.connection(&state);
         if !self.connected {
             self.rule_rows.clear();
             self.emit(Event::Rules(Rules::Cleared));
@@ -636,6 +644,7 @@ impl Inner {
     /// Takes in what the Helper's `ReadState` answered.
     fn helper_read(&mut self, state: Option<HelperState>) {
         self.emit(Event::Helper(state.clone()));
+        self.outside.asked.helper_read();
         self.helper_keeps_state(state.is_some());
         let notices = self.keeper.helper_state(state, self.clock.now());
         self.kept(notices);

@@ -38,6 +38,8 @@ pub struct Tray {
     /// The state last shown, once the first one is known: a change of it is told by a notification
     /// where no status icon shows it.
     state: Option<Shown>,
+    /// The status last shown where the desktop lists the apps that run in the background.
+    status: Option<String>,
 }
 
 impl Tray {
@@ -49,6 +51,7 @@ impl Tray {
     /// This app took over the background part: the status icon it puts up shows the state now.
     pub fn taken_over(&mut self) {
         self.shown = None;
+        self.status = None;
     }
 }
 
@@ -206,12 +209,24 @@ impl Inner {
         let left = self.paused_left();
         let look = self.tray_look(shown, &left);
         self.tell_state(shown, &look);
+        self.show_status(shown);
         let menu = self.tray_menu(&left);
         if self.outside.tray.shown.as_ref() == Some(&(look.clone(), menu.clone())) {
             return;
         }
         self.outside.tray.shown = Some((look.clone(), menu.clone()));
         self.show_status_icon(look, menu);
+    }
+
+    /// The state's name as the status of the app that runs in the background, when it changed
+    /// (ADR 0033). The time Paused has left is not in it: a status is not rewritten every minute.
+    fn show_status(&mut self, shown: Shown) {
+        let status = self.say(&shown.name(""));
+        if self.outside.tray.status.as_ref() == Some(&status) {
+            return;
+        }
+        self.show_background_status(&status);
+        self.outside.tray.status = Some(status);
     }
 
     /// A change of the state, by a notification, for an app that runs in the background without a

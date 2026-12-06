@@ -5,7 +5,7 @@
 use usbguard_gui_core::desktop::autostart;
 
 use crate::Identity;
-use crate::desktop::{Claim, Desktop, Hold};
+use crate::desktop::{Action, Claim, Desktop, Hold};
 use crate::logging;
 
 /// The arguments the shared code reads.
@@ -15,6 +15,9 @@ pub struct Arguments {
     pub verbose: bool,
     /// `--autostart`: the user's session started the app.
     pub autostart: bool,
+    /// `--action=<name>`: the launcher started the app for an action of its desktop file
+    /// (ADR 0033).
+    pub action: Option<Action>,
 }
 
 impl Arguments {
@@ -25,7 +28,8 @@ impl Arguments {
             match arg.as_ref() {
                 "--verbose" => read.verbose = true,
                 autostart::FLAG => read.autostart = true,
-                _ => {}
+                // an action the app does not have is no action: the launch is a plain one
+                other => read.action = Action::from_argument(other).or(read.action),
             }
         }
         read
@@ -43,6 +47,9 @@ pub struct Launch {
     /// The frontend runs in the background without a status icon, so closing its window keeps it
     /// running whether or not a status icon is shown.
     pub without_icon: bool,
+    /// The action of the desktop file this run was started for, which no running app took: the
+    /// session does it once it knows the protection state.
+    pub action: Option<Action>,
 }
 
 /// What a frontend that runs starts its session with.
@@ -93,10 +100,11 @@ pub(crate) fn begin(
     token: Option<&str>,
     without_icon: bool,
 ) -> StartUp {
-    // one app per frontend: a second launch shows the first one's window and ends here
-    match desktop.claim(token) {
+    // one app per frontend: a second launch shows the first one's window, or hands it the action
+    // it was started for, and ends here
+    match desktop.claim(token, arguments.action) {
         Claim::Raised => {
-            log::info!("already running; asked it to show its window");
+            log::info!("already running; asked it to show its window or do the action");
             return StartUp::AlreadyRunning;
         }
         Claim::Unanswered => {
@@ -129,6 +137,7 @@ pub(crate) fn begin(
             autostarted: arguments.autostart,
             queued,
             without_icon,
+            action: arguments.action,
         },
     })
 }

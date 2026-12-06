@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use usbguard_gui_core::store::{File, Problem, Settings};
 
 use super::Inner;
+use super::action::Asked;
 use super::notes::Notes;
 use super::tray::Tray;
 use crate::Event;
@@ -32,6 +33,8 @@ pub struct Outside {
     pub(super) tray: Tray,
     /// The notifications shown and the devices acted on from them.
     pub(super) notes: Notes,
+    /// The action of the desktop file that waits for the state to be known.
+    pub(super) asked: Asked,
     settings: File<Settings>,
     /// The settings as last sent, for a frontend that asks before the event arrives.
     view: Arc<Mutex<SettingsView>>,
@@ -47,12 +50,14 @@ impl Outside {
     pub fn new(
         window: Window,
         icon_wait: Duration,
+        action_wait: Duration,
         desktop: Desktop,
         report: Report,
         settings: File<Settings>,
         view: Arc<Mutex<SettingsView>>,
     ) -> Self {
         Self {
+            asked: Asked::new(window.action(), action_wait),
             window,
             icon_wait,
             icon_at: None,
@@ -140,7 +145,7 @@ impl Inner {
         self.outside.desktop.start_background(&report);
         self.outside.screen_lock_available = self.outside.desktop.screen_lock.is_some();
         self.set_screen_lock_available();
-        // the icon shows the state now, not a blank one
+        // the icon shows the state now, not a blank one, and the desktop lists it with its status
         self.outside.tray.taken_over();
         self.show_tray();
         self.emit(Event::Background);
@@ -183,6 +188,7 @@ impl Inner {
                 self.set_screen_lock_available();
             }
             Heard::Raise(token) => self.order(Order::Raise { token }),
+            Heard::Action(action) => self.desktop_action(action),
             Heard::BackgroundAcquired => self.take_over(),
         }
     }
@@ -301,6 +307,17 @@ impl Inner {
         }
         if let Some(notifications) = &mut self.outside.desktop.notifications {
             notifications.withdraw(key);
+        }
+    }
+
+    /// Shows `status` where the desktop lists the apps that run in the background, from the app
+    /// that runs the background part only: one that only shows its window is no such app.
+    pub(super) fn show_background_status(&mut self, status: &str) {
+        if !self.runs_background() {
+            return;
+        }
+        if let Some(part) = &mut self.outside.desktop.background_status {
+            part.show(status);
         }
     }
 

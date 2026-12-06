@@ -145,6 +145,13 @@ pub(super) trait WatcherProperties {
 #[proxy(interface = "org.freedesktop.Application")]
 pub(super) trait Application {
     fn activate(&self, platform_data: &HashMap<&str, Variant<'_>>) -> zbus::Result<()>;
+
+    fn activate_action(
+        &self,
+        action_name: &str,
+        parameter: &[Variant<'_>],
+        platform_data: &HashMap<&str, Variant<'_>>,
+    ) -> zbus::Result<()>;
 }
 
 #[proxy(
@@ -158,4 +165,6 @@ pub(super) trait Background {
         parent_window: &str,
         options: &HashMap<&str, Variant<'_>>,
     ) -> zbus::Result<OwnedObjectPath>;
+
+    fn set_status(&self, options: &HashMap<&str, Variant<'_>>) -> zbus::Result<()>;
 }
