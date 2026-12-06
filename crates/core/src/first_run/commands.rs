@@ -41,7 +41,7 @@ polkit.addRule(function(action, subject) {
 });
 EOF";
 
-/// The install command of each distribution family, which the app cannot tell (inside the Flatpak
+/// The install command of each distribution family, by the family's name, which the app cannot tell (inside the Flatpak
 /// it sees the runtime's `os-release`, not the host's). Installing on Fedora or Arch starts nothing;
 /// Debian's package writes `rules.conf` from `usbguard generate-policy` when it has none and starts
 /// both services. Debian and Arch ship the D-Bus service inside
@@ -51,18 +51,3 @@ pub const INSTALL: [(&str, &str); 3] = [
     ("debian", "sudo apt install usbguard"),
     ("arch", "sudo pacman -S usbguard"),
 ];
-
-/// A command by the name the UI asks for, or `None`.
-#[must_use]
-pub fn by_key(key: &str) -> Option<&'static str> {
-    match key {
-        "setup" => Some(SETUP),
-        "diagnose" => Some(DIAGNOSE),
-        "version" => Some(VERSION),
-        "allowReads" => Some(ALLOW_READS),
-        other => INSTALL
-            .iter()
-            .find(|(family, _)| other.strip_prefix("install-") == Some(family))
-            .map(|(_, command)| *command),
-    }
-}

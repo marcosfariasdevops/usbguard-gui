@@ -42,7 +42,7 @@ Kirigami.ScrollablePage {
         QQC2.CheckBox {
             text: Words.portsSettingsStartMinimized
             Accessible.description: trayNote.text
-            enabled: page.settings.autostart
+            enabled: page.settings.startMinimizedUsable
             checked: page.settings.startMinimized
             onToggled: page.settings.change("startMinimized", checked)
         }
@@ -67,8 +67,8 @@ Kirigami.ScrollablePage {
         QQC2.CheckBox {
             Kirigami.FormData.label: Words.portsSettingsScreenLock
             visible: page.connection.helper
-            // turning it off stays possible, as the way out of a lock kept after its source went
-            enabled: (page.settings.screenLockAvailable && page.settings.helperKeepsState) || page.settings.lockOnScreenLock
+            // the session says when: where it can work, and to turn it off
+            enabled: page.settings.lockUsable
             text: Words.portsSettingsLockedWhileLocked
             Accessible.description: lockNote.text
             checked: page.settings.lockOnScreenLock
@@ -89,7 +89,7 @@ Kirigami.ScrollablePage {
             visible: page.connection.helper
             wrapMode: Text.Wrap
             font: Kirigami.Theme.smallFont
-            text: !page.settings.screenLockAvailable ? Words.portsSettingsLockUnavailable : !page.settings.helperKeepsState ? Words.portsSettingsLockHelperOld : Words.portsSettingsLockNote
+            text: page.settings.lockNote
         }
 
         PlainMessage {

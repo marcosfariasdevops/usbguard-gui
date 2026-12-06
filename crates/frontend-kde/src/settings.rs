@@ -27,15 +27,16 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// The options of the Settings page. `screenLockAvailable` is false when the desktop does not tell of the screen lock, so Locked while the screen is locked cannot work (ADR 0029). `problem` is empty, or `unreadable`, `newer` or
+        /// The options of the Settings page. `startMinimizedUsable` and `lockUsable` say whether those two can be changed, and `lockNote` what Locked while the screen is locked does or why it cannot work here (ADR 0029), all as the session says. `problem` is empty, or `unreadable`, `newer` or
         /// `unwritable` when the settings file is not used (`problemText` says why, in words).
         #[qobject]
         #[qml_element]
         #[qproperty(bool, autostart, READ, NOTIFY)]
         #[qproperty(bool, start_minimized, READ, NOTIFY)]
         #[qproperty(bool, lock_on_screen_lock, READ, NOTIFY)]
-        #[qproperty(bool, screen_lock_available, READ, NOTIFY)]
-        #[qproperty(bool, helper_keeps_state, READ, NOTIFY)]
+        #[qproperty(bool, start_minimized_usable, READ, NOTIFY)]
+        #[qproperty(bool, lock_usable, READ, NOTIFY)]
+        #[qproperty(QString, lock_note, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
         #[qproperty(QString, problem_text, READ, NOTIFY)]
         type AppSettings = super::AppSettingsRust;
@@ -59,8 +60,9 @@ pub struct AppSettingsRust {
     autostart: bool,
     start_minimized: bool,
     lock_on_screen_lock: bool,
-    screen_lock_available: bool,
-    helper_keeps_state: bool,
+    start_minimized_usable: bool,
+    lock_usable: bool,
+    lock_note: QString,
     problem: QString,
     problem_text: QString,
 }
@@ -106,15 +108,17 @@ impl ffi::AppSettings {
         rust.autostart = view.settings.autostart;
         rust.start_minimized = view.settings.start_minimized;
         rust.lock_on_screen_lock = view.settings.lock_on_screen_lock;
-        rust.screen_lock_available = view.screen_lock_available;
-        rust.helper_keeps_state = view.helper_keeps_state;
+        rust.start_minimized_usable = view.start_minimized_usable();
+        rust.lock_usable = view.lock_usable();
+        rust.lock_note = QString::from(words::show(&view.lock_note()).as_str());
         rust.problem = key;
         rust.problem_text = text;
         self.as_mut().autostart_changed();
         self.as_mut().start_minimized_changed();
         self.as_mut().lock_on_screen_lock_changed();
-        self.as_mut().screen_lock_available_changed();
-        self.as_mut().helper_keeps_state_changed();
+        self.as_mut().start_minimized_usable_changed();
+        self.as_mut().lock_usable_changed();
+        self.as_mut().lock_note_changed();
         self.as_mut().problem_changed();
         self.problem_text_changed();
     }

@@ -1,5 +1,5 @@
 //! The bridge of the `Words` object, `words.rs`, from core's page messages without values
-//! (`usbguard_gui_core::text::pages::Fixed::all`), less the ones the session says finished: a constant property each, named after its group and variant
+//! (`usbguard_gui_core::text::pages::Fixed::all`), less the ones the shared code says finished: a constant property each, named after its group and variant
 //! (`app::Fixed::Quit` is `Words.appQuit`), its value the message in KDE's form. A test, since only Rust can list
 //! the enum: it fails while `words.rs` is not what it gives, and with `UPDATE_WORDS` set prints it between two marks
 //! for `scripts/i18n/words.sh`, which writes it (a frontend reads no file, `scripts/check/boundary.sh`).
@@ -11,21 +11,50 @@ const BEGIN: &str = "// BEGIN words.rs";
 const END: &str = "// END words.rs";
 /// Clippy's `too-many-lines-threshold` in `clippy.toml`.
 const TOO_MANY_LINES: usize = 100;
-use usbguard_gui_core::text::pages::{Fixed, GROUPS, app};
+use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_settings};
 
-/// The words the session hands the QML finished, in a banner's text or a choice's hint (`variant.rs`): no page names
-/// them, so they have no property.
-const SAID_BY_THE_SESSION: [app::Fixed; 10] = [
-    app::Fixed::NoProtected,
-    app::Fixed::LockedBanner,
-    app::Fixed::PausedBanner,
-    app::Fixed::PausedNoHelper,
-    app::Fixed::CustomBanner,
-    app::Fixed::Connecting,
-    app::Fixed::NotRunning,
-    app::Fixed::NotInstalled,
-    app::Fixed::ReadsDenied,
-    app::Fixed::NoAnswer,
+/// The words the shared code hands the QML finished, so no page names them and they have no property: a banner's text
+/// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), what the Rules
+/// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`) and the note of the
+/// screen lock's option (`AppSettings.lockNote`).
+const SAID_FINISHED: [Fixed; 37] = [
+    Fixed::App(app::Fixed::NoProtected),
+    Fixed::App(app::Fixed::LockedBanner),
+    Fixed::App(app::Fixed::PausedBanner),
+    Fixed::App(app::Fixed::PausedNoHelper),
+    Fixed::App(app::Fixed::CustomBanner),
+    Fixed::App(app::Fixed::Connecting),
+    Fixed::App(app::Fixed::NotRunning),
+    Fixed::App(app::Fixed::NotInstalled),
+    Fixed::App(app::Fixed::ReadsDenied),
+    Fixed::App(app::Fixed::NoAnswer),
+    Fixed::Devices(devices::Fixed::RulesNotConnected),
+    Fixed::Devices(devices::Fixed::LoadingRules),
+    Fixed::Devices(devices::Fixed::NoRules),
+    Fixed::Devices(devices::Fixed::NoRulesExplained),
+    Fixed::PortsSettings(ports_settings::Fixed::KeyboardWarning),
+    Fixed::PortsSettings(ports_settings::Fixed::LockUnavailable),
+    Fixed::PortsSettings(ports_settings::Fixed::LockHelperOld),
+    Fixed::PortsSettings(ports_settings::Fixed::LockNote),
+    Fixed::Guide(guide::Fixed::InstallTitle),
+    Fixed::Guide(guide::Fixed::NotInstalled),
+    Fixed::Guide(guide::Fixed::NotInstalledText),
+    Fixed::Guide(guide::Fixed::Fedora),
+    Fixed::Guide(guide::Fixed::DebianUbuntu),
+    Fixed::Guide(guide::Fixed::Arch),
+    Fixed::Guide(guide::Fixed::StartTitle),
+    Fixed::Guide(guide::Fixed::NotRunning),
+    Fixed::Guide(guide::Fixed::NotRunningText),
+    Fixed::Guide(guide::Fixed::CreateThenStart),
+    Fixed::Guide(guide::Fixed::WhenDone),
+    Fixed::Guide(guide::Fixed::UpdateTitle),
+    Fixed::Guide(guide::Fixed::Incompatible),
+    Fixed::Guide(guide::Fixed::IncompatibleText),
+    Fixed::Guide(guide::Fixed::ShowVersion),
+    Fixed::Guide(guide::Fixed::AllowReadingTitle),
+    Fixed::Guide(guide::Fixed::ReadsDenied),
+    Fixed::Guide(guide::Fixed::ReadsDeniedText),
+    Fixed::Guide(guide::Fixed::AllowReading),
 ];
 
 /// `ports_settings` as `PortsSettings`.
@@ -57,7 +86,7 @@ fn snake(camel: &str) -> String {
 fn names() -> Vec<(String, String, String, &'static str)> {
     Fixed::all()
         .into_iter()
-        .filter(|fixed| !matches!(fixed, Fixed::App(said) if SAID_BY_THE_SESSION.contains(said)))
+        .filter(|fixed| !SAID_FINISHED.contains(fixed))
         .map(|fixed| {
             let (group, variant) = fixed.name();
             let property = format!("{}{variant}", camel(group));

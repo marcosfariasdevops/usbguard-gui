@@ -3,8 +3,8 @@
 //! choice, writes the rules, looks for and settles an interrupted change, and says which first-run
 //! page the state calls for; this file keeps the list with what is ticked, converts and forwards.
 //!
-//! The commands the pages show are only text ([`command`](ffi::PolicySetup::command)); nothing here
-//! runs one. A change goes through the helper, one password prompt, whenever it is installed, and
+//! The commands the guide pages show are only text, core's with the rest of what such a page says
+//! ([`explained`](ffi::PolicySetup::explained)); nothing here runs one. A change goes through the helper, one password prompt, whenever it is installed, and
 //! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
 
 use crate::text as words;
@@ -14,12 +14,13 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::first_run::{CallOut, Candidate, Interrupted, Selection, commands};
+use usbguard_gui_core::first_run::{self, CallOut, Candidate, Interrupted, Review, Selection};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Section, Session};
 
 use crate::keys;
 use crate::session;
+use crate::variant::ToVariant;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -64,7 +65,7 @@ mod ffi {
         /// empty. `busy` is true while a job runs. `rules`, `ruleCount`, `prompts` and `lockout` describe
         /// the choice now: the rules that would be written (one per line), how many password prompts
         /// writing them costs, and the input devices that would stop working (one per line, empty when
-        /// none). `pending` is empty, or what is live after an interrupted change: `old`, `target` or
+        /// none), and `canApply` whether it can be written now, as core says. `pending` is empty, or what is live after an interrupted change: `old`, `target` or
         /// `mixed`, with its counts and the cost of each way out. `guide` is the first-run page the
         /// state calls for (`notInstalled`, `notRunning`, `incompatible`, `readsDenied`,
         /// `checking`, `interrupted`, `generate`), empty when the pages of the window apply;
@@ -77,6 +78,7 @@ mod ffi {
         #[qproperty(i32, rule_count)]
         #[qproperty(i32, prompts)]
         #[qproperty(QString, lockout)]
+        #[qproperty(bool, can_apply)]
         #[qproperty(QString, pending)]
         #[qproperty(i32, pending_old)]
         #[qproperty(i32, pending_target)]
@@ -191,10 +193,12 @@ mod ffi {
         #[qinvokable]
         fn page_over(self: &PolicySetup, section: &QString) -> QString;
 
-        /// A command to copy, by name: `setup`, `diagnose`, `version`, `allowReads`, or
-        /// `install-fedora`, `install-debian`, `install-arch`. Empty for another name.
+        /// What the guide page over the section `section` says, when it is one that explains a state of the
+        /// connection (`notInstalled`, `notRunning`, `incompatible`, `readsDenied`): a JS object `{title, icon,
+        /// heading, explanation, pieces}` with its commands to copy and lines of text in order (`Content` in
+        /// `variant.rs`). Null when another page shows.
         #[qinvokable]
-        fn command(self: &PolicySetup, key: &QString) -> QString;
+        fn explained(self: &PolicySetup, section: &QString) -> QVariant;
     }
 
     impl cxx_qt::Threading for PolicySetup {}
@@ -208,6 +212,9 @@ pub struct PolicySetupRust {
     rule_count: i32,
     prompts: i32,
     lockout: QString,
+    can_apply: bool,
+    /// What the latest choice would write, which `can_apply` goes by.
+    review: Option<Review>,
     pending: QString,
     pending_old: i32,
     pending_target: i32,
@@ -291,13 +298,15 @@ impl ffi::PolicySetup {
         names
     }
 
-    // why: the command texts are fixed strings of core, the key only picks one
-    #[expect(
-        clippy::unused_self,
-        reason = "the command texts are fixed strings of core, the key only picks one"
-    )]
-    fn command(&self, key: &QString) -> QString {
-        QString::from(commands::by_key(&key.to_string()).unwrap_or_default())
+    fn explained(&self, section: &QString) -> QVariant {
+        let section = Section::from_key(&section.to_string());
+        self.rust()
+            .shown
+            .over(section)
+            .explained()
+            .map_or_else(QVariant::default, |explained| {
+                explained.content().to_variant()
+            })
     }
 
     fn page_over(&self, section: &QString) -> QString {
@@ -369,11 +378,9 @@ impl ffi::PolicySetup {
         self.load_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
     }
 
-    fn reviewed(
-        mut self: Pin<&mut Self>,
-        answer: &Answer,
-        review: Option<&usbguard_gui_core::first_run::Review>,
-    ) {
+    fn reviewed(mut self: Pin<&mut Self>, answer: &Answer, review: Option<&Review>) {
+        self.as_mut().rust_mut().review = review.cloned();
+        self.as_mut().show_can_apply();
         let (rules, prompts, lockout) = review.map_or_else(Default::default, |review| {
             (
                 review.rules.clone(),
@@ -387,6 +394,12 @@ impl ffi::PolicySetup {
         self.as_mut().set_prompts(count(prompts));
         self.as_mut().set_lockout(lines(&lockout));
         self.review_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
+    }
+
+    /// Whether Apply can be used, as core says of the latest review and of a job that runs.
+    fn show_can_apply(mut self: Pin<&mut Self>) {
+        let can = first_run::may_apply(self.rust().review.as_ref(), self.rust().busy);
+        self.as_mut().set_can_apply(can);
     }
 
     fn show_pending(mut self: Pin<&mut Self>, left: Option<&Interrupted>) {
@@ -410,7 +423,10 @@ impl ffi::PolicySetup {
     /// Runs on the GUI thread: takes in one event of the session's.
     fn hear(mut self: Pin<&mut Self>, event: FirstRunEvent) {
         match event {
-            FirstRunEvent::Busy(busy) => self.set_busy(busy),
+            FirstRunEvent::Busy(busy) => {
+                self.as_mut().set_busy(busy);
+                self.show_can_apply();
+            }
             FirstRunEvent::Loaded { answer, candidates } => self.loaded(&answer, candidates),
             FirstRunEvent::Reviewed { answer, review } => self.reviewed(&answer, review.as_ref()),
             FirstRunEvent::Generated {

@@ -5,12 +5,6 @@
 //! list this file only converts and forwards: the rows and what Delete does are in
 //! `usbguard_gui_core::rules_view`.
 
-// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
-#![expect(
-    clippy::unnecessary_box_returns,
-    reason = "cxx-qt generates the boxed Rust struct of the QObject"
-)]
-
 use crate::text as words;
 use core::pin::Pin;
 
@@ -19,7 +13,7 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use usbguard_gui_core::devices::Change;
-use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, error_key};
+use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status, error_key};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
 
@@ -77,7 +71,9 @@ mod ffi {
         /// The rules of the policy in the daemon's order. `loaded`: a listing has arrived since the
         /// daemon was reached. `problem` is empty, or `denied`, `notRunning` or `error` when the last
         /// listing failed, in words in `problem_text`. `busy` is true while a delete
-        /// waits for its password prompt.
+        /// waits for its password prompt. `statusText` is what the page says in place of the list when there is
+        /// none to show (not connected, loading, no rules), as core says, with `statusExplained` below it; both
+        /// empty while the list shows.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -86,6 +82,8 @@ mod ffi {
         #[qproperty(QString, problem_text)]
         #[qproperty(i32, rule_count)]
         #[qproperty(bool, busy)]
+        #[qproperty(QString, status_text)]
+        #[qproperty(QString, status_explained)]
         type RulesModel = super::RulesModelRust;
 
         #[cxx_override]
@@ -177,6 +175,10 @@ pub struct RulesModelRust {
     problem_text: QString,
     rule_count: i32,
     busy: bool,
+    status_text: QString,
+    status_explained: QString,
+    /// The daemon is reached.
+    connected: bool,
     /// The kernel names of the port the page asks about, `1-1, 2-1`; empty for none.
     port: String,
     rows: Vec<Row>,
@@ -283,7 +285,30 @@ impl ffi::RulesModel {
 
     /// Runs on the GUI thread: shows one event of the session's.
     fn hear(mut self: Pin<&mut Self>, event: Event) {
+        self.as_mut().take_in(event);
+        self.show_status();
+    }
+
+    /// What the page says in place of the list, as core says of the connection and the listing.
+    fn show_status(mut self: Pin<&mut Self>) {
+        let rust = self.rust();
+        let status = Status::of(
+            rust.connected,
+            rust.loaded,
+            !rust.problem.is_empty(),
+            rust.rows.len(),
+        );
+        let said = |message: Option<Message>| {
+            QString::from(message.as_ref().map_or_default(words::show).as_str())
+        };
+        self.as_mut()
+            .set_status_text(said(status.map(Message::rules_status)));
+        self.set_status_explained(said(status.and_then(Message::rules_status_explained)));
+    }
+
+    fn take_in(mut self: Pin<&mut Self>, event: Event) {
         match event {
+            Event::Connection(state) => self.as_mut().rust_mut().connected = state.is_connected(),
             Event::Rules(Rules::Listed { rows, changes, .. }) => {
                 self.as_mut().set_problem(QString::default());
                 self.as_mut().set_problem_text(QString::default());
@@ -394,7 +419,10 @@ impl cxx_qt::Initialize for ffi::RulesModel {
         session::listen(move |event| {
             if matches!(
                 event,
-                Event::Rules(_) | Event::RulesBusy(_) | Event::RuleRemoved { .. }
+                Event::Connection(_)
+                    | Event::Rules(_)
+                    | Event::RulesBusy(_)
+                    | Event::RuleRemoved { .. }
             ) {
                 let event = event.clone();
                 // why: a failed queue means the model is gone, and nobody is left to tell

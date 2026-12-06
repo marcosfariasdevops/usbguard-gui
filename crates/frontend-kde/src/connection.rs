@@ -224,6 +224,11 @@ mod ffi {
         #[qinvokable]
         fn refresh_ports(self: &DaemonConnection);
 
+        /// Whether a device the daemon lists in the port `devicePort` is plugged into the port `id` of the map, which is
+        /// what "Only devices I list" ticks at first, as core says.
+        #[qinvokable]
+        fn port_holds(self: &DaemonConnection, id: &QString, device_port: &QString) -> bool;
+
         /// Names the port `id`; an empty name removes it.
         #[qinvokable]
         fn rename_port(self: &DaemonConnection, id: &QString, name: &QString);
@@ -314,6 +319,8 @@ pub struct DaemonConnectionRust {
     protection_banner: QVariant,
     connection_banner: QVariant,
     port_map: QVariant,
+    /// The ports `port_map` shows, for what the page asks about one of them.
+    outline: Outline,
     ports_problem: QString,
     port_layouts: QVariant,
     /// How many layouts the session last said there are, to tell a rename of one that is gone.
@@ -336,6 +343,7 @@ impl Default for DaemonConnectionRust {
             protection_banner: banner(protection.banner(words::show).as_ref()),
             connection_banner: banner(connection_banner(&State::Connecting).as_ref()),
             port_map: Outline::default().to_variant(),
+            outline: Outline::default(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
             layout_count: 0,
@@ -412,6 +420,13 @@ impl ffi::DaemonConnection {
             names.insert(at, QByteArray::from(name));
         }
         names
+    }
+
+    fn port_holds(&self, id: &QString, device_port: &QString) -> bool {
+        self.rust()
+            .outline
+            .entry(&id.to_string())
+            .is_some_and(|entry| entry.holds(&device_port.to_string()))
     }
 
     fn describe(&self, handle: i32) -> QVariant {
@@ -629,6 +644,7 @@ impl ffi::DaemonConnection {
         self.as_mut().set_ports_problem(QString::from(problem));
         self.as_mut().set_port_layouts(view.layouts.to_variant());
         self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
+        self.as_mut().rust_mut().outline = view.outline.clone();
         self.set_port_map(view.outline.to_variant());
     }
 

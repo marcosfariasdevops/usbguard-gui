@@ -622,21 +622,9 @@ fn apply_needs_a_reviewed_choice_that_writes_a_rule_and_locks_nobody_out() {
 }
 
 mod command_texts {
-    use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION, by_key};
+    use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION};
 
-    const ALL: [&str; 4] = ["setup", "diagnose", "version", "allowReads"];
-
-    #[test]
-    fn every_command_resolves_by_its_key() {
-        for key in ALL {
-            assert!(by_key(key).is_some(), "{key}");
-        }
-        for (family, command) in INSTALL {
-            assert_eq!(by_key(&format!("install-{family}")), Some(command));
-        }
-        assert_eq!(by_key("nothing"), None);
-        assert_eq!(by_key("install-"), None);
-    }
+    const ALL: [&str; 4] = [SETUP, DIAGNOSE, VERSION, ALLOW_READS];
 
     #[test]
     fn only_the_setup_starts_the_service_and_only_after_the_policy_exists() {
@@ -666,7 +654,7 @@ mod command_texts {
 
     #[test]
     fn nothing_calls_the_bus_name() {
-        for command in ALL.iter().filter_map(|k| by_key(k)) {
+        for command in ALL.into_iter().chain(INSTALL.map(|(_, command)| command)) {
             for word in ["gdbus", "busctl", "dbus-send"] {
                 assert!(!command.contains(word), "{word} in {command}");
             }

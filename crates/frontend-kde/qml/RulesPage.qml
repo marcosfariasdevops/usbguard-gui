@@ -176,29 +176,14 @@ Kirigami.ScrollablePage {
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
 
+        // why there is no list to show (not connected, loading, no rules), as core says
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: !page.connection.connected
+            visible: page.rules.statusText.length > 0
             icon.name: "view-list-details"
-            text: Words.devicesRulesNotConnected
-        }
-
-        Kirigami.PlaceholderMessage {
-            anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.connected && !page.rules.loaded && page.rules.problem.length === 0
-            icon.name: "view-list-details"
-            text: Words.devicesLoadingRules
-        }
-
-        Kirigami.PlaceholderMessage {
-            anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.connected && page.rules.loaded && list.count === 0
-            icon.name: "view-list-details"
-            text: Words.devicesNoRules
-            explanation: Words.devicesNoRulesExplained
+            text: page.rules.statusText
+            explanation: page.rules.statusExplained
         }
 
         delegate: QQC2.ItemDelegate {

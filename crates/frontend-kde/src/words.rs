@@ -87,10 +87,6 @@ mod ffi {
         #[qproperty(QString, devices_rules_title, cxx_name = "devicesRulesTitle", READ, CONSTANT)]
         #[qproperty(QString, devices_this_rule, cxx_name = "devicesThisRule", READ, CONSTANT)]
         #[qproperty(QString, devices_delete_anyway, cxx_name = "devicesDeleteAnyway", READ, CONSTANT)]
-        #[qproperty(QString, devices_rules_not_connected, cxx_name = "devicesRulesNotConnected", READ, CONSTANT)]
-        #[qproperty(QString, devices_loading_rules, cxx_name = "devicesLoadingRules", READ, CONSTANT)]
-        #[qproperty(QString, devices_no_rules, cxx_name = "devicesNoRules", READ, CONSTANT)]
-        #[qproperty(QString, devices_no_rules_explained, cxx_name = "devicesNoRulesExplained", READ, CONSTANT)]
         #[qproperty(QString, devices_rule_not_understood, cxx_name = "devicesRuleNotUnderstood", READ, CONSTANT)]
         #[qproperty(QString, devices_every_device, cxx_name = "devicesEveryDevice", READ, CONSTANT)]
         #[qproperty(QString, devices_matching_devices, cxx_name = "devicesMatchingDevices", READ, CONSTANT)]
@@ -276,7 +272,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_only_kind_title, cxx_name = "portsSettingsOnlyKindTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_only_kind_explained, cxx_name = "portsSettingsOnlyKindExplained", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_kind_of_device, cxx_name = "portsSettingsKindOfDevice", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_keyboard_warning, cxx_name = "portsSettingsKeyboardWarning", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_write_anyway, cxx_name = "portsSettingsWriteAnyway", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_rename_layout_title, cxx_name = "portsSettingsRenameLayoutTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_duplicate_layout_title, cxx_name = "portsSettingsDuplicateLayoutTitle", READ, CONSTANT)]
@@ -323,9 +318,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_background_note, cxx_name = "portsSettingsBackgroundNote", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_screen_lock, cxx_name = "portsSettingsScreenLock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_locked_while_locked, cxx_name = "portsSettingsLockedWhileLocked", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_lock_unavailable, cxx_name = "portsSettingsLockUnavailable", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_lock_helper_old, cxx_name = "portsSettingsLockHelperOld", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_lock_note, cxx_name = "portsSettingsLockNote", READ, CONSTANT)]
         // guide
         #[qproperty(QString, guide_set_up_title, cxx_name = "guideSetUpTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_apply_rules, cxx_name = "guideApplyRules", READ, CONSTANT)]
@@ -343,25 +335,6 @@ mod ffi {
         #[qproperty(QString, guide_call_out_external, cxx_name = "guideCallOutExternal", READ, CONSTANT)]
         #[qproperty(QString, guide_rules_to_write, cxx_name = "guideRulesToWrite", READ, CONSTANT)]
         #[qproperty(QString, guide_rules_to_write_text, cxx_name = "guideRulesToWriteText", READ, CONSTANT)]
-        #[qproperty(QString, guide_install_title, cxx_name = "guideInstallTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_installed, cxx_name = "guideNotInstalled", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_installed_text, cxx_name = "guideNotInstalledText", READ, CONSTANT)]
-        #[qproperty(QString, guide_fedora, cxx_name = "guideFedora", READ, CONSTANT)]
-        #[qproperty(QString, guide_debian_ubuntu, cxx_name = "guideDebianUbuntu", READ, CONSTANT)]
-        #[qproperty(QString, guide_arch, cxx_name = "guideArch", READ, CONSTANT)]
-        #[qproperty(QString, guide_start_title, cxx_name = "guideStartTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_running, cxx_name = "guideNotRunning", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_running_text, cxx_name = "guideNotRunningText", READ, CONSTANT)]
-        #[qproperty(QString, guide_create_then_start, cxx_name = "guideCreateThenStart", READ, CONSTANT)]
-        #[qproperty(QString, guide_when_done, cxx_name = "guideWhenDone", READ, CONSTANT)]
-        #[qproperty(QString, guide_update_title, cxx_name = "guideUpdateTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_incompatible, cxx_name = "guideIncompatible", READ, CONSTANT)]
-        #[qproperty(QString, guide_incompatible_text, cxx_name = "guideIncompatibleText", READ, CONSTANT)]
-        #[qproperty(QString, guide_show_version, cxx_name = "guideShowVersion", READ, CONSTANT)]
-        #[qproperty(QString, guide_allow_reading_title, cxx_name = "guideAllowReadingTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_reads_denied, cxx_name = "guideReadsDenied", READ, CONSTANT)]
-        #[qproperty(QString, guide_reads_denied_text, cxx_name = "guideReadsDeniedText", READ, CONSTANT)]
-        #[qproperty(QString, guide_allow_reading, cxx_name = "guideAllowReading", READ, CONSTANT)]
         #[qproperty(QString, guide_unfinished_title, cxx_name = "guideUnfinishedTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_restore_change, cxx_name = "guideRestoreChange", READ, CONSTANT)]
         #[qproperty(QString, guide_finish_change, cxx_name = "guideFinishChange", READ, CONSTANT)]
@@ -448,10 +421,6 @@ pub struct WordsRust {
     devices_rules_title: QString,
     devices_this_rule: QString,
     devices_delete_anyway: QString,
-    devices_rules_not_connected: QString,
-    devices_loading_rules: QString,
-    devices_no_rules: QString,
-    devices_no_rules_explained: QString,
     devices_rule_not_understood: QString,
     devices_every_device: QString,
     devices_matching_devices: QString,
@@ -637,7 +606,6 @@ pub struct WordsRust {
     ports_settings_only_kind_title: QString,
     ports_settings_only_kind_explained: QString,
     ports_settings_kind_of_device: QString,
-    ports_settings_keyboard_warning: QString,
     ports_settings_write_anyway: QString,
     ports_settings_rename_layout_title: QString,
     ports_settings_duplicate_layout_title: QString,
@@ -684,9 +652,6 @@ pub struct WordsRust {
     ports_settings_background_note: QString,
     ports_settings_screen_lock: QString,
     ports_settings_locked_while_locked: QString,
-    ports_settings_lock_unavailable: QString,
-    ports_settings_lock_helper_old: QString,
-    ports_settings_lock_note: QString,
     // guide
     guide_set_up_title: QString,
     guide_apply_rules: QString,
@@ -704,25 +669,6 @@ pub struct WordsRust {
     guide_call_out_external: QString,
     guide_rules_to_write: QString,
     guide_rules_to_write_text: QString,
-    guide_install_title: QString,
-    guide_not_installed: QString,
-    guide_not_installed_text: QString,
-    guide_fedora: QString,
-    guide_debian_ubuntu: QString,
-    guide_arch: QString,
-    guide_start_title: QString,
-    guide_not_running: QString,
-    guide_not_running_text: QString,
-    guide_create_then_start: QString,
-    guide_when_done: QString,
-    guide_update_title: QString,
-    guide_incompatible: QString,
-    guide_incompatible_text: QString,
-    guide_show_version: QString,
-    guide_allow_reading_title: QString,
-    guide_reads_denied: QString,
-    guide_reads_denied_text: QString,
-    guide_allow_reading: QString,
     guide_unfinished_title: QString,
     guide_restore_change: QString,
     guide_finish_change: QString,
@@ -813,10 +759,6 @@ impl Default for WordsRust {
             devices_rules_title: say(Fixed::Devices(pages::devices::Fixed::RulesTitle)),
             devices_this_rule: say(Fixed::Devices(pages::devices::Fixed::ThisRule)),
             devices_delete_anyway: say(Fixed::Devices(pages::devices::Fixed::DeleteAnyway)),
-            devices_rules_not_connected: say(Fixed::Devices(pages::devices::Fixed::RulesNotConnected)),
-            devices_loading_rules: say(Fixed::Devices(pages::devices::Fixed::LoadingRules)),
-            devices_no_rules: say(Fixed::Devices(pages::devices::Fixed::NoRules)),
-            devices_no_rules_explained: say(Fixed::Devices(pages::devices::Fixed::NoRulesExplained)),
             devices_rule_not_understood: say(Fixed::Devices(pages::devices::Fixed::RuleNotUnderstood)),
             devices_every_device: say(Fixed::Devices(pages::devices::Fixed::EveryDevice)),
             devices_matching_devices: say(Fixed::Devices(pages::devices::Fixed::MatchingDevices)),
@@ -1002,7 +944,6 @@ impl Default for WordsRust {
             ports_settings_only_kind_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindTitle)),
             ports_settings_only_kind_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindExplained)),
             ports_settings_kind_of_device: say(Fixed::PortsSettings(pages::ports_settings::Fixed::KindOfDevice)),
-            ports_settings_keyboard_warning: say(Fixed::PortsSettings(pages::ports_settings::Fixed::KeyboardWarning)),
             ports_settings_write_anyway: say(Fixed::PortsSettings(pages::ports_settings::Fixed::WriteAnyway)),
             ports_settings_rename_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RenameLayoutTitle)),
             ports_settings_duplicate_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DuplicateLayoutTitle)),
@@ -1049,9 +990,6 @@ impl Default for WordsRust {
             ports_settings_background_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::BackgroundNote)),
             ports_settings_screen_lock: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ScreenLock)),
             ports_settings_locked_while_locked: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockedWhileLocked)),
-            ports_settings_lock_unavailable: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockUnavailable)),
-            ports_settings_lock_helper_old: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockHelperOld)),
-            ports_settings_lock_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockNote)),
             // guide
             guide_set_up_title: say(Fixed::Guide(pages::guide::Fixed::SetUpTitle)),
             guide_apply_rules: say(Fixed::Guide(pages::guide::Fixed::ApplyRules)),
@@ -1069,25 +1007,6 @@ impl Default for WordsRust {
             guide_call_out_external: say(Fixed::Guide(pages::guide::Fixed::CallOutExternal)),
             guide_rules_to_write: say(Fixed::Guide(pages::guide::Fixed::RulesToWrite)),
             guide_rules_to_write_text: say(Fixed::Guide(pages::guide::Fixed::RulesToWriteText)),
-            guide_install_title: say(Fixed::Guide(pages::guide::Fixed::InstallTitle)),
-            guide_not_installed: say(Fixed::Guide(pages::guide::Fixed::NotInstalled)),
-            guide_not_installed_text: say(Fixed::Guide(pages::guide::Fixed::NotInstalledText)),
-            guide_fedora: say(Fixed::Guide(pages::guide::Fixed::Fedora)),
-            guide_debian_ubuntu: say(Fixed::Guide(pages::guide::Fixed::DebianUbuntu)),
-            guide_arch: say(Fixed::Guide(pages::guide::Fixed::Arch)),
-            guide_start_title: say(Fixed::Guide(pages::guide::Fixed::StartTitle)),
-            guide_not_running: say(Fixed::Guide(pages::guide::Fixed::NotRunning)),
-            guide_not_running_text: say(Fixed::Guide(pages::guide::Fixed::NotRunningText)),
-            guide_create_then_start: say(Fixed::Guide(pages::guide::Fixed::CreateThenStart)),
-            guide_when_done: say(Fixed::Guide(pages::guide::Fixed::WhenDone)),
-            guide_update_title: say(Fixed::Guide(pages::guide::Fixed::UpdateTitle)),
-            guide_incompatible: say(Fixed::Guide(pages::guide::Fixed::Incompatible)),
-            guide_incompatible_text: say(Fixed::Guide(pages::guide::Fixed::IncompatibleText)),
-            guide_show_version: say(Fixed::Guide(pages::guide::Fixed::ShowVersion)),
-            guide_allow_reading_title: say(Fixed::Guide(pages::guide::Fixed::AllowReadingTitle)),
-            guide_reads_denied: say(Fixed::Guide(pages::guide::Fixed::ReadsDenied)),
-            guide_reads_denied_text: say(Fixed::Guide(pages::guide::Fixed::ReadsDeniedText)),
-            guide_allow_reading: say(Fixed::Guide(pages::guide::Fixed::AllowReading)),
             guide_unfinished_title: say(Fixed::Guide(pages::guide::Fixed::UnfinishedTitle)),
             guide_restore_change: say(Fixed::Guide(pages::guide::Fixed::RestoreChange)),
             guide_finish_change: say(Fixed::Guide(pages::guide::Fixed::FinishChange)),

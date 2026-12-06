@@ -20,7 +20,6 @@ Kirigami.ScrollablePage {
 
     // True from the confirmation until the answer: the password prompts are open.
     property bool applying: false
-    readonly property bool canApply: setup.ruleCount > 0 && setup.lockout.length === 0 && !setup.busy
 
     title: Words.guideSetUpTitle
 
@@ -28,7 +27,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.guideApplyRules
             icon.name: "dialog-ok-apply"
-            enabled: page.canApply
+            enabled: page.setup.canApply
             onTriggered: confirm.open()
         },
         Kirigami.Action {
