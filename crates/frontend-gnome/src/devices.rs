@@ -148,7 +148,7 @@ fn device_name(label: &str) -> String {
 }
 
 /// The symbolic icon of a kind of device: core's name, or the one GNOME's icon theme has where it has not that one.
-fn kind_icon(kind: Kind) -> String {
+pub fn kind_icon(kind: Kind) -> String {
     match kind {
         Kind::Storage | Kind::Other => "media-removable-symbolic".to_owned(),
         Kind::SmartCard => "auth-smartcard-symbolic".to_owned(),

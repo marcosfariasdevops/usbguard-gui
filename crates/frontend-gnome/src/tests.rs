@@ -7,7 +7,7 @@ use usbguard_gui_core::activity::{self, Entry};
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::devices::{Action, Change, Kind, Link, Outcome, Row};
-use usbguard_gui_core::first_run::{Choice, Interrupted};
+use usbguard_gui_core::first_run::{Candidate, Choice, Interrupted, Review};
 use usbguard_gui_core::guard::{Certainty, Lockout, When};
 use usbguard_gui_core::policy::Scope;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
@@ -87,6 +87,7 @@ fn the_window_its_pages_and_dialogs_build() {
     protection(&window);
     rules(&window);
     interrupted(&window);
+    generate(&window);
 
     let about = crate::about_dialog();
     assert!(!about.comments().is_empty());
@@ -402,4 +403,76 @@ fn interrupted(window: &Window) {
     assert!(!ways);
     window.handle(&Event::Guide(Guide::None));
     assert_eq!(window.page().0, "activity");
+}
+
+/// The first run's page lists the devices with the ones core ticks, shows what the choice would write, and refuses
+/// a choice that would leave no keyboard or mouse.
+fn generate(window: &Window) {
+    let page = window.pages().generate;
+    window.choose(0);
+    window.handle(&Event::Guide(Guide::Generate));
+    assert_eq!(window.page().0, "generate");
+    let candidate = |handle, name: &str, external, required| Candidate {
+        row: row(handle, name, DeviceTarget::Block),
+        external,
+        storage: false,
+        required,
+        rule: format!("allow name \"{name}\""),
+    };
+    window.handle(&Event::FirstRun(FirstRunEvent::Loaded {
+        answer: Answer::new("ok", None),
+        candidates: vec![
+            (candidate(1, "Hub", false, true), true),
+            (candidate(2, "Keyboard", false, false), true),
+            (candidate(3, "", true, false), false),
+        ],
+    }));
+    let (rows, apply, _) = page.open_state();
+    assert_eq!(
+        rows,
+        [
+            ("Hub".to_owned(), true),
+            ("Keyboard".to_owned(), true),
+            ("046d:c52b".to_owned(), false)
+        ]
+    );
+    assert!(!apply, "nothing reviewed yet");
+    window.handle(&Event::FirstRun(FirstRunEvent::Reviewed {
+        answer: Answer::new("ok", None),
+        review: Some(Review {
+            rules: vec!["allow name \"Hub\"".into()],
+            prompts: 1,
+            lockout: Some(vec!["Keyboard".into()]),
+        }),
+    }));
+    let (_, apply, lockout) = page.open_state();
+    assert!(!apply);
+    assert!(lockout);
+    window.handle(&Event::FirstRun(FirstRunEvent::Reviewed {
+        answer: Answer::new("ok", None),
+        review: Some(Review {
+            rules: vec![
+                "allow name \"Hub\"".into(),
+                "allow name \"Keyboard\"".into(),
+            ],
+            prompts: 1,
+            lockout: None,
+        }),
+    }));
+    let (_, apply, lockout) = page.open_state();
+    assert!(apply);
+    assert!(!lockout);
+    page.set_ticked(2, true);
+    assert!(page.open_state().0[2].1);
+    window.handle(&Event::FirstRun(FirstRunEvent::Busy(true)));
+    assert!(!page.open_state().1, "no Apply while a job runs");
+    window.handle(&Event::FirstRun(FirstRunEvent::Busy(false)));
+
+    window.choose(4);
+    assert_eq!(
+        window.page().0,
+        "activity",
+        "Activity stays open beside the first run"
+    );
+    window.handle(&Event::Guide(Guide::None));
 }
