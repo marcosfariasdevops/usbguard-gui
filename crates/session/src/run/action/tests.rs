@@ -108,3 +108,78 @@ fn of_two_actions_asked_for_while_one_waits_the_last_one_wins() {
     );
     assert_eq!(asked.turn(later, true, true), None, "Lock is not done");
 }
+
+/// A view of the state `shown`, with the Helper and a baseline that blocks unknown devices.
+fn view(shown: Protection) -> ProtectionView {
+    ProtectionView {
+        shown: Some(shown),
+        helper: true,
+        baseline_guarded: true,
+        can_pause: true,
+        ..ProtectionView::default()
+    }
+}
+
+#[test]
+fn an_action_makes_the_change_the_menu_offers() {
+    let protected = view(Protection::Protected);
+    assert_eq!(
+        offer(Action::Lock, &protected),
+        Offer::Change(Wanted::Locked)
+    );
+    assert_eq!(
+        offer(Action::Pause, &protected),
+        Offer::Change(Wanted::Paused)
+    );
+    let locked = view(Protection::Locked);
+    assert_eq!(
+        offer(Action::Protect, &locked),
+        Offer::Change(Wanted::Protected)
+    );
+}
+
+#[test]
+fn an_action_for_the_state_there_is_does_nothing_and_says_nothing() {
+    assert_eq!(
+        offer(Action::Protect, &view(Protection::Protected)),
+        Offer::Already
+    );
+    assert_eq!(
+        offer(Action::Lock, &view(Protection::Locked)),
+        Offer::Already
+    );
+}
+
+#[test]
+fn an_action_the_menu_does_not_offer_is_not_done_and_says_why() {
+    assert_eq!(
+        offer(Action::Pause, &view(Protection::Paused)),
+        Offer::No(Message::ActionPausedAlready)
+    );
+    assert_eq!(
+        offer(Action::Pause, &view(Protection::Custom)),
+        Offer::No(Message::ActionPauseFromCustom)
+    );
+    let mut no_helper = view(Protection::Protected);
+    no_helper.can_pause = false;
+    assert_eq!(
+        offer(Action::Pause, &no_helper),
+        Offer::No(Message::PauseUnavailable)
+    );
+    let mut unguarded = view(Protection::Custom);
+    unguarded.baseline_guarded = false;
+    let [protected, _, _] = unguarded.choices();
+    assert!(protected.hint.is_some(), "the menu's own reason");
+    assert_eq!(
+        Some(offer(Action::Protect, &unguarded)),
+        protected.hint.map(Offer::No)
+    );
+    assert_eq!(
+        offer(Action::Lock, &unguarded),
+        Offer::Change(Wanted::Locked)
+    );
+    assert_eq!(
+        offer(Action::Lock, &ProtectionView::default()),
+        Offer::No(Message::ActionStateUnknown)
+    );
+}

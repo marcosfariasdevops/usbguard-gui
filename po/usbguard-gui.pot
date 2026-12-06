@@ -125,6 +125,16 @@ msgid "The protection state was not known in time."
 msgstr ""
 
 #: crates/core/src/text/message/desktop.rs
+msgctxt "@info why a launcher's Pause changed nothing"
+msgid "Protection is Paused already."
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@info why a launcher's Pause changed nothing"
+msgid "Paused is not offered while the protection state is Custom."
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
 msgctxt "@info"
 msgid "Paused is ending now."
 msgstr ""

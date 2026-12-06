@@ -356,6 +356,10 @@ pub enum Message {
     /// Why an action of the desktop file changed nothing: the daemon is reached, and the
     /// protection state was not known by the time the action gave up waiting for it.
     ActionStateUnknown,
+    /// Why the desktop file's Pause changed nothing: the state is Paused already.
+    ActionPausedAlready,
+    /// Why the desktop file's Pause changed nothing: Paused is not offered from Custom.
+    ActionPauseFromCustom,
     /// How long Paused has left, in minutes rounded up; 0 when it is ending now.
     PausedLeft { minutes: u64 },
     /// A device as a notification names it: its name, its maker (empty when not known), its kind and its port.
@@ -635,6 +639,8 @@ impl Message {
             Self::NoteActionFailedTitle => desktop::note_action_failed_title(),
             Self::PauseUnavailable => desktop::pause_unavailable(),
             Self::ActionStateUnknown => desktop::action_state_unknown(),
+            Self::ActionPausedAlready => desktop::action_paused_already(),
+            Self::ActionPauseFromCustom => desktop::action_pause_from_custom(),
             Self::PausedLeft { minutes } => desktop::paused_left(*minutes),
             Self::NoteDevice {
                 device,

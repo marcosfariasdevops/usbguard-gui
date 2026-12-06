@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::connection::fake::{FakeBus, Fault};
+use usbguard_gui_core::daemon::{Daemon, DeviceTarget, Parameter};
 use usbguard_gui_core::desktop::Note;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::text::Message;
@@ -138,27 +139,98 @@ fn pause_where_paused_is_not_offered_changes_nothing_and_says_why() {
         (*event == Event::Helper(None)).then_some(())
     });
     desktop.hear(Heard::Action(Action::Pause));
-    let outcome = ui.until("Paused refused", |event| match event {
-        Event::Protected {
-            wanted: Wanted::Paused,
-            outcome,
-        } => Some(outcome.clone()),
-        _ => None,
-    });
-    assert_eq!(outcome, protection::Outcome::NoHelper);
-    ui.settle("the notification", || !notes(&desktop, "action").is_empty());
+    refused(
+        &mut ui,
+        &desktop,
+        "Paused needs the USBGuard GUI helper on a system with systemd.",
+    );
+    assert_eq!(bus_state(&mut ui), Some(Protection::Protected));
+}
+
+/// The action just asked for changed nothing: one notification says `why`, and no change was
+/// tried, so the frontend is told of no outcome.
+fn refused(ui: &mut Frontend, desktop: &FakeDesktop, why: &str) {
+    ui.settle("the notification", || !notes(desktop, "action").is_empty());
     assert_eq!(
-        notes(&desktop, "action"),
+        notes(desktop, "action"),
         [Note {
             title: "Protection not changed".to_owned(),
-            body: "Paused needs the USBGuard GUI helper on a system with systemd.".to_owned(),
+            body: why.to_owned(),
             icon: "dialog-warning".to_owned(),
             actions: Vec::new(),
             urgent: false,
         }]
     );
     ui.run_for(Duration::from_millis(50));
-    assert_eq!(bus_state(&mut ui), Some(Protection::Protected));
+    let tried: Vec<&Event> = ui.seen[ui.since..]
+        .iter()
+        .filter(|event| matches!(event, Event::Protected { .. }))
+        .collect();
+    assert!(tried.is_empty(), "{tried:?}");
+}
+
+#[test]
+fn pause_while_paused_asks_for_nothing_and_says_why() {
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut ui = without_icon(&bus, &desktop, None);
+    ui.connected();
+    state(&mut ui, Protection::Protected);
+    ui.session.pause(5);
+    let before = ui.protection("Paused", |view| view.shown == Some(Protection::Paused));
+    ui.run_for(Duration::from_millis(50));
+    ui.mark();
+    desktop.hear(Heard::Action(Action::Pause));
+    refused(&mut ui, &desktop, "Protection is Paused already.");
+    assert_eq!(bus_state(&mut ui), Some(Protection::Paused));
+    // the time it has left is the one it had: not started again for 15 minutes
+    let left = ui.seen.iter().rev().find_map(|event| match event {
+        Event::Protection(view) => view.paused_left,
+        _ => None,
+    });
+    assert_eq!(left, before.paused_left);
+}
+
+/// A session on a daemon whose baseline allows unknown devices, an administrator's own: Custom.
+fn custom(desktop: &FakeDesktop) -> Frontend {
+    let bus = bus_with_helper();
+    futures_executor::block_on(
+        bus.fake
+            .set_parameter(Parameter::ImplicitPolicyTarget(DeviceTarget::Allow)),
+    )
+    .unwrap();
+    let mut ui = without_icon(&bus, desktop, None);
+    ui.connected();
+    state(&mut ui, Protection::Custom);
+    ui.run_for(Duration::from_millis(50));
+    ui.mark();
+    ui
+}
+
+#[test]
+fn pause_in_custom_asks_for_nothing_and_says_why() {
+    let desktop = FakeDesktop::default();
+    let mut ui = custom(&desktop);
+    desktop.hear(Heard::Action(Action::Pause));
+    refused(
+        &mut ui,
+        &desktop,
+        "Paused is not offered while the protection state is Custom.",
+    );
+    assert_eq!(bus_state(&mut ui), Some(Protection::Custom));
+}
+
+#[test]
+fn protect_with_a_baseline_that_allows_unknown_devices_changes_nothing_and_says_why() {
+    let desktop = FakeDesktop::default();
+    let mut ui = custom(&desktop);
+    desktop.hear(Heard::Action(Action::Protect));
+    refused(
+        &mut ui,
+        &desktop,
+        "USBGuard is set up to allow unknown devices, so there is no Protected state to turn back to",
+    );
+    assert_eq!(bus_state(&mut ui), Some(Protection::Custom));
 }
 
 /// The protection state the frontend last saw.

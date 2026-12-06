@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::desktop::action::{Action, PAUSE_MINUTES};
-use usbguard_gui_core::protection::Wanted;
+use usbguard_gui_core::protection::{Protection, Wanted};
 use usbguard_gui_core::text::Message;
 
 use super::Inner;
 use super::notes::plain;
+use crate::ProtectionView;
 use crate::window::Order;
 
 /// The key of the notification that says an action changed nothing.
@@ -101,6 +102,54 @@ impl Asked {
     }
 }
 
+/// What the menu makes of an action's change in the state a view shows.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Offer {
+    /// The menu offers it: the action makes the menu's call.
+    Change(Wanted),
+    /// It is the state already: nothing to do, and nothing to say.
+    Already,
+    /// The menu does not offer it, and the message says why.
+    No(Message),
+}
+
+/// The state an action asks for.
+const fn wanted(action: Action) -> Wanted {
+    match action {
+        Action::Protect => Wanted::Protected,
+        Action::Lock => Wanted::Locked,
+        Action::Pause => Wanted::Paused,
+    }
+}
+
+/// Whether the menu offers `action`'s change in the state `view` shows
+/// ([`ProtectionView::choices`], the one answer the status icon and the windows go by): a desktop
+/// file lists its actions whatever the state, so the action asks here.
+pub(super) fn offer(action: Action, view: &ProtectionView) -> Offer {
+    let wanted = wanted(action);
+    let Some(choice) = view
+        .choices()
+        .into_iter()
+        .find(|choice| choice.wanted == wanted)
+    else {
+        return Offer::No(Message::ActionStateUnknown);
+    };
+    if choice.enabled {
+        return if choice.checked {
+            Offer::Already
+        } else {
+            Offer::Change(wanted)
+        };
+    }
+    Offer::No(choice.hint.unwrap_or(match (action, view.shown) {
+        (Action::Pause, Some(Protection::Paused)) => Message::ActionPausedAlready,
+        (Action::Pause, Some(Protection::Custom)) => Message::ActionPauseFromCustom,
+        (Action::Pause, Some(_)) => Message::PauseUnavailable,
+        // the state is not known; Protect and Lock are offered whenever it is
+        (_, None) | (Action::Protect | Action::Lock, Some(_)) => Message::ActionStateUnknown,
+    }))
+}
+
 impl Inner {
     /// An action of the desktop file was asked for: done once the state is known, which it
     /// usually is already. One that still waits is dropped for it ([`Asked::ask`]).
@@ -128,16 +177,25 @@ impl Inner {
             self.action_not_tried(&Message::ProtectionNotConnectedHint);
             return;
         }
-        if action == Action::Pause && !self.keeper.can_pause() {
-            // a desktop file cannot leave an action out where Paused is not offered; the window
-            // gets the outcome of the call below, as it does from its own menu
-            self.note_action_failed(&Message::PauseUnavailable);
-        }
-        // the calls the status icon's menu makes
-        match action {
-            Action::Protect => self.protect(Wanted::Protected, false, false),
-            Action::Lock => self.protect(Wanted::Locked, false, false),
-            Action::Pause => self.pause(PAUSE_MINUTES),
+        // a desktop file cannot leave an action out where the menu does not offer its change
+        let offer = self
+            .shown
+            .as_ref()
+            .map_or(Offer::No(Message::ActionStateUnknown), |view| {
+                offer(action, view)
+            });
+        match offer {
+            // the calls the status icon's menu makes
+            Offer::Change(Wanted::Paused) => self.pause(PAUSE_MINUTES),
+            Offer::Change(wanted) => self.protect(wanted, false, false),
+            Offer::Already => log::info!("the action {}: it is the state already", action.name()),
+            Offer::No(why) => {
+                log::info!(
+                    "the action {} is not offered in this state: not done",
+                    action.name()
+                );
+                self.action_not_tried(&why);
+            }
         }
     }
 
