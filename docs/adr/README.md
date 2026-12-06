@@ -36,3 +36,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0030](0030-gnome-frontend-stack.md) | The GNOME frontend: gtk4-rs, libadwaita-rs and Blueprint, no relm4 | Accepted |
 | [0031](0031-reproducible-package-builds.md) | Package builds are reproducible, and the release proves it | Accepted |
 | [0032](0032-gnome-application-is-non-unique.md) | The GNOME frontend's GApplication is non-unique; the single instance is core's | Accepted |
+| [0033](0033-desktop-actions-and-background-status.md) | Desktop-file actions change the protection state, and the Flatpak says it as its background status | Accepted |
