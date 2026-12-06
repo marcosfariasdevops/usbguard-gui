@@ -23,4 +23,4 @@ msgfilter --keep-header --no-wrap --input="$po.en" --output-file="$po" perl -Mut
 mkdir -p "$dir/qps/LC_MESSAGES"
 msgfmt --output-file="$dir/qps/LC_MESSAGES/$name.mo" "$po"
 echo "pseudo-translation: $dir/qps/LC_MESSAGES/$name.mo"
-echo "run: LANGUAGE=qps USBGUARD_GUI_LOCALEDIR=$(cd "$dir" && pwd) cargo run -p usbguard-gui-kde"
+echo "run: LANGUAGE=qps USBGUARD_GUI_LOCALEDIR=$(cd "$dir" && pwd) cargo run -p usbguard-gui-kde (or -p usbguard-gui-gnome)"
