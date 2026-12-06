@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use usbguard_gui_core::store::{File, Problem, Settings};
 use usbguard_gui_core::text::Message;
-use usbguard_gui_core::text::pages::{self, ports_settings};
+use usbguard_gui_core::text::pages::{self, Page, ports_settings};
 
 /// One setting a frontend changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +34,14 @@ pub struct SettingsView {
     /// older Helper does not, and then Locked while the screen is locked cannot work. Taken as
     /// true until the Helper has been asked.
     pub helper_keeps_state: bool,
+    /// Whether Locked while the screen is locked is offered at all: only with the Helper installed, since the
+    /// switch happens behind the lock screen, where nobody can answer a password prompt. A frontend shows the
+    /// option, its note and its warning only then.
+    pub lock_offered: bool,
+    /// The only keyboards or mice that work now, which Locked would stop as they are next plugged in; none when
+    /// another one would keep working. The session asks when the option is turned on and when a frontend opens
+    /// its Settings ([`crate::Session::settings_opened`]), and forgets the answer when the option changes.
+    pub lock_out: Vec<String>,
 }
 
 impl SettingsView {
@@ -44,7 +52,25 @@ impl SettingsView {
             path: file.path().map(std::path::Path::to_path_buf),
             screen_lock_available: true,
             helper_keeps_state: true,
+            lock_offered: false,
+            lock_out: Vec::new(),
         }
+    }
+
+    /// Whether the session asks what Locked would stop: only for an option that is offered and on.
+    pub(crate) const fn asks_lock_out(&self) -> bool {
+        self.lock_offered && self.settings.lock_on_screen_lock
+    }
+
+    /// The warning under Locked while the screen is locked that it would stop the only keyboards or mice;
+    /// `None` while the option is off or not offered, and when another keyboard or mouse would keep working.
+    #[must_use]
+    pub fn lock_out_warning(&self) -> Option<Message> {
+        (self.asks_lock_out() && !self.lock_out.is_empty()).then(|| {
+            Message::Page(Page::PortsSettings(ports_settings::Page::LockOut {
+                names: self.lock_out.join("\n"),
+            }))
+        })
     }
 
     /// Whether "stay out of sight when started with the session" can be changed: it says how the session's start
@@ -111,6 +137,8 @@ mod tests {
             path: None,
             screen_lock_available: true,
             helper_keeps_state: true,
+            lock_offered: true,
+            lock_out: Vec::new(),
         }
     }
 
@@ -140,6 +168,29 @@ mod tests {
             view.settings.lock_on_screen_lock = false;
             assert!(!view.lock_usable(), "{available} {keeps}");
         }
+    }
+
+    #[test]
+    fn the_lock_out_warning_shows_for_an_option_that_is_offered_and_on_and_names_devices() {
+        let mut view = view();
+        assert_eq!(view.lock_out_warning(), None, "another keyboard works");
+        view.lock_out = vec!["Keyboard".into(), "Mouse".into()];
+        assert_eq!(
+            view.lock_out_warning(),
+            Some(Message::Page(pages::Page::PortsSettings(
+                pages::ports_settings::Page::LockOut {
+                    names: "Keyboard\nMouse".into()
+                }
+            )))
+        );
+        assert!(view.asks_lock_out());
+        view.lock_offered = false;
+        assert_eq!(view.lock_out_warning(), None, "no Helper: not offered");
+        assert!(!view.asks_lock_out());
+        view.lock_offered = true;
+        view.settings.lock_on_screen_lock = false;
+        assert_eq!(view.lock_out_warning(), None, "the option is off");
+        assert!(!view.asks_lock_out());
     }
 
     #[test]

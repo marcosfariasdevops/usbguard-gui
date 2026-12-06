@@ -74,6 +74,78 @@ fn each_setting_is_saved_and_read_back() {
     assert_eq!(view.problem, None);
 }
 
+#[test]
+fn the_screen_lock_option_is_offered_with_the_helper_and_warns_of_a_lock_out() {
+    // the keyboard on USB is the only one
+    let bus = bus(true, &["allow id 046d:c31c"]);
+    bus.bus().other_inputs = 0;
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    let settings = |wanted: fn(&usbguard_gui_session::SettingsView) -> bool| {
+        move |event: &Event| match event {
+            Event::Settings(view) if wanted(view) => Some(view.clone()),
+            _ => None,
+        }
+    };
+    let view = app.until("the option offered", settings(|view| view.lock_offered));
+    assert_eq!(view.lock_out_warning(), None, "the option is off");
+
+    // turned on: the session looks by itself at what Locked would stop, and the view warns
+    app.ui.mark();
+    app.ui.session().set(Setting::LockOnScreenLock, true);
+    let view = app.until(
+        "the warning",
+        settings(|view| view.lock_out_warning().is_some()),
+    );
+    assert!(view.settings.lock_on_screen_lock);
+    assert_eq!(app.ui.session().settings(), view);
+
+    // another keyboard since: the Settings opened again look again, and the warning goes
+    bus.bus().other_inputs = 1;
+    app.ui.mark();
+    app.ui.session().settings_opened();
+    let view = app.until(
+        "the warning gone",
+        settings(|view| view.lock_out.is_empty()),
+    );
+    assert_eq!(view.lock_out_warning(), None);
+
+    // back to one keyboard, then the option off: nothing to warn of
+    bus.bus().other_inputs = 0;
+    app.ui.mark();
+    app.ui.session().settings_opened();
+    app.until(
+        "the warning again",
+        settings(|view| view.lock_out_warning().is_some()),
+    );
+    app.ui.mark();
+    app.ui.session().set(Setting::LockOnScreenLock, false);
+    let view = app.until(
+        "the option off",
+        settings(|view| !view.settings.lock_on_screen_lock),
+    );
+    assert_eq!(view.lock_out_warning(), None);
+    assert!(view.lock_out.is_empty(), "the answer is forgotten");
+    drop(app);
+
+    // without the Helper the option is not offered, on or not
+    let bus = crate::common::bus(false, &["allow id 046d:c31c"]);
+    bus.bus().other_inputs = 0;
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    app.until("the protection state", |event| {
+        matches!(event, Event::Protection(view) if view.shown.is_some()).then_some(())
+    });
+    app.ui.mark();
+    app.ui.session().set(Setting::LockOnScreenLock, true);
+    let view = app.until(
+        "the option on",
+        settings(|view| view.settings.lock_on_screen_lock),
+    );
+    assert!(!view.lock_offered);
+    assert_eq!(view.lock_out_warning(), None);
+}
+
 const fn read(view: &usbguard_gui_session::SettingsView, setting: Setting) -> bool {
     match setting {
         Setting::Autostart => view.settings.autostart,

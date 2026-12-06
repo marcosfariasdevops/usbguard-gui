@@ -305,9 +305,6 @@ pub enum Event {
         wanted: Wanted,
         outcome: protection::Outcome,
     },
-    /// The answer to [`Session::check_lock_out`]: the input devices Locked would block as they
-    /// are next plugged in, or none when another keyboard or mouse would keep working.
-    LockOutChecked(Vec<String>),
     /// Paused has ended. `late`: while no frontend saw it running. `let_in`: the devices connected
     /// and allowed that were not there when it began. `block_at`: when those the policy would not
     /// let in are blocked, in seconds since the epoch.
@@ -640,10 +637,11 @@ impl Session {
         self.send(Input::Pause(minutes));
     }
 
-    /// Runs the lock-out guard for Locked without changing anything; answered by
-    /// [`Event::LockOutChecked`].
-    pub fn check_lock_out(&self) {
-        self.send(Input::CheckLockOut);
+    /// A frontend opened its Settings: the session looks again at what Locked while the screen is locked would
+    /// stop, when that option is offered and on, without changing anything; answered by [`Event::Settings`]
+    /// with [`SettingsView::lock_out`] when that changed.
+    pub fn settings_opened(&self) {
+        self.send(Input::SettingsOpened);
     }
 
     /// The settings as the session last sent them ([`Event::Settings`]), for a frontend that needs

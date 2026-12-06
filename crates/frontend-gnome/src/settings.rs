@@ -1,26 +1,25 @@
 //! Settings (`ui/settings_dialog.blp`), at parity with the KDE Settings page: start with the session and in the
 //! background (GNOME's form of "minimized to the tray": GNOME has no tray), and Locked while the screen is locked with
 //! why it may not work and the only keyboards or mice it would stop. The session reads and writes the settings file
-//! (ADR 0009), does what each switch means and says which of them can be used and why not; the dialog shows what the
-//! session says and forwards each change. A file
+//! (ADR 0009), does what each switch means and says which of them are offered and can be used, why not, and what the
+//! screen lock's would stop; the dialog shows what the session says, tells it when it opens and forwards each change. A file
 //! this version cannot use is named and left alone, and the dialog says so.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::text::Message;
-use usbguard_gui_core::text::pages::{self, Page, ports_settings};
+use usbguard_gui_core::text::pages::{self, ports_settings};
 use usbguard_gui_session::{Session, Setting, SettingsView};
 
 use crate::session;
 use crate::text;
 
 mod imp {
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
 
     use adw::subclass::prelude::*;
     use gtk::glib;
-    use usbguard_gui_session::SettingsView;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/settings_dialog.ui")]
@@ -43,10 +42,6 @@ mod imp {
         pub lock: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub lock_out: TemplateChild<gtk::Label>,
-        pub view: RefCell<Option<SettingsView>>,
-        /// The helper that turns protection back on without a prompt is installed: the screen lock's switch is
-        /// offered only with it, since the switch happens where nobody can answer a password prompt.
-        pub helper: Cell<bool>,
         /// The switches are being set from the session's values, not by the user.
         pub showing: Cell<bool>,
     }
@@ -94,15 +89,12 @@ fn option(fixed: ports_settings::Fixed) -> String {
 }
 
 impl SettingsDialog {
-    /// The dialog, showing `view`; `helper` as for [`Self::set_helper`].
+    /// The dialog, showing `view`. The session hears that it opened, and looks again at what its options need.
     #[must_use]
-    pub fn new(view: &SettingsView, helper: bool) -> Self {
+    pub fn new(view: &SettingsView) -> Self {
         let this: Self = glib::Object::new();
-        this.imp().helper.set(helper);
         this.show(view);
-        if view.settings.lock_on_screen_lock && helper {
-            session::with(Session::check_lock_out);
-        }
+        session::with(Session::settings_opened);
         this
     }
 
@@ -141,18 +133,11 @@ impl SettingsDialog {
             return;
         }
         session::with(|session| session.set(setting, on));
-        if setting == Setting::LockOnScreenLock {
-            imp.lock_out.set_visible(false);
-            if on {
-                session::with(Session::check_lock_out);
-            }
-        }
     }
 
     /// The settings as the session says this run uses them, and why the file is not used, if it is not.
     pub fn show(&self, view: &SettingsView) {
         let imp = self.imp();
-        imp.view.replace(Some(view.clone()));
         imp.showing.set(true);
         imp.autostart.set_active(view.settings.autostart);
         imp.background.set_active(view.settings.start_minimized);
@@ -173,32 +158,11 @@ impl SettingsDialog {
         imp.lock.set_sensitive(view.lock_usable());
         imp.lock
             .set_subtitle(&glib::markup_escape_text(&text::plain(&view.lock_note())));
-        imp.screen_lock.set_visible(imp.helper.get());
-    }
-
-    /// Whether the helper is installed, as the protection state says.
-    pub fn set_helper(&self, helper: bool) {
-        let imp = self.imp();
-        if imp.helper.replace(helper) != helper {
-            imp.screen_lock.set_visible(helper);
-        }
-    }
-
-    /// The input devices Locked would stop as they are next plugged in; none when another keyboard or mouse would
-    /// keep working.
-    pub fn lock_out_checked(&self, names: &[String]) {
-        let imp = self.imp();
-        let on = imp
-            .view
-            .borrow()
-            .as_ref()
-            .is_some_and(|view| view.settings.lock_on_screen_lock);
-        imp.lock_out.set_label(&text::page(Page::PortsSettings(
-            ports_settings::Page::LockOut {
-                names: names.join("\n"),
-            },
-        )));
-        imp.lock_out.set_visible(on && !names.is_empty());
+        imp.screen_lock.set_visible(view.lock_offered);
+        let warning = view.lock_out_warning();
+        imp.lock_out
+            .set_label(&warning.as_ref().map_or_default(text::plain));
+        imp.lock_out.set_visible(warning.is_some());
     }
 }
 

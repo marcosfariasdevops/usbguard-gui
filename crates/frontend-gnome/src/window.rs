@@ -110,8 +110,6 @@ mod imp {
         pub guide_state: Cell<Guide>,
         /// The Settings dialog, while it is open.
         pub settings: RefCell<Option<glib::WeakRef<crate::settings::SettingsDialog>>>,
-        /// The helper that turns protection back on without a prompt is installed.
-        pub helper: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -255,21 +253,12 @@ impl Window {
             }
             Event::Window(order) => self.obey(order),
             Event::Protection(view) => {
-                self.imp().helper.set(view.helper);
-                if let Some(dialog) = self.settings_dialog() {
-                    dialog.set_helper(view.helper);
-                }
                 self.imp().presets.set_protection(view.shown);
                 self.show_protection(view);
             }
             Event::Settings(view) => {
                 if let Some(dialog) = self.settings_dialog() {
                     dialog.show(view);
-                }
-            }
-            Event::LockOutChecked(names) => {
-                if let Some(dialog) = self.settings_dialog() {
-                    dialog.lock_out_checked(names);
                 }
             }
             Event::Protected { outcome, .. } => self.protected(outcome),
@@ -336,7 +325,7 @@ impl Window {
         let Some(view) = view else {
             return;
         };
-        let dialog = crate::settings::SettingsDialog::new(&view, self.imp().helper.get());
+        let dialog = crate::settings::SettingsDialog::new(&view);
         dialog.present(Some(self));
         self.imp().settings.replace(Some(dialog.downgrade()));
     }
@@ -396,19 +385,23 @@ impl Window {
         let entry = SECTIONS.get(imp.section.get()).unwrap_or(&SECTIONS[0]);
         let before = imp.stack.visible_child_name();
         let over = imp.guide_state.get().over(entry.section);
-        let (page, title) = if let Some(explained) = over.explained() {
-            ("guide", imp.guide.show(explained))
-        } else {
-            match over {
-                Guide::Interrupted => ("interrupted", text::guide(guide::Fixed::UnfinishedTitle)),
-                Guide::Generate => ("generate", text::guide(guide::Fixed::SetUpTitle)),
-                Guide::Checking => ("checking", text::app(entry.word)),
+        let (page, title) = match (over, over.explained()) {
+            // a page that explains a state of the connection, laid out from what core says it holds
+            (_, Some(explained)) => ("guide", imp.guide.show(explained)),
+            (Guide::Interrupted, None) => {
+                ("interrupted", text::guide(guide::Fixed::UnfinishedTitle))
+            }
+            (Guide::Generate, None) => ("generate", text::guide(guide::Fixed::SetUpTitle)),
+            (Guide::Checking, None) => ("checking", text::app(entry.word)),
+            // no guide over the section: its own page (the guides core explains are taken above)
+            (
                 Guide::None
                 | Guide::NotInstalled
                 | Guide::NotRunning
                 | Guide::Incompatible
-                | Guide::ReadsDenied => (entry.section.key(), text::app(entry.word)),
-            }
+                | Guide::ReadsDenied,
+                None,
+            ) => (entry.section.key(), text::app(entry.word)),
         };
         imp.stack.set_visible_child_name(page);
         imp.content_page.set_title(&title);

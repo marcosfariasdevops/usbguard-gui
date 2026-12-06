@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use usbguard_gui_core::apply::{Journal, Store};
 use usbguard_gui_core::daemon::PluggedDevice;
-use usbguard_gui_core::first_run::{self, Selection};
+use usbguard_gui_core::first_run::Selection;
 use usbguard_gui_core::rule::parse_rule;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{Event, FirstRunEvent, Guide, Problem, Section};
@@ -72,10 +72,6 @@ fn the_policy_is_generated_from_the_connected_devices() {
     app.ui.session().review_choice(Vec::new());
     let review = reviewed(&mut app);
     assert!(review.lockout.is_some(), "{review:?}");
-    assert!(
-        !first_run::may_apply(Some(&review), false),
-        "no Apply for a choice that locks out"
-    );
 
     // the keyboard alone is fine
     app.ui.mark();
@@ -84,9 +80,6 @@ fn the_policy_is_generated_from_the_connected_devices() {
     let review = reviewed(&mut app);
     assert_eq!(review.lockout, None);
     assert_eq!(review.rules.len(), 1, "{:?}", review.rules);
-    // when the page's Apply can be used is core's answer, not the page's
-    assert!(first_run::may_apply(Some(&review), false));
-    assert!(!first_run::may_apply(Some(&review), true));
 
     app.ui.mark();
     app.ui

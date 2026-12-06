@@ -1,14 +1,16 @@
 //! The first run (`ui/generate_page.blp`): `USBGuard` runs with no rules, so it blocks every device; the user chooses the
 //! connected devices to allow and the rules for them are written, after a confirmation, through the password prompt.
 //! A device left unticked gets no rule and stays blocked. What is offered, what is ticked at first, the rules a choice
-//! writes, what it costs, whether it would leave no keyboard or mouse, when Apply can be used and what follows each answer are core's and the
-//! session's; this page keeps what is ticked ([`Selection`]), forwards it and shows what it is told. Nothing is changed until the user asks (ADR 0009).
+//! writes, what it costs, whether it would leave no keyboard or mouse, what the page offers at each moment
+//! ([`Offer`]: Apply, Not now, the boxes, the lock-out warning) and what follows each answer are core's and the
+//! session's; this page keeps what is ticked ([`Selection`]), forwards it and shows what it is told. Nothing is
+//! changed until the user asks (ADR 0009).
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::Kind;
-use usbguard_gui_core::first_run::{self, Candidate, Selection};
+use usbguard_gui_core::first_run::{Candidate, Offer, Selection};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{self, Page, app, guide};
 use usbguard_gui_session::{Answer, FirstRunEvent, Session};
@@ -247,7 +249,7 @@ impl GeneratePage {
         let check = gtk::CheckButton::builder()
             .active(chosen)
             .valign(gtk::Align::Center)
-            .sensitive(!candidate.required)
+            .sensitive(self.offer().may_tick(candidate))
             .build();
         check.update_property(&[gtk::accessible::Property::Label(&text::page(Page::Guide(
             guide::Page::Device {
@@ -276,23 +278,15 @@ impl GeneratePage {
         }
     }
 
-    /// What the choice would write, what it costs, and whether it may be written.
+    /// What the choice would write and what it costs, and what core says the page offers now: Apply, Not now, the
+    /// boxes, and the warning of a lock-out.
     fn show_review(&self) {
         let imp = self.imp();
         let review = imp.review.borrow().clone();
-        let busy = imp.busy.get();
-        imp.apply
-            .set_sensitive(first_run::may_apply(review.as_ref(), busy));
-        let (rules, prompts, lockout) = review.map_or_else(
-            || (Vec::new(), 0, Vec::new()),
-            |review| {
-                (
-                    review.rules,
-                    review.prompts,
-                    review.lockout.unwrap_or_default(),
-                )
-            },
-        );
+        let applying = imp.applying.get();
+        let offer = self.offer();
+        let (rules, prompts) =
+            review.map_or_else(|| (Vec::new(), 0), |review| (review.rules, review.prompts));
         imp.rules.set_label(&rules.join("\n"));
         imp.rules.set_visible(!rules.is_empty());
         imp.rules_group
@@ -302,15 +296,34 @@ impl GeneratePage {
                     prompts: count(prompts),
                 },
             )))));
-        let applying = imp.applying.get();
         imp.waiting.set_revealed(applying);
-        imp.lockout
-            .set_title(&text::plain(&Message::LockoutGenerate {
-                names: lockout.clone(),
-            }));
-        imp.lockout.set_revealed(!lockout.is_empty() && !applying);
-        imp.not_now.set_sensitive(!busy);
-        imp.list.set_sensitive(!busy);
+        if let Some(warning) = &offer.lockout {
+            imp.lockout.set_title(&text::plain(warning));
+        }
+        imp.lockout.set_revealed(offer.lockout.is_some());
+        imp.apply.set_sensitive(offer.apply);
+        imp.not_now.set_sensitive(offer.skip);
+        imp.list.set_sensitive(offer.choose);
+        for (at, (candidate, _)) in imp.choice.borrow().entries().iter().enumerate() {
+            if let Some(check) = i32::try_from(at)
+                .ok()
+                .and_then(|at| imp.list.row_at_index(at))
+                .and_downcast::<adw::ActionRow>()
+                .and_then(|row| row.activatable_widget())
+            {
+                check.set_sensitive(offer.may_tick(candidate));
+            }
+        }
+    }
+
+    /// What core says the page offers now, from the latest review and what runs.
+    fn offer(&self) -> Offer {
+        let imp = self.imp();
+        Offer::of(
+            imp.review.borrow().as_ref(),
+            imp.busy.get(),
+            imp.applying.get(),
+        )
     }
 
     /// Asks to confirm writing the rules: how many, and how many password prompts follow.

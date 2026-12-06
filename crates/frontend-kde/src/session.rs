@@ -120,6 +120,7 @@ fn snapshot(event: &Event) -> Option<Event> {
     match event {
         // a failed listing keeps the rows of the last one and says why they may be stale
         Event::Activity(_)
+        | Event::Connection(_)
         | Event::Helper(_)
         | Event::Guide(_)
         | Event::Presets(PresetsEvent::Library(_) | PresetsEvent::Active(_))

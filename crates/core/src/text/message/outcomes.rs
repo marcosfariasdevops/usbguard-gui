@@ -2,11 +2,10 @@
 
 use super::super::{Entry, tr};
 use super::Message;
-use super::pages::{self, devices as devices_text};
 use crate::daemon::Error;
 use crate::devices::Outcome;
 use crate::first_run::Failure;
-use crate::rules_view::{RemoveOutcome, Status};
+use crate::rules_view::RemoveOutcome;
 use crate::store::Problem;
 
 /// A file of the app that can be unusable, and what each of them means for the app when it is.
@@ -140,27 +139,6 @@ impl Message {
                 rule,
                 detail: Self::explain(error),
             }),
-        }
-    }
-
-    /// What the Rules page says in place of the list.
-    #[must_use]
-    pub const fn rules_status(status: Status) -> Self {
-        Self::Fixed(pages::Fixed::Devices(match status {
-            Status::NotConnected => devices_text::Fixed::RulesNotConnected,
-            Status::Loading => devices_text::Fixed::LoadingRules,
-            Status::Empty => devices_text::Fixed::NoRules,
-        }))
-    }
-
-    /// What the Rules page adds below [`Message::rules_status`], if anything.
-    #[must_use]
-    pub const fn rules_status_explained(status: Status) -> Option<Self> {
-        match status {
-            Status::Empty => Some(Self::Fixed(pages::Fixed::Devices(
-                devices_text::Fixed::NoRulesExplained,
-            ))),
-            Status::NotConnected | Status::Loading => None,
         }
     }
 
@@ -625,23 +603,6 @@ mod tests {
 
     fn said(message: Option<Message>) -> String {
         message.map_or_else(String::new, |m| Text::english().show(&m).text)
-    }
-
-    #[test]
-    fn the_rules_page_says_why_it_has_no_list_and_explains_only_no_rules() {
-        let say = |status| said(Some(Message::rules_status(status)));
-        assert_eq!(
-            say(Status::NotConnected),
-            "The rules are shown while USBGuard is connected"
-        );
-        assert_eq!(say(Status::Loading), "Loading the rules…");
-        assert_eq!(say(Status::Empty), "There are no rules");
-        assert_eq!(Message::rules_status_explained(Status::NotConnected), None);
-        assert_eq!(Message::rules_status_explained(Status::Loading), None);
-        assert_eq!(
-            said(Message::rules_status_explained(Status::Empty)),
-            "A rule is added when you use Allow always or Block on a device."
-        );
     }
 
     #[test]

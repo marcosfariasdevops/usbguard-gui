@@ -7,6 +7,8 @@
 //! ([`SETUP`]) first writes a policy from the connected devices when the file has no rules, and
 //! stops there if that fails.
 
+use crate::text::pages::guide::Fixed;
+
 /// The rule file the daemon reads.
 pub const RULES_FILE: &str = "/etc/usbguard/rules.conf";
 
@@ -41,13 +43,13 @@ polkit.addRule(function(action, subject) {
 });
 EOF";
 
-/// The install command of each distribution family, by the family's name, which the app cannot tell (inside the Flatpak
-/// it sees the runtime's `os-release`, not the host's). Installing on Fedora or Arch starts nothing;
+/// The install command of each distribution family, under the family's name as the page labels it. The app
+/// cannot tell the family (inside the Flatpak it sees the runtime's `os-release`, not the host's), so it shows all. Installing on Fedora or Arch starts nothing;
 /// Debian's package writes `rules.conf` from `usbguard generate-policy` when it has none and starts
 /// both services. Debian and Arch ship the D-Bus service inside
 /// the `usbguard` package; Fedora splits it out as `usbguard-dbus`.
-pub const INSTALL: [(&str, &str); 3] = [
-    ("fedora", "sudo dnf install usbguard usbguard-dbus"),
-    ("debian", "sudo apt install usbguard"),
-    ("arch", "sudo pacman -S usbguard"),
+pub const INSTALL: [(Fixed, &str); 3] = [
+    (Fixed::Fedora, "sudo dnf install usbguard usbguard-dbus"),
+    (Fixed::DebianUbuntu, "sudo apt install usbguard"),
+    (Fixed::Arch, "sudo pacman -S usbguard"),
 ];

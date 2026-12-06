@@ -202,11 +202,6 @@ mod ffi {
             names: &QString,
         );
 
-        /// The answer to `checkLockOut`: the input devices Locked would block as they are next
-        /// plugged in, one per line, or empty when another keyboard or mouse would keep working.
-        #[qsignal]
-        fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
-
         /// A device in the list as a JS object `{label, vendor, port, kind, kindName, scope, state, input}`, with its
         /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
@@ -273,11 +268,6 @@ mod ffi {
         /// prompt; the Helper ends it at the deadline. Answered by `protectFinished` for `paused`.
         #[qinvokable]
         fn pause(self: &DaemonConnection, minutes: i32);
-
-        /// Runs the lock-out guard for Locked without changing anything. Answered by
-        /// `lockOutChecked`.
-        #[qinvokable]
-        fn check_lock_out(self: &DaemonConnection);
 
         /// Allow the device now; no rule is written.
         #[qinvokable]
@@ -561,14 +551,6 @@ impl ffi::DaemonConnection {
         session::with(|session| session.pause(pause_minutes(i64::from(minutes))));
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn check_lock_out(&self) {
-        session::with(usbguard_gui_session::Session::check_lock_out);
-    }
-
     fn allow(&self, handle: i32) {
         self.act(handle, Action::Allow, false);
     }
@@ -620,9 +602,6 @@ impl ffi::DaemonConnection {
             } => self.finished(handle, &outcome, row.as_ref()),
             Event::Protection(view) => self.show_protection(&view),
             Event::Protected { wanted, outcome } => self.protected(wanted, &outcome),
-            Event::LockOutChecked(names) => {
-                self.lock_out_checked(&QString::from(names.join("\n").as_str()));
-            }
             Event::Ports(view) => self.show_ports(&view),
             _ => {}
         }

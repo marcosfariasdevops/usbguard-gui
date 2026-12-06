@@ -101,6 +101,17 @@ fn corrected<'a>(view: &'a PortsView, id: &PortId) -> Option<&'a Correction> {
         .map(|entry| &entry.correction)
 }
 
+/// Which devices "Only devices I list" ticks at first: those the daemon lists under the port's own kernel names,
+/// and none of the port `other`'s.
+fn holds_only_its_own(entry: &Entry, view: &PortsView, other: &PortId) {
+    let other = view
+        .outline
+        .entry(other.as_str())
+        .expect("the port is in the tree");
+    assert!(entry.port.via_ports().all(|port| entry.holds(port)));
+    assert!(other.port.via_ports().all(|port| !entry.holds(port)));
+}
+
 #[test]
 fn the_ports_are_corrected_and_the_layouts_kept() {
     let home = Home::new();
@@ -132,6 +143,7 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     assert!(named.corrected() && view.outline.corrected());
     assert_eq!(named.title(), Title::Named("Left USB-C"));
     assert_eq!(named.drawn_side(), Some(Side::Left));
+    holds_only_its_own(named, &view, &lower);
 
     // a side, and back to the firmware's
     let view = correct(

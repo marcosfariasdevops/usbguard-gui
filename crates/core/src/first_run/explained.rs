@@ -53,9 +53,6 @@ pub struct Content {
     pub pieces: Vec<Piece>,
 }
 
-/// The distribution families, in the order of [`commands::INSTALL`].
-const FAMILIES: [Fixed; 3] = [Fixed::Fedora, Fixed::DebianUbuntu, Fixed::Arch];
-
 const fn words(fixed: Fixed) -> Message {
     Message::Fixed(pages::Fixed::Guide(fixed))
 }
@@ -84,10 +81,9 @@ impl Explained {
                 emblem: Emblem::Install,
                 heading: words(Fixed::NotInstalled),
                 explanation: words(Fixed::NotInstalledText),
-                pieces: FAMILIES
+                pieces: commands::INSTALL
                     .into_iter()
-                    .zip(commands::INSTALL)
-                    .map(|(family, (_, install))| command(family, install))
+                    .map(|(family, install)| command(family, install))
                     .collect(),
             },
             Self::NotRunning => Content {

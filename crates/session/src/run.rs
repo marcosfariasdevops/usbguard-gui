@@ -54,7 +54,7 @@ pub enum Input {
         unattended: bool,
     },
     Pause(u64),
-    CheckLockOut,
+    SettingsOpened,
     Desktop(Heard),
     Choose(DeviceHandle, DeviceChoice),
     WindowShown(bool),
@@ -314,7 +314,7 @@ impl Inner {
                 unattended,
             } => self.protect(wanted, confirmed, unattended),
             Input::Pause(minutes) => self.pause(minutes),
-            Input::CheckLockOut => self.check_lock_out(),
+            Input::SettingsOpened => self.look_at_lock_out(),
             Input::Desktop(heard) => self.heard(heard),
             Input::Choose(handle, choice) => self.choose(handle, choice),
             Input::WindowShown(shown) => self.outside.window.shown(shown),
@@ -402,10 +402,15 @@ impl Inner {
                 baseline,
                 helper,
             } => {
+                let came_or_went = self.reported.helper != helper;
                 self.reported = Reported {
                     helper,
                     guarded: Protection::baseline_guarded(baseline),
                 };
+                if came_or_went {
+                    // the screen lock's option is offered only with the Helper
+                    self.look_at_lock_out();
+                }
             }
             Update::Protected { request, outcome } => self.protected(&request, outcome),
             // the keeper heard them above
@@ -598,6 +603,16 @@ impl Inner {
         }
     }
 
+    /// Whether the Helper is installed, as the protection state last said.
+    const fn helper_installed(&self) -> bool {
+        self.reported.helper
+    }
+
+    /// Drops the look at what Locked would stop that has not answered yet.
+    const fn forget_lock_out_check(&mut self) {
+        self.lock_check = None;
+    }
+
     fn check_lock_out(&mut self) {
         let ticket = self.ticket();
         self.lock_check = Some(ticket);
@@ -618,7 +633,7 @@ impl Inner {
                     protection::Outcome::NeedsConfirmation { names, .. } => names,
                     _ => Vec::new(),
                 };
-                self.emit(Event::LockOutChecked(names));
+                self.lock_out_checked(names);
             }
             return;
         }

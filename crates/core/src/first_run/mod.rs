@@ -411,11 +411,44 @@ impl Review {
     }
 }
 
-/// Whether the first run's Apply can be used: the latest choice was reviewed and can be written
-/// ([`Review::writable`]), and no job of the first run runs (`busy`).
-#[must_use]
-pub fn may_apply(review: Option<&Review>, busy: bool) -> bool {
-    !busy && review.is_some_and(Review::writable)
+/// What the first run's page offers at a moment, from the latest review and what runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// Apply can be used: the latest choice was reviewed and can be written ([`Review::writable`]), and no
+    /// job of the first run runs.
+    pub apply: bool,
+    /// Not now can be used: no job of the first run runs.
+    pub skip: bool,
+    /// The devices can be ticked and unticked: no job of the first run runs.
+    pub choose: bool,
+    /// The warning that the choice would leave no keyboard or mouse working; `None` when it leaves one, and
+    /// while the rules are being written, when the answer says what happened.
+    pub lockout: Option<Message>,
+}
+
+impl Offer {
+    /// The offer for the latest `review`, if there is one; `busy`: a job of the first run runs; `applying`:
+    /// the user confirmed writing the rules and the answer has not come.
+    #[must_use]
+    pub fn of(review: Option<&Review>, busy: bool, applying: bool) -> Self {
+        let names = review
+            .and_then(|review| review.lockout.as_ref())
+            .filter(|names| !names.is_empty() && !applying);
+        Self {
+            apply: !busy && review.is_some_and(Review::writable),
+            skip: !busy,
+            choose: !busy,
+            lockout: names.map(|names| Message::LockoutGenerate {
+                names: names.clone(),
+            }),
+        }
+    }
+
+    /// Whether `candidate`'s box can be ticked or unticked: a device that is always allowed is not a choice.
+    #[must_use]
+    pub const fn may_tick(&self, candidate: &Candidate) -> bool {
+        self.choose && !candidate.required
+    }
 }
 
 /// The dry run of [`generate`]; `helper`: the helper is installed, so writing is one prompt.

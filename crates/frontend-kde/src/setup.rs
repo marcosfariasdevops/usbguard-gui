@@ -4,8 +4,9 @@
 //! page the state calls for; this file keeps the list with what is ticked, converts and forwards.
 //!
 //! The commands the guide pages show are only text, core's with the rest of what such a page says
-//! ([`explained`](ffi::PolicySetup::explained)); nothing here runs one. A change goes through the helper, one password prompt, whenever it is installed, and
-//! otherwise to the daemon, one prompt per write (ADR 0015); `prompts` says which before it starts.
+//! ([`explained`](ffi::PolicySetup::explained)); nothing here runs one. A change goes through the
+//! helper, one password prompt, whenever it is installed, and otherwise to the daemon, one prompt per
+//! write (ADR 0015); `prompts` says which before it starts.
 
 use crate::text as words;
 use core::pin::Pin;
@@ -14,16 +15,19 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::first_run::{self, CallOut, Candidate, Interrupted, Review, Selection};
+use usbguard_gui_core::first_run::{CallOut, Candidate, Interrupted, Offer, Review, Selection};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Section, Session};
 
 use crate::keys;
 use crate::session;
-use crate::variant::ToVariant;
+use crate::variant::{ToVariant, changed_span};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
+
+/// The role that says whether a row's box can be ticked, which changes with what runs.
+const TICKABLE_ROLE: i32 = USER_ROLE + 10;
 
 /// The role names the QML delegates read, in role order.
 const ROLES: [&str; 13] = [
@@ -37,7 +41,7 @@ const ROLES: [&str; 13] = [
     "port",
     "callOut",
     "callOutWarns",
-    "always",
+    "tickable",
     "chosen",
     "rule",
 ];
@@ -62,11 +66,13 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// The first-run assistant. The list is the connected devices to choose from while the policy is
-        /// empty. `busy` is true while a job runs. `rules`, `ruleCount`, `prompts` and `lockout` describe
-        /// the choice now: the rules that would be written (one per line), how many password prompts
-        /// writing them costs, and the input devices that would stop working (one per line, empty when
-        /// none), and `canApply` whether it can be written now, as core says. `pending` is empty, or what is live after an interrupted change: `old`, `target` or
-        /// `mixed`, with its counts and the cost of each way out. `guide` is the first-run page the
+        /// empty. `busy` is true while a job runs, `applying` from the confirmed Apply until its answer.
+        /// `rules`, `ruleCount` and `prompts` describe the choice now: the rules that would be written
+        /// (one per line) and how many password prompts writing them costs. What the page offers now is
+        /// core's answer (`first_run::Offer`): `canApply`, `canSkip` (Not now), the row's `tickable`, and
+        /// `lockoutWarning`, the warning that the choice would leave no keyboard or mouse (empty when
+        /// there is nothing to warn of). `pending` is empty, or what is live after an interrupted change:
+        /// `old`, `target` or `mixed`, with its counts and the cost of each way out. `guide` is the first-run page the
         /// state calls for (`notInstalled`, `notRunning`, `incompatible`, `readsDenied`,
         /// `checking`, `interrupted`, `generate`), empty when the pages of the window apply;
         /// `journalError` says why the record of an interrupted change cannot be read, if it cannot.
@@ -77,8 +83,10 @@ mod ffi {
         #[qproperty(QString, rules)]
         #[qproperty(i32, rule_count)]
         #[qproperty(i32, prompts)]
-        #[qproperty(QString, lockout)]
+        #[qproperty(bool, applying)]
         #[qproperty(bool, can_apply)]
+        #[qproperty(bool, can_skip)]
+        #[qproperty(QString, lockout_warning)]
         #[qproperty(QString, pending)]
         #[qproperty(i32, pending_old)]
         #[qproperty(i32, pending_target)]
@@ -205,15 +213,22 @@ mod ffi {
     impl cxx_qt::Initialize for PolicySetup {}
 }
 
+// why: one flag per property of the QObject the page binds to
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a property of the QObject the page binds to"
+)]
 #[derive(Default)]
 pub struct PolicySetupRust {
     busy: bool,
     rules: QString,
     rule_count: i32,
     prompts: i32,
-    lockout: QString,
+    applying: bool,
     can_apply: bool,
-    /// What the latest choice would write, which `can_apply` goes by.
+    can_skip: bool,
+    lockout_warning: QString,
+    /// What the latest choice would write, which the offer goes by.
     review: Option<Review>,
     pending: QString,
     pending_old: i32,
@@ -274,7 +289,7 @@ impl ffi::PolicySetup {
                     .map_or_else(String::new, |note| words::show(&Message::call_out(note))),
             ),
             9 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
-            10 => QVariant::from(&c.required),
+            10 => QVariant::from(&self.offer().may_tick(c)),
             11 => QVariant::from(checked),
             12 => text(&c.rule),
             _ => QVariant::default(),
@@ -336,8 +351,10 @@ impl ffi::PolicySetup {
         session::with(|session| session.review_choice(chosen));
     }
 
-    fn generate(self: Pin<&mut Self>, label: &QString) {
+    fn generate(mut self: Pin<&mut Self>, label: &QString) {
         let (chosen, label) = (self.rust().choice.chosen(), label.to_string());
+        self.as_mut().set_applying(true);
+        self.as_mut().show_offer();
         session::with(|session| session.generate_policy(chosen, label));
     }
 
@@ -380,26 +397,40 @@ impl ffi::PolicySetup {
 
     fn reviewed(mut self: Pin<&mut Self>, answer: &Answer, review: Option<&Review>) {
         self.as_mut().rust_mut().review = review.cloned();
-        self.as_mut().show_can_apply();
-        let (rules, prompts, lockout) = review.map_or_else(Default::default, |review| {
-            (
-                review.rules.clone(),
-                review.prompts,
-                review.lockout.clone().unwrap_or_default(),
-            )
+        self.as_mut().show_offer();
+        let (rules, prompts) = review.map_or_else(Default::default, |review| {
+            (review.rules.clone(), review.prompts)
         });
         self.as_mut()
             .set_rules(QString::from(rules.join("\n").as_str()));
         self.as_mut().set_rule_count(count(rules.len()));
         self.as_mut().set_prompts(count(prompts));
-        self.as_mut().set_lockout(lines(&lockout));
         self.review_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
     }
 
-    /// Whether Apply can be used, as core says of the latest review and of a job that runs.
-    fn show_can_apply(mut self: Pin<&mut Self>) {
-        let can = first_run::may_apply(self.rust().review.as_ref(), self.rust().busy);
-        self.as_mut().set_can_apply(can);
+    /// What core says the page offers now, from the latest review and what runs.
+    fn offer(&self) -> Offer {
+        let rust = self.rust();
+        Offer::of(rust.review.as_ref(), rust.busy, rust.applying)
+    }
+
+    /// Shows what the page offers now: Apply, Not now, the warning of a lock-out, and which boxes can be ticked.
+    fn show_offer(mut self: Pin<&mut Self>) {
+        let offer = self.offer();
+        self.as_mut().set_can_apply(offer.apply);
+        self.as_mut().set_can_skip(offer.skip);
+        self.as_mut().set_lockout_warning(QString::from(
+            offer.lockout.as_ref().map_or_default(words::show).as_str(),
+        ));
+        let rows = self.rust().choice.entries().len();
+        if let Some((first, last, roles)) = changed_span(rows, &[TICKABLE_ROLE]) {
+            let no_parent = QModelIndex::default();
+            let (first, last) = (
+                self.index(first, 0, &no_parent),
+                self.index(last, 0, &no_parent),
+            );
+            self.as_mut().data_changed(&first, &last, &roles);
+        }
     }
 
     fn show_pending(mut self: Pin<&mut Self>, left: Option<&Interrupted>) {
@@ -425,7 +456,7 @@ impl ffi::PolicySetup {
         match event {
             FirstRunEvent::Busy(busy) => {
                 self.as_mut().set_busy(busy);
-                self.show_can_apply();
+                self.show_offer();
             }
             FirstRunEvent::Loaded { answer, candidates } => self.loaded(&answer, candidates),
             FirstRunEvent::Reviewed { answer, review } => self.reviewed(&answer, review.as_ref()),
@@ -434,13 +465,17 @@ impl ffi::PolicySetup {
                 warning,
                 unfinished,
                 prompts,
-            } => self.generate_done(
-                &QString::from(keys::answer(&answer, "done")),
-                &said(&answer),
-                warning,
-                unfinished,
-                count(prompts),
-            ),
+            } => {
+                self.as_mut().set_applying(false);
+                self.as_mut().show_offer();
+                self.generate_done(
+                    &QString::from(keys::answer(&answer, "done")),
+                    &said(&answer),
+                    warning,
+                    unfinished,
+                    count(prompts),
+                );
+            }
             FirstRunEvent::Checked {
                 answer,
                 interrupted,
@@ -465,7 +500,9 @@ impl ffi::PolicySetup {
 }
 
 impl cxx_qt::Initialize for ffi::PolicySetup {
-    fn initialize(self: Pin<&mut Self>) {
+    fn initialize(mut self: Pin<&mut Self>) {
+        // what the page offers before the session's first event
+        self.as_mut().show_offer();
         let object = self.qt_thread();
         session::listen(move |event| match event {
             Event::FirstRun(event) => {
@@ -510,7 +547,7 @@ mod tests {
     #[test]
     fn delegate_requires_only_roles_of_the_model() {
         let required = delegate_requirements();
-        assert!(required.contains(&"always"), "the delegate was not found");
+        assert!(required.contains(&"tickable"), "the delegate was not found");
         for name in required {
             // `index` is the one required property a view supplies itself
             assert!(

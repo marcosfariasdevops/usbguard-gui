@@ -27,8 +27,12 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// The options of the Settings page. `startMinimizedUsable` and `lockUsable` say whether those two can be changed, and `lockNote` what Locked while the screen is locked does or why it cannot work here (ADR 0029), all as the session says. `problem` is empty, or `unreadable`, `newer` or
-        /// `unwritable` when the settings file is not used (`problemText` says why, in words).
+        /// The options of the Settings page. `startMinimizedUsable` and `lockUsable` say whether those two can
+        /// be changed, `lockOffered` whether Locked while the screen is locked is shown at all, `lockNote` what it
+        /// does or why it cannot work here (ADR 0029) and `lockOutWarning` that it would stop the only keyboards
+        /// or mice (empty when there is nothing to warn of), all as the session says. `problem` is empty, or
+        /// `unreadable`, `newer` or `unwritable` when the settings file is not used (`problemText` says why, in
+        /// words).
         #[qobject]
         #[qml_element]
         #[qproperty(bool, autostart, READ, NOTIFY)]
@@ -37,6 +41,8 @@ mod ffi {
         #[qproperty(bool, start_minimized_usable, READ, NOTIFY)]
         #[qproperty(bool, lock_usable, READ, NOTIFY)]
         #[qproperty(QString, lock_note, READ, NOTIFY)]
+        #[qproperty(bool, lock_offered, READ, NOTIFY)]
+        #[qproperty(QString, lock_out_warning, READ, NOTIFY)]
         #[qproperty(QString, problem, READ, NOTIFY)]
         #[qproperty(QString, problem_text, READ, NOTIFY)]
         type AppSettings = super::AppSettingsRust;
@@ -44,6 +50,10 @@ mod ffi {
         /// Changes one option, by its property name, and saves it.
         #[qinvokable]
         fn change(self: &AppSettings, name: &QString, on: bool);
+
+        /// The Settings page opened: the session looks again at what its options need.
+        #[qinvokable]
+        fn opened(self: &AppSettings);
     }
 
     impl cxx_qt::Threading for AppSettings {}
@@ -63,6 +73,8 @@ pub struct AppSettingsRust {
     start_minimized_usable: bool,
     lock_usable: bool,
     lock_note: QString,
+    lock_offered: bool,
+    lock_out_warning: QString,
     problem: QString,
     problem_text: QString,
 }
@@ -91,6 +103,15 @@ impl ffi::AppSettings {
         }
     }
 
+    // why: a QML invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn opened(&self) {
+        session::with(Session::settings_opened);
+    }
+
     /// Shows the values this run uses and why the file is not used, if it is not.
     fn show(mut self: Pin<&mut Self>, view: &SettingsView) {
         let path = view
@@ -111,6 +132,13 @@ impl ffi::AppSettings {
         rust.start_minimized_usable = view.start_minimized_usable();
         rust.lock_usable = view.lock_usable();
         rust.lock_note = QString::from(words::show(&view.lock_note()).as_str());
+        rust.lock_offered = view.lock_offered;
+        rust.lock_out_warning = QString::from(
+            view.lock_out_warning()
+                .as_ref()
+                .map_or_default(words::show)
+                .as_str(),
+        );
         rust.problem = key;
         rust.problem_text = text;
         self.as_mut().autostart_changed();
@@ -119,6 +147,8 @@ impl ffi::AppSettings {
         self.as_mut().start_minimized_usable_changed();
         self.as_mut().lock_usable_changed();
         self.as_mut().lock_note_changed();
+        self.as_mut().lock_offered_changed();
+        self.as_mut().lock_out_warning_changed();
         self.as_mut().problem_changed();
         self.problem_text_changed();
     }

@@ -533,7 +533,6 @@ Kirigami.ApplicationWindow {
 
         SettingsPage {
             settings: appSettings
-            connection: appConnection
         }
     }
 
