@@ -115,6 +115,8 @@ pub struct PresetRules {
     pub rows: Vec<(Row, bool)>,
     /// The lines the parser does not understand, which are kept and not listed.
     pub unreadable: usize,
+    /// It is the active preset: saving a change of it says the rules `USBGuard` has stay as they are.
+    pub active: bool,
     /// It is the active preset and the live policy no longer equals it: the editor says so and offers Apply.
     pub modified: bool,
     /// Apply can be asked for from the editor now: the window lets a preset be applied and every line of
@@ -188,11 +190,13 @@ impl PresetsView {
     pub fn rules(&self, id: &str) -> Option<PresetRules> {
         let preset = self.presets.get(id)?;
         let unreadable = preset.unparsed_count();
+        let row = self.row(id);
         Some(PresetRules {
             name: preset.name().to_owned(),
             rows: editor::rows(preset.document(), &self.ids),
             unreadable,
-            modified: self.row(id).is_some_and(|row| row.modified),
+            active: row.is_some_and(|row| row.active),
+            modified: row.is_some_and(|row| row.modified),
             can_apply: self.can_apply && unreadable == 0,
         })
     }

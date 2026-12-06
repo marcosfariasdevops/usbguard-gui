@@ -192,9 +192,9 @@ fn presets_no_store_keeps_are_said_to_be_unprotected() {
 fn a_preset_s_editor_offers_apply_when_it_is_the_modified_active_one() {
     let view = against(&modified());
     let home = view.rules("home").expect("Home");
-    assert!(home.modified && home.can_apply);
+    assert!(home.active && home.modified && home.can_apply);
     let travel = view.rules("travel").expect("Travel");
-    assert!(!travel.modified && travel.can_apply);
+    assert!(!travel.active && !travel.modified && travel.can_apply);
     assert_eq!(view.rules("gone"), None);
 
     let mut paused = modified();

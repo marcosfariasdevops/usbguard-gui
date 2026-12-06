@@ -10,7 +10,6 @@ use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::active::Status;
 use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::{Reach, Row};
@@ -242,25 +241,11 @@ impl Editor {
             .unwrap_or_default()
     }
 
-    /// Whether this preset is the active one and the rules `USBGuard` has no longer match it.
-    fn active_modified(&self) -> bool {
-        self.page()
-            .and_then(|page| page.active())
-            .is_some_and(|active| {
-                active.id.as_deref() == Some(self.id.as_str()) && active.status == Status::Modified
-            })
-    }
-
+    /// Whether this preset is the active one, as the session says with the presets.
     fn is_active(&self) -> bool {
         self.page()
-            .and_then(|page| page.active())
-            .is_some_and(|active| active.id.as_deref() == Some(self.id.as_str()))
-    }
-
-    /// Whether Apply can be asked for from the editor: the window lets a preset be applied and every line is
-    /// understood.
-    fn can_apply(&self, unreadable: usize) -> bool {
-        self.page().is_some_and(|page| page.facts().open()) && unreadable == 0
+            .and_then(|page| page.view())
+            .is_some_and(|view| view.row(&self.id).is_some_and(|row| row.active))
     }
 
     /// Leaves the editor and asks to apply the preset.
@@ -469,7 +454,9 @@ impl Editor {
         });
         dialog.gone.set_revealed(found.is_none());
         dialog.busy.set_revealed(self.waiting.get().is_some());
-        let modified = found.is_some() && self.active_modified();
+        // whether it is the active preset the rules moved away from, and whether Apply can be asked, are the session's
+        let modified = found.as_ref().is_some_and(|found| found.modified);
+        let can_apply = found.as_ref().is_some_and(|found| found.can_apply);
         dialog
             .changed
             .set_title(&page_words(Presets::ChangedActive { preset: name }));
@@ -489,7 +476,7 @@ impl Editor {
             menu.append(Some(&show_words(Fixed::ApplyAsks)), Some("editor.apply"));
         }
         dialog.menu.set_menu_model(Some(&menu));
-        set_enabled(&dialog.actions, "apply", self.can_apply(unreadable));
+        set_enabled(&dialog.actions, "apply", can_apply);
         set_enabled(&dialog.actions, "text", found.is_some());
         dialog.order.set_visible(found.is_some());
         dialog.list.remove_all();
@@ -865,7 +852,10 @@ impl Editor {
             .and_then(|page| page.root())
             .and_downcast::<Window>()
             .map_or_default(|window| window.device_rows());
-        let connected = self.page().is_some_and(|page| page.connected());
+        let connected = self
+            .page()
+            .and_then(|page| page.view())
+            .is_some_and(|view| view.connected);
         let form = AddForm::build(&devices, connected);
         let dialog = alert(
             &words(Fixed::AddRuleTitle),
@@ -1062,7 +1052,8 @@ impl Editor {
         dialog.explained.set_visible(found.is_some());
         dialog.view.set_sensitive(found.is_some());
         let changed = typed != *dialog.original.borrow();
-        let modified = found.is_some() && self.active_modified();
+        let modified = found.as_ref().is_some_and(|found| found.modified);
+        let can_apply = found.as_ref().is_some_and(|found| found.can_apply);
         dialog
             .changed
             .set_title(&page_words(Presets::ChangedActive { preset: name }));
@@ -1095,13 +1086,8 @@ impl Editor {
             menu.append(Some(&show_words(Fixed::ApplyAsks)), Some("text.apply"));
         }
         dialog.menu.set_menu_model(Some(&menu));
-        let unreadable = found.as_ref().map_or(0, |found| found.unreadable);
         set_enabled(&dialog.actions, "discard", changed);
-        set_enabled(
-            &dialog.actions,
-            "apply",
-            !changed && self.can_apply(unreadable),
-        );
+        set_enabled(&dialog.actions, "apply", !changed && can_apply);
     }
 
     /// Saves the typed text in the preset; `confirmed`: the user saw the lock-out.

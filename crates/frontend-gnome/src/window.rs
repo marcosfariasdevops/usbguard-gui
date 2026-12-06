@@ -245,7 +245,6 @@ impl Window {
             Event::Connection(state) => {
                 self.imp().devices.set_connected(state.is_connected());
                 self.imp().rules.set_connected(state.is_connected());
-                self.imp().presets.set_connected(state.is_connected());
                 self.imp().connection.replace(Some(state.clone()));
                 self.show_banner();
                 self.show_page();
@@ -260,7 +259,6 @@ impl Window {
                 if let Some(dialog) = self.settings_dialog() {
                     dialog.set_helper(view.helper);
                 }
-                self.imp().presets.set_protection(view.shown);
                 self.show_protection(view);
             }
             Event::Settings(view) => {
