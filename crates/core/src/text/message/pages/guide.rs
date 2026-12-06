@@ -1,6 +1,6 @@
 //! The first-run and setup pages: generating a policy (`GeneratePolicyPage.qml`), the guide pages for a `USBGuard`
-//! that is not installed, not running, incompatible or does not let the user read it (`GuidePage.qml` and the pages
-//! made from it), and an interrupted change (`InterruptedChangePage.qml`). See [`super`] for how a group declares its
+//! that is not installed, not running, incompatible or does not let the user read it (`GuidePage.qml`, which shows what
+//! `first_run::Explained::content` puts on each), and an interrupted change (`InterruptedChangePage.qml`). See [`super`] for how a group declares its
 //! words.
 
 use crate::first_run::CallOut;

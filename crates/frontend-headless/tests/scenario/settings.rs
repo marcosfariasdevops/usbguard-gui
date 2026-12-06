@@ -26,6 +26,7 @@ fn each_setting_is_saved_and_read_back() {
         first.screen_lock_available,
         "taken as available until the desktop says"
     );
+    assert!(first.start_minimized_usable() && first.lock_usable());
     assert_eq!(first.problem, None);
     assert!(first.path.is_some(), "the settings are kept in a file");
     assert_eq!(app.ui.session().settings(), first);
@@ -50,6 +51,13 @@ fn each_setting_is_saved_and_read_back() {
         _ => None,
     });
     assert!(view.settings.lock_on_screen_lock, "the choice is kept");
+    // what a page shows of it is the session's: the switch stays usable as the way out, and the note says why
+    assert!(view.lock_usable());
+    assert_ne!(view.lock_note(), first.lock_note());
+    assert!(
+        !view.start_minimized_usable(),
+        "Autostart is off since the loop above"
+    );
     assert_eq!(app.ui.session().settings(), view);
     // turning Autostart off went through the desktop, which is where the session starts it
     app.shown(0, |shown| *shown == Shown::Autostart(false));

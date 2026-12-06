@@ -419,3 +419,24 @@ mod removing {
         );
     }
 }
+
+#[test]
+fn the_page_says_why_it_has_no_list() {
+    // not connected wins over whatever was listed before
+    assert_eq!(
+        Status::of(false, true, false, 3),
+        Some(Status::NotConnected)
+    );
+    assert_eq!(
+        Status::of(false, false, true, 0),
+        Some(Status::NotConnected)
+    );
+    assert_eq!(Status::of(true, false, false, 0), Some(Status::Loading));
+    // a first listing that failed is told by its own message, not as loading
+    assert_eq!(Status::of(true, false, true, 0), None);
+    assert_eq!(Status::of(true, true, false, 0), Some(Status::Empty));
+    assert_eq!(Status::of(true, true, true, 0), Some(Status::Empty));
+    assert_eq!(Status::of(true, true, false, 2), None);
+    // a later listing that failed leaves the rows it has on the page
+    assert_eq!(Status::of(true, true, true, 2), None);
+}

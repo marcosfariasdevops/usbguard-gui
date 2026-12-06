@@ -185,6 +185,13 @@ impl Entry {
         self.port.via_ports().collect::<Vec<_>>().join(", ")
     }
 
+    /// Whether a device the daemon lists in `device_port` is plugged into this port. "Only devices I list" ticks
+    /// those at first: what is in the port now is what the user most likely means to keep it for.
+    #[must_use]
+    pub fn holds(&self, device_port: &str) -> bool {
+        self.port.via_ports().any(|via| via == device_port)
+    }
+
     /// What is in it, in a few words.
     #[must_use]
     pub fn contents(&self) -> Contents<'_> {

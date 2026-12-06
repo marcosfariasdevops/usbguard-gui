@@ -9,7 +9,7 @@ use std::sync::Arc;
 use usbguard_gui_core::apply::{Outcome, Resolution};
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::daemon::{DeviceHandle, Error};
-use usbguard_gui_core::first_run::{Candidate, Failure, Interrupted, Review};
+use usbguard_gui_core::first_run::{Candidate, Explained, Failure, Interrupted, Review};
 use usbguard_gui_core::text::Message;
 
 use super::{Answer, Problem, Services, Turn, no_journal};
@@ -131,6 +131,19 @@ impl Guide {
             Self::Checking => "checking",
             Self::Interrupted => "interrupted",
             Self::Generate => "generate",
+        }
+    }
+
+    /// The state of the connection the page explains, whose words and commands are core's
+    /// ([`Explained::content`]); `None` for a page of another shape.
+    #[must_use]
+    pub const fn explained(self) -> Option<Explained> {
+        match self {
+            Self::NotInstalled => Some(Explained::NotInstalled),
+            Self::NotRunning => Some(Explained::NotRunning),
+            Self::Incompatible => Some(Explained::Incompatible),
+            Self::ReadsDenied => Some(Explained::ReadsDenied),
+            Self::None | Self::Checking | Self::Interrupted | Self::Generate => None,
         }
     }
 }

@@ -3,7 +3,8 @@
 //! The connection loop ([`crate::connection`]) tells the states apart from the bus alone; this
 //! module is what the pages for them need:
 //!
-//! - [`commands`]: the commands the user copies. The app never runs them.
+//! - [`commands`]: the commands the user copies. The app never runs them. [`Explained::content`] is the page
+//!   of each state that has one, with the commands and lines it shows.
 //! - an empty policy, with the daemon running: [`load`] lists the connected devices as
 //!   [`Candidate`]s, [`review`] shows the rules a choice would write and what it costs, and
 //!   [`generate`] writes them with [`crate::apply`] (D-Bus, never `rules.conf`), which then allows
@@ -32,7 +33,9 @@
 //! lock-out guard stops the change until a keyboard or mouse is checked ([`Review::lockout`]).
 
 pub mod commands;
+mod explained;
 mod selection;
+pub use explained::{Content, Emblem, Explained, Piece};
 pub use selection::Selection;
 #[cfg(test)]
 mod tests;
@@ -398,6 +401,21 @@ pub struct Review {
     /// The input devices that would stop working after the next boot or re-plug, when that leaves
     /// none; the change is refused then.
     pub lockout: Option<Vec<String>>,
+}
+
+impl Review {
+    /// Whether the choice can be written: it writes a rule, and leaves a keyboard or mouse working.
+    #[must_use]
+    pub fn writable(&self) -> bool {
+        !self.rules.is_empty() && self.lockout.as_ref().is_none_or(Vec::is_empty)
+    }
+}
+
+/// Whether the first run's Apply can be used: the latest choice was reviewed and can be written
+/// ([`Review::writable`]), and no job of the first run runs (`busy`).
+#[must_use]
+pub fn may_apply(review: Option<&Review>, busy: bool) -> bool {
+    !busy && review.is_some_and(Review::writable)
 }
 
 /// The dry run of [`generate`]; `helper`: the helper is installed, so writing is one prompt.

@@ -7,13 +7,13 @@
 //! process first, as [`crate::text::show`] does.
 
 use super::Message;
-use crate::ports::templates::{Applied, Shape};
+use crate::ports::templates::{Applied, Kind, Shape};
 use crate::ports::{Contents, Entry, Title};
 use crate::presets::ApplyHint;
 use crate::text::pages::{self, Page, ports_settings, presets as presets_text};
 use crate::text::{Text, current};
 
-fn fixed(fixed: ports_settings::Fixed) -> Message {
+const fn fixed(fixed: ports_settings::Fixed) -> Message {
     Message::Fixed(pages::Fixed::PortsSettings(fixed))
 }
 
@@ -164,6 +164,23 @@ impl Message {
         })
     }
 
+    /// What to warn of before a port is kept to `kind`; `None` for a kind with nothing to warn of. Input is
+    /// the kind a stick that types belongs to, so keeping a port to it lets such a stick in.
+    #[must_use]
+    pub const fn kind_warning(kind: Kind) -> Option<Self> {
+        match kind {
+            Kind::Input => Some(fixed(ports_settings::Fixed::KeyboardWarning)),
+            Kind::Storage
+            | Kind::Audio
+            | Kind::Camera
+            | Kind::Printer
+            | Kind::Network
+            | Kind::SmartCard
+            | Kind::Hub
+            | Kind::Bluetooth => None,
+        }
+    }
+
     /// What a port's template does, in a sentence.
     #[must_use]
     pub fn template_sentence(applied: &Applied) -> Self {
@@ -282,6 +299,25 @@ mod tests {
         assert!(accessible.contains("Empty"), "{accessible}");
         let tooltip = said(&Message::port_tooltip_in(&english(), &entry));
         assert!(tooltip.starts_with("Port 1-1, 2-1 · "), "{tooltip}");
+    }
+
+    #[test]
+    fn only_the_kind_a_stick_that_types_belongs_to_has_a_warning() {
+        for kind in PortKind::ALL {
+            let warning = Message::kind_warning(kind);
+            assert_eq!(warning.is_some(), kind == PortKind::Input, "{kind:?}");
+        }
+        let warning = Message::kind_warning(PortKind::Input).expect("a warning");
+        assert!(said(&warning).contains("BadUSB"));
+    }
+
+    #[test]
+    fn a_port_holds_the_devices_in_either_of_its_halves() {
+        let entry = entry();
+        assert!(entry.holds("1-1"));
+        assert!(entry.holds("2-1"));
+        assert!(!entry.holds("1-10"), "a longer name is another port");
+        assert!(!entry.holds(""));
     }
 
     #[test]

@@ -18,7 +18,7 @@
 //! dialogs and the About page's data), the banners and the pieces every page uses (`CommandBox.qml`,
 //! `BroadRules.qml`); `devices` the Devices, Rules and Activity pages; `presets` the Presets page and the pages of a
 //! preset's rules and text; `ports_settings` the Ports and Settings pages; `guide` the first-run and setup pages
-//! (`GeneratePolicyPage.qml`, `GuidePage.qml`, the not-installed, not-running, incompatible and reads-denied pages,
+//! (`GeneratePolicyPage.qml`, `GuidePage.qml` for the not-installed, not-running, incompatible and reads-denied states,
 //! `InterruptedChangePage.qml`). Words more than one group uses are `app`'s.
 
 #[cfg(all(test, feature = "catalog"))]

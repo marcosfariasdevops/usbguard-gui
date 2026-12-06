@@ -594,6 +594,33 @@ fn the_daemon_is_only_connected_to_when_the_bus_says_it_runs() {
     assert_eq!(bus.connects.load(Ordering::Relaxed), 1);
 }
 
+#[test]
+fn apply_needs_a_reviewed_choice_that_writes_a_rule_and_locks_nobody_out() {
+    let review = |rules: &[&str], lockout: Option<Vec<String>>| Review {
+        rules: rules.iter().map(|rule| (*rule).to_owned()).collect(),
+        prompts: 1,
+        lockout,
+    };
+    let good = review(&["allow id 1d6b:0002"], None);
+    assert!(may_apply(Some(&good), false));
+    assert!(!may_apply(Some(&good), true), "not while a job runs");
+    assert!(!may_apply(None, false), "nothing reviewed yet");
+    assert!(
+        !may_apply(Some(&review(&[], None)), false),
+        "nothing to write"
+    );
+    let locked = review(&["allow id 1d6b:0002"], Some(vec!["Keyboard".into()]));
+    assert!(
+        !may_apply(Some(&locked), false),
+        "no keyboard would be left"
+    );
+    // a guard that names nothing stops nothing
+    assert!(may_apply(
+        Some(&review(&["allow id 1d6b:0002"], Some(vec![]))),
+        false
+    ));
+}
+
 mod command_texts {
     use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION, by_key};
 
