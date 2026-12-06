@@ -131,6 +131,8 @@ fixed! {
     ExportHint => tr("@info:tooltip", "Save this preset as a USBGuard rule file"),
     DuplicateAsks => tr("@action:button", "Duplicate").asks(),
     DeleteAsks => tr("@action:button", "Delete").asks(),
+    /// The button that opens the menu of a preset's or a rule's other actions.
+    MoreActions => tr("@info:tooltip the button that opens the menu of the other actions", "More actions"),
 
     // the rules of a preset
     RulesTitle => tr("@title", "Rules"),

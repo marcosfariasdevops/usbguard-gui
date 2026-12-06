@@ -123,6 +123,19 @@ pub struct PresetRules {
 }
 
 impl PresetsView {
+    /// A view of `presets` with nothing waiting and the names of no USB ID database: what a frontend's test shows
+    /// without a session.
+    #[must_use]
+    pub fn new(presets: Presets, store: StoreState) -> Self {
+        Self {
+            presets: Arc::new(presets),
+            store,
+            waiting: false,
+            generating: false,
+            ids: Arc::new(UsbIds::default()),
+        }
+    }
+
     /// The rules of the preset `id`, or `None` when no preset has that id.
     #[must_use]
     pub fn rules(&self, id: &str) -> Option<PresetRules> {

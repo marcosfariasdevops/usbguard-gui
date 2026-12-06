@@ -3468,6 +3468,11 @@ msgid "Save this preset as a USBGuard rule file"
 msgstr "Salva esta predefinição como um arquivo de regras do USBGuard"
 
 #: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:tooltip the button that opens the menu of the other actions"
+msgid "More actions"
+msgstr "Mais ações"
+
+#: crates/core/src/text/message/pages/presets.rs
 msgctxt "@action:button"
 msgid "Enable anyway"
 msgstr "Ativar mesmo assim"

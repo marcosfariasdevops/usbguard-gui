@@ -97,6 +97,8 @@ mod imp {
         #[template_child]
         pub ports: TemplateChild<crate::ports::PortsPage>,
         #[template_child]
+        pub presets: TemplateChild<crate::presets::PresetsPage>,
+        #[template_child]
         pub activity: TemplateChild<crate::activity::ActivityPage>,
         #[template_child]
         pub guide: TemplateChild<crate::guide::GuidePage>,
@@ -130,6 +132,7 @@ mod imp {
             <crate::rules::RulesPage as gtk::prelude::StaticType>::static_type();
             <crate::activity::ActivityPage as gtk::prelude::StaticType>::static_type();
             <crate::ports::PortsPage as gtk::prelude::StaticType>::static_type();
+            <crate::presets::PresetsPage as gtk::prelude::StaticType>::static_type();
             klass.bind_template();
         }
 
@@ -245,6 +248,7 @@ impl Window {
             Event::Connection(state) => {
                 self.imp().devices.set_connected(state.is_connected());
                 self.imp().rules.set_connected(state.is_connected());
+                self.imp().presets.set_connected(state.is_connected());
                 self.imp().connection.replace(Some(state.clone()));
                 self.show_banner();
                 self.show_page();
@@ -259,6 +263,7 @@ impl Window {
                 if let Some(dialog) = self.settings_dialog() {
                     dialog.set_helper(view.helper);
                 }
+                self.imp().presets.set_protection(view.shown);
                 self.show_protection(view);
             }
             Event::Settings(view) => {
@@ -296,11 +301,17 @@ impl Window {
                 ..
             } => self.imp().devices.finished(*handle, outcome, row.as_ref()),
             Event::Ports(view) => self.imp().ports.show_ports(view),
-            Event::Presets(PresetsEvent::Library(view)) => self.imp().ports.set_presets(view),
-            Event::Presets(PresetsEvent::Active(view)) => self.imp().ports.set_active(view),
-            Event::Presets(PresetsEvent::Edited {
-                tag, answer, names, ..
-            }) => self.imp().ports.edited(*tag, answer, names),
+            Event::Presets(event) => {
+                match event {
+                    PresetsEvent::Library(view) => self.imp().ports.set_presets(view),
+                    PresetsEvent::Active(view) => self.imp().ports.set_active(view),
+                    PresetsEvent::Edited {
+                        tag, answer, names, ..
+                    } => self.imp().ports.edited(*tag, answer, names),
+                    _ => {}
+                }
+                self.imp().presets.hear(event);
+            }
             Event::Activity(view) => {
                 self.imp().activity.show(view);
                 self.action_set_enabled("clear-activity", self.imp().activity.has_entries());
@@ -530,6 +541,7 @@ impl Window {
             generate: imp.generate.get(),
             activity: imp.activity.get(),
             ports: imp.ports.get(),
+            presets: imp.presets.get(),
         }
     }
 
@@ -551,4 +563,5 @@ pub struct Pages {
     pub generate: crate::generate::GeneratePage,
     pub activity: crate::activity::ActivityPage,
     pub ports: crate::ports::PortsPage,
+    pub presets: crate::presets::PresetsPage,
 }

@@ -90,6 +90,7 @@ fn the_window_its_pages_and_dialogs_build() {
     interrupted(&window);
     generate(&window);
     ports(&window);
+    presets(&window);
     settings();
 
     // the session hides the window as it closes, and the app runs on; it shows it again
@@ -599,6 +600,105 @@ fn ports(window: &Window) {
         problem: Some("disk full".into()),
     }));
     assert_eq!(page.state().0, "none");
+}
+
+/// The Presets page lists the presets with what each holds, says when they are not protected, offers Apply as core
+/// decides, keeps it shut while Paused, and opens a preset's rules and text.
+fn presets(window: &Window) {
+    use usbguard_gui_core::active::Status;
+    use usbguard_gui_core::presets::{Preset, Presets, Saved};
+    use usbguard_gui_session::{ActiveView, PresetsEvent, PresetsView, StoreState};
+    let page = window.pages().presets;
+    window.choose(2);
+    assert_eq!(window.page().0, "presets");
+    let (rows, _, unprotected, _, empty) = page.state();
+    assert_eq!(rows.len(), 0);
+    assert!(empty, "no presets: the page that says so");
+    assert!(!unprotected);
+
+    // two saved presets read through the Helper, one with a broad rule
+    let saved = Saved {
+        presets: vec![
+            Preset::from_text(
+                "home",
+                "Home",
+                "allow id 046d:c52b name \"Receiver\"\nallow\n",
+            ),
+            Preset::from_text("travel", "Travel", "block id 1234:5678\n"),
+        ],
+        damaged: vec![],
+    };
+    let view = PresetsView::new(
+        Presets::open_with(None, Some(saved), None),
+        StoreState::Known,
+    );
+    window.handle(&Event::Presets(PresetsEvent::Library(view)));
+    window.handle(&Event::Connection(State::Connected { devices: vec![] }));
+    window.handle(&Event::Presets(PresetsEvent::Active(ActiveView {
+        id: Some("home".into()),
+        name: "Home".into(),
+        status: Status::Modified,
+        offer_save: false,
+        busy: false,
+        unreviewed: vec!["travel".into()],
+    })));
+    let (rows, banners, unprotected, notices, empty) = page.state();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, "Home");
+    assert!(rows[0].1.contains('2'), "{}", rows[0].1);
+    assert_ne!(rows[0].1, rows[1].1);
+    assert!(!empty);
+    assert!(!unprotected, "the Helper keeps them");
+    assert!(banners[2], "no presets directory: said so");
+    assert_eq!(notices, 1, "the active preset is modified");
+    window.handle(&Event::Protection(ProtectionView {
+        shown: Some(Protection::Protected),
+        ..ProtectionView::default()
+    }));
+    assert!(page.apply_enabled("travel"));
+    window.handle(&Event::Protection(ProtectionView {
+        shown: Some(Protection::Paused),
+        ..ProtectionView::default()
+    }));
+    assert!(!page.apply_enabled("travel"), "refused while Paused");
+
+    // without the Helper: the notice that they are not protected
+    let files = Presets::open(None);
+    window.handle(&Event::Presets(PresetsEvent::Library(PresetsView::new(
+        files,
+        StoreState::Unreadable("denied".into()),
+    ))));
+    let (rows, banners, _, _, empty) = page.state();
+    assert!(rows.is_empty() && empty);
+    assert!(banners[1], "the saved presets could not be read");
+
+    // a preset's rules and its text, in the editor
+    let saved = Saved {
+        presets: vec![Preset::from_text(
+            "home",
+            "Home",
+            "allow id 046d:c52b name \"Receiver\"\n",
+        )],
+        damaged: vec![],
+    };
+    window.handle(&Event::Presets(PresetsEvent::Library(PresetsView::new(
+        Presets::open_with(None, Some(saved), None),
+        StoreState::Known,
+    ))));
+    page.open_editor("home", false);
+    let editor = page.editor().expect("the editor");
+    let (rules, text) = editor.state();
+    let (title, titles) = rules.expect("the rules");
+    assert!(title.contains("Home"), "{title}");
+    assert_eq!(titles, ["Receiver"]);
+    assert_eq!(text, None);
+    page.open_editor("home", true);
+    assert_eq!(editor.state().1, Some(false));
+    editor.type_text("allow id nonsense here");
+    assert_eq!(editor.state().1, Some(true), "the error is shown");
+    editor.close();
+    window.handle(&Event::Protection(ProtectionView::default()));
+    window.handle(&Event::Connection(State::NotRunning));
 }
 
 fn settings() {
