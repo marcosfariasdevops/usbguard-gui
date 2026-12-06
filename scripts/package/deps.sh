@@ -3,7 +3,8 @@
 #   build <format> [frontend]       what scripts/package/stage.sh needs to compile the frontend (default kde), the Helper and the
 #                                   catalog (gettext), and git, which metainfo.sh reads the release tags with
 #   runtime <format> <package>      what a package needs to start, for the package kde (the frontend's: the QML modules, which
-#                                   linking does not reveal), helper or common; the frontend and the Helper add DEPS_<format> from
+#                                   linking does not reveal), gnome (GTK 4 and libadwaita, named so that CI's package-try image,
+#                                   which installs with no repository, holds the libraries the binary links), helper or common; the frontend and the Helper add DEPS_<format> from
 #                                   packaging/package.env (comma-separated, each in the format's own syntax). The shared libraries
 #                                   are found from the binaries and the packages' dependencies on each other are added by
 #                                   scripts/package/native.sh. One entry per line, since an entry such as "usbguard (>= 1.1.2)" holds spaces
@@ -34,6 +35,9 @@ case $kind in
       kde-deb) toolkit="g++ qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools" ;;
       kde-rpm) toolkit="gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel" ;;
       kde-arch) toolkit="qt6-base qt6-declarative" ;;
+      gnome-deb) toolkit="libgtk-4-dev libadwaita-1-dev blueprint-compiler" ;;
+      gnome-rpm) toolkit="gtk4-devel libadwaita-devel blueprint-compiler" ;;
+      gnome-arch) toolkit="gtk4 libadwaita blueprint-compiler" ;;
       *) echo "no build dependencies for the frontend $part" >&2; exit 2 ;;
     esac
     echo "$shared $toolkit" ;;
@@ -44,6 +48,9 @@ case $kind in
         qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-dialogs qml6-module-qtcore"; extra "$tool" ;;
       kde-rpm) lines "kf6-kirigami qt6-qtdeclarative"; extra "$tool" ;;
       kde-arch) lines "kirigami qt6-declarative"; extra "$tool" ;;
+      # GTK 4 and libadwaita are linked, so the packages' tools find them from the binary
+      gnome-deb) lines "libgtk-4-1 libadwaita-1-0"; extra "$tool" ;;
+      gnome-rpm | gnome-arch) lines "gtk4 libadwaita"; extra "$tool" ;;
       helper-deb | helper-rpm | helper-arch) extra "$tool" ;;
       common-deb | common-rpm | common-arch) ;;
       *) usage ;;
@@ -53,7 +60,7 @@ case $kind in
       kde-deb) echo qml6-module-org-kde-desktop ;;
       kde-rpm) echo kf6-qqc2-desktop-style ;;
       kde-arch) echo qqc2-desktop-style ;;
-      helper-deb | helper-rpm | helper-arch | common-deb | common-rpm | common-arch) ;;
+      gnome-deb | gnome-rpm | gnome-arch | helper-deb | helper-rpm | helper-arch | common-deb | common-rpm | common-arch) ;;
       *) usage ;;
     esac ;;
 esac

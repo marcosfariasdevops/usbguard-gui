@@ -80,3 +80,29 @@ fn dispatch(event: &Event) {
         window.handle(event);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::IDENTITY;
+
+    /// The identity the session starts with is the one packaging gives this frontend: its app id
+    /// (whose desktop file and metainfo core's test checks) and its package's name as the binary.
+    #[test]
+    fn the_identity_is_the_packaging_one() {
+        let env = include_str!("../../../packaging/package.env");
+        let value = |key: &str| {
+            env.lines()
+                .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                .map(|v| v.trim_matches('"'))
+        };
+        assert_eq!(value("GNOME_APP_ID"), Some(IDENTITY.app_id));
+        assert_eq!(
+            value("NAME").map(|name| format!("{name}-gnome")).as_deref(),
+            Some(IDENTITY.binary)
+        );
+        assert_eq!(
+            value("NAME").map(|name| format!("{name}-gnome")).as_deref(),
+            Some(IDENTITY.dir_name)
+        );
+    }
+}

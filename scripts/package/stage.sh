@@ -18,7 +18,7 @@ app=$dest/$PACKAGE helper=$dest/$NAME-helper common=$dest/$NAME-common
 # (a checkout is wherever the job puts it) would link in another order
 build=/usr/src/$NAME
 rm -rf "$build" && mkdir -p "$build"
-git -c safe.directory='*' ls-files -z --cached --others --exclude-standard | tar --null -T - --ignore-failed-read --exclude=third_party -cf - | tar -xf - -C "$build"
+git -c safe.directory='*' ls-files -z --cached --others --exclude-standard | tar --exclude=third_party --ignore-failed-read --null -T - -cf - | tar -xf - -C "$build"
 # why: cargo puts the C++ the bridge generates in its target directory, and the cc crate names (so orders) its objects by a hash of their
 # directory: the target directory is reached through a fixed path, a link to wherever the job keeps it (cargo does not resolve the link)
 ln -sfn "$(mkdir -p "${CARGO_TARGET_DIR:=$build/target}" && cd "$CARGO_TARGET_DIR" && pwd)" /usr/src/target
@@ -29,18 +29,22 @@ RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/usr/s
 CFLAGS="${CFLAGS:-} -ffile-prefix-map=${CARGO_HOME:-$HOME/.cargo}=/usr/src/cargo"
 CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=${CARGO_HOME:-$HOME/.cargo}=/usr/src/cargo"
 # why: rcc embeds each resource's modification time unless SOURCE_DATE_EPOCH is set, and cxx-qt runs it with an empty environment. QMAKE
-# points cxx-qt at a qmake whose libexec directory holds Qt's tools as they are and an rcc that sets the variable first
-qt=/usr/src/qt-tools
-real=$(command -v qmake6 || command -v qmake)
-libexec=$("$real" -query QT_HOST_LIBEXECS/get)
-rm -rf "$qt" && mkdir -p "$qt/libexec"
-for f in "$libexec"/*; do ln -s "$f" "$qt/libexec/"; done
-rm "$qt/libexec/rcc"
-printf '#!/bin/sh\nSOURCE_DATE_EPOCH=%s exec %s "$@"\n' "${SOURCE_DATE_EPOCH:-$(sh scripts/package/epoch.sh)}" "$libexec/rcc" > "$qt/libexec/rcc"
-printf '#!/bin/sh\ncase "$*" in "-query QT_HOST_LIBEXECS"*) echo %s ;; *) exec %s "$@" ;; esac\n' "$qt/libexec" "$real" > "$qt/qmake"
-chmod 755 "$qt/qmake" "$qt/libexec/rcc"
-QMAKE=$qt/qmake
-export RUSTFLAGS CFLAGS CXXFLAGS CARGO_TARGET_DIR QMAKE
+# points cxx-qt at a qmake whose libexec directory holds Qt's tools as they are and an rcc that sets the variable first. Only a frontend
+# built with Qt has one: the build of another (GNOME) has no Qt installed
+real=$(command -v qmake6 || command -v qmake || true)
+if [ -n "$real" ]; then
+  qt=/usr/src/qt-tools
+  libexec=$("$real" -query QT_HOST_LIBEXECS/get)
+  rm -rf "$qt" && mkdir -p "$qt/libexec"
+  for f in "$libexec"/*; do ln -s "$f" "$qt/libexec/"; done
+  rm "$qt/libexec/rcc"
+  printf '#!/bin/sh\nSOURCE_DATE_EPOCH=%s exec %s "$@"\n' "${SOURCE_DATE_EPOCH:-$(sh scripts/package/epoch.sh)}" "$libexec/rcc" > "$qt/libexec/rcc"
+  printf '#!/bin/sh\ncase "$*" in "-query QT_HOST_LIBEXECS"*) echo %s ;; *) exec %s "$@" ;; esac\n' "$qt/libexec" "$real" > "$qt/qmake"
+  chmod 755 "$qt/qmake" "$qt/libexec/rcc"
+  QMAKE=$qt/qmake
+  export QMAKE
+fi
+export RUSTFLAGS CFLAGS CXXFLAGS CARGO_TARGET_DIR
 (
   cd "$build"
   # why: a build names its packages (ADR 0024), so a distro build of one frontend never needs another toolkit. One cargo invocation
@@ -54,6 +58,10 @@ mkdir -p "$app" "$helper" "$common/usr/share/locale"
 install -Dm755 "$target/$PACKAGE" "$app/usr/bin/$PACKAGE"
 install -Dm644 "packaging/$APP_ID.desktop" "$app/usr/share/applications/$APP_ID.desktop"
 install -Dm644 "packaging/$APP_ID.svg" "$app/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
+# a symbolic icon, for a frontend whose desktop shows one (the GNOME HIG's)
+if [ -f "packaging/$APP_ID-symbolic.svg" ]; then
+  install -Dm644 "packaging/$APP_ID-symbolic.svg" "$app/usr/share/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg"
+fi
 mkdir -p "$app/usr/share/metainfo"
 sh scripts/package/metainfo.sh "$FRONTEND" > "$app/usr/share/metainfo/$APP_ID.metainfo.xml"
 install -Dm755 "$target/$NAME-helper" "$helper/usr/libexec/$NAME-helper"
