@@ -71,7 +71,7 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
         "allow id 1234:5678\nblock id 8765:4321\n".to_owned(),
     );
     let (office, answer) = app.done(PresetAction::Create);
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     let view = app.library("the draft", |view| view.presets.get(&office).is_some());
     assert!(view.presets.unsaved(&office) && !view.presets.is_saved(&office));
     let diff = view.presets.save_diff(&office).expect("a draft has a diff");
@@ -128,11 +128,11 @@ fn an_edit_of_a_saved_preset_is_a_draft_that_is_saved_or_discarded() {
         app.until("the edit's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done, answer, ..
-            }) if *done == tag => Some(answer.key),
+            }) if *done == tag => Some(answer.problem),
             _ => None,
         })
     };
-    assert_eq!(add(&mut app, "block id 1234:5678"), "");
+    assert_eq!(add(&mut app, "block id 1234:5678"), None);
     let view = app.latest_library();
     assert!(view.presets.is_saved("saved-desk") && view.presets.unsaved("saved-desk"));
     let diff = view
@@ -146,18 +146,18 @@ fn an_edit_of_a_saved_preset_is_a_draft_that_is_saved_or_discarded() {
     app.ui.mark();
     app.ui.session().discard_preset("saved-desk".to_owned());
     let (_, answer) = app.done(PresetAction::Discard);
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     let view = app.library("the draft dropped", |view| {
         !view.presets.unsaved("saved-desk")
     });
     assert_eq!(view.rules("saved-desk").unwrap().rows.len(), 2);
 
     // an edit saved goes into the store with the Helper
-    assert_eq!(add(&mut app, "block id 1234:5678"), "");
+    assert_eq!(add(&mut app, "block id 1234:5678"), None);
     app.ui.mark();
     app.ui.session().save_preset("saved-desk".to_owned());
     let (_, answer) = app.done(PresetAction::Save);
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     let view = app.library("the edit saved", |view| !view.presets.unsaved("saved-desk"));
     assert_eq!(view.rules("saved-desk").unwrap().rows.len(), 3);
 }
@@ -204,7 +204,7 @@ fn save_all_saves_every_draft_and_a_draft_never_saved_can_be_discarded() {
     app.ui.mark();
     app.ui.session().save_all_presets();
     let (_, answer) = app.done(PresetAction::SaveAll);
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     let mut names = store.names();
     names.sort();
     assert_eq!(names, ["Home", "Travel"]);
@@ -233,7 +233,7 @@ fn without_the_helper_there_is_no_store_and_the_presets_are_files() {
         .session()
         .create_preset("Desk".to_owned(), format!("{KEYBOARD}\n"));
     let (id, answer) = app.done(PresetAction::Create);
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     let view = app.library("the preset", |view| view.presets.get(&id).is_some());
     assert!(
         !view.presets.is_saved(&id),
@@ -257,7 +257,7 @@ fn without_the_helper_there_is_no_store_and_the_presets_are_files() {
     app.until("the edit's end", |event| match event {
         Event::Presets(PresetsEvent::Edited {
             tag: done, answer, ..
-        }) if *done == tag => Some(answer.key),
+        }) if *done == tag => Some(answer.problem),
         _ => None,
     });
     assert_eq!(

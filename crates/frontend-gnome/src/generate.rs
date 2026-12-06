@@ -11,7 +11,7 @@ use usbguard_gui_core::devices::Kind;
 use usbguard_gui_core::first_run::{Candidate, Selection};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{self, Page, app, guide};
-use usbguard_gui_session::{Answer, FirstRunEvent, Session};
+use usbguard_gui_session::{Answer, FirstRunEvent, Problem, Session};
 
 use crate::session;
 use crate::text;
@@ -159,9 +159,7 @@ impl GeneratePage {
             FirstRunEvent::Reviewed { answer, review } => {
                 imp.review.replace(review.clone());
                 self.show_review();
-                if answer.key != "ok" {
-                    self.answered(answer);
-                }
+                self.answered(answer);
             }
             FirstRunEvent::Generated {
                 answer, unfinished, ..
@@ -176,22 +174,22 @@ impl GeneratePage {
 
     /// What came of listing the devices or reviewing a choice.
     fn answered(&self, answer: &Answer) {
-        match answer.key {
-            "ok" => {}
+        match answer.problem {
+            None => {}
             // someone else made a policy meanwhile
-            "notEmpty" => session::with(Session::retry),
-            _ => self.say(answer, true),
+            Some(Problem::NotEmpty) => session::with(Session::retry),
+            Some(_) => self.say(answer, true),
         }
     }
 
     /// What came of writing the rules: the window moves on once the policy is read again.
     fn generated(&self, answer: &Answer, unfinished: bool) {
-        match answer.key {
-            "done" | "notEmpty" => session::with(Session::retry),
-            "pending" => session::with(Session::check_interrupted),
-            "lockout" | "nothingChosen" => self.say(answer, false),
-            key => {
-                if !unfinished || key == "notRunning" {
+        match answer.problem {
+            None | Some(Problem::NotEmpty) => session::with(Session::retry),
+            Some(Problem::Pending) => session::with(Session::check_interrupted),
+            Some(Problem::Lockout | Problem::NothingChosen) => self.say(answer, false),
+            Some(problem) => {
+                if !unfinished || problem == Problem::NotRunning {
                     self.say(answer, !unfinished);
                 }
                 if unfinished {

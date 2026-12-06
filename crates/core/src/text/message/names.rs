@@ -31,15 +31,13 @@ impl Message {
         }
     }
 
-    /// The state of a device as a port's list gives it: `allowed`, `blocked` or `rejected` (as
-    /// [`crate::devices::Row::state_key`]), else the daemon does not list it.
+    /// The state of a device as a port's list gives it ([`crate::ports::Plugged::state`]): what the
+    /// daemon does with it, or that the daemon does not list it.
     #[must_use]
-    pub fn device_state_key(key: &str) -> Self {
-        match key {
-            "allowed" => Self::DeviceState(DeviceTarget::Allow),
-            "blocked" => Self::DeviceState(DeviceTarget::Block),
-            "rejected" => Self::DeviceState(DeviceTarget::Reject),
-            _ => Self::DeviceUnlisted,
+    pub const fn plugged_state(state: Option<DeviceTarget>) -> Self {
+        match state {
+            Some(state) => Self::DeviceState(state),
+            None => Self::DeviceUnlisted,
         }
     }
 

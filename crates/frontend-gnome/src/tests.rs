@@ -14,10 +14,10 @@ use usbguard_gui_core::ports;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::{self, Reach, Removal, RemoveOutcome};
-use usbguard_gui_core::store::Problem;
+use usbguard_gui_core::store;
 use usbguard_gui_session::{
     ActivityView, Answer, DeviceAsk, DeviceHandle, DeviceTarget, Error, Event, FirstRunEvent,
-    Guide, Order, ProtectionView, RuleId, Rules,
+    Guide, Order, Problem, ProtectionView, RuleId, Rules,
 };
 
 use crate::window::Window;
@@ -188,7 +188,7 @@ fn devices_and_activity(window: &Window) {
             entry("Old", activity::Event::PluggedBlocked),
             entry("", activity::Event::Allow),
         ],
-        problem: Some(Problem::Unreadable("bad".into())),
+        problem: Some(store::Problem::Unreadable("bad".into())),
         path: None,
     }));
     let (titles, problem) = pages.activity.titles();
@@ -377,7 +377,7 @@ fn interrupted(window: &Window) {
     window.handle(&Event::Guide(Guide::Interrupted));
     assert_eq!(window.page().0, "interrupted", "over Activity too");
     window.handle(&Event::FirstRun(FirstRunEvent::Checked {
-        answer: Answer::new("ok", None),
+        answer: Answer::done(None),
         interrupted: Some(Interrupted {
             old: 3,
             target: 5,
@@ -397,13 +397,13 @@ fn interrupted(window: &Window) {
     assert!(ways);
     assert!(!open);
     window.handle(&Event::FirstRun(FirstRunEvent::Settled {
-        answer: Answer::new("lockout", None),
+        answer: Answer::failed(Problem::Lockout, None),
         names: vec!["Keyboard".into()],
     }));
     assert!(page.open_state().2);
     window.handle(&Event::FirstRun(FirstRunEvent::Checked {
-        answer: Answer::new(
-            "journal",
+        answer: Answer::failed(
+            Problem::Journal,
             Some(usbguard_gui_core::text::Message::PauseExplained),
         ),
         interrupted: None,
@@ -430,7 +430,7 @@ fn generate(window: &Window) {
         rule: format!("allow name \"{name}\""),
     };
     window.handle(&Event::FirstRun(FirstRunEvent::Loaded {
-        answer: Answer::new("ok", None),
+        answer: Answer::done(None),
         candidates: vec![
             (candidate(1, "Hub", false, true), true),
             (candidate(2, "Keyboard", false, false), true),
@@ -448,7 +448,7 @@ fn generate(window: &Window) {
     );
     assert!(!apply, "nothing reviewed yet");
     window.handle(&Event::FirstRun(FirstRunEvent::Reviewed {
-        answer: Answer::new("ok", None),
+        answer: Answer::done(None),
         review: Some(Review {
             rules: vec!["allow name \"Hub\"".into()],
             prompts: 1,
@@ -459,7 +459,7 @@ fn generate(window: &Window) {
     assert!(!apply);
     assert!(lockout);
     window.handle(&Event::FirstRun(FirstRunEvent::Reviewed {
-        answer: Answer::new("ok", None),
+        answer: Answer::done(None),
         review: Some(Review {
             rules: vec![
                 "allow name \"Hub\"".into(),
@@ -516,7 +516,7 @@ fn port_entry(port: ports::Port, side: Option<ports::Side>) -> ports::Entry {
         .map(|device| ports::Plugged {
             handle: Some(7),
             label: device.name.clone(),
-            state: "blocked",
+            state: Some(DeviceTarget::Block),
         })
         .collect::<Vec<_>>();
     ports::Entry {

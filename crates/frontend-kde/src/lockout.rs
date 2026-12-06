@@ -12,6 +12,7 @@ use cxx_qt_lib::QString;
 use usbguard_gui_core::guard::Certainty;
 use usbguard_gui_core::text::Message;
 
+use crate::keys;
 use crate::text as words;
 
 #[cxx_qt::bridge]
@@ -149,7 +150,7 @@ impl ffi::LockoutText {
 
     fn change_title(&self, action: &QString, enabling: bool) -> QString {
         say(&Message::lockout_change_title(
-            &action.to_string(),
+            keys::pending_action(&action.to_string()),
             enabling,
         ))
     }

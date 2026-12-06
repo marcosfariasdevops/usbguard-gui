@@ -33,7 +33,7 @@ fn the_policy_is_generated_from_the_connected_devices() {
         }
         _ => None,
     });
-    assert_eq!(answer.key, "ok");
+    assert!(answer.is_done(), "{answer:?}");
     assert_eq!(candidates.len(), 2, "{candidates:?}");
     let mut choice = Selection::new(candidates);
     let keyboard = choice
@@ -78,7 +78,7 @@ fn the_policy_is_generated_from_the_connected_devices() {
         }) => Some((answer.clone(), *unfinished)),
         _ => None,
     });
-    assert_eq!((answer.key, unfinished), ("done", false), "{answer:?}");
+    assert!(answer.is_done() && !unfinished, "{answer:?}");
     // the policy is judged empty or not when connecting: the page leaves when the frontend connects
     // again, as its first-run page does once the rules are written
     app.ui.session().retry();

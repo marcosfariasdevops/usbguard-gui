@@ -306,24 +306,36 @@ pub fn applied(document: &Document, id: &PortId, via: &[String]) -> Option<Appli
     })
 }
 
-/// The preset's `document` after what the user chose for the port: `block`, `devices` (the
-/// connected `devices` whose handles are given), `kind:<key>` ([`Kind::key`]), `regenerate` or
-/// `remove`.
+/// What the user chooses for a port on the Ports page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// The port blocks everything.
+    Block,
+    /// The port takes only these devices, of the connected ones.
+    Devices(Vec<DeviceHandle>),
+    /// The port takes only this kind of device.
+    Kind(Kind),
+    /// The port's template names the port by its names now.
+    Regenerate,
+    /// The port has no template any more.
+    Remove,
+}
+
+/// The preset's `document` after what the user chose for the port `id`, whose names are `via`
+/// now; `devices` are the connected ones.
 ///
 /// # Errors
-/// [`EditError::Gone`] when none of the chosen devices is connected, [`EditError::NotFound`] for
-/// a choice there is no template for.
+/// [`EditError::Gone`] when none of the chosen devices is connected.
 pub fn edited(
     document: &Document,
-    pending: (&PortId, &[String], &str, &[DeviceHandle]),
+    (id, via, choice): (&PortId, &[String], &Choice),
     devices: &[Device],
 ) -> Result<Document, EditError> {
-    let (id, via, choice, handles) = pending;
     let template = match choice {
-        "remove" => return Ok(remove(document, id)),
-        "regenerate" => return Ok(regenerate(document, id, via)),
-        "block" => Template::BlockAll,
-        "devices" => {
+        Choice::Remove => return Ok(remove(document, id)),
+        Choice::Regenerate => return Ok(regenerate(document, id, via)),
+        Choice::Block => Template::BlockAll,
+        Choice::Devices(handles) => {
             let chosen: Vec<Device> = devices
                 .iter()
                 .filter(|d| handles.contains(&d.handle))
@@ -334,10 +346,7 @@ pub fn edited(
             }
             Template::Devices(chosen)
         }
-        other => match other.strip_prefix("kind:").and_then(Kind::from_key) {
-            Some(kind) => Template::Kind(kind),
-            None => return Err(EditError::NotFound),
-        },
+        Choice::Kind(kind) => Template::Kind(*kind),
     };
     Ok(write(document, id, rules(&template, id, via)))
 }

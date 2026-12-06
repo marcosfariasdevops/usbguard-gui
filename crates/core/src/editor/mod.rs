@@ -92,7 +92,38 @@ pub enum Edit {
     Text(Document),
 }
 
+/// What an edit of a preset's rules is, as its answer names it and the title of its lock-out
+/// question goes by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// A rule added: a typed one, or the one for a connected device.
+    Add,
+    Target,
+    Enabled,
+    Delete,
+    MoveUp,
+    MoveDown,
+    /// The preset's whole text.
+    Text,
+    /// A port's rule template ([`crate::ports::templates`]).
+    PortTemplate,
+}
+
 impl Edit {
+    /// What the edit is.
+    #[must_use]
+    pub const fn action(&self) -> Action {
+        match self {
+            Self::Add(_) => Action::Add,
+            Self::SetTarget { .. } => Action::Target,
+            Self::Delete { .. } => Action::Delete,
+            Self::SetEnabled { .. } => Action::Enabled,
+            Self::MoveUp { .. } => Action::MoveUp,
+            Self::MoveDown { .. } => Action::MoveDown,
+            Self::Text(_) => Action::Text,
+        }
+    }
+
     /// The rule the edit is about, if it names one.
     const fn at(&self) -> Option<usize> {
         match self {

@@ -9,7 +9,7 @@ use gtk::glib;
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{Page, app, guide};
-use usbguard_gui_session::{FirstRunEvent, Session};
+use usbguard_gui_session::{FirstRunEvent, Problem, Session};
 
 use crate::session;
 use crate::text;
@@ -164,17 +164,17 @@ impl InterruptedPage {
             }
             FirstRunEvent::Settled { answer, names } => {
                 let words = answer.message.as_ref().map(text::plain);
-                match answer.key {
-                    "done" => session::with(|session| {
+                match answer.problem {
+                    None => session::with(|session| {
                         session.check_interrupted();
                         session.retry();
                     }),
-                    "lockout" => self.ask_lockout(names),
-                    key => {
+                    Some(Problem::Lockout) => self.ask_lockout(names),
+                    Some(problem) => {
                         if let Some(words) = words {
                             self.alert(&words);
                         }
-                        if key == "denied" {
+                        if problem == Problem::Denied {
                             session::with(Session::check_interrupted);
                         }
                     }

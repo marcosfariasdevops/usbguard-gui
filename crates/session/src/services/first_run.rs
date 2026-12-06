@@ -21,8 +21,7 @@ pub enum FirstRunEvent {
     /// A job runs, other than the review of the choice.
     Busy(bool),
     /// The devices to choose from, each with whether it is chosen at first; none when they could
-    /// not be listed (`answer.key` is `ok` when they were, else `notEmpty`, `denied`,
-    /// `notRunning` or `error`).
+    /// not be listed.
     Loaded {
         answer: Answer,
         candidates: Vec<(Candidate, bool)>,
@@ -32,20 +31,20 @@ pub enum FirstRunEvent {
         answer: Answer,
         review: Option<Review>,
     },
-    /// Writing the rules ended (`answer.key` is `done` when it did). `unfinished`: some writes
-    /// went through and a journal is kept; `prompts`: the password prompts it took.
+    /// Writing the rules ended. `unfinished`: some writes went through and a journal is kept;
+    /// `prompts`: the password prompts it took.
     Generated {
         answer: Answer,
         unfinished: bool,
         prompts: usize,
     },
-    /// Looking for an interrupted change ended (`answer.key` is `ok` when it could look).
+    /// Looking for an interrupted change ended.
     Checked {
         answer: Answer,
         interrupted: Option<Interrupted>,
     },
-    /// Settling an interrupted change ended (`answer.key` is `done` when it did); `names`: the
-    /// devices that would stop working, for `lockout`.
+    /// Settling an interrupted change ended; `names`: the devices that would stop working, for
+    /// [`Problem::Lockout`](super::Problem::Lockout).
     Settled { answer: Answer, names: Vec<String> },
 }
 
@@ -256,7 +255,7 @@ impl Services {
                     .map(|(candidate, _)| candidate.row.handle)
                     .collect();
                 self.first_run(FirstRunEvent::Loaded {
-                    answer: Answer::new("ok", None),
+                    answer: Answer::done(None),
                     candidates,
                 });
                 self.review_choice(chosen);
@@ -268,10 +267,7 @@ impl Services {
                     failure.raw()
                 );
                 self.first_run(FirstRunEvent::Loaded {
-                    answer: Answer::new(
-                        failure.key(),
-                        Message::devices_not_listed_because(&failure),
-                    ),
+                    answer: Answer::failed(&failure, Message::devices_not_listed_because(&failure)),
                     candidates: Vec::new(),
                 });
             }
@@ -309,7 +305,7 @@ impl Services {
             return;
         }
         let (answer, review) = match result {
-            Ok(review) => (Answer::new("ok", None), Some(review)),
+            Ok(review) => (Answer::done(None), Some(review)),
             Err(failure) => {
                 log::warn!(
                     "first run: review failed: {}: {}",
@@ -317,7 +313,7 @@ impl Services {
                     failure.raw()
                 );
                 (
-                    Answer::new(failure.key(), Message::devices_not_listed_because(&failure)),
+                    Answer::failed(&failure, Message::devices_not_listed_because(&failure)),
                     None,
                 )
             }
@@ -355,7 +351,7 @@ impl Services {
                     outcome.appended,
                     outcome.devices_updated
                 );
-                (Answer::new("done", None), false, outcome.prompts)
+                (Answer::done(None), false, outcome.prompts)
             }
             Err(failure) => {
                 log::warn!(
@@ -364,7 +360,7 @@ impl Services {
                     failure.raw()
                 );
                 (
-                    Answer::new(failure.key(), Message::write_failed_because(&failure)),
+                    Answer::failed(&failure, Message::write_failed_because(&failure)),
                     failure.unfinished(),
                     0,
                 )
@@ -411,7 +407,7 @@ impl Services {
                 }
                 self.first.interrupted = left.is_some();
                 self.first.unreadable = false;
-                (Answer::new("ok", None), left)
+                (Answer::done(None), left)
             }
             Err(failure) => {
                 log::warn!(
@@ -422,7 +418,7 @@ impl Services {
                 self.first.interrupted = false;
                 self.first.unreadable = matches!(failure, Failure::Journal(_));
                 (
-                    Answer::new(failure.key(), Message::journal_unreadable_because(&failure)),
+                    Answer::failed(&failure, Message::journal_unreadable_because(&failure)),
                     None,
                 )
             }
@@ -492,7 +488,7 @@ impl Services {
                 // with nothing to write the Helper was not called, and is told the active preset
                 self.change_settled(resolution, through_preset && !outcome.wrote_nothing());
                 self.first_run(FirstRunEvent::Settled {
-                    answer: Answer::new("done", None),
+                    answer: Answer::done(None),
                     names: Vec::new(),
                 });
             }
@@ -503,7 +499,7 @@ impl Services {
                     _ => Vec::new(),
                 };
                 self.first_run(FirstRunEvent::Settled {
-                    answer: Answer::new(failure.key(), Message::settle_failed_because(&failure)),
+                    answer: Answer::failed(&failure, Message::settle_failed_because(&failure)),
                     names,
                 });
             }

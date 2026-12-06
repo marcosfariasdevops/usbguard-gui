@@ -66,7 +66,37 @@ pub struct Candidate {
     pub rule: String,
 }
 
+/// What is said about a device to choose from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallOut {
+    /// A root hub: always allowed.
+    Always,
+    ExternalStorage,
+    Storage,
+    External,
+}
+
+impl CallOut {
+    /// Whether it is a warning, and not a note.
+    #[must_use]
+    pub const fn warns(self) -> bool {
+        !matches!(self, Self::Always)
+    }
+}
+
 impl Candidate {
+    /// What is said about it in the list, if anything.
+    #[must_use]
+    pub const fn call_out(&self) -> Option<CallOut> {
+        match (self.required, self.external, self.storage) {
+            (true, ..) => Some(CallOut::Always),
+            (false, true, true) => Some(CallOut::ExternalStorage),
+            (false, false, true) => Some(CallOut::Storage),
+            (false, true, false) => Some(CallOut::External),
+            (false, false, false) => None,
+        }
+    }
+
     /// External or storage: shown with a warning and unchecked.
     #[must_use]
     pub const fn called_out(&self) -> bool {

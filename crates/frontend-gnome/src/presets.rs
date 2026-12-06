@@ -10,14 +10,14 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::active::{Review, Status};
-use usbguard_gui_core::presets::{ApplyFacts, Error, ListRow, export_file_name};
+use usbguard_gui_core::presets::{ApplyFacts, ListRow, export_file_name};
 use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets, PresetFacts};
 use usbguard_gui_session::{
-    ActiveView, Answer, PresetAction, PresetsEvent, PresetsView, Session, StoreState,
+    ActiveView, Answer, PresetAction, PresetsEvent, PresetsView, Problem, Session, StoreState,
 };
 
 use crate::preset_editor::Editor;
@@ -248,7 +248,7 @@ impl PresetsPage {
             } => {
                 let editor = imp.editor.borrow().clone();
                 if let Some(editor) = editor {
-                    editor.edited(*tag, action, answer, names);
+                    editor.edited(*tag, *action, answer, names);
                 }
             }
         }
@@ -623,7 +623,7 @@ impl PresetsPage {
             return;
         };
         let words = text::plain(message);
-        if answer.key.is_empty() || Error::key_warns(answer.key) {
+        if answer.warns() {
             window.toast(&words);
         } else {
             window.alert(&words);
@@ -634,7 +634,7 @@ impl PresetsPage {
     fn done(&self, action: PresetAction, id: &str, answer: &Answer) {
         let imp = self.imp();
         imp.imported.replace(Vec::new());
-        if answer.key.is_empty() && action == PresetAction::Import {
+        if answer.is_done() && action == PresetAction::Import {
             let broad: Vec<BroadRule> = imp.view.borrow().as_ref().map_or_default(|view| {
                 view.presets
                     .get(id)
@@ -672,7 +672,7 @@ impl PresetsPage {
             return;
         }
         match review {
-            Some(review) if answer.key == "ok" => self.present_apply(id, &name, review),
+            Some(review) if answer.is_done() => self.present_apply(id, &name, review),
             _ => self.said(answer),
         }
     }
@@ -709,7 +709,7 @@ impl PresetsPage {
     }
 
     fn applied(&self, id: &str, answer: &Answer) {
-        if answer.key == "lockout" {
+        if answer.problem == Some(Problem::Lockout) {
             let id = id.to_owned();
             session::with(|session| session.review_preset(id));
             return;
@@ -717,7 +717,7 @@ impl PresetsPage {
         let (Some(window), Some(message)) = (self.window(), answer.message.as_ref()) else {
             return;
         };
-        if answer.key == "done" {
+        if answer.is_done() {
             window.toast(&text::plain(message));
         } else {
             window.alert(&text::plain(message));

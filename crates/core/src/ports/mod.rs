@@ -59,7 +59,7 @@ use crate::daemon::{Event, Presence};
 
 pub use corrections::{Correction, Layout, Layouts};
 pub use outline::{
-    Contents, Entry, Line, Outline, Plugged, Side, Status, Title, along, firmware_side, state_icon,
+    Contents, Entry, Line, Outline, Plugged, Side, Status, Title, along, firmware_side,
 };
 pub use scan::scan;
 

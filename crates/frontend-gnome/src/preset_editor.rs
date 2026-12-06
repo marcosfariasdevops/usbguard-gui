@@ -11,12 +11,12 @@ use std::rc::{Rc, Weak};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::active::Status;
-use usbguard_gui_core::editor::{Edit, rule_problem, text_problem};
+use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::{Reach, Row};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets, RuleFacts};
-use usbguard_gui_session::{Answer, DeviceHandle, EditChange, EditRequest};
+use usbguard_gui_session::{Answer, DeviceHandle, EditChange, EditRequest, Problem};
 
 use crate::preset_review::{
     alert, count, escaped, more_button, page_words, show_words, words, wrapped,
@@ -58,17 +58,16 @@ impl Change {
         }
     }
 
-    /// The rule editor's name of the edit, which the lock-out's title is chosen by.
-    const fn action(&self) -> &'static str {
+    /// What the edit is, which the lock-out's title is chosen by.
+    const fn action(&self) -> Action {
         match self {
-            Self::Target(..) => "target",
-            Self::Enabled(..) => "enabled",
-            Self::Delete(_) => "delete",
-            Self::Move(_, true) => "moveUp",
-            Self::Move(_, false) => "moveDown",
-            Self::AddRule(_) => "addRule",
-            Self::AddDevice(..) => "addDevice",
-            Self::Text(_) => "text",
+            Self::Target(..) => Action::Target,
+            Self::Enabled(..) => Action::Enabled,
+            Self::Delete(_) => Action::Delete,
+            Self::Move(_, true) => Action::MoveUp,
+            Self::Move(_, false) => Action::MoveDown,
+            Self::AddRule(_) | Self::AddDevice(..) => Action::Add,
+            Self::Text(_) => Action::Text,
         }
     }
 
@@ -758,7 +757,7 @@ impl Editor {
     }
 
     /// An edit of a preset ended: the editor's, when it is the one it waits for.
-    pub fn edited(&self, tag: u64, action: &str, answer: &Answer, names: &[String]) {
+    pub fn edited(&self, tag: u64, action: Action, answer: &Answer, names: &[String]) {
         if self.waiting.get() != Some(tag) {
             return;
         }
@@ -769,8 +768,8 @@ impl Editor {
             .and_then(|page| page.root())
             .and_downcast::<Window>();
         let said = answer.message.as_ref().map(text::plain);
-        match answer.key {
-            "" if action == "text" => {
+        match answer.problem {
+            None if action == Action::Text => {
                 self.load_text();
                 self.refresh_text();
                 if let Some(window) = window {
@@ -781,14 +780,14 @@ impl Editor {
                     }));
                 }
             }
-            "" => {}
-            "lockout" => self.ask_lockout(names),
-            "atEdge" => {
+            None => {}
+            Some(Problem::Lockout) => self.ask_lockout(names),
+            Some(Problem::AtEdge) => {
                 if let (Some(window), Some(said)) = (window, said) {
                     window.toast(&said);
                 }
             }
-            _ => {
+            Some(_) => {
                 if let (Some(window), Some(said)) = (window, said) {
                     window.alert(&said);
                 }

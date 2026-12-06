@@ -14,6 +14,8 @@ use usbguard_gui_core::connection::fake::FakeBus;
 use usbguard_gui_core::daemon::{Daemon, Error, FakeDaemon, PluggedDevice};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor::Edit;
+use usbguard_gui_core::ports::templates::Choice;
+use usbguard_gui_core::presets::StoreError;
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::{Rule, Target, parse_rule};
 use usbguard_gui_core::store::{File, State};
@@ -21,7 +23,7 @@ use usbguard_gui_core::text::Message;
 
 use super::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, PresetAction, PresetsEvent,
-    PresetsView, ServiceParts, StoreState,
+    PresetsView, Problem, ServiceParts, StoreState,
 };
 use crate::fake::FakeStore;
 use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Session};
@@ -313,7 +315,7 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
     ui.mark();
     ui.session.apply_preset("saved-stick".to_owned(), false);
     let (answer, names) = ui.applied();
-    assert_eq!(answer.key, "lockout");
+    assert_eq!(answer.problem, Some(Problem::Lockout));
     assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
     assert_eq!(
         ui.live_rules(),
@@ -329,7 +331,7 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
     ui.mark();
     ui.session.apply_preset("saved-stick".to_owned(), true);
     let (answer, _) = ui.applied();
-    assert_eq!(answer.key, "done");
+    assert!(answer.is_done(), "{answer:?}");
     assert_eq!(
         answer.message,
         Some(Message::Applied {
@@ -361,7 +363,7 @@ fn applying_a_preset_equal_to_the_live_rules_makes_it_active() {
     ui.mark();
     ui.session.apply_preset("saved-desk".to_owned(), false);
     let (answer, _) = ui.applied();
-    assert_eq!(answer.key, "done", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     assert_eq!(ui.live_rules(), ["allow id 046d:c31c"]);
     // nothing was written, so the Helper was not asked to apply: the session names the preset
     let active = ui.active("the preset active", |view| {
@@ -395,7 +397,7 @@ fn without_the_helper_applying_a_preset_equal_to_the_live_rules_names_nothing() 
     ui.mark();
     ui.session.apply_preset("saved-desk".to_owned(), false);
     let (answer, _) = ui.applied();
-    assert_eq!(answer.key, "done", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     ui.run_for(Duration::from_millis(200));
     assert!(
         ui.named.lock().unwrap().is_empty(),
@@ -414,14 +416,14 @@ fn a_draft_is_saved_through_the_helper() {
     ui.session
         .create_preset("Office".to_owned(), "allow id 1234:5678\n".to_owned());
     let (draft, answer) = ui.done(PresetAction::Create);
-    assert_eq!(answer.key, "");
+    assert!(answer.is_done(), "{answer:?}");
     let view = ui.library("the draft", |view| view.presets.get(&draft).is_some());
     assert!(view.presets.unsaved(&draft) && !view.presets.is_saved(&draft));
 
     ui.mark();
     ui.session.save_preset(draft);
     let (saved, answer) = ui.done(PresetAction::Save);
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     assert_eq!(
         answer.message,
         Some(Message::PresetSaved {
@@ -462,7 +464,7 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
     ui.mark();
     ui.session.edit_preset(block(1, false));
     let (answer, names) = ui.edited(1);
-    assert_eq!(answer.key, "lockout");
+    assert_eq!(answer.problem, Some(Problem::Lockout));
     assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
     let view = ui.library("the preset again", |_| true);
     assert_eq!(
@@ -474,7 +476,7 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
     ui.mark();
     ui.session.edit_preset(block(2, true));
     let (answer, _) = ui.edited(2);
-    assert_eq!(answer.key, "");
+    assert!(answer.is_done(), "{answer:?}");
     let view = ui.library("the edited preset", |_| true);
     assert_eq!(
         view.rules(&id).unwrap().rows[0].0.target,
@@ -511,7 +513,7 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
-    assert_eq!(answer.key, "done");
+    assert!(answer.is_done(), "{answer:?}");
     ui.session.check_interrupted();
     // nothing is left to settle, and the policy is still empty
     ui.guide(Guide::Generate);
@@ -548,7 +550,7 @@ fn finishing_an_interrupted_apply_of_a_saved_preset_applies_that_preset() {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
-    assert_eq!(answer.key, "done", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     assert_eq!(ui.live_rules(), ["allow id 1234:5678"]);
     // the Helper made it active as the preset's apply: nothing was named to it afterwards
     assert_eq!(
@@ -582,7 +584,7 @@ fn without_the_helper_there_is_no_active_preset() {
         Event::Presets(PresetsEvent::ActiveSaved { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
     ui.run_for(Duration::from_millis(200));
     let views: Vec<&ActiveView> = ui
         .seen
@@ -613,7 +615,7 @@ fn a_panic_on_the_services_thread_leaves_the_services_running() {
     ui.session
         .create_preset("Desk".to_owned(), "allow id 046d:c31c\n".to_owned());
     let (_, answer) = ui.done(PresetAction::Create);
-    assert_eq!(answer.key, "", "{answer:?}");
+    assert!(answer.is_done(), "{answer:?}");
 }
 
 #[test]
@@ -631,12 +633,16 @@ fn a_job_that_stops_unexpectedly_is_a_failure() {
 fn only_a_journal_answer_has_a_journal_problem() {
     let said = Some(usbguard_gui_core::text::Message::DeviceWithoutName);
     assert!(
-        Answer::new("journal", said.clone())
+        Answer::failed(Problem::Journal, said.clone())
             .journal_problem()
             .is_some()
     );
-    assert!(Answer::new("journal", None).journal_problem().is_none());
-    assert!(Answer::new("ok", said).journal_problem().is_none());
+    assert!(
+        Answer::failed(Problem::Journal, None)
+            .journal_problem()
+            .is_none()
+    );
+    assert!(Answer::done(said).journal_problem().is_none());
 }
 
 #[test]
@@ -653,24 +659,42 @@ fn an_edit_request_takes_a_tag_of_its_own() {
 }
 
 #[test]
-fn a_port_template_reads_its_lists_from_texts() {
-    let EditChange::PortTemplate {
-        port,
-        via,
-        choice,
-        handles,
-    } = EditChange::port_template("pci-1", "1-1, 1-2", "devices", "4,x,7")
+fn a_port_template_reads_the_ports_names_from_a_text() {
+    let EditChange::PortTemplate { port, via, choice } =
+        EditChange::port_template("pci-1", "1-1, 1-2", Choice::Block)
     else {
         panic!("a port template");
     };
     assert_eq!(port.as_str(), "pci-1");
     assert_eq!(via, ["1-1", "1-2"]);
-    assert_eq!(choice, "devices");
-    assert_eq!(
-        handles,
-        [
-            usbguard_gui_core::daemon::DeviceHandle(4),
-            usbguard_gui_core::daemon::DeviceHandle(7)
-        ]
-    );
+    assert_eq!(choice, Choice::Block);
+}
+
+#[test]
+fn only_what_the_user_can_put_right_is_a_warning() {
+    for problem in [
+        Problem::NotFound,
+        Problem::EmptyName,
+        Problem::InvalidName,
+        Problem::NameTaken,
+    ] {
+        assert!(problem.warns(), "{problem:?}");
+        assert!(Answer::failed(problem, None).warns(), "{problem:?}");
+    }
+    for problem in [Problem::Unwritable, Problem::Unparsed, Problem::Denied] {
+        assert!(!problem.warns(), "{problem:?}");
+        assert!(!Answer::failed(problem, None).warns(), "{problem:?}");
+    }
+    assert!(Answer::done(None).warns(), "news of what went through");
+}
+
+#[test]
+fn a_refusal_of_the_store_is_told_by_its_name() {
+    use usbguard_gui_core::daemon::Error;
+    let refused = |text: &str| Problem::of_helper(&Error::Refused(text.to_owned()));
+    assert_eq!(refused(&StoreError::Changed.to_string()), Problem::Changed);
+    assert_eq!(refused(&StoreError::Full.to_string()), Problem::Full);
+    assert_eq!(refused("something new"), Problem::Error);
+    assert_eq!(Problem::of_helper(&Error::NotAuthorized), Problem::Denied);
+    assert_eq!(Problem::of_helper(&Error::NotRunning), Problem::NoHelper);
 }

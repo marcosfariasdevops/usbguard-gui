@@ -18,6 +18,7 @@ use usbguard_gui_core::first_run::{Candidate, Interrupted, Selection, commands};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Answer, Event, FirstRunEvent, Session};
 
+use crate::keys;
 use crate::session;
 
 /// `Qt::UserRole`, where a model's own roles start.
@@ -334,7 +335,7 @@ impl ffi::PolicySetup {
         self.as_mut().rust_mut().choice = Selection::new(candidates);
         // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
-        self.load_done(&QString::from(answer.key), &said(answer));
+        self.load_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
     }
 
     fn reviewed(
@@ -354,7 +355,7 @@ impl ffi::PolicySetup {
         self.as_mut().set_rule_count(count(rules.len()));
         self.as_mut().set_prompts(count(prompts));
         self.as_mut().set_lockout(lines(&lockout));
-        self.review_done(&QString::from(answer.key), &said(answer));
+        self.review_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
     }
 
     fn show_pending(mut self: Pin<&mut Self>, left: Option<&Interrupted>) {
@@ -386,7 +387,7 @@ impl ffi::PolicySetup {
                 unfinished,
                 prompts,
             } => self.generate_done(
-                &QString::from(answer.key),
+                &QString::from(keys::answer(&answer, "done")),
                 &said(&answer),
                 unfinished,
                 count(prompts),
@@ -401,10 +402,14 @@ impl ffi::PolicySetup {
                     .map_or_else(String::new, words::show);
                 self.as_mut()
                     .set_journal_error(QString::from(journal.as_str()));
-                self.pending_checked(&QString::from(answer.key), &said(&answer));
+                self.pending_checked(&QString::from(keys::answer(&answer, "ok")), &said(&answer));
             }
             FirstRunEvent::Settled { answer, names } => {
-                self.settle_done(&QString::from(answer.key), &said(&answer), &lines(&names));
+                self.settle_done(
+                    &QString::from(keys::answer(&answer, "done")),
+                    &said(&answer),
+                    &lines(&names),
+                );
             }
         }
     }

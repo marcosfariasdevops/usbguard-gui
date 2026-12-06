@@ -15,7 +15,7 @@ use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::store::File;
 use usbguard_gui_core::text::Message;
 
-use super::{Answer, PresetsEvent, Services, no_journal};
+use super::{Answer, PresetsEvent, Problem, Services, no_journal};
 use crate::{Event, Rules, run};
 
 /// The active preset as the frontend shows it.
@@ -57,16 +57,16 @@ impl Active {
 }
 
 /// The copy of the preset `id` that is reviewed and applied: with the Helper's store the saved
-/// one, so a draft is never applied (ADR 0020); else the file. The key and what to tell when there
+/// one, so a draft is never applied (ADR 0020); else the file. Why not and what to tell when there
 /// is none.
-fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (&'static str, Message)> {
+fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (Problem, Message)> {
     if let Some(preset) = presets.saved_copy(id) {
         return Ok(preset.clone());
     }
     Err(if presets.get(id).is_some() {
-        ("notSaved", Message::ApplyNotSaved)
+        (Problem::NotSaved, Message::ApplyNotSaved)
     } else {
-        ("notFound", Message::PresetGone)
+        (Problem::NotFound, Message::PresetGone)
     })
 }
 
@@ -168,10 +168,10 @@ impl Services {
         }
         let preset = match applied_copy(&self.library.presets, &id) {
             Ok(preset) => preset,
-            Err((key, message)) => {
+            Err((problem, message)) => {
                 self.emit(Event::Presets(PresetsEvent::Reviewed {
                     id,
-                    answer: Answer::new(key, Some(message)),
+                    answer: Answer::failed(problem, Some(message)),
                     review: None,
                 }));
                 return;
@@ -193,7 +193,7 @@ impl Services {
     fn reviewed(&mut self, id: String, result: Result<Review, Failure>) {
         self.set_active_busy(false);
         let (answer, review) = match result {
-            Ok(review) => (Answer::new("ok", None), Some(Box::new(review))),
+            Ok(review) => (Answer::done(None), Some(Box::new(review))),
             Err(failure) => {
                 log::warn!(
                     "presets: review failed: {}: {}",
@@ -201,7 +201,7 @@ impl Services {
                     failure.raw()
                 );
                 (
-                    Answer::new(failure.key(), Message::review_failure(&failure)),
+                    Answer::failed(&failure, Message::review_failure(&failure)),
                     None,
                 )
             }
@@ -219,10 +219,10 @@ impl Services {
         }
         let preset = match applied_copy(&self.library.presets, &id) {
             Ok(preset) => preset,
-            Err((key, message)) => {
+            Err((problem, message)) => {
                 self.emit(Event::Presets(PresetsEvent::Applied {
                     id,
-                    answer: Answer::new(key, Some(message)),
+                    answer: Answer::failed(problem, Some(message)),
                     names: Vec::new(),
                     unfinished: false,
                 }));
@@ -277,7 +277,7 @@ impl Services {
                 );
                 let preset = self.name_of(&id);
                 (
-                    Answer::new("done", Some(Message::Applied { preset })),
+                    Answer::done(Some(Message::Applied { preset })),
                     Vec::new(),
                     false,
                 )
@@ -289,7 +289,7 @@ impl Services {
                     failure.raw()
                 );
                 (
-                    Answer::new(failure.key(), Message::apply_failure(failure)),
+                    Answer::failed(failure, Message::apply_failure(failure)),
                     failure.names(),
                     failure.unfinished(),
                 )
@@ -365,7 +365,7 @@ impl Services {
                     Message::PresetSavedAsActive { preset }
                 };
                 self.presets_changed();
-                Answer::new("", Some(message))
+                Answer::done(Some(message))
             }
             Err(error) => {
                 log::warn!(
@@ -375,7 +375,7 @@ impl Services {
                     error.detail()
                 );
                 self.show_active();
-                Answer::new(error.key(), Some(Message::library_error(&error)))
+                Answer::failed(&error, Some(Message::library_error(&error)))
             }
         };
         self.emit(Event::Presets(PresetsEvent::ActiveSaved { into, answer }));

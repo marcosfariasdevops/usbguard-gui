@@ -10,10 +10,11 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
 use usbguard_gui_core::activity;
 use usbguard_gui_core::desktop::DeviceSummary;
 use usbguard_gui_core::ports::templates::{Applied, Kind};
-use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side, state_icon};
+use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::text::{Message, port_text};
 
+use crate::keys;
 use crate::text as words;
 
 /// The rows of a model with `rows` rows whose `roles` changed, as the first and last row and the role list a
@@ -76,14 +77,14 @@ impl ToVariant for Plugged {
     /// `{handle, label, name, state, stateText, icon, accessibleName}`; `handle` is -1 when the daemon does not list it
     /// and `name` is the label, or the word for none.
     fn to_variant(&self) -> QVariant {
-        let state_text = words::show(&Message::device_state_key(self.state));
+        let state_text = words::show(&Message::plugged_state(self.state));
         map([
             ("handle", QVariant::from(&self.handle.map_or(-1, i64::from))),
             ("label", text(&self.label)),
             ("name", text(&port_text::device_name(&self.label))),
-            ("state", text(self.state)),
+            ("state", text(keys::plugged(self))),
             ("stateText", text(&state_text)),
-            ("icon", text(state_icon(self.state))),
+            ("icon", text(self.icon())),
             (
                 "accessibleName",
                 say(&Message::port_device_accessible(&self.label, &state_text)),
@@ -106,9 +107,9 @@ impl ToVariant for Entry {
             ("external", flag(self.port.is_external())),
             ("dock", flag(self.port.behind_removable_hub)),
             ("lid", flag(self.port.location.is_some_and(|l| l.lid))),
-            ("status", text(self.status.key())),
+            ("status", text(keys::status(self.status))),
             ("statusText", say(&Message::PortStatus(self.status))),
-            ("icon", text(state_icon(self.status.key()))),
+            ("icon", text(self.status.icon())),
             ("name", text(&self.correction.name)),
             ("title", text(&port_text::port_title(self))),
             ("contents", text(&port_text::port_contents(self))),
@@ -387,7 +388,7 @@ mod tests {
             devices: vec![Plugged {
                 handle: None,
                 label: String::new(),
-                state: "allowed",
+                state: Some(usbguard_gui_session::DeviceTarget::Allow),
             }],
             correction: Correction {
                 side: Some(Side::Back),

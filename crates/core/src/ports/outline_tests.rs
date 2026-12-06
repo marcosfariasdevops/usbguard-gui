@@ -85,7 +85,7 @@ fn the_daemon_decides_a_devices_name_and_state_in_either_half() {
     // the flash drive sits in the USB 3 half, 2-1, of the socket named by 1-2
     assert_eq!(left[1].port.via_ports().collect::<Vec<_>>(), ["1-2", "2-1"]);
     assert_eq!(left[1].status, Status::Blocked);
-    assert_eq!(left[1].devices[0].state, "blocked");
+    assert_eq!(left[1].devices[0].state, Some(DeviceTarget::Block));
 }
 
 #[test]
@@ -194,12 +194,22 @@ fn a_port_is_named_by_the_user_else_by_the_kernel_in_either_half() {
 
 #[test]
 fn a_state_has_an_icon_and_an_unknown_one_a_question() {
-    assert_eq!(state_icon("allowed"), "emblem-success");
-    assert_eq!(state_icon("blocked"), "emblem-locked");
-    assert_eq!(state_icon("rejected"), "emblem-locked");
-    assert_eq!(state_icon("empty"), "drive-removable-media-usb");
-    assert_eq!(state_icon("unknown"), "dialog-question");
-    assert_eq!(state_icon("anything"), "dialog-question");
+    let plugged = |state| {
+        Plugged {
+            handle: None,
+            label: String::new(),
+            state,
+        }
+        .icon()
+    };
+    assert_eq!(plugged(Some(DeviceTarget::Allow)), "emblem-success");
+    assert_eq!(plugged(Some(DeviceTarget::Block)), "emblem-locked");
+    assert_eq!(plugged(Some(DeviceTarget::Reject)), "emblem-locked");
+    assert_eq!(plugged(None), "dialog-question");
+    assert_eq!(Status::Allowed.icon(), "emblem-success");
+    assert_eq!(Status::Blocked.icon(), "emblem-locked");
+    assert_eq!(Status::Empty.icon(), "drive-removable-media-usb");
+    assert_eq!(Status::Unknown.icon(), "dialog-question");
 }
 
 #[test]
@@ -239,7 +249,7 @@ fn a_port_says_what_is_in_it_and_how_it_is_called() {
     let plugged = |label: &str| Plugged {
         handle: None,
         label: label.into(),
-        state: "allowed",
+        state: Some(DeviceTarget::Allow),
     };
     entry.devices = vec![plugged("Mouse")];
     assert_eq!(entry.contents(), Contents::One("Mouse"));

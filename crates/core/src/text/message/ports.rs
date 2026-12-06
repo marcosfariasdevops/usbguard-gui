@@ -236,7 +236,7 @@ mod tests {
         Plugged {
             handle: None,
             label: label.to_owned(),
-            state: "allowed",
+            state: Some(crate::daemon::DeviceTarget::Allow),
         }
     }
 
