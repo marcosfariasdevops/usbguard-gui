@@ -10,7 +10,7 @@ use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::editor::{Action, Edit, EditError, rule_problem, split_list, text_problem};
+use usbguard_gui_core::editor::{Action, Edit, rule_problem, split_list, text_problem};
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
@@ -418,13 +418,9 @@ impl ffi::PresetRules {
         confirmed: bool,
     ) {
         let Some(choice) = keys::template_choice(&choice.to_string(), &handles.to_string()) else {
+            // why: the QML only sends block, devices, regenerate, remove and kind:<key>, so this is a mismatch
+            // between the page and the bridge, not something to tell the user; the bridge makes no answer of its own
             log::error!("the Ports page chose a template there is none of: {choice}");
-            if !*self.busy() {
-                // the page waits for an answer to what it sent
-                let error = EditError::NotFound;
-                let answer = Answer::failed(&error, Message::edit_error(&error, false));
-                self.finish(Action::PortTemplate, &answer, &[], None);
-            }
             return;
         };
         let expected = self.text().to_string();

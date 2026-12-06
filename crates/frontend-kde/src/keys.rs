@@ -4,7 +4,7 @@
 
 use usbguard_gui_core::editor::{Action, split_list};
 use usbguard_gui_core::policy::Scope;
-use usbguard_gui_core::ports::templates::{Choice, Kind, Shape};
+use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Plugged, Status};
 use usbguard_gui_session::{Answer, DeviceHandle, DeviceTarget, Problem};
 
@@ -151,16 +151,6 @@ pub const fn scope(scope: Scope) -> &'static str {
     }
 }
 
-/// What the template rules of a port amount to.
-pub const fn shape(shape: Shape) -> &'static str {
-    match shape {
-        Shape::Block => "block",
-        Shape::Devices => "devices",
-        Shape::Kind => "kind",
-        Shape::Custom => "custom",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,6 +168,7 @@ mod tests {
     /// The logs name a failure as the QML does: core's name for an error is the key of its problem.
     #[test]
     fn a_problem_has_the_name_core_gives_its_error() {
+        use usbguard_gui_core::active::Failure as ApplyFailure;
         use usbguard_gui_core::editor::EditError;
         use usbguard_gui_core::first_run::Failure;
         use usbguard_gui_core::guard::{Certainty, Lockout, When};
@@ -252,6 +243,15 @@ mod tests {
                 reason: String::new(),
                 unfinished: false,
             },
+        ] {
+            assert_eq!(problem((&failure).into()), failure.key(), "{failure:?}");
+        }
+        for failure in [
+            ApplyFailure::NotFound,
+            ApplyFailure::Unparsed(1),
+            ApplyFailure::Paused,
+            ApplyFailure::Change(Failure::Pending),
+            ApplyFailure::Change(daemon(DaemonError::NotAuthorized)),
         ] {
             assert_eq!(problem((&failure).into()), failure.key(), "{failure:?}");
         }

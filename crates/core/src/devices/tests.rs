@@ -621,7 +621,7 @@ fn a_device_that_is_gone_is_reported() {
 }
 
 #[test]
-fn outcomes_and_rows_have_stable_keys() {
+fn outcomes_have_stable_keys() {
     let denied = Outcome::Failed {
         error: Error::NotAuthorized,
         policy_changed: false,
@@ -640,14 +640,6 @@ fn outcomes_and_rows_have_stable_keys() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), keys.len());
-
-    let daemon = FakeDaemon::new();
-    let _ = daemon.plug(stick("stick"));
-    let row = &rows(&listed(&daemon), &UsbIds::default())[0];
-    assert_eq!(
-        (row.state, row.scope),
-        (DeviceTarget::Block, Scope::AnyOfModel)
-    );
 }
 
 /// Only the outcome that asks first names devices.

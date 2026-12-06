@@ -406,11 +406,6 @@ impl Session {
         self.service(move |s| s.generate_policy(chosen, label));
     }
 
-    /// Looks for the record an interrupted change left.
-    pub fn check_interrupted(&self) {
-        self.service(Services::check_interrupted);
-    }
-
     /// The Retry of the interrupted change's page: looks for the record again and connects again.
     pub fn retry_interrupted(&self) {
         self.service(|s| s.follow(first_run::Next::CheckAndReconnect));
