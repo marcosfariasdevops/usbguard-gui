@@ -94,22 +94,15 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// Whether USBGuard can be reached, and the devices it lists. `state` is one of `connecting`,
-        /// `connected`, `notRunning`, `notInstalled`, `incompatible`, `readsDenied` and `error`; `detail`
-        /// is the system's text for `incompatible` and `error`; `policyEmpty` is true while the daemon holds
-        /// no rules; `connected` is true while `state` is `connected`; `busy` is true while a device action waits for its password prompt. `protection` is
-        /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
-        /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
+        /// Whether USBGuard can be reached, and the devices it lists. `connected` is true while it is reached;
+        /// `policyEmpty` is true while the daemon holds no rules; `busy` is true while a device action waits for
+        /// its password prompt. `protection` is `protected`, `locked`, `paused` or `custom` while connected and
+        /// empty otherwise; `helper` says whether the helper that turns protection back on without a prompt is
+        /// installed (ADR 0007);
         /// `protectionIcon` is the key of the state's icon (`protected`, `locked`, `paused`, `custom`, `failed`, `notConnected`);
         /// `protectionChoices` is what the menu offers, as a JS object `{protected, locked, paused}` of `{enabled, checked, hint}`;
         /// `protectionBanner` and `connectionBanner` are the banners as the session says them, each a JS object
         /// `{shown, text, tone, action}` (`banner` in `variant.rs`);
-        /// `pausedUntil` is when the Helper ends Paused, in seconds since the epoch, or 0 (ADR 0025);
-        /// `pausedLeft` is how many seconds it has left while it is shown, refreshed by the session;
-        /// `canPause`: the Helper can keep a deadline, so Paused is offered; `endFailed`: the Helper
-        /// could not end Paused and tries again, so the tray shows an error, never Protected;
-        /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
-        /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
         /// `portMap` is the computer's USB ports with what is in
         /// them, as a JS object (`Outline` in `variant.rs`), read again by the session
         /// whenever the devices change (ADR 0013) and when `refreshPorts` asks, with the user's
@@ -118,9 +111,7 @@ mod ffi {
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
-        #[qproperty(QString, state)]
         #[qproperty(bool, connected)]
-        #[qproperty(QString, detail)]
         #[qproperty(i32, device_count)]
         #[qproperty(bool, policy_empty)]
         #[qproperty(bool, busy)]
@@ -311,9 +302,7 @@ mod ffi {
     reason = "each bool is a QML property the bridge declares, one field apiece"
 )]
 pub struct DaemonConnectionRust {
-    state: QString,
     connected: bool,
-    detail: QString,
     device_count: i32,
     policy_empty: bool,
     busy: bool,
@@ -335,9 +324,7 @@ impl Default for DaemonConnectionRust {
     fn default() -> Self {
         let protection = ProtectionView::default();
         Self {
-            state: QString::from("connecting"),
             connected: false,
-            detail: QString::default(),
             device_count: 0,
             policy_empty: false,
             busy: false,
@@ -603,12 +590,8 @@ impl ffi::DaemonConnection {
     fn hear(mut self: Pin<&mut Self>, event: Event) {
         match event {
             Event::Connection(state) => {
-                // `connected` first: a handler of `stateChanged` that reads it sees the new value
                 self.as_mut().set_connected(state.is_connected());
-                self.as_mut().set_state(QString::from(state.key()));
-                self.as_mut()
-                    .set_connection_banner(banner(connection_banner(&state).as_ref()));
-                self.set_detail(QString::from(state.detail().as_str()));
+                self.set_connection_banner(banner(connection_banner(&state).as_ref()));
             }
             Event::PolicyEmpty(empty) => self.set_policy_empty(empty),
             Event::Devices { rows, changes } => self.replace(&rows, changes),
