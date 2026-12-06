@@ -29,7 +29,9 @@ fn main() -> glib::ExitCode {
     desktop.words = Some(text::plain);
     // why: GNOME Shell draws no tray icon without an extension, and the app does not depend on one (ADR 0030)
     desktop.status_icon = None;
-    let started = match start_up(&session::IDENTITY, desktop, false) {
+    // without a status icon the app runs in the background its own way: closing the window keeps it running, and a
+    // change of the protection state is told by a notification (ADR 0030); the session decides both from this
+    let started = match start_up(&session::IDENTITY, desktop, true) {
         StartUp::Run(started) => started,
         up => return exit_code(up.exit_code().unwrap_or_default()),
     };
@@ -43,10 +45,13 @@ fn main() -> glib::ExitCode {
         .build();
     add_actions(&app);
     let started = Cell::new(Some(started));
+    // the app keeps running with its window hidden until the session says to quit (ADR 0030)
+    let held = Cell::new(None);
     app.connect_activate(move |app| {
         if let Some(started) = started.take() {
             let window = window::Window::new(app);
             session::start(started, &window);
+            held.set(Some(app.hold()));
         }
     });
     app.connect_shutdown(|_| session::stop());
