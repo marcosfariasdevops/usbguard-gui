@@ -121,6 +121,13 @@ fixed! {
         "@info",
         "The tray icon and the notifications about blocked devices only work while the app runs. Opening the app from the menu always shows the window.",
     ),
+    /// Start minimized to the tray where there is no tray, as on GNOME: the app starts with no window.
+    StartInBackground => tr("@option:check", "Start in the background"),
+    /// What running in the background means where there is no tray.
+    BackgroundNote => tr(
+        "@info",
+        "The notifications about blocked devices only work while the app runs. Opening the app always shows the window.",
+    ),
     ScreenLock => tr("@label:group the options about the lock screen", "Screen lock"),
     LockedWhileLocked => tr("@option:check", "Locked while the screen is locked"),
     LockUnavailable => tr(

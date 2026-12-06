@@ -328,6 +328,8 @@ mod ffi {
         #[qproperty(QString, ports_settings_start_with_session, cxx_name = "portsSettingsStartWithSession", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_start_minimized, cxx_name = "portsSettingsStartMinimized", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_tray_note, cxx_name = "portsSettingsTrayNote", READ, CONSTANT)]
+        #[qproperty(QString, ports_settings_start_in_background, cxx_name = "portsSettingsStartInBackground", READ, CONSTANT)]
+        #[qproperty(QString, ports_settings_background_note, cxx_name = "portsSettingsBackgroundNote", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_screen_lock, cxx_name = "portsSettingsScreenLock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_locked_while_locked, cxx_name = "portsSettingsLockedWhileLocked", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_lock_unavailable, cxx_name = "portsSettingsLockUnavailable", READ, CONSTANT)]
@@ -696,6 +698,8 @@ pub struct WordsRust {
     ports_settings_start_with_session: QString,
     ports_settings_start_minimized: QString,
     ports_settings_tray_note: QString,
+    ports_settings_start_in_background: QString,
+    ports_settings_background_note: QString,
     ports_settings_screen_lock: QString,
     ports_settings_locked_while_locked: QString,
     ports_settings_lock_unavailable: QString,
@@ -1068,6 +1072,8 @@ impl Default for WordsRust {
             ports_settings_start_with_session: say(Fixed::PortsSettings(pages::ports_settings::Fixed::StartWithSession)),
             ports_settings_start_minimized: say(Fixed::PortsSettings(pages::ports_settings::Fixed::StartMinimized)),
             ports_settings_tray_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TrayNote)),
+            ports_settings_start_in_background: say(Fixed::PortsSettings(pages::ports_settings::Fixed::StartInBackground)),
+            ports_settings_background_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::BackgroundNote)),
             ports_settings_screen_lock: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ScreenLock)),
             ports_settings_locked_while_locked: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockedWhileLocked)),
             ports_settings_lock_unavailable: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockUnavailable)),
