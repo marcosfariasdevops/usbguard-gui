@@ -36,6 +36,8 @@ pub struct ListRow {
     pub not_reviewed: bool,
     /// What Apply of it does now, and the reason to tell beside it.
     pub apply: ApplyOffer,
+    /// It can be exported: it is a preset and every line of it is understood.
+    pub can_export: bool,
 }
 
 impl ListRow {
@@ -84,6 +86,7 @@ impl Presets {
                 modified: active && context.active_status == Status::Modified,
                 not_reviewed: unreviewed.iter().any(|id| id == p.id()),
                 apply: self.apply_offer(p.id(), context),
+                can_export: p.unparsed_count() == 0,
             }
         });
         let damaged = self.damaged().iter().map(|d| ListRow {
@@ -100,6 +103,7 @@ impl Presets {
             modified: false,
             not_reviewed: false,
             apply: ApplyOffer::default(),
+            can_export: false,
         });
         used.chain(damaged).collect()
     }

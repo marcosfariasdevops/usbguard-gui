@@ -65,13 +65,6 @@ impl ApplyFacts {
     pub fn open(&self) -> bool {
         ApplyContext::open(self.connected, self.protection, self.busy)
     }
-
-    /// What the page offers for the preset `id` of `presets`; `store_known` is whether the saved presets
-    /// have been read.
-    #[must_use]
-    pub fn offer(&self, presets: &Presets, id: &str, store_known: bool) -> ApplyOffer {
-        presets.apply_offer(id, &self.context(store_known))
-    }
 }
 
 /// Why Apply is off or comes with a catch.

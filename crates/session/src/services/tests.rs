@@ -311,8 +311,8 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
         "allow id 0781:5567\n",
     )]));
     let mut ui = Frontend::start(&bus, store, TempDir::new());
-    ui.library("the saved presets", |view| {
-        view.store == StoreState::Known && view.presets.is_saved("saved-stick")
+    ui.library("the saved presets, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-stick")
     });
 
     ui.mark();
@@ -358,8 +358,8 @@ fn applying_a_preset_equal_to_the_live_rules_makes_it_active() {
         "allow id 046d:c31c\n",
     )]));
     let mut ui = Frontend::start(&bus, store, TempDir::new());
-    ui.library("the saved preset", |view| {
-        view.presets.is_saved("saved-desk")
+    ui.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
     });
     ui.helper_known();
 
@@ -390,8 +390,8 @@ fn without_the_helper_applying_a_preset_equal_to_the_live_rules_names_nothing() 
         "allow id 046d:c31c\n",
     )]));
     let mut ui = Frontend::start(&bus, store, TempDir::new());
-    ui.library("the saved preset", |view| {
-        view.presets.is_saved("saved-desk")
+    ui.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
     });
     ui.until("no Helper", |event| {
         (*event == Event::Helper(None)).then_some(())
@@ -472,6 +472,45 @@ fn the_presets_are_shown_against_the_connection_the_protection_and_the_active_pr
         view.rules("saved-desk")
             .is_some_and(|rules| !rules.can_apply)
     );
+
+    // a frontend hears of Paused a moment after the session, so it may still ask: the session refuses
+    ui.mark();
+    ui.session.review_preset("saved-stick".to_owned());
+    let answer = ui.until("the review refused", |event| match event {
+        Event::Presets(PresetsEvent::Reviewed { answer, review, .. }) => {
+            assert_eq!(*review, None);
+            Some(answer.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(answer.problem, Some(Problem::Paused));
+    assert_eq!(answer.message, Some(Message::ApplyPaused));
+    ui.mark();
+    ui.session.apply_preset("saved-stick".to_owned(), false);
+    let (answer, _) = ui.applied();
+    assert_eq!(answer.problem, Some(Problem::Paused));
+    assert_eq!(ui.live_rules().len(), 2, "nothing was written");
+}
+
+#[test]
+fn nothing_is_reviewed_or_applied_while_the_daemon_is_not_reached() {
+    let bus = FakeBus::new(false, false);
+    bus.bus().helper = Some(true);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-desk",
+        "Desk",
+        "allow id 046d:c31c\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    let view = ui.library("the saved preset", |view| {
+        view.store == StoreState::Known && view.presets.is_saved("saved-desk")
+    });
+    assert!(!view.connected && !view.can_apply);
+    ui.mark();
+    ui.session.apply_preset("saved-desk".to_owned(), false);
+    let (answer, _) = ui.applied();
+    assert_eq!(answer.problem, Some(Problem::NotRunning));
+    assert_eq!(answer.message, Some(Message::ApplyNotRunning));
 }
 
 #[test]

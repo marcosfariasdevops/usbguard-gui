@@ -241,11 +241,12 @@ impl Editor {
             .unwrap_or_default()
     }
 
-    /// Whether this preset is the active one, as the session says with the presets.
+    /// Whether this preset is the active one, as the session says with its rules.
     fn is_active(&self) -> bool {
         self.page()
             .and_then(|page| page.view())
-            .is_some_and(|view| view.row(&self.id).is_some_and(|row| row.active))
+            .and_then(|view| view.rules(&self.id))
+            .is_some_and(|found| found.active)
     }
 
     /// Leaves the editor and asks to apply the preset.
@@ -453,8 +454,11 @@ impl Editor {
             words(Fixed::RulesTitle)
         });
         dialog.gone.set_revealed(found.is_none());
-        dialog.busy.set_revealed(self.waiting.get().is_some());
-        // whether it is the active preset the rules moved away from, and whether Apply can be asked, are the session's
+        // whether an edit reads the devices, whether the rules can be edited, whether it is the active preset the
+        // rules moved away from and whether Apply can be asked are the session's
+        dialog
+            .busy
+            .set_revealed(found.as_ref().is_some_and(|found| found.checking));
         let modified = found.as_ref().is_some_and(|found| found.modified);
         let can_apply = found.as_ref().is_some_and(|found| found.can_apply);
         dialog
@@ -468,7 +472,7 @@ impl Editor {
                 count: count(unreadable),
             }));
         dialog.unreadable.set_revealed(unreadable > 0);
-        let can_edit = found.is_some() && self.waiting.get().is_none();
+        let can_edit = found.as_ref().is_some_and(|found| found.can_edit);
         dialog.add.set_sensitive(can_edit);
         let menu = gio::Menu::new();
         menu.append(Some(&show_words(Fixed::EditAsText)), Some("editor.text"));
@@ -1073,9 +1077,10 @@ impl Editor {
             .problem
             .set_button_label((at.0 > 0).then(|| show_words(Fixed::GoToError)).as_deref());
         dialog.valid.set(problem.is_none());
-        dialog.save.set_sensitive(
-            found.is_some() && changed && problem.is_none() && self.waiting.get().is_none(),
-        );
+        let can_edit = found.as_ref().is_some_and(|found| found.can_edit);
+        dialog
+            .save
+            .set_sensitive(changed && problem.is_none() && can_edit);
         dialog.dialog.set_can_close(!changed);
         let menu = gio::Menu::new();
         menu.append(

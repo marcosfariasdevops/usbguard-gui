@@ -26,9 +26,6 @@ pub struct ActiveView {
     /// Its name, empty when there is none.
     pub name: String,
     pub status: Status,
-    /// There is no active preset and no preset equals the live rules, so saving them as a preset
-    /// is offered.
-    pub offer_save: bool,
     /// A review or an apply runs.
     pub busy: bool,
 }
@@ -85,7 +82,6 @@ impl Services {
                 id,
                 name,
                 status: tracker.status(presets),
-                offer_save: tracker.offers_save(presets),
                 busy: self.active.busy,
             }
         };
@@ -165,6 +161,15 @@ impl Services {
         if self.active.busy {
             return;
         }
+        if let Some(failure) = self.shut() {
+            log::info!("presets: not reviewed: {}", failure.key());
+            self.emit(Event::Presets(PresetsEvent::Reviewed {
+                id,
+                answer: Answer::failed(&failure, Message::review_failure(&failure)),
+                review: None,
+            }));
+            return;
+        }
         let preset = match applied_copy(&self.library.presets, &id) {
             Ok(preset) => preset,
             Err((problem, message)) => {
@@ -214,6 +219,16 @@ impl Services {
 
     pub(super) fn apply(&mut self, id: String, confirmed: bool) {
         if self.active.busy {
+            return;
+        }
+        if let Some(failure) = self.shut() {
+            log::info!("presets: not applied: {}", failure.key());
+            self.emit(Event::Presets(PresetsEvent::Applied {
+                id,
+                answer: Answer::failed(&failure, Message::apply_failure(&failure)),
+                names: Vec::new(),
+                unfinished: false,
+            }));
             return;
         }
         let preset = match applied_copy(&self.library.presets, &id) {

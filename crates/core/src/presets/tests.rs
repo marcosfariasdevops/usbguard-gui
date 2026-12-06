@@ -1198,6 +1198,7 @@ mod listing {
         );
         // the active preset the live policy has moved away from: Apply puts it back
         assert!(first.active && first.modified && !first.not_reviewed && !first.warns());
+        assert!(first.can_export && !broken.can_export);
         assert_eq!(
             first.apply,
             ApplyOffer {
@@ -1325,7 +1326,7 @@ mod offer {
         assert!(facts.open());
         assert_eq!(facts.context(true), READY);
         assert_eq!(
-            facts.offer(&presets, &id, true),
+            presets.apply_offer(&id, &facts.context(true)),
             ApplyOffer {
                 enabled: true,
                 hint: None
@@ -1333,7 +1334,7 @@ mod offer {
         );
         // the saved presets not read yet
         assert_eq!(
-            facts.offer(&presets, &id, false),
+            presets.apply_offer(&id, &facts.context(false)),
             ApplyOffer {
                 enabled: false,
                 hint: Some(ApplyHint::StoreNotRead)
@@ -1345,7 +1346,7 @@ mod offer {
         };
         assert!(!paused.open());
         assert_eq!(
-            paused.offer(&presets, &id, true),
+            presets.apply_offer(&id, &paused.context(true)),
             ApplyOffer {
                 enabled: false,
                 hint: Some(ApplyHint::EndPausedFirst)
@@ -1368,7 +1369,7 @@ mod offer {
             },
         ] {
             assert_eq!(
-                facts.offer(&presets, &id, true),
+                presets.apply_offer(&id, &facts.context(true)),
                 ApplyOffer {
                     enabled: false,
                     hint: None
@@ -1378,7 +1379,7 @@ mod offer {
         // before the session has heard anything: not connected, and nothing is paused
         let unknown = ApplyFacts::default();
         assert!(!unknown.open());
-        assert_eq!(unknown.offer(&presets, &id, true).hint, None);
+        assert_eq!(presets.apply_offer(&id, &unknown.context(true)).hint, None);
     }
 
     #[test]

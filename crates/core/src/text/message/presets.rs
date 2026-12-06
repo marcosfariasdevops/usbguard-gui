@@ -799,16 +799,30 @@ mod tests {
             modified: true,
             not_reviewed: true,
             apply: ApplyOffer::default(),
+            can_export: true,
         };
         let said = |row: &ListRow| Text::english().show(&Message::preset_row(row)).text;
         assert_eq!(
             said(&row),
             "Active, modified · Unsaved changes · Not reviewed · 4 rules · 2 broad rules · 1 rule disabled"
         );
+        assert_eq!(
+            Message::export_hint(&row),
+            Message::Fixed(crate::text::pages::Fixed::Presets(
+                crate::text::pages::presets::Fixed::ExportHint
+            ))
+        );
         let damaged = ListRow {
             damage: Some(Problem::Newer(9)),
+            can_export: false,
             ..row
         };
+        assert_eq!(
+            Message::export_hint(&damaged),
+            Message::Fixed(crate::text::pages::Fixed::Presets(
+                crate::text::pages::presets::Fixed::NotUnderstood
+            ))
+        );
         assert_eq!(
             Message::preset_row(&damaged),
             Message::damaged_preset(&Problem::Newer(9), true)

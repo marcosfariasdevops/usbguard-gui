@@ -55,6 +55,8 @@ fn with_nothing_known_of_the_window_nothing_is_offered() {
         view.can_save,
         "the saved presets are known and nothing waits"
     );
+    assert!(view.can_rename && view.can_delete && !view.editing);
+    assert!(view.rows.iter().all(|row| row.can_export));
     assert_eq!(view.modified, None);
     assert!(!view.offer_save && !view.unprotected);
     assert_eq!(view.imported_broad, []);
@@ -193,6 +195,7 @@ fn a_preset_s_editor_offers_apply_when_it_is_the_modified_active_one() {
     let view = against(&modified());
     let home = view.rules("home").expect("Home");
     assert!(home.active && home.modified && home.can_apply);
+    assert!(home.can_edit && !home.checking);
     let travel = view.rules("travel").expect("Travel");
     assert!(!travel.active && !travel.modified && travel.can_apply);
     assert_eq!(view.rules("gone"), None);

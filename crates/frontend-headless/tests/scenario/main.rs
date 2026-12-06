@@ -88,7 +88,9 @@ fn connects_and_allows(app: &mut Frontend, bus: &FakeBus) -> DeviceHandle {
 /// Applies a saved preset, which becomes the active one.
 fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
     let saved = |event: &Event| match event {
-        Event::Presets(PresetsEvent::Library(view)) if view.presets.is_saved("saved-desk") => {
+        Event::Presets(PresetsEvent::Library(view))
+            if view.can_apply && view.presets.is_saved("saved-desk") =>
+        {
             Some(())
         }
         _ => None,

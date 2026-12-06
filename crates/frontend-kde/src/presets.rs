@@ -25,10 +25,11 @@ use crate::variant::{changed_span, flag, int, list, list_of, map};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 12] = [
+const ROLES: [&str; 13] = [
     "presetId",
     "name",
-    "unreadableLines",
+    "canExport",
+    "exportTooltip",
     "damaged",
     "saved",
     "unsaved",
@@ -76,14 +77,15 @@ mod ffi {
         /// applied.
         ///
         /// What the page offers and says now is the session's, and comes with the presets: `canGenerate`
-        /// (a preset from the connected devices), `canSave` (Save and Save All), `canApply` (the window
+        /// (a preset from the connected devices), `canRename`, `canDelete`, `canSave` (Save and Save All), `canApply` (the window
         /// lets a preset be applied; each row's `applyEnabled` and `applyTooltip` say what Apply of it
         /// does), `applying` (a review or an apply runs), `unprotected` (the notice that no store keeps
         /// the presets), `modified` (the notice that the rules moved away from the active preset
         /// `modifiedId`, `modifiedName`, with `canSaveInto`), `offerSave` (the notice that offers to save
         /// the rules as a preset) and `importedBroad`, the broad rules of the preset just imported as a JS
         /// array of `{rule, kinds, live}` (`BroadRule` in `variant.rs`), `[]` after the next action. Each
-        /// row says whether it `isActive`, is `notReviewed` and `warns`, and its `summary`.
+        /// row says whether it `isActive`, is `notReviewed` and `warns`, its `summary`, and whether it
+        /// `canExport`, with what to tell beside Export (`exportTooltip`).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -96,6 +98,8 @@ mod ffi {
         #[qproperty(i32, unsaved_count)]
         #[qproperty(bool, waiting)]
         #[qproperty(bool, can_generate)]
+        #[qproperty(bool, can_rename)]
+        #[qproperty(bool, can_delete)]
         #[qproperty(bool, can_save)]
         #[qproperty(bool, can_apply)]
         #[qproperty(bool, applying)]
@@ -259,6 +263,8 @@ pub struct PresetLibraryRust {
     unsaved_count: i32,
     waiting: bool,
     can_generate: bool,
+    can_rename: bool,
+    can_delete: bool,
     can_save: bool,
     can_apply: bool,
     applying: bool,
@@ -288,6 +294,8 @@ impl Default for PresetLibraryRust {
             unsaved_count: 0,
             waiting: false,
             can_generate: false,
+            can_rename: false,
+            can_delete: false,
             can_save: false,
             can_apply: false,
             applying: false,
@@ -334,16 +342,17 @@ impl ffi::PresetLibrary {
         match role - USER_ROLE {
             0 => text(&row.id),
             1 => text(&row.name),
-            2 => QVariant::from(&index_of(row.unreadable_lines)),
-            3 => QVariant::from(&row.damaged()),
-            4 => QVariant::from(&row.saved),
-            5 => QVariant::from(&row.unsaved),
-            6 => QVariant::from(&row.active),
-            7 => QVariant::from(&row.not_reviewed),
-            8 => QVariant::from(&row.warns()),
-            9 => text(&words::show(&Message::preset_row(row))),
-            10 => QVariant::from(&row.apply.enabled),
-            11 => text(
+            2 => QVariant::from(&row.can_export),
+            3 => text(&words::show(&Message::export_hint(row))),
+            4 => QVariant::from(&row.damaged()),
+            5 => QVariant::from(&row.saved),
+            6 => QVariant::from(&row.unsaved),
+            7 => QVariant::from(&row.active),
+            8 => QVariant::from(&row.not_reviewed),
+            9 => QVariant::from(&row.warns()),
+            10 => text(&words::show(&Message::preset_row(row))),
+            11 => QVariant::from(&row.apply.enabled),
+            12 => text(
                 &row.apply
                     .hint
                     .map_or_else(String::new, |hint| words::show(&Message::apply_hint(hint))),
@@ -398,9 +407,10 @@ impl ffi::PresetLibrary {
         let unsaved = view.presets.unsaved_count();
         let (store_key, has_store) = (view.store.key(), view.presets.has_store());
         let (generating, waiting) = (view.generating, view.waiting);
+        // the rows first, so a binding that reads a flag of the page finds the rows it goes with
+        self.as_mut().show_rows(new);
         self.as_mut().show_offers(&view);
         self.as_mut().rust_mut().view = Some(view);
-        self.as_mut().show_rows(new);
         self.as_mut().set_path(QString::from(path.as_str()));
         self.as_mut().set_store_problem(QString::from(store_key));
         self.as_mut()
@@ -417,6 +427,8 @@ impl ffi::PresetLibrary {
     /// What the page offers and says now, as the session's view has it.
     fn show_offers(mut self: Pin<&mut Self>, view: &PresetsView) {
         self.as_mut().set_can_generate(view.can_generate);
+        self.as_mut().set_can_rename(view.can_rename);
+        self.as_mut().set_can_delete(view.can_delete);
         self.as_mut().set_can_save(view.can_save);
         self.as_mut().set_can_apply(view.can_apply);
         self.as_mut().set_applying(view.applying);

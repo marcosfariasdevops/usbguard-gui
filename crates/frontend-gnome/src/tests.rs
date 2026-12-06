@@ -582,7 +582,6 @@ fn ports(window: &Window) {
         id: Some("home".into()),
         name: "Home".into(),
         status: usbguard_gui_core::active::Status::None,
-        offer_save: false,
         busy: false,
     })));
     window.handle(&Event::Busy(true));

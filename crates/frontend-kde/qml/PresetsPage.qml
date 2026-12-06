@@ -837,7 +837,8 @@ Kirigami.ScrollablePage {
             required property int index
             required property string presetId
             required property string name
-            required property int unreadableLines
+            required property bool canExport
+            required property string exportTooltip
             required property bool damaged
             required property bool saved
             required property bool unsaved
@@ -950,7 +951,7 @@ Kirigami.ScrollablePage {
                             text: Words.presetsRenameAsks
                             icon.name: "edit-rename"
                             visible: !row.damaged
-                            enabled: !page.library.waiting
+                            enabled: page.library.canRename
                             onTriggered: page.openDialog("rename", row.presetId, row.name)
                         },
                         Kirigami.Action {
@@ -958,8 +959,8 @@ Kirigami.ScrollablePage {
                             icon.name: "document-export"
                             visible: !row.damaged
                             displayHint: Kirigami.DisplayHint.AlwaysHide
-                            enabled: row.unreadableLines === 0
-                            tooltip: row.unreadableLines > 0 ? Words.presetsNotUnderstood : Words.presetsExportHint
+                            enabled: row.canExport
+                            tooltip: row.exportTooltip
                             onTriggered: page.askExport(row.presetId, row.name)
                         },
                         Kirigami.Action {
@@ -971,7 +972,7 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: Words.presetsDeleteAsks
                             icon.name: "edit-delete"
-                            enabled: !page.library.waiting
+                            enabled: page.library.canDelete
                             onTriggered: {
                                 page.targetId = row.presetId;
                                 page.targetName = row.name;

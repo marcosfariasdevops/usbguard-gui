@@ -60,6 +60,12 @@ pub struct PresetsView {
     pub rows: Vec<ListRow>,
     /// The daemon is reached, so the connected devices can be listed.
     pub connected: bool,
+    /// An edit of a preset's rules reads the connected devices, for the lock-out guard.
+    pub editing: bool,
+    /// Rename can be asked now: no change waits for the Helper.
+    pub can_rename: bool,
+    /// Delete can be asked now: no change waits for the Helper.
+    pub can_delete: bool,
     /// A preset can be made from the connected devices now.
     pub can_generate: bool,
     /// Save and Save All can be asked now: the saved presets are known and no change waits for the Helper.
@@ -88,6 +94,9 @@ impl PartialEq for PresetsView {
             && self.generating == other.generating
             && self.rows == other.rows
             && self.connected == other.connected
+            && self.editing == other.editing
+            && self.can_rename == other.can_rename
+            && self.can_delete == other.can_delete
             && self.can_generate == other.can_generate
             && self.can_save == other.can_save
             && self.can_apply == other.can_apply
@@ -104,11 +113,18 @@ pub(super) struct Shelf {
     pub store: StoreState,
     pub waiting: bool,
     pub generating: bool,
+    /// An edit of a preset's rules is under way.
+    pub editing: bool,
     pub ids: Arc<UsbIds>,
 }
 
 /// One preset's rules, as the rule editor lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
+// why: each bool is a separate answer the editor shows on its own, not states of one thing
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a separate answer the editor shows on its own"
+)]
 pub struct PresetRules {
     pub name: String,
     /// In the order `USBGuard` decides in, each with whether it is disabled.
@@ -122,6 +138,10 @@ pub struct PresetRules {
     /// Apply can be asked for from the editor now: the window lets a preset be applied and every line of
     /// this one is understood.
     pub can_apply: bool,
+    /// An edit reads the connected devices: the editor says so.
+    pub checking: bool,
+    /// A rule can be added, changed, moved or deleted and the text saved now: no edit is under way.
+    pub can_edit: bool,
 }
 
 impl PresetsView {
@@ -139,6 +159,7 @@ impl PresetsView {
             store,
             waiting: false,
             generating: false,
+            editing: false,
             ids: Arc::new(UsbIds::default()),
         };
         let presets = Arc::new(presets);
@@ -163,6 +184,9 @@ impl PresetsView {
         Self {
             rows: presets.rows(&facts.context(store_known), &standing.unreviewed),
             connected: facts.connected,
+            editing: shelf.editing,
+            can_rename: !shelf.waiting,
+            can_delete: !shelf.waiting,
             can_generate: facts.connected && !shelf.generating,
             can_save: store_known && !shelf.waiting,
             can_apply: facts.open(),
@@ -198,6 +222,8 @@ impl PresetsView {
             active: row.is_some_and(|row| row.active),
             modified: row.is_some_and(|row| row.modified),
             can_apply: self.can_apply && unreadable == 0,
+            checking: self.editing,
+            can_edit: !self.editing,
         })
     }
 

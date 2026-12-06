@@ -29,7 +29,8 @@ Kirigami.Page {
     readonly property bool changed: textArea.text !== page.original
     readonly property bool checked: !checkTimer.running
     readonly property bool valid: page.checked && page.rules.textProblem.length === 0
-    readonly property bool canSave: page.rules.found && page.changed && page.valid && !page.rules.busy
+    // What was typed is the page's; whether the preset can be edited now is the session's.
+    readonly property bool canSave: page.changed && page.valid && page.rules.canEdit
 
     title: page.rules.found ? PresetsText.ruleTextOf(page.rules.presetName) : Words.presetsRuleTextTitle
 

@@ -411,7 +411,7 @@ impl PresetsPage {
             self.add_save_and_apply(view, row, &widget);
         }
         if !damaged || row.saved {
-            widget.add_suffix(&self.row_menu(row, view.waiting, &widget));
+            widget.add_suffix(&self.row_menu(view, row, &widget));
         }
         widget
     }
@@ -451,7 +451,13 @@ impl PresetsPage {
     }
 
     /// The menu of a preset's other actions, on an action group of its row.
-    fn row_menu(&self, row: &ListRow, waiting: bool, widget: &adw::ActionRow) -> gtk::MenuButton {
+    /// Which of them can be asked now is the session's (`PresetsView`, `ListRow`).
+    fn row_menu(
+        &self,
+        view: &PresetsView,
+        row: &ListRow,
+        widget: &adw::ActionRow,
+    ) -> gtk::MenuButton {
         let group = gio::SimpleActionGroup::new();
         let menu = gio::Menu::new();
         let damaged = row.damaged();
@@ -478,20 +484,30 @@ impl PresetsPage {
             add("text", Fixed::EditAsText, true, |page, id, _| {
                 page.open_editor(id, true);
             });
-            add("rename", Fixed::RenameAsks, !waiting, |page, id, name| {
-                page.ask_name(NameMode::Rename, id, name);
-            });
+            add(
+                "rename",
+                Fixed::RenameAsks,
+                view.can_rename,
+                |page, id, name| {
+                    page.ask_name(NameMode::Rename, id, name);
+                },
+            );
             add(
                 "export",
                 Fixed::ExportAsks,
-                row.unreadable_lines == 0,
+                row.can_export,
                 Self::ask_export,
             );
             add("duplicate", Fixed::DuplicateAsks, true, |page, id, name| {
                 page.ask_name(NameMode::Duplicate, id, name);
             });
         }
-        add("delete", Fixed::DeleteAsks, !waiting, Self::ask_delete);
+        add(
+            "delete",
+            Fixed::DeleteAsks,
+            view.can_delete,
+            Self::ask_delete,
+        );
         widget.insert_action_group("row", Some(&group));
         more_button(&menu)
     }

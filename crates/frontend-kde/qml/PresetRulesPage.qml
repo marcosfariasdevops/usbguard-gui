@@ -34,7 +34,8 @@ Kirigami.ScrollablePage {
     // The pending change turns a rule on, rather than off.
     readonly property bool enabling: page.pendingTarget === "on"
 
-    readonly property bool canEdit: page.rules.found && !page.rules.busy
+    // Whether a rule can be added, changed, moved or deleted now is the session's.
+    readonly property bool canEdit: page.rules.canEdit
 
     title: page.rules.found ? PresetsText.rulesOf(page.rules.presetName) : Words.presetsRulesTitle
 

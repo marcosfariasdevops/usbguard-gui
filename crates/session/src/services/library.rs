@@ -9,7 +9,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use usbguard_gui_core::active::Failure;
 use usbguard_gui_core::daemon::Error as DaemonError;
+use usbguard_gui_core::first_run;
 use usbguard_gui_core::presets::{ApplyFacts, Error, Preset, Presets, Saved};
 use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::rule::BroadRule;
@@ -205,6 +207,7 @@ impl Services {
             store,
             waiting: library.waiting,
             generating: library.generating,
+            editing: !self.editing.is_empty(),
             ids: Arc::clone(&self.ids),
         };
         PresetsView::build(shared, &library.presets, kept, &self.standing())
@@ -230,14 +233,36 @@ impl Services {
 
     /// The daemon is reached, or no longer is.
     pub(super) fn library_connected(&mut self, connected: bool) {
+        if self.library.connected == connected {
+            return;
+        }
         self.library.connected = connected;
         self.refresh_library();
     }
 
     /// The protection state, `None` while it is not known: nothing is applied while it is Paused.
     pub(super) fn library_protection(&mut self, protection: Option<Protection>) {
+        // why: the protection is said again every second while Paused, as its time left changes
+        if self.library.protection == protection {
+            return;
+        }
         self.library.protection = protection;
         self.refresh_library();
+    }
+
+    /// Why no preset is reviewed or applied now, when the window does not let one be: Paused is on, or the
+    /// daemon is not reached. A frontend hears of either a moment after the session, so it may still ask.
+    pub(super) fn shut(&self) -> Option<Failure> {
+        if self.library.protection == Some(Protection::Paused) {
+            Some(Failure::Paused)
+        } else if self.library.connected {
+            None
+        } else {
+            Some(Failure::Change(first_run::Failure::Daemon {
+                error: DaemonError::NotRunning,
+                unfinished: false,
+            }))
+        }
     }
 
     /// The user's next action after an import: the broad rules of what it imported are no longer shown.
