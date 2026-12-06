@@ -15,9 +15,7 @@ import dev.marcosfarias.usbguardgui
 Kirigami.Page {
     id: page
 
-    required property DaemonConnection connection
     required property PresetRules rules
-    required property ActivePreset active
 
     // Apply the preset: the Presets page shows what changes and applies it.
     signal applyRequested(string id, string name)
@@ -32,7 +30,6 @@ Kirigami.Page {
     readonly property bool checked: !checkTimer.running
     readonly property bool valid: page.checked && page.rules.textProblem.length === 0
     readonly property bool canSave: page.rules.found && page.changed && page.valid && !page.rules.busy
-    readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
 
     title: page.rules.found ? PresetsText.ruleTextOf(page.rules.presetName) : Words.presetsRuleTextTitle
 
@@ -96,7 +93,7 @@ Kirigami.Page {
             switch (key) {
             case "":
                 page.load();
-                page.show(Kirigami.MessageType.Positive, page.isActive ? Words.presetsSavedActive : Words.presetsSavedInactive);
+                page.show(Kirigami.MessageType.Positive, page.rules.presetActive ? Words.presetsSavedActive : Words.presetsSavedInactive);
                 break;
             case "lockout":
                 page.lockoutNames = names;
@@ -130,8 +127,9 @@ Kirigami.Page {
         Kirigami.Action {
             text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
-            visible: page.isActive && page.active.status === "modified"
-            enabled: !page.changed && page.connection.connected && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
+            // whether the rules moved away from this preset, and whether Apply can be asked now, are the session's
+            visible: page.rules.modified
+            enabled: !page.changed && page.rules.canApply
             tooltip: page.changed ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
@@ -191,7 +189,7 @@ Kirigami.Page {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.isActive && page.active.status === "modified" && !page.changed
+            visible: page.rules.modified && !page.changed
             type: Kirigami.MessageType.Information
             text: PresetsText.changedActive(page.rules.presetName)
             Accessible.role: Accessible.AlertMessage

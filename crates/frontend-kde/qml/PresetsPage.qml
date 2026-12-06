@@ -34,15 +34,11 @@ Kirigami.ScrollablePage {
     property var saveChanges: ({})
     // What Save All saves (from PresetLibrary.saveAllReview).
     property var saveAllChanges: []
-    // The saved presets are known: Save and Apply can be offered.
-    readonly property bool storeKnown: page.library.storeProblem === ""
 
     // What the open dialog does: "new", "generate", "rename", or "duplicate"; and to which preset.
     property string mode: ""
     property string targetId: ""
     property string targetName: ""
-    // The broad rules of the preset just imported, shown under the message until the next action.
-    property var importedBroad: []
 
     title: Words.presetsTitle
 
@@ -105,41 +101,6 @@ Kirigami.ScrollablePage {
             }
         }
     }
-
-    // What the library judges Apply by (the rows' applyEnabled and applyTooltip, and canApply): handed over when one of the facts changes.
-    function handOverApplyFacts() {
-        page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status);
-    }
-
-    Connections {
-        target: page.connection
-
-        function onConnectedChanged() {
-            page.handOverApplyFacts();
-        }
-
-        function onProtectionChanged() {
-            page.handOverApplyFacts();
-        }
-    }
-
-    Connections {
-        target: page.active
-
-        function onBusyChanged() {
-            page.handOverApplyFacts();
-        }
-
-        function onActiveIdChanged() {
-            page.handOverApplyFacts();
-        }
-
-        function onStatusChanged() {
-            page.handOverApplyFacts();
-        }
-    }
-
-    Component.onCompleted: page.handOverApplyFacts()
 
     readonly property bool takesRules: page.mode === "new"
     readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
@@ -283,13 +244,11 @@ Kirigami.ScrollablePage {
 
     // How a change that ended is shown: its words come with it, only the kind of message is decided here.
     function finished(action, id, key, text) {
-        page.importedBroad = [];
         if (key !== "") {
             page.show(page.library.isWarning(key) ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
             return;
         }
         if (action === "import") {
-            page.importedBroad = page.library.broadRules(id);
             list.currentIndex = page.library.rowOf(id);
             list.positionViewAtIndex(list.currentIndex, ListView.Contain);
         }
@@ -319,7 +278,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsFromDevices
             icon.name: "drive-removable-media-usb"
-            enabled: page.connection.connected && !page.library.busy
+            enabled: page.library.canGenerate
             onTriggered: page.openDialog("generate", "", "")
         },
         Kirigami.Action {
@@ -327,7 +286,7 @@ Kirigami.ScrollablePage {
             icon.name: "document-save-all"
             tooltip: Words.presetsSaveAllHint
             visible: page.library.unsavedCount > 0
-            enabled: !page.library.waiting && page.storeKnown
+            enabled: page.library.canSave
             onTriggered: page.askSaveAll()
         }
     ]
@@ -399,7 +358,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: !page.library.store && page.library.count > 0
+            visible: page.library.unprotected
             type: Kirigami.MessageType.Information
             text: Words.presetsUnprotected
             Accessible.role: Accessible.AlertMessage
@@ -433,7 +392,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.active.busy
+            visible: page.library.applying
             type: Kirigami.MessageType.Information
             text: Words.presetsWorking
             Accessible.role: Accessible.AlertMessage
@@ -442,9 +401,9 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.active.status === "modified"
+            visible: page.library.modified
             type: Kirigami.MessageType.Warning
-            text: PresetsText.activeModified(page.active.activeName)
+            text: PresetsText.activeModified(page.library.modifiedName)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
             actions: [
@@ -452,7 +411,7 @@ Kirigami.ScrollablePage {
                     text: Words.presetsSaveInto
                     icon.name: "document-save"
                     tooltip: Words.presetsSaveIntoHint
-                    enabled: !page.active.busy
+                    enabled: page.library.canSaveInto
                     onTriggered: {
                         message.visible = false;
                         page.active.saveIntoPreset();
@@ -463,14 +422,14 @@ Kirigami.ScrollablePage {
                     icon.name: "view-refresh"
                     tooltip: Words.presetsReapplyHint
                     enabled: page.library.canApply
-                    onTriggered: page.askApply(page.active.activeId, page.active.activeName)
+                    onTriggered: page.askApply(page.library.modifiedId, page.library.modifiedName)
                 }
             ]
         }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.active.offerSave && page.library.count > 0
+            visible: page.library.offerSave
             type: Kirigami.MessageType.Information
             text: Words.presetsNoneActive
             Accessible.role: Accessible.AlertMessage
@@ -505,7 +464,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.largeSpacing
             visible: message.visible && entries.length > 0
-            rules: page.importedBroad
+            rules: page.library.importedBroad
             limit: 5
             intro: Words.presetsImportedBroad
         }
@@ -517,7 +476,6 @@ Kirigami.ScrollablePage {
         PresetRulesPage {
             connection: page.connection
             rules: page.presetRules
-            active: page.active
             onApplyRequested: (id, name) => page.applyFromEditor(id, name)
             onTextRequested: applicationWindow().pageStack.push(textEditor)
         }
@@ -527,9 +485,7 @@ Kirigami.ScrollablePage {
         id: textEditor
 
         PresetTextPage {
-            connection: page.connection
             rules: page.presetRules
-            active: page.active
             onApplyRequested: (id, name) => page.applyFromEditor(id, name)
         }
     }
@@ -714,7 +670,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: Words.presetsSave
                 icon.name: "document-save"
-                enabled: !page.library.waiting && page.storeKnown
+                enabled: page.library.canSave
                 onTriggered: {
                     saveDialog.close();
                     page.library.save(page.saveId);
@@ -754,7 +710,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: Words.presetsSaveAll
                 icon.name: "document-save-all"
-                enabled: !page.library.waiting && page.storeKnown
+                enabled: page.library.canSave
                 onTriggered: {
                     saveAllDialog.close();
                     page.library.saveAll();
@@ -881,22 +837,19 @@ Kirigami.ScrollablePage {
             required property int index
             required property string presetId
             required property string name
-            required property int ruleCount
             required property int unreadableLines
-            required property int disabledCount
-            required property int broadCount
             required property bool damaged
-            required property string reason
             required property bool saved
             required property bool unsaved
-
-            readonly property bool isActive: !damaged && presetId === page.active.activeId
-            // Whether Apply works and why not, decided by the shared code from the facts the window gives the library.
+            // How the preset stands and what its row says, as the session gives it with the presets: whether it is the
+            // active one, imported and not applied since, carries the warning icon, what it holds in words, and
+            // whether Apply works and why not.
+            required property bool isActive
+            required property bool notReviewed
+            required property bool warns
+            required property string summary
             required property bool applyEnabled
             required property string applyTooltip
-            readonly property bool notReviewed: !damaged && page.active.unreviewed.split("\n").indexOf(presetId) >= 0
-
-            readonly property string summary: damaged ? reason : PresetsText.summary(row.isActive ? page.active.status : "", row.unsaved, row.saved, row.notReviewed, ruleCount, broadCount, disabledCount, unreadableLines)
 
             width: ListView.view.width
             hoverEnabled: false
@@ -911,7 +864,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: row.damaged || (row.notReviewed && row.broadCount > 0) ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
+                    source: row.warns ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop
@@ -955,7 +908,7 @@ Kirigami.ScrollablePage {
                             text: Words.presetsSave
                             icon.name: "document-save"
                             visible: row.unsaved
-                            enabled: !page.library.waiting && page.storeKnown
+                            enabled: page.library.canSave
                             tooltip: Words.presetsSaveHint
                             onTriggered: page.askSave(row.presetId, row.name)
                         },

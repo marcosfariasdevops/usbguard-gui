@@ -38,8 +38,7 @@ mod ffi {
         /// they are, one per line, by reason (with `...Count`).
         ///
         /// `broad` is the broad rules the last review found among those the apply adds or moves,
-        /// as a JS array of `{rule, kinds, live}`. `unreviewed` is the ids of the imported presets not applied
-        /// since, one per line.
+        /// as a JS array of `{rule, kinds, live}`.
         #[qobject]
         #[qml_element]
         #[qproperty(QString, active_id)]
@@ -62,7 +61,6 @@ mod ffi {
         #[qproperty(QString, held_unapplicable)]
         #[qproperty(i32, held_unapplicable_count)]
         #[qproperty(QVariant, broad)]
-        #[qproperty(QString, unreviewed)]
         type ActivePreset = super::ActivePresetRust;
 
         /// A review ended: `key` is `ok`, `notFound`, `notSaved` (with the helper's store, a draft
@@ -132,7 +130,6 @@ pub struct ActivePresetRust {
     held_unapplicable: QString,
     held_unapplicable_count: i32,
     broad: QVariant,
-    unreviewed: QString,
 }
 
 impl Default for ActivePresetRust {
@@ -158,7 +155,6 @@ impl Default for ActivePresetRust {
             held_unapplicable: QString::default(),
             held_unapplicable_count: 0,
             broad: list(std::iter::empty()),
-            unreviewed: QString::default(),
         }
     }
 }
@@ -191,8 +187,7 @@ impl ffi::ActivePreset {
             .set_active_name(QString::from(view.name.as_str()));
         self.as_mut().set_status(QString::from(view.status.key()));
         self.as_mut().set_offer_save(view.offer_save);
-        self.as_mut().set_busy(view.busy);
-        self.set_unreviewed(lines(&view.unreviewed));
+        self.set_busy(view.busy);
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
