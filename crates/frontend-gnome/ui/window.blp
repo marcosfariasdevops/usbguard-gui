@@ -109,7 +109,7 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
             StackPage {
               name: "rules";
 
-              child: Box {};
+              child: $UsbguardGuiRulesPage rules {};
             }
 
             StackPage {
@@ -134,6 +134,12 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
               name: "guide";
 
               child: $UsbguardGuiGuidePage guide {};
+            }
+
+            StackPage {
+              name: "interrupted";
+
+              child: $UsbguardGuiInterruptedPage interrupted {};
             }
 
             StackPage {

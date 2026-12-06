@@ -7,5 +7,8 @@
     <file preprocess="xml-stripblanks">devices_page.ui</file>
     <file preprocess="xml-stripblanks">device_row.ui</file>
     <file preprocess="xml-stripblanks">activity_page.ui</file>
+    <file preprocess="xml-stripblanks">rules_page.ui</file>
+    <file preprocess="xml-stripblanks">rule_row.ui</file>
+    <file preprocess="xml-stripblanks">interrupted_page.ui</file>
   </gresource>
 </gresources>
