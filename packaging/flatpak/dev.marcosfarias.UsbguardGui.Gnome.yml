@@ -1,0 +1,58 @@
+# Built by scripts/package/flatpak.sh, which first writes build/flatpak-input (the metainfo with its releases, the version).
+id: dev.marcosfarias.UsbguardGui.Gnome
+runtime: org.gnome.Platform
+# why: GNOME 50 sits on the freedesktop 25.08 base, as KDE 6.11 does, whose rust-stable has the toolchain the workspace needs
+# (26.08's, under GNOME 51, is older); GTK 4.20 and libadwaita 1.8 are above what the frontend needs (ADR 0030)
+runtime-version: '50'
+sdk: org.gnome.Sdk
+# The SDK's extension point pins the freedesktop branch (25.08 for GNOME 50); flatpak-builder rejects a //branch here
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: usbguard-gui-gnome
+# why: by default flatpak-builder moves share/locale into a separate .Locale extension, which only exists on a system that has
+# installed it for the user's language; the app reads its catalog from locale under XDG_DATA_DIRS (ADR 0026), so it stays
+# in /app/share/locale
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  # usbguard-dbus, the daemon's D-Bus interface
+  - --system-talk-name=org.usbguard1
+  # the helper of a host's native package, which the Flatpak cannot install itself (ADR 0007)
+  - --system-talk-name=dev.marcosfarias.UsbguardGui.Helper1
+  # no tray on GNOME (ADR 0030); notifications, autostart and screen lock use portals (ADR 0005)
+  # the background name (ADR 0024), shared by every frontend and so outside this app id
+  - --own-name=dev.marcosfarias.UsbguardGui.Background
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+modules:
+  - name: usbguard-gui
+    buildsystem: simple
+    build-options:
+      env:
+        # why: cargo-sources.json (scripts/package/cargo-sources.sh) lays the crates out as cargo/vendor and a cargo/config
+        # that points cargo at them, so the build needs no network
+        CARGO_HOME: /run/build/usbguard-gui/cargo
+    build-commands:
+      - APP_VERSION="$(cat input/version)" cargo build --release --locked --offline -p usbguard-gui-gnome
+      - install -Dm755 target/release/usbguard-gui-gnome /app/bin/usbguard-gui-gnome
+      # the Flatpak's own copy of the catalog (ADR 0024), where core's reader looks in a sandbox
+      - sh scripts/package/catalog.sh /app/share/locale
+      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.Gnome.desktop /app/share/applications/dev.marcosfarias.UsbguardGui.Gnome.desktop
+      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.Gnome.svg /app/share/icons/hicolor/scalable/apps/dev.marcosfarias.UsbguardGui.Gnome.svg
+      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.Gnome-symbolic.svg /app/share/icons/hicolor/symbolic/apps/dev.marcosfarias.UsbguardGui.Gnome-symbolic.svg
+      - install -Dm644 input/dev.marcosfarias.UsbguardGui.Gnome.metainfo.xml /app/share/metainfo/dev.marcosfarias.UsbguardGui.Gnome.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - target
+          - build
+          - dist
+      - cargo-sources.json
+      - type: dir
+        path: ../../build/flatpak-input
+        dest: input

@@ -54,6 +54,10 @@ mkdir -p "$app" "$helper" "$common/usr/share/locale"
 install -Dm755 "$target/$PACKAGE" "$app/usr/bin/$PACKAGE"
 install -Dm644 "packaging/$APP_ID.desktop" "$app/usr/share/applications/$APP_ID.desktop"
 install -Dm644 "packaging/$APP_ID.svg" "$app/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
+# a symbolic icon, for a frontend whose desktop shows one (the GNOME HIG's)
+if [ -f "packaging/$APP_ID-symbolic.svg" ]; then
+  install -Dm644 "packaging/$APP_ID-symbolic.svg" "$app/usr/share/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg"
+fi
 mkdir -p "$app/usr/share/metainfo"
 sh scripts/package/metainfo.sh "$FRONTEND" > "$app/usr/share/metainfo/$APP_ID.metainfo.xml"
 install -Dm755 "$target/$NAME-helper" "$helper/usr/libexec/$NAME-helper"

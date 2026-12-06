@@ -34,6 +34,9 @@ case $kind in
       kde-deb) toolkit="g++ qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools" ;;
       kde-rpm) toolkit="gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel" ;;
       kde-arch) toolkit="qt6-base qt6-declarative" ;;
+      gnome-deb) toolkit="libgtk-4-dev libadwaita-1-dev blueprint-compiler" ;;
+      gnome-rpm) toolkit="gtk4-devel libadwaita-devel blueprint-compiler" ;;
+      gnome-arch) toolkit="gtk4 libadwaita blueprint-compiler" ;;
       *) echo "no build dependencies for the frontend $part" >&2; exit 2 ;;
     esac
     echo "$shared $toolkit" ;;
@@ -44,6 +47,8 @@ case $kind in
         qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-dialogs qml6-module-qtcore"; extra "$tool" ;;
       kde-rpm) lines "kf6-kirigami qt6-qtdeclarative"; extra "$tool" ;;
       kde-arch) lines "kirigami qt6-declarative"; extra "$tool" ;;
+      # GTK 4 and libadwaita are linked, so the packages' tools find them from the binary
+      gnome-deb | gnome-rpm | gnome-arch) extra "$tool" ;;
       helper-deb | helper-rpm | helper-arch) extra "$tool" ;;
       common-deb | common-rpm | common-arch) ;;
       *) usage ;;
@@ -53,7 +58,7 @@ case $kind in
       kde-deb) echo qml6-module-org-kde-desktop ;;
       kde-rpm) echo kf6-qqc2-desktop-style ;;
       kde-arch) echo qqc2-desktop-style ;;
-      helper-deb | helper-rpm | helper-arch | common-deb | common-rpm | common-arch) ;;
+      gnome-deb | gnome-rpm | gnome-arch | helper-deb | helper-rpm | helper-arch | common-deb | common-rpm | common-arch) ;;
       *) usage ;;
     esac ;;
 esac

@@ -340,6 +340,7 @@ jobs:
         # (build.sh and try.sh fail on a stale image)
         include:
           - { frontend: kde, image: 'localhost/usbguard-gui-package-build-kde:6' }
+          - { frontend: gnome, image: 'localhost/usbguard-gui-package-build-gnome:1' }
     container:
       image: ${{ matrix.image }}
     env:
@@ -404,6 +405,7 @@ jobs:
         # scripts/package/ci-image.sh <frontend> under the same number (see package-build)
         include:
           - { frontend: kde, image: 'localhost/usbguard-gui-package-try-kde:6' }
+          - { frontend: gnome, image: 'localhost/usbguard-gui-package-try-gnome:1' }
     container:
       image: ${{ matrix.image }}
     env:

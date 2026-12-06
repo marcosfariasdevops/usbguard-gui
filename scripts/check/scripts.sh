@@ -198,15 +198,16 @@ grep -q 'DELETE .*/releases/1/assets/7' "$tmp/curl.log" || fail 'upload: no DELE
 
 # sbom.sh: one file per program, named after the version, none left in the crates (a stub cargo writes what cyclonedx would)
 sbomrepo=$tmp/sbomrepo
-mkdir -p "$sbomrepo/crates/frontend-kde" "$sbomrepo/crates/helper" "$sbomrepo/crates/core" "$sbomrepo/stub"
+mkdir -p "$sbomrepo/crates/frontend-kde" "$sbomrepo/crates/frontend-gnome" "$sbomrepo/crates/helper" "$sbomrepo/crates/core" "$sbomrepo/stub"
 # why: the stub's text is written as it is; its variables expand when it runs
 # shellcheck disable=SC2016
-printf '#!/bin/sh\nfor c in frontend-kde helper core; do echo "{\\"bom\\":\\"$c\\"}" > "crates/$c/bom.json"; done\n' > "$sbomrepo/stub/cargo"
+printf '#!/bin/sh\nfor c in frontend-kde frontend-gnome helper core; do echo "{\\"bom\\":\\"$c\\"}" > "crates/$c/bom.json"; done\n' > "$sbomrepo/stub/cargo"
 chmod +x "$sbomrepo/stub/cargo"
 sbom() { (cd "$sbomrepo" && PATH="$sbomrepo/stub:$PATH" sh "$root/scripts/release/sbom.sh" 1.2.3-beta.1 "$sbomrepo/out"); }
 expect 'sbom: the KDE frontend' ok 'usbguard-gui-kde-1.2.3-beta.1.cdx.json' sbom
 expect 'sbom: the helper' ok 'usbguard-gui-helper-1.2.3-beta.1.cdx.json' sbom
 grep -q '"frontend-kde"' "$sbomrepo/out/usbguard-gui-kde-1.2.3-beta.1.cdx.json" || fail 'sbom: the app file is not the app crate'"'"'s'
+grep -q '"frontend-gnome"' "$sbomrepo/out/usbguard-gui-gnome-1.2.3-beta.1.cdx.json" || fail 'sbom: the GNOME file is not the GNOME crate'"'"'s'
 [ -z "$(ls "$sbomrepo"/crates/*/bom.json 2>/dev/null)" ] || fail 'sbom: a bom.json is left in a crate'
 # the SBOMs are a target of assets.sh, as the release names them
 mkdir -p "$tmp/pkgs/sbom"
@@ -226,7 +227,7 @@ printf '%s\n' "$assets" | grep -q 'usbguard-gui-gnome-1.2.3beta.1' || fail "asse
 # agree with them: a workflow cannot read the files, so its rust.sh and changes.sh check calls are compared with the first list and
 # its package matrices (and all of release.yml) with the second
 expect 'frontends: the list' ok 'kde gnome' sh scripts/frontends.sh
-expect 'frontends: the packaged ones' ok 'kde' sh scripts/frontends.sh --packaged
+expect 'frontends: the packaged ones' ok 'kde gnome' sh scripts/frontends.sh --packaged
 printf 'name = "x"\nfrontends = []\n' > "$tmp/empty.toml"
 mkdir -p "$tmp/fe/scripts" "$tmp/fe/packaging"
 cp scripts/frontends.sh "$tmp/fe/scripts/"

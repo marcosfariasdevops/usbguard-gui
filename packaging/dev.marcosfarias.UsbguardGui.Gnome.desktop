@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=USBGuard GUI
+GenericName=USB Device Control
+Comment=Review, allow and block USB devices
+Exec=usbguard-gui-gnome
+Icon=dev.marcosfarias.UsbguardGui.Gnome
+Terminal=false
+Categories=GTK;GNOME;System;Security;
+Keywords=usb;device;guard;allow;block;policy;
+StartupNotify=true
