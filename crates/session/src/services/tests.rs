@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use usbguard_gui_core::active::Status;
 use usbguard_gui_core::apply::{Journal, Store};
 use usbguard_gui_core::connection::fake::FakeBus;
-use usbguard_gui_core::daemon::{Daemon, Error, FakeDaemon, PluggedDevice};
+use usbguard_gui_core::daemon::{
+    Call, Daemon, Error, Failure as CallFailure, FakeDaemon, PluggedDevice, Position,
+};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor::Edit;
 use usbguard_gui_core::ports::templates::Choice;
@@ -550,6 +552,112 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
     assert_eq!((answer.message, warning), (None, false), "nothing to tell");
     // the session looks for the record by itself, and the guide moves to its page
     ui.guide(Guide::Interrupted);
+    assert_eq!(ui.live_rules().len(), 0, "nothing was written");
+}
+
+/// A daemon with no rules, the Helper and a keyboard connected: the first run.
+fn bus_for_the_first_run() -> FakeBus {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let _keyboard = bus
+        .fake
+        .plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+    bus
+}
+
+/// Someone else writes a rule while the first-run page is open.
+fn a_rule_appears(bus: &FakeBus) {
+    futures_executor::block_on(bus.fake.append_rule(
+        &rule("allow id 1234:5678"),
+        Position::Last,
+        false,
+    ))
+    .unwrap();
+}
+
+#[test]
+fn rules_that_appear_before_the_devices_are_listed_are_read_by_the_session_itself() {
+    let bus = bus_for_the_first_run();
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    ui.guide(Guide::Generate);
+    a_rule_appears(&bus);
+
+    ui.mark();
+    ui.session.list_candidates();
+    let answer = ui.until("the devices listed", |event| match event {
+        Event::FirstRun(FirstRunEvent::Loaded { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.problem, Some(Problem::NotEmpty));
+    assert_eq!(answer.message, None, "nothing to tell");
+    // the session connects again by itself and finds the policy
+    ui.until("the policy read again", |event| {
+        (*event == Event::PolicyEmpty(false)).then_some(())
+    });
+}
+
+#[test]
+fn rules_that_appear_before_a_choice_is_reviewed_are_read_by_the_session_itself() {
+    let bus = bus_for_the_first_run();
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    ui.guide(Guide::Generate);
+    ui.mark();
+    ui.session.list_candidates();
+    let keyboard = ui.until("the devices listed", |event| match event {
+        Event::FirstRun(FirstRunEvent::Loaded { candidates, .. }) => candidates
+            .first()
+            .map(|(candidate, _)| candidate.row.handle),
+        _ => None,
+    });
+    ui.until("the first review", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Reviewed { .. })).then_some(())
+    });
+    a_rule_appears(&bus);
+
+    ui.mark();
+    ui.session.review_choice(vec![keyboard]);
+    let answer = ui.until("the choice reviewed", |event| match event {
+        Event::FirstRun(FirstRunEvent::Reviewed { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.problem, Some(Problem::NotEmpty));
+    ui.until("the policy read again", |event| {
+        (*event == Event::PolicyEmpty(false)).then_some(())
+    });
+}
+
+#[test]
+fn after_a_refused_password_prompt_the_session_looks_again_at_what_is_left() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let dir = TempDir::new();
+    dir.journal()
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), dir);
+    ui.guide(Guide::Interrupted);
+
+    // finishing the change writes its rule, and the password prompt for that is refused
+    bus.fake
+        .fail_next(Call::AppendRule, CallFailure::PolkitDenied);
+    ui.mark();
+    ui.session
+        .settle_interrupted(false, false, "the new rules".to_owned());
+    let answer = ui.until("the change not settled", |event| match event {
+        Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.problem, Some(Problem::Denied));
+    // the session looks again by itself: the change is still there to settle
+    let events = ui.seen[ui.since..].len();
+    let found = ui.until("a second look", |event| match event {
+        Event::FirstRun(FirstRunEvent::Checked { interrupted, .. }) => Some(interrupted.clone()),
+        _ => None,
+    });
+    assert!(events > 0 && found.is_some(), "{found:?}");
     assert_eq!(ui.live_rules().len(), 0, "nothing was written");
 }
 

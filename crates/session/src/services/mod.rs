@@ -411,6 +411,11 @@ impl Session {
         self.service(Services::check_interrupted);
     }
 
+    /// The Retry of the interrupted change's page: looks for the record again and connects again.
+    pub fn retry_interrupted(&self) {
+        self.service(|s| s.follow(first_run::Next::CheckAndReconnect));
+    }
+
     /// Settles an interrupted change: `restore` the old rules, or finish it. `confirmed`: the user
     /// saw the lock-out; `label` names the change in the password prompt.
     pub fn settle_interrupted(&self, restore: bool, confirmed: bool, label: String) {

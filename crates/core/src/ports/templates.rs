@@ -229,14 +229,26 @@ pub fn regenerate(document: &Document, id: &PortId, via: &[String]) -> Document 
     out
 }
 
+/// What the template rules of a port amount to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// Everything is blocked.
+    Block,
+    /// Only some devices are allowed.
+    Devices,
+    /// Only a kind of device is allowed.
+    Kind,
+    /// None of these: the rules were changed by hand.
+    Custom,
+}
+
 /// Which template a port has in a preset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
-    /// `block`, `devices` or `kind`; `custom` when its rules are none of these.
-    pub template: &'static str,
-    /// For `kind`, which.
+    pub template: Shape,
+    /// For [`Shape::Kind`], which.
     pub kind: Option<Kind>,
-    /// For `devices`, how many it allows.
+    /// For [`Shape::Devices`], how many it allows.
     pub devices: usize,
     /// The rules name the port by other names than it has now: the buses were numbered
     /// differently, and the template no longer matches its port until [`regenerate`]d.
@@ -286,18 +298,18 @@ pub fn applied(document: &Document, id: &PortId, via: &[String]) -> Option<Appli
         _ => None,
     };
     let template = if !blocks_last || allows.len() + 1 != rules.len() {
-        "custom"
+        Shape::Custom
     } else if allows.is_empty() {
-        "block"
+        Shape::Block
     } else if kind.is_some() {
-        "kind"
+        Shape::Kind
     } else {
-        "devices"
+        Shape::Devices
     };
     Some(Applied {
         template,
         kind,
-        devices: if template == "devices" {
+        devices: if template == Shape::Devices {
             allows.len()
         } else {
             0

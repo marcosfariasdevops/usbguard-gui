@@ -251,8 +251,8 @@ impl ToVariant for DeviceSummary {
             ("port", text(&self.port)),
             ("kind", text(self.kind.key())),
             ("kindName", say(&Message::DeviceKind(self.kind))),
-            ("scope", text(self.scope)),
-            ("state", text(self.state)),
+            ("scope", text(keys::scope(self.scope))),
+            ("state", text(keys::device_state(self.state))),
             ("input", flag(self.input)),
         ])
     }
@@ -263,7 +263,7 @@ impl ToVariant for Applied {
     fn to_variant(&self) -> QVariant {
         map([
             ("text", say(&Message::template_sentence(self))),
-            ("template", text(self.template)),
+            ("template", text(keys::shape(self.template))),
             ("kind", text(self.kind.map_or("", Kind::key))),
             (
                 "kindName",

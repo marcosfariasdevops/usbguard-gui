@@ -3,7 +3,8 @@
 //! shown to the user.
 
 use usbguard_gui_core::editor::{Action, split_list};
-use usbguard_gui_core::ports::templates::{Choice, Kind};
+use usbguard_gui_core::policy::Scope;
+use usbguard_gui_core::ports::templates::{Choice, Kind, Shape};
 use usbguard_gui_core::ports::{Plugged, Status};
 use usbguard_gui_session::{Answer, DeviceHandle, DeviceTarget, Problem};
 
@@ -124,13 +125,39 @@ pub const fn status(status: Status) -> &'static str {
     }
 }
 
+/// What the daemon does with a device.
+pub const fn device_state(state: DeviceTarget) -> &'static str {
+    match state {
+        DeviceTarget::Allow => "allowed",
+        DeviceTarget::Block => "blocked",
+        DeviceTarget::Reject => "rejected",
+    }
+}
+
 /// What the daemon does with a device in a port; `unknown` for one it does not list.
 pub const fn plugged(device: &Plugged) -> &'static str {
     match device.state {
-        Some(DeviceTarget::Allow) => "allowed",
-        Some(DeviceTarget::Block) => "blocked",
-        Some(DeviceTarget::Reject) => "rejected",
+        Some(state) => device_state(state),
         None => "unknown",
+    }
+}
+
+/// How wide Allow always is for a device.
+pub const fn scope(scope: Scope) -> &'static str {
+    match scope {
+        Scope::ThisUnit => "thisUnit",
+        Scope::ThisPort => "thisPort",
+        Scope::AnyOfModel => "anyOfModel",
+    }
+}
+
+/// What the template rules of a port amount to.
+pub const fn shape(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Block => "block",
+        Shape::Devices => "devices",
+        Shape::Kind => "kind",
+        Shape::Custom => "custom",
     }
 }
 
@@ -146,6 +173,88 @@ mod tests {
             answer(&Answer::failed(Problem::Lockout, None), "done"),
             "lockout"
         );
+    }
+
+    /// The logs name a failure as the QML does: core's name for an error is the key of its problem.
+    #[test]
+    fn a_problem_has_the_name_core_gives_its_error() {
+        use usbguard_gui_core::editor::EditError;
+        use usbguard_gui_core::first_run::Failure;
+        use usbguard_gui_core::guard::{Certainty, Lockout, When};
+        use usbguard_gui_core::presets::{Error, ImportError, NameProblem};
+        use usbguard_gui_core::rule::parse_rule;
+        use usbguard_gui_session::Error as DaemonError;
+
+        let unparsed = || parse_rule("no rule").expect_err("not a rule");
+        for error in [
+            EditError::NotFound,
+            EditError::Changed,
+            EditError::AtEdge,
+            EditError::Empty,
+            EditError::NotOneRule,
+            EditError::Invalid(unparsed()),
+            EditError::Nul,
+            EditError::NotDeciding,
+            EditError::Gone,
+            EditError::TooLarge,
+            EditError::TooManyRules,
+            EditError::Lockout {
+                lockout: Lockout {
+                    certainty: Certainty::Certain,
+                    when: When::Now,
+                    devices: Vec::new(),
+                },
+                names: Vec::new(),
+            },
+            EditError::Unwritable(String::new()),
+        ] {
+            assert_eq!(problem((&error).into()), error.key(), "{error:?}");
+        }
+        let library = [
+            Error::Name(NameProblem::Empty),
+            Error::Name(NameProblem::Invalid),
+            Error::Name(NameProblem::Taken),
+            Error::NotFound,
+            Error::Unwritable(String::new()),
+            Error::Unparsed(1),
+        ];
+        for error in &library {
+            assert_eq!(problem(error.into()), error.key(), "{error:?}");
+        }
+        for error in [
+            ImportError::Unreadable(String::new()),
+            ImportError::NotRegular,
+            ImportError::TooLarge,
+            ImportError::TooManyRules,
+            ImportError::NotUtf8,
+            ImportError::Nul,
+            ImportError::Invalid(unparsed()),
+            ImportError::Preset(Error::NotFound),
+        ] {
+            assert_eq!(problem((&error).into()), error.key(), "{error:?}");
+        }
+        let daemon = |error| Failure::Daemon {
+            error,
+            unfinished: false,
+        };
+        for failure in [
+            Failure::NotEmpty,
+            Failure::NothingChosen,
+            Failure::Lockout(Vec::new()),
+            Failure::Pending,
+            Failure::Journal(String::new()),
+            daemon(DaemonError::NotAuthorized),
+            daemon(DaemonError::NotRunning),
+            daemon(DaemonError::NotReady),
+            daemon(DaemonError::Other(String::new())),
+            Failure::Rejected {
+                rule: String::new(),
+                reason: String::new(),
+                unfinished: false,
+            },
+        ] {
+            assert_eq!(problem((&failure).into()), failure.key(), "{failure:?}");
+        }
     }
 
     #[test]

@@ -641,7 +641,7 @@ impl ffi::PresetLibrary {
         let key = self
             .presets()
             .and_then(|presets| presets.name_problem(&name.to_string(), except))
-            .map_or("", |p| Error::Name(p).key());
+            .map_or("", |p| keys::problem((&Error::Name(p)).into()));
         QString::from(key)
     }
 

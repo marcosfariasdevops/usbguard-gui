@@ -10,7 +10,7 @@ use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::editor::{Action, Edit, rule_problem, split_list, text_problem};
+use usbguard_gui_core::editor::{Action, Edit, EditError, rule_problem, split_list, text_problem};
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
@@ -347,7 +347,9 @@ impl ffi::PresetRules {
         reason = "a QML invokable has to take self, though the check is the same for every list"
     )]
     fn rule_problem(&self, text: &QString) -> QString {
-        QString::from(rule_problem(&text.to_string()).map_or("", |e| e.key()))
+        QString::from(
+            rule_problem(&text.to_string()).map_or("", |error| keys::problem((&error).into())),
+        )
     }
 
     // why: as above
@@ -370,7 +372,7 @@ impl ffi::PresetRules {
         let (key, said) = problem.as_ref().map_or_else(Default::default, |p| {
             let message = Message::edit_error(&p.error, true);
             (
-                p.error.key(),
+                keys::problem((&p.error).into()),
                 message.map_or_else(String::new, |m| words::show(&m)),
             )
         });
@@ -417,6 +419,12 @@ impl ffi::PresetRules {
     ) {
         let Some(choice) = keys::template_choice(&choice.to_string(), &handles.to_string()) else {
             log::error!("the Ports page chose a template there is none of: {choice}");
+            if !*self.busy() {
+                // the page waits for an answer to what it sent
+                let error = EditError::NotFound;
+                let answer = Answer::failed(&error, Message::edit_error(&error, false));
+                self.finish(Action::PortTemplate, &answer, &[], None);
+            }
             return;
         };
         let expected = self.text().to_string();

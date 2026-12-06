@@ -86,7 +86,7 @@ mod imp {
         /// The tag of the template edit that waits for its answer.
         pub waiting: Cell<Option<u64>>,
         /// The last template asked for, to send again once the lock-out warning is confirmed.
-        pub asked: RefCell<Option<usbguard_gui_core::ports::templates::Choice>>,
+        pub asked: RefCell<Option<super::Choice>>,
         /// A device request waits for its password prompt.
         pub busy: Cell<bool>,
         /// The page's own actions, the menu's.
@@ -242,9 +242,8 @@ fn count(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
-/// The symbolic icon of a port's or a device's state (`empty`, `allowed`, `blocked`, `rejected`, `unknown`), which its
-/// words go with: the state is never told by the icon alone.
-/// The icon for what is in a port, taken together.
+/// The symbolic icon for what is in a port, taken together, which its words go with: the state is never told by the
+/// icon alone.
 const fn status_icon(status: Status) -> &'static str {
     match status {
         Status::Allowed => "object-select-symbolic",

@@ -80,8 +80,9 @@ pub enum FirstRunEvent {
     /// record of an interrupted change when one is in the way or this change left one, so the
     /// guide moves on. The answer has a message only when there is something to tell on this
     /// page ([`Message::write_failed_because`]); `warning`: what it tells is a warning (the user
-    /// can put it right, or the change is settled on the page that follows), not a failure. `unfinished`: some writes went through
-    /// and a journal is kept; `prompts`: the password prompts it took.
+    /// can put it right, or the change is settled on the page that follows), not a failure.
+    /// `unfinished`: some writes went through and a journal is kept; `prompts`: the password
+    /// prompts it took.
     Generated {
         answer: Answer,
         warning: bool,
@@ -200,7 +201,7 @@ impl Services {
     }
 
     /// Takes the step that follows an answer, after the answer was sent.
-    fn follow(&mut self, next: Next) {
+    pub(super) fn follow(&mut self, next: Next) {
         match next {
             Next::Nothing => {}
             Next::Reconnect => self.ask(run::Input::Retry),

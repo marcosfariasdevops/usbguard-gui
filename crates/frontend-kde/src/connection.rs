@@ -30,6 +30,7 @@ use usbguard_gui_session::{
     DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
 };
 
+use crate::keys;
 use crate::session;
 use crate::text as words;
 use crate::variant::{ToVariant, map};
@@ -389,8 +390,8 @@ impl ffi::DaemonConnection {
             })),
             6 => text(row.kinds[0].icon()),
             7 => text(&row.port),
-            8 => text(row.state_key()),
-            9 => text(row.scope_key()),
+            8 => text(keys::device_state(row.state)),
+            9 => text(keys::scope(row.scope)),
             10 => QVariant::from(&row.input),
             11 => text(row.label()),
             12 => QVariant::from(&row.unreadable),

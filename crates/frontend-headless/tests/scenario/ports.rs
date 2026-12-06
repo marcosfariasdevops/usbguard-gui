@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use usbguard_gui_core::active::Status;
 use usbguard_gui_core::editor::Action;
-use usbguard_gui_core::ports::templates::{Choice, Kind};
+use usbguard_gui_core::ports::templates::{Choice, Kind, Shape};
 use usbguard_gui_core::ports::{Correction, Entry, PortId, Side, Title};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_session::fake::FakeStore;
@@ -311,7 +311,7 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     };
     assert_eq!(applied(&app), None);
     assert_eq!(template(&mut app, Choice::Block), None);
-    assert_eq!(applied(&app), Some("block"));
+    assert_eq!(applied(&app), Some(Shape::Block));
     let written = for_the_port(&app);
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(written[0].0, Some(Target::Block));

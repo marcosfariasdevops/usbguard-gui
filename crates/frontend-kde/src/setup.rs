@@ -172,9 +172,9 @@ mod ffi {
         #[qinvokable]
         fn generate(self: Pin<&mut PolicySetup>, label: &QString);
 
-        /// Look for a journal an interrupted change left.
+        /// Look again for a journal an interrupted change left and read the policy again.
         #[qinvokable]
-        fn check_pending(self: Pin<&mut PolicySetup>);
+        fn retry(self: Pin<&mut PolicySetup>);
 
         /// Settle the journal: `restore` the old rules or finish the change. `confirmed`: the user saw
         /// the lock-out. `label` names the change in the helper's password prompt.
@@ -325,8 +325,8 @@ impl ffi::PolicySetup {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn check_pending(self: Pin<&mut Self>) {
-        session::with(Session::check_interrupted);
+    fn retry(self: Pin<&mut Self>) {
+        session::with(Session::retry_interrupted);
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one

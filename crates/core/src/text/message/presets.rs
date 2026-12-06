@@ -95,9 +95,15 @@ impl Message {
     /// Why a preset could not be made from the connected devices.
     #[must_use]
     pub fn devices_failure(failure: &ChangeFailure) -> Self {
-        match failure.key() {
-            "denied" => Self::DevicesDenied,
-            "notRunning" => Self::DevicesNotRunning,
+        match failure {
+            ChangeFailure::Daemon {
+                error: DaemonError::NotAuthorized,
+                ..
+            } => Self::DevicesDenied,
+            ChangeFailure::Daemon {
+                error: DaemonError::NotRunning | DaemonError::NotReady,
+                ..
+            } => Self::DevicesNotRunning,
             _ => Self::ChangeNotMade {
                 detail: failure.detail(),
             },
@@ -121,12 +127,16 @@ impl Message {
                 rule: rule.clone(),
                 detail: Self::explain_fault(Fault::Refused),
             },
-            _ => match change.key() {
-                "denied" => Self::PasswordRefused,
-                "notRunning" => Self::ApplyNotRunning,
-                _ => Self::ApplyFailed {
-                    detail: change.detail(),
-                },
+            ChangeFailure::Daemon {
+                error: DaemonError::NotAuthorized,
+                ..
+            } => Self::PasswordRefused,
+            ChangeFailure::Daemon {
+                error: DaemonError::NotRunning | DaemonError::NotReady,
+                ..
+            } => Self::ApplyNotRunning,
+            _ => Self::ApplyFailed {
+                detail: change.detail(),
             },
         })
     }

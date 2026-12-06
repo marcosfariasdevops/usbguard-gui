@@ -7,7 +7,7 @@
 //! process first, as [`crate::text::show`] does.
 
 use super::Message;
-use crate::ports::templates::Applied;
+use crate::ports::templates::{Applied, Shape};
 use crate::ports::{Contents, Entry, Title};
 use crate::presets::ApplyHint;
 use crate::text::pages::{self, Page, ports_settings, presets as presets_text};
@@ -174,16 +174,16 @@ impl Message {
     #[must_use]
     pub fn template_sentence_in(text: &Text, applied: &Applied) -> Self {
         match applied.template {
-            "block" => fixed(ports_settings::Fixed::TemplateBlock),
-            "devices" => page(ports_settings::Page::TemplateDevices {
+            Shape::Block => fixed(ports_settings::Fixed::TemplateBlock),
+            Shape::Devices => page(ports_settings::Page::TemplateDevices {
                 count: u64::try_from(applied.devices).unwrap_or(u64::MAX),
             }),
-            "kind" => page(ports_settings::Page::TemplateKind {
+            Shape::Kind => page(ports_settings::Page::TemplateKind {
                 kind: applied
                     .kind
                     .map_or_else(String::new, |kind| text.show(&Self::PortKind(kind)).text),
             }),
-            _ => fixed(ports_settings::Fixed::TemplateChanged),
+            Shape::Custom => fixed(ports_settings::Fixed::TemplateChanged),
         }
     }
 
@@ -303,15 +303,15 @@ mod tests {
         let sentence =
             |applied: &Applied| said(&Message::template_sentence_in(&english(), applied));
         assert_eq!(
-            sentence(&applied("block", None, 0)),
+            sentence(&applied(Shape::Block, None, 0)),
             "Blocks every device in this port."
         );
-        assert!(sentence(&applied("devices", None, 2)).contains("2 listed devices"));
-        assert!(sentence(&applied("kind", Some(PortKind::Storage), 0)).contains("one kind"));
+        assert!(sentence(&applied(Shape::Devices, None, 2)).contains("2 listed devices"));
+        assert!(sentence(&applied(Shape::Kind, Some(PortKind::Storage), 0)).contains("one kind"));
         // the old page said the kind's sentence for any kind, with no name
-        assert!(sentence(&applied("kind", None, 0)).contains("one kind"));
+        assert!(sentence(&applied(Shape::Kind, None, 0)).contains("one kind"));
         assert_eq!(
-            sentence(&applied("custom", None, 0)),
+            sentence(&applied(Shape::Custom, None, 0)),
             "This port's template rules were changed by hand."
         );
     }

@@ -536,7 +536,6 @@ Kirigami.ApplicationWindow {
         id: interruptedPage
 
         InterruptedChangePage {
-            connection: appConnection
             setup: appSetup
             unreadable: appSetup.journalError
         }

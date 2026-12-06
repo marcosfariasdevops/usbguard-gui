@@ -645,8 +645,8 @@ fn outcomes_and_rows_have_stable_keys() {
     let _ = daemon.plug(stick("stick"));
     let row = &rows(&listed(&daemon), &UsbIds::default())[0];
     assert_eq!(
-        (row.state_key(), row.scope_key()),
-        ("blocked", "anyOfModel")
+        (row.state, row.scope),
+        (DeviceTarget::Block, Scope::AnyOfModel)
     );
 }
 

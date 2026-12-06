@@ -10,7 +10,6 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
-    required property DaemonConnection connection
     required property PolicySetup setup
 
     // What is said when the record itself cannot be read; empty otherwise.
@@ -75,10 +74,7 @@ Kirigami.ScrollablePage {
             text: Words.appRetry
             icon.name: "view-refresh"
             enabled: !page.setup.busy
-            onTriggered: {
-                page.setup.checkPending();
-                page.connection.retry();
-            }
+            onTriggered: page.setup.retry()
         }
     ]
 

@@ -237,7 +237,8 @@ pub enum EditError {
 }
 
 impl EditError {
-    /// A stable name for the QML: no UI text.
+    /// A stable name for the logs, which the KDE frontend's keys for its QML agree with: no UI
+    /// text. A frontend decides by the session's `Problem`, not by this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
