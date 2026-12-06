@@ -91,6 +91,7 @@ fn the_window_its_pages_and_dialogs_build() {
     generate(&window);
     ports(&window);
     presets(&window);
+    preset_editor(&window);
     settings();
 
     // the session hides the window as it closes, and the app runs on; it shows it again
@@ -583,7 +584,6 @@ fn ports(window: &Window) {
         status: usbguard_gui_core::active::Status::None,
         offer_save: false,
         busy: false,
-        unreviewed: vec![],
     })));
     window.handle(&Event::Busy(true));
     window.handle(&Event::Busy(false));
@@ -691,8 +691,13 @@ fn presets(window: &Window) {
     let (rows, banners, _, _, empty) = page.state();
     assert!(rows.is_empty() && empty);
     assert!(banners[1], "the saved presets could not be read");
+}
 
-    // a preset's rules and its text, in the editor
+/// A preset's rules and its text, in the editor over the Presets page.
+fn preset_editor(window: &Window) {
+    use usbguard_gui_core::presets::{Preset, Presets, Saved};
+    use usbguard_gui_session::{PresetsEvent, PresetsView, StoreState};
+    let page = window.pages().presets;
     let saved = Saved {
         presets: vec![Preset::from_text(
             "home",

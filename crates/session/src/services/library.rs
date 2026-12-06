@@ -201,13 +201,13 @@ impl Services {
             Known::NoStore | Known::Saved(_) => StoreState::Known,
             Known::Unreadable(why) => StoreState::Unreadable(why.clone()),
         };
-        let shelf = Shelf {
+        let kept = Shelf {
             store,
             waiting: library.waiting,
             generating: library.generating,
             ids: Arc::clone(&self.ids),
         };
-        PresetsView::build(shared, &library.presets, shelf, &self.standing())
+        PresetsView::build(shared, &library.presets, kept, &self.standing())
     }
 
     /// Sends the presets as they are now.

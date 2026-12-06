@@ -1,7 +1,7 @@
 //! The presets as a list a frontend shows, and what Save would change: the order, the counts and
 //! the reviews, worked out once for every frontend.
 
-use super::{ApplyContext, ApplyFacts, ApplyOffer, Presets};
+use super::{ApplyContext, ApplyOffer, Presets};
 use crate::active::{Diff, Status};
 use crate::store::Problem;
 
@@ -63,12 +63,6 @@ pub struct SaveReview {
 }
 
 impl Presets {
-    /// The list with nothing known of the rest of the window: no preset is active and none can be applied.
-    #[must_use]
-    pub fn list(&self) -> Vec<ListRow> {
-        self.rows(&ApplyFacts::default().context(false), &[])
-    }
-
     /// The list: the presets by name, then the files that are not used, so none is hidden. `context` is what
     /// the rest of the window knows, which says which preset is the active one and what Apply of each does;
     /// `unreviewed` is the ids of the presets imported and not applied since.
@@ -119,7 +113,7 @@ impl Presets {
             .count()
     }
 
-    /// The place of the preset `id` in [`Presets::list`]; a damaged file with that id is no preset.
+    /// The place of the preset `id` in [`Presets::rows`]; a damaged file with that id is no preset.
     #[must_use]
     pub fn row_of(&self, id: &str) -> Option<usize> {
         self.presets().iter().position(|p| p.id() == id)

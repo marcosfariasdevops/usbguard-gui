@@ -1138,6 +1138,12 @@ mod drafts {
 
 mod listing {
     use super::*;
+    use crate::presets::{ApplyFacts, ListRow};
+
+    /// The list with nothing known of the rest of the window.
+    fn listed(presets: &Presets) -> Vec<ListRow> {
+        presets.rows(&ApplyFacts::default().context(false), &[])
+    }
 
     #[test]
     fn the_list_has_the_presets_then_the_files_that_are_not_used() {
@@ -1146,7 +1152,7 @@ mod listing {
         let id = presets.create("Desk", "allow id 046d:c31c\n").unwrap();
         fs::write(dir.file("broken"), "not toml at all = = =").unwrap();
         let presets = dir.open();
-        let rows = presets.list();
+        let rows = listed(&presets);
         assert_eq!(rows.len(), 2, "{rows:?}");
         assert_eq!(
             (rows[0].id.as_str(), rows[0].name.as_str()),
@@ -1166,7 +1172,7 @@ mod listing {
     #[test]
     fn a_row_says_how_its_preset_stands_in_the_window() {
         use crate::active::Status;
-        use crate::presets::{ApplyFacts, ApplyHint, ApplyOffer};
+        use crate::presets::{ApplyHint, ApplyOffer};
         use crate::protection::Protection;
         let dir = Dir::new("listing-standing");
         let mut presets = dir.open();
@@ -1233,8 +1239,7 @@ mod listing {
         }
         // with nothing known of the window no preset is active
         assert!(
-            presets
-                .list()
+            listed(&presets)
                 .iter()
                 .all(|row| !row.active && !row.apply.enabled)
         );
@@ -1258,7 +1263,7 @@ mod listing {
         assert!(review.saved);
         assert_eq!(review.diff.added.len(), 1);
         assert_eq!(presets.unsaved_count(), 1);
-        assert!(presets.list()[0].unsaved);
+        assert!(listed(&presets)[0].unsaved);
         let all = presets.save_all_review();
         assert_eq!(all, [review]);
     }
@@ -1306,12 +1311,19 @@ mod offer {
     }
 
     #[test]
-    fn the_facts_a_frontend_hands_over_make_the_offer() {
+    fn the_facts_the_session_keeps_make_the_offer() {
         use crate::presets::ApplyFacts;
         let dir = Dir::new("offer-facts");
         let (presets, id) = desk(&dir);
-        let facts = ApplyFacts::from_keys(true, "protected", false, "", "modified");
+        let facts = ApplyFacts {
+            connected: true,
+            protection: Some(Protection::Protected),
+            busy: false,
+            active_id: String::new(),
+            active_status: Status::Modified,
+        };
         assert!(facts.open());
+        assert_eq!(facts.context(true), READY);
         assert_eq!(
             facts.offer(&presets, &id, true),
             ApplyOffer {
@@ -1327,7 +1339,10 @@ mod offer {
                 hint: Some(ApplyHint::StoreNotRead)
             }
         );
-        let paused = ApplyFacts::from_keys(true, "paused", false, "", "modified");
+        let paused = ApplyFacts {
+            protection: Some(Protection::Paused),
+            ..facts.clone()
+        };
         assert!(!paused.open());
         assert_eq!(
             paused.offer(&presets, &id, true),
@@ -1338,9 +1353,19 @@ mod offer {
         );
         // not connected, busy, or the preset already in effect: off with nothing to tell
         for facts in [
-            ApplyFacts::from_keys(false, "protected", false, "", "modified"),
-            ApplyFacts::from_keys(true, "protected", true, "", "modified"),
-            ApplyFacts::from_keys(true, "protected", false, &id, "active"),
+            ApplyFacts {
+                connected: false,
+                ..facts.clone()
+            },
+            ApplyFacts {
+                busy: true,
+                ..facts.clone()
+            },
+            ApplyFacts {
+                active_id: id.clone(),
+                active_status: Status::Active,
+                ..facts
+            },
         ] {
             assert_eq!(
                 facts.offer(&presets, &id, true),
@@ -1350,14 +1375,10 @@ mod offer {
                 }
             );
         }
-        // keys nobody knows: not known, so nothing is paused
-        assert_eq!(
-            ApplyFacts::from_keys(true, "", false, "", ""),
-            ApplyFacts {
-                connected: true,
-                ..ApplyFacts::default()
-            }
-        );
+        // before the session has heard anything: not connected, and nothing is paused
+        let unknown = ApplyFacts::default();
+        assert!(!unknown.open());
+        assert_eq!(unknown.offer(&presets, &id, true).hint, None);
     }
 
     #[test]

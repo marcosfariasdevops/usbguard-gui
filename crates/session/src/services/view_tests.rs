@@ -57,7 +57,7 @@ fn with_nothing_known_of_the_window_nothing_is_offered() {
     );
     assert_eq!(view.modified, None);
     assert!(!view.offer_save && !view.unprotected);
-    assert!(view.imported_broad.is_empty());
+    assert_eq!(view.imported_broad, []);
 }
 
 #[test]

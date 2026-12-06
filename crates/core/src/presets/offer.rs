@@ -47,25 +47,6 @@ impl Default for ApplyFacts {
 }
 
 impl ApplyFacts {
-    /// The facts from a frontend's keys: `protection` and `active_status` as their `key`s name them (any
-    /// other is not known).
-    #[must_use]
-    pub fn from_keys(
-        connected: bool,
-        protection: &str,
-        busy: bool,
-        active_id: &str,
-        active_status: &str,
-    ) -> Self {
-        Self {
-            connected,
-            protection: Protection::from_key(protection),
-            busy,
-            active_id: active_id.to_owned(),
-            active_status: Status::from_key(active_status).unwrap_or(Status::Unknown),
-        }
-    }
-
     /// The facts with what the library knows: `store_known` is whether the saved presets have been read.
     #[must_use]
     pub fn context(&self, store_known: bool) -> ApplyContext<'_> {

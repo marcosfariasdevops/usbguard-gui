@@ -31,8 +31,6 @@ pub struct ActiveView {
     pub offer_save: bool,
     /// A review or an apply runs.
     pub busy: bool,
-    /// The ids of the presets imported and not applied since (#72).
-    pub unreviewed: Vec<String>,
 }
 
 /// What the services thread keeps of the active preset.
@@ -89,7 +87,6 @@ impl Services {
                 status: tracker.status(presets),
                 offer_save: tracker.offers_save(presets),
                 busy: self.active.busy,
-                unreviewed: tracker.unreviewed().to_vec(),
             }
         };
         if self.active.shown.as_ref() == Some(&view) {
