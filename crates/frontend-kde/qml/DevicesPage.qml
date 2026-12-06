@@ -370,9 +370,13 @@ Kirigami.ScrollablePage {
             id: row
 
             required property int handle
-            required property string deviceName
-            required property string vendor
-            required property string product
+            // what heads the row: the device's name or ID, or the words for a device without one
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the line under the title, with the USB ID and without it; a device that cannot be read shows the daemon's text there
+            required property string makerLine
+            required property string makerAlone
             required property string deviceId
             required property string kindText
             required property string kindIcon
@@ -381,15 +385,13 @@ Kirigami.ScrollablePage {
             required property string scope
             required property bool input
             required property string label
-            // the daemon describes it in words this app cannot read: deviceName is that text
+            // the daemon describes it in words this app cannot read
             required property bool unreadable
             // how it reaches the computer, in words; empty when the daemon does not say
             required property string linkText
             // the device's state in words
             required property string stateText
 
-            readonly property string title: unreadable ? Words.devicesUnreadableDevice : page.nameOf(label)
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
 
             width: ListView.view.width
@@ -429,7 +431,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         visible: text.length > 0
                         // with a USB ID column the ID is not repeated here
-                        text: row.unreadable ? row.deviceName : page.columns > 1 ? row.maker : row.maker.length > 0 ? DevicesText.makerAndId(row.maker, row.deviceId) : row.deviceId
+                        text: page.columns > 1 ? row.makerAlone : row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor

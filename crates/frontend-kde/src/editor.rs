@@ -6,7 +6,7 @@
 
 use crate::text as words;
 use core::pin::Pin;
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, RowText, RulePage};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
@@ -29,9 +29,9 @@ const ROLES: [&str; 16] = [
     "ruleText",
     "rawText",
     "target",
-    "deviceName",
-    "vendor",
-    "product",
+    "title",
+    "maker",
+    "makerLine",
     "deviceId",
     "reach",
     "port",
@@ -268,9 +268,9 @@ impl ffi::PresetRules {
             0 => text(&row.text),
             1 => text(&row.raw),
             2 => text(row.target_key()),
-            3 => text(&row.name),
-            4 => text(&row.vendor),
-            5 => text(&row.product),
+            3 => text(&words::row(&RowText::rule_title(row, RulePage::Preset))),
+            4 => text(&row.maker()),
+            5 => text(&words::row(&RowText::rule_maker(row, RulePage::Preset))),
             6 => text(&row.device_id),
             7 => text(row.reach.key()),
             8 => text(&row.port),

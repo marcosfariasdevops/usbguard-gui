@@ -36,7 +36,7 @@ use crate::keys;
 use crate::session;
 use crate::text as words;
 use crate::variant::{ToVariant, banner, choices, map};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, RowText};
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
 fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
@@ -58,11 +58,11 @@ fn device_name(label: &str) -> String {
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 15] = [
+const ROLES: [&str; 16] = [
     "handle",
-    "deviceName",
-    "vendor",
-    "product",
+    "title",
+    "maker",
+    "makerLine",
     "deviceId",
     "kindText",
     "kindIcon",
@@ -74,6 +74,7 @@ const ROLES: [&str; 15] = [
     "unreadable",
     "linkText",
     "stateText",
+    "makerAlone",
 ];
 
 #[cxx_qt::bridge]
@@ -376,9 +377,9 @@ impl ffi::DaemonConnection {
         };
         match role - USER_ROLE {
             0 => QVariant::from(&handle_of(row.handle)),
-            1 => text(&row.name),
-            2 => text(&row.vendor),
-            3 => text(&row.product),
+            1 => text(&words::row(&RowText::device_title(row))),
+            2 => text(&row.maker()),
+            3 => text(&words::row(&RowText::device_maker(row, true))),
             4 => text(&row.id),
             5 => text(&words::show(&Message::DeviceKinds {
                 kind: row.kinds[0],
@@ -393,6 +394,7 @@ impl ffi::DaemonConnection {
             12 => QVariant::from(&row.unreadable),
             13 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
             14 => text(&words::show(&Message::DeviceState(row.state))),
+            15 => text(&words::row(&RowText::device_maker(row, false))),
             _ => QVariant::default(),
         }
     }

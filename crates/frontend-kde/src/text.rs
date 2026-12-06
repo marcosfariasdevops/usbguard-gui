@@ -2,7 +2,7 @@
 //! of its role, by the role alone. The words, their translation and their values are core's.
 
 use cxx_qt_lib::QString;
-use usbguard_gui_core::text::{self, Message, Role, Shown, pages::Page};
+use usbguard_gui_core::text::{self, Message, Role, RowText, Shown, pages::Page};
 
 /// The message, finished and in KDE's form.
 pub fn show(message: &Message) -> String {
@@ -28,6 +28,11 @@ pub fn show(message: &Message) -> String {
 /// (`words.rs`).
 pub fn say_page(page: Page) -> QString {
     QString::from(show(&Message::Page(page)).as_str())
+}
+
+/// A line of a row: the device's or the rule's own text as it is, its words in KDE's form.
+pub fn row(line: &RowText) -> String {
+    line.shown(show)
 }
 
 /// A count from QML, where a negative one is none.

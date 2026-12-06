@@ -178,10 +178,6 @@ mod ffi {
         #[qinvokable]
         fn position(self: &PresetsText, position: i32) -> QString;
 
-        /// The `maker` and product a rule names, and its USB `id`.
-        #[qinvokable]
-        fn maker(self: &PresetsText, maker: &QString, id: &QString) -> QString;
-
         /// The accessible name of the switch of the rule for `device`.
         #[qinvokable]
         fn rule_enabled(self: &PresetsText, device: &QString) -> QString;
@@ -408,13 +404,6 @@ impl ffi::PresetsText {
     fn position(&self, position: i32) -> QString {
         presets(Presets::Position {
             position: count(position),
-        })
-    }
-
-    fn maker(&self, maker: &QString, id: &QString) -> QString {
-        presets(Presets::Maker {
-            maker: maker.to_string(),
-            id: id.to_string(),
         })
     }
 

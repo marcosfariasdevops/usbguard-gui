@@ -20,7 +20,7 @@ use cxx_qt_lib::{
 };
 use usbguard_gui_core::devices::Change;
 use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, error_key};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
 
 use crate::session;
@@ -34,9 +34,9 @@ const ROLES: [&str; 19] = [
     "ruleId",
     "ruleText",
     "target",
-    "deviceName",
-    "vendor",
-    "product",
+    "title",
+    "maker",
+    "makerLine",
     "deviceId",
     "reach",
     "port",
@@ -202,9 +202,9 @@ impl ffi::RulesModel {
             0 => QVariant::from(&i32::try_from(row.id.0).unwrap_or(i32::MAX)),
             1 => text(&row.text),
             2 => text(row.target_key()),
-            3 => text(&row.name),
-            4 => text(&row.vendor),
-            5 => text(&row.product),
+            3 => text(&words::row(&RowText::rule_title(row, RulePage::Rules))),
+            4 => text(&row.maker()),
+            5 => text(&words::row(&RowText::rule_maker(row, RulePage::Rules))),
             6 => text(&row.device_id),
             7 => text(row.reach.key()),
             8 => text(&row.port),

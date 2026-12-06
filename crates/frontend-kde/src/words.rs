@@ -79,7 +79,6 @@ mod ffi {
         #[qproperty(QString, devices_column_usb_id, cxx_name = "devicesColumnUsbId", READ, CONSTANT)]
         #[qproperty(QString, devices_column_state, cxx_name = "devicesColumnState", READ, CONSTANT)]
         #[qproperty(QString, devices_no_devices, cxx_name = "devicesNoDevices", READ, CONSTANT)]
-        #[qproperty(QString, devices_unreadable_device, cxx_name = "devicesUnreadableDevice", READ, CONSTANT)]
         #[qproperty(QString, devices_any_of_model, cxx_name = "devicesAnyOfModel", READ, CONSTANT)]
         #[qproperty(QString, devices_allow, cxx_name = "devicesAllow", READ, CONSTANT)]
         #[qproperty(QString, devices_block, cxx_name = "devicesBlock", READ, CONSTANT)]
@@ -91,9 +90,6 @@ mod ffi {
         #[qproperty(QString, devices_loading_rules, cxx_name = "devicesLoadingRules", READ, CONSTANT)]
         #[qproperty(QString, devices_no_rules, cxx_name = "devicesNoRules", READ, CONSTANT)]
         #[qproperty(QString, devices_no_rules_explained, cxx_name = "devicesNoRulesExplained", READ, CONSTANT)]
-        #[qproperty(QString, devices_rule_not_understood, cxx_name = "devicesRuleNotUnderstood", READ, CONSTANT)]
-        #[qproperty(QString, devices_every_device, cxx_name = "devicesEveryDevice", READ, CONSTANT)]
-        #[qproperty(QString, devices_matching_devices, cxx_name = "devicesMatchingDevices", READ, CONSTANT)]
         #[qproperty(QString, devices_under_condition, cxx_name = "devicesUnderCondition", READ, CONSTANT)]
         #[qproperty(QString, devices_rule_text, cxx_name = "devicesRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_show_rule_text, cxx_name = "devicesShowRuleText", READ, CONSTANT)]
@@ -212,8 +208,6 @@ mod ffi {
         #[qproperty(QString, presets_rule_accessible, cxx_name = "presetsRuleAccessible", READ, CONSTANT)]
         #[qproperty(QString, presets_no_rules, cxx_name = "presetsNoRules", READ, CONSTANT)]
         #[qproperty(QString, presets_no_rules_explained, cxx_name = "presetsNoRulesExplained", READ, CONSTANT)]
-        #[qproperty(QString, presets_every_device, cxx_name = "presetsEveryDevice", READ, CONSTANT)]
-        #[qproperty(QString, presets_matching_devices, cxx_name = "presetsMatchingDevices", READ, CONSTANT)]
         #[qproperty(QString, presets_disabled, cxx_name = "presetsDisabled", READ, CONSTANT)]
         #[qproperty(QString, presets_conditional, cxx_name = "presetsConditional", READ, CONSTANT)]
         #[qproperty(QString, presets_rule_text_accessible, cxx_name = "presetsRuleTextAccessible", READ, CONSTANT)]
@@ -330,7 +324,6 @@ mod ffi {
         #[qproperty(QString, guide_set_up_title, cxx_name = "guideSetUpTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_apply_rules, cxx_name = "guideApplyRules", READ, CONSTANT)]
         #[qproperty(QString, guide_not_now, cxx_name = "guideNotNow", READ, CONSTANT)]
-        #[qproperty(QString, guide_unnamed_device, cxx_name = "guideUnnamedDevice", READ, CONSTANT)]
         #[qproperty(QString, guide_waiting_for_prompt, cxx_name = "guideWaitingForPrompt", READ, CONSTANT)]
         #[qproperty(QString, guide_write_title, cxx_name = "guideWriteTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_write_rules, cxx_name = "guideWriteRules", READ, CONSTANT)]
@@ -440,7 +433,6 @@ pub struct WordsRust {
     devices_column_usb_id: QString,
     devices_column_state: QString,
     devices_no_devices: QString,
-    devices_unreadable_device: QString,
     devices_any_of_model: QString,
     devices_allow: QString,
     devices_block: QString,
@@ -452,9 +444,6 @@ pub struct WordsRust {
     devices_loading_rules: QString,
     devices_no_rules: QString,
     devices_no_rules_explained: QString,
-    devices_rule_not_understood: QString,
-    devices_every_device: QString,
-    devices_matching_devices: QString,
     devices_under_condition: QString,
     devices_rule_text: QString,
     devices_show_rule_text: QString,
@@ -573,8 +562,6 @@ pub struct WordsRust {
     presets_rule_accessible: QString,
     presets_no_rules: QString,
     presets_no_rules_explained: QString,
-    presets_every_device: QString,
-    presets_matching_devices: QString,
     presets_disabled: QString,
     presets_conditional: QString,
     presets_rule_text_accessible: QString,
@@ -691,7 +678,6 @@ pub struct WordsRust {
     guide_set_up_title: QString,
     guide_apply_rules: QString,
     guide_not_now: QString,
-    guide_unnamed_device: QString,
     guide_waiting_for_prompt: QString,
     guide_write_title: QString,
     guide_write_rules: QString,
@@ -805,7 +791,6 @@ impl Default for WordsRust {
             devices_column_usb_id: say(Fixed::Devices(pages::devices::Fixed::ColumnUsbId)),
             devices_column_state: say(Fixed::Devices(pages::devices::Fixed::ColumnState)),
             devices_no_devices: say(Fixed::Devices(pages::devices::Fixed::NoDevices)),
-            devices_unreadable_device: say(Fixed::Devices(pages::devices::Fixed::UnreadableDevice)),
             devices_any_of_model: say(Fixed::Devices(pages::devices::Fixed::AnyOfModel)),
             devices_allow: say(Fixed::Devices(pages::devices::Fixed::Allow)),
             devices_block: say(Fixed::Devices(pages::devices::Fixed::Block)),
@@ -817,9 +802,6 @@ impl Default for WordsRust {
             devices_loading_rules: say(Fixed::Devices(pages::devices::Fixed::LoadingRules)),
             devices_no_rules: say(Fixed::Devices(pages::devices::Fixed::NoRules)),
             devices_no_rules_explained: say(Fixed::Devices(pages::devices::Fixed::NoRulesExplained)),
-            devices_rule_not_understood: say(Fixed::Devices(pages::devices::Fixed::RuleNotUnderstood)),
-            devices_every_device: say(Fixed::Devices(pages::devices::Fixed::EveryDevice)),
-            devices_matching_devices: say(Fixed::Devices(pages::devices::Fixed::MatchingDevices)),
             devices_under_condition: say(Fixed::Devices(pages::devices::Fixed::UnderCondition)),
             devices_rule_text: say(Fixed::Devices(pages::devices::Fixed::RuleText)),
             devices_show_rule_text: say(Fixed::Devices(pages::devices::Fixed::ShowRuleText)),
@@ -938,8 +920,6 @@ impl Default for WordsRust {
             presets_rule_accessible: say(Fixed::Presets(pages::presets::Fixed::RuleAccessible)),
             presets_no_rules: say(Fixed::Presets(pages::presets::Fixed::NoRules)),
             presets_no_rules_explained: say(Fixed::Presets(pages::presets::Fixed::NoRulesExplained)),
-            presets_every_device: say(Fixed::Presets(pages::presets::Fixed::EveryDevice)),
-            presets_matching_devices: say(Fixed::Presets(pages::presets::Fixed::MatchingDevices)),
             presets_disabled: say(Fixed::Presets(pages::presets::Fixed::Disabled)),
             presets_conditional: say(Fixed::Presets(pages::presets::Fixed::Conditional)),
             presets_rule_text_accessible: say(Fixed::Presets(pages::presets::Fixed::RuleTextAccessible)),
@@ -1056,7 +1036,6 @@ impl Default for WordsRust {
             guide_set_up_title: say(Fixed::Guide(pages::guide::Fixed::SetUpTitle)),
             guide_apply_rules: say(Fixed::Guide(pages::guide::Fixed::ApplyRules)),
             guide_not_now: say(Fixed::Guide(pages::guide::Fixed::NotNow)),
-            guide_unnamed_device: say(Fixed::Guide(pages::guide::Fixed::UnnamedDevice)),
             guide_waiting_for_prompt: say(Fixed::Guide(pages::guide::Fixed::WaitingForPrompt)),
             guide_write_title: say(Fixed::Guide(pages::guide::Fixed::WriteTitle)),
             guide_write_rules: say(Fixed::Guide(pages::guide::Fixed::WriteRules)),

@@ -1,5 +1,5 @@
 //! The bridge of the `Words` object, `words.rs`, from core's page messages without values
-//! (`usbguard_gui_core::text::pages::Fixed::all`), less the ones the session says finished: a constant property each, named after its group and variant
+//! (`usbguard_gui_core::text::pages::Fixed::all`), less the ones the session or a row says finished: a constant property each, named after its group and variant
 //! (`app::Fixed::Quit` is `Words.appQuit`), its value the message in KDE's form. A test, since only Rust can list
 //! the enum: it fails while `words.rs` is not what it gives, and with `UPDATE_WORDS` set prints it between two marks
 //! for `scripts/i18n/words.sh`, which writes it (a frontend reads no file, `scripts/check/boundary.sh`).
@@ -11,7 +11,7 @@ const BEGIN: &str = "// BEGIN words.rs";
 const END: &str = "// END words.rs";
 /// Clippy's `too-many-lines-threshold` in `clippy.toml`.
 const TOO_MANY_LINES: usize = 100;
-use usbguard_gui_core::text::pages::{Fixed, GROUPS, app};
+use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, presets};
 
 /// The words the session hands the QML finished, in a banner's text or a choice's hint (`variant.rs`): no page names
 /// them, so they have no property.
@@ -26,6 +26,18 @@ const SAID_BY_THE_SESSION: [app::Fixed; 10] = [
     app::Fixed::NotInstalled,
     app::Fixed::ReadsDenied,
     app::Fixed::NoAnswer,
+];
+
+/// The words core says as what heads a row (`RowText`), which a model hands the QML finished in a role: no page names
+/// them either.
+const SAID_BY_A_ROW: [Fixed; 7] = [
+    Fixed::Devices(devices::Fixed::UnreadableDevice),
+    Fixed::Devices(devices::Fixed::RuleNotUnderstood),
+    Fixed::Devices(devices::Fixed::EveryDevice),
+    Fixed::Devices(devices::Fixed::MatchingDevices),
+    Fixed::Presets(presets::Fixed::EveryDevice),
+    Fixed::Presets(presets::Fixed::MatchingDevices),
+    Fixed::Guide(guide::Fixed::UnnamedDevice),
 ];
 
 /// `ports_settings` as `PortsSettings`.
@@ -58,6 +70,7 @@ fn names() -> Vec<(String, String, String, &'static str)> {
     Fixed::all()
         .into_iter()
         .filter(|fixed| !matches!(fixed, Fixed::App(said) if SAID_BY_THE_SESSION.contains(said)))
+        .filter(|fixed| !SAID_BY_A_ROW.contains(fixed))
         .map(|fixed| {
             let (group, variant) = fixed.name();
             let property = format!("{}{variant}", camel(group));
