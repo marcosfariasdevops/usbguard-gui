@@ -414,7 +414,9 @@ impl ffi::RulesModel {
 }
 
 impl cxx_qt::Initialize for ffi::RulesModel {
-    fn initialize(self: Pin<&mut Self>) {
+    fn initialize(mut self: Pin<&mut Self>) {
+        // what the page says before the session's first event: not connected
+        self.as_mut().show_status();
         let object = self.qt_thread();
         session::listen(move |event| {
             if matches!(
