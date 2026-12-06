@@ -18,6 +18,7 @@ mod interrupted;
 mod protection;
 mod rules;
 mod session;
+mod settings;
 mod text;
 mod window;
 
@@ -69,7 +70,9 @@ fn add_actions(app: &adw::Application) {
         .build();
     let preferences = gio::ActionEntry::builder("preferences")
         .activate(|app: &adw::Application, _, _| {
-            adw::PreferencesDialog::new().present(app.active_window().as_ref());
+            if let Some(window) = app.active_window().and_downcast::<window::Window>() {
+                window.show_settings();
+            }
         })
         .build();
     let about = gio::ActionEntry::builder("about")
@@ -83,13 +86,15 @@ fn add_actions(app: &adw::Application) {
     app.set_accels_for_action("window.close", &["<Control>w"]);
 }
 
-/// About `USBGuard` GUI: the app's identity is core's; the dialog's own labels are libadwaita's.
+/// About `USBGuard` GUI, with the facts of the KDE About page: the app's identity is core's and its icon this app's own
+/// id; the dialog's own labels are libadwaita's.
 fn about_dialog() -> adw::AboutDialog {
     adw::AboutDialog::builder()
         .application_name(about::TITLE)
         .application_icon(session::IDENTITY.app_id)
         .version(about::VERSION)
         .developer_name(about::AUTHOR)
+        .developers([format!("{} <{}>", about::AUTHOR, about::AUTHOR_EMAIL)])
         .copyright(about::COPYRIGHT)
         .license_type(gtk::License::Gpl30)
         .comments(text::app(app::Fixed::Description))

@@ -88,6 +88,7 @@ fn the_window_its_pages_and_dialogs_build() {
     rules(&window);
     interrupted(&window);
     generate(&window);
+    settings();
 
     let about = crate::about_dialog();
     assert!(!about.comments().is_empty());
@@ -475,4 +476,41 @@ fn generate(window: &Window) {
         "Activity stays open beside the first run"
     );
     window.handle(&Event::Guide(Guide::None));
+}
+
+/// Settings shows the session's values, offers Start in the background only with autostart and the screen lock only
+/// with the helper, and says when the file is not used.
+fn settings() {
+    use usbguard_gui_core::store::{Problem, Settings};
+    use usbguard_gui_session::SettingsView;
+    let view = SettingsView {
+        settings: Settings {
+            autostart: false,
+            lock_on_screen_lock: true,
+            ..Settings::default()
+        },
+        problem: None,
+        path: None,
+        screen_lock_available: false,
+        helper_keeps_state: true,
+    };
+    let dialog = crate::settings::SettingsDialog::new(&view, false);
+    let (rows, screen_lock, (problem, _)) = dialog.state();
+    assert!(!rows[0].0);
+    assert!(!rows[1].1, "no background start without autostart");
+    assert_eq!(rows[2], (true, true), "a lock on can still be turned off");
+    assert!(!screen_lock);
+    assert!(!problem);
+    dialog.set_helper(true);
+    assert!(dialog.state().1);
+    dialog.lock_out_checked(&["Keyboard".into()]);
+    assert!(dialog.state().2.1);
+
+    let mut newer = view;
+    newer.settings.lock_on_screen_lock = false;
+    newer.problem = Some(Problem::Newer(9));
+    dialog.show(&newer);
+    let (rows, _, (problem, _)) = dialog.state();
+    assert_eq!(rows[2], (false, false), "unavailable here");
+    assert!(problem);
 }

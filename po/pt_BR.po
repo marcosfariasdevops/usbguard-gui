@@ -2852,6 +2852,20 @@ msgstr ""
 "menu sempre mostra a janela."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@option:check"
+msgid "Start in the background"
+msgstr "Iniciar em segundo plano"
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"The notifications about blocked devices only work while the app runs. "
+"Opening the app always shows the window."
+msgstr ""
+"As notificações sobre dispositivos bloqueados só funcionam enquanto o "
+"aplicativo está em execução. Abrir o aplicativo sempre mostra a janela."
+
+#: crates/core/src/text/message/pages/ports_settings.rs
 msgctxt "@label:group the options about the lock screen"
 msgid "Screen lock"
 msgstr "Bloqueio de tela"
