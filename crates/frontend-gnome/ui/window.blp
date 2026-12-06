@@ -33,6 +33,7 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
 
           content: ScrolledWindow {
             hscrollbar-policy: never;
+            vexpand: true;
 
             child: ListBox sections {
               styles [
@@ -40,6 +41,32 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
               ]
             };
           };
+
+          [bottom]
+          // why: the state's name, icon and hint, core's words, are set in Rust (protection.rs)
+          MenuButton protection_button {
+            direction: up;
+            margin-start: 6;
+            margin-end: 6;
+            margin-top: 6;
+            margin-bottom: 6;
+
+            styles [
+              "flat",
+            ]
+
+            child: Box {
+              spacing: 12;
+
+              Image protection_icon {}
+
+              Label protection_label {
+                xalign: 0;
+                hexpand: true;
+                ellipsize: end;
+              }
+            };
+          }
         };
       };
 
@@ -62,6 +89,12 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
           Adw.Banner banner {
             use-markup: false;
             action-name: "win.retry";
+          }
+
+          [top]
+          Adw.Banner protection_banner {
+            use-markup: false;
+            action-name: "win.back-to-protected";
           }
 
           content: Stack stack {

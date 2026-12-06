@@ -13,6 +13,7 @@ use usbguard_gui_session::{Session, StartUp, start_up};
 mod activity;
 mod devices;
 mod guide;
+mod protection;
 mod session;
 mod text;
 mod window;
