@@ -137,6 +137,12 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
             }
 
             StackPage {
+              name: "generate";
+
+              child: $UsbguardGuiGeneratePage generate {};
+            }
+
+            StackPage {
               name: "interrupted";
 
               child: $UsbguardGuiInterruptedPage interrupted {};
