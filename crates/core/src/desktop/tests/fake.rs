@@ -45,6 +45,8 @@ pub struct State {
     pub monitors: Vec<String>,
     /// The session handle of each `QueryEndResponse`.
     pub answered: Vec<String>,
+    /// The `message` of each `SetStatus` of the Background portal.
+    pub statuses: Vec<String>,
 }
 
 /// What a fake service refuses or answers with an error.
@@ -234,6 +236,32 @@ impl Inhibit {
     }
 }
 
+struct Background(Shared);
+
+// why: the interface macro reads each argument into an owned value
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the interface macro fixes these signatures"
+)]
+#[interface(name = "org.freedesktop.portal.Background")]
+impl Background {
+    /// As the portal does: a message over 96 characters is refused.
+    fn set_status(
+        &self,
+        options: std::collections::HashMap<String, zbus::OwnedVariant>,
+    ) -> fdo::Result<()> {
+        let message = options
+            .get("message")
+            .and_then(|message| String::try_from(message.clone()).ok())
+            .ok_or_else(|| fdo::Error::InvalidArgs("no message".to_owned()))?;
+        if message.chars().count() > 96 {
+            return Err(fdo::Error::InvalidArgs("message too long".to_owned()));
+        }
+        lock(&self.0).statuses.push(message);
+        Ok(())
+    }
+}
+
 struct Watcher(Shared);
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
@@ -299,6 +327,10 @@ impl Desk {
             .serve_at(
                 "/org/freedesktop/portal/desktop",
                 Inhibit(Arc::clone(&state)),
+            )
+            .serve_at(
+                "/org/freedesktop/portal/desktop",
+                Background(Arc::clone(&state)),
             );
         let client = connection::Builder::unix_stream(client_end).p2p();
         let (conn, client) = futures_util::try_join!(server.build(), client.build()).unwrap();

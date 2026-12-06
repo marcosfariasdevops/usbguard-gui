@@ -25,6 +25,8 @@ The state of the computer as a whole, derived from two daemon parameters: `Inser
 | **Custom** | Any other combination of the two parameters, for example an administrator's baseline that allows unknown devices. Never shown as Protected. | Unknown, Other, Modified |
 | **Not connected** | The app cannot reach `org.usbguard1` on the system bus: the USBGuard service is not running or `usbguard-dbus` is not installed. The app does not know the state, so it shows none of the four above. | Offline, Disconnected, Stopped |
 
+The app's desktop file offers three of these changes as actions on its launcher icon, named by what they do: **Protect** (back to Protected), **Lock** (Locked) and **Pause for 15 Minutes** (Paused, for 15 minutes) ([ADR 0033](adr/0033-desktop-actions-and-background-status.md)).
+
 ## What the policy is made of
 
 | Term | Means | Avoid |

@@ -1,6 +1,7 @@
 //! The headless frontend drives the session against the fake daemon, the fake Helper and the fake
 //! desktop (ADR 0024), the way a frontend does. The first scenario runs from start-up to Quit:
-//! connecting, a device plugged in and blocked, Allow, a preset applied, Paused, the window closed
+//! connecting, a device plugged in and blocked, Allow, a preset applied, an action of the desktop
+//! file with the status the desktop lists the app with, Paused, the window closed
 //! while a status icon is shown, and Quit. One module for each area beside it: the ports, the rule
 //! editor, the presets with and without the Helper, the first run and the Settings. A gap a new
 //! frontend finds in the session's contract is added here.
@@ -24,7 +25,7 @@ use usbguard_gui_core::daemon::{DeviceTarget, PluggedDevice};
 use usbguard_gui_core::devices::{Action, Outcome};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::text::{self, Message};
-use usbguard_gui_session::desktop::Heard;
+use usbguard_gui_session::desktop::{Action as DesktopAction, Heard};
 use usbguard_gui_session::fake::{FakeBus, FakeStore, Shown};
 use usbguard_gui_session::{DeviceHandle, Event, PresetsEvent, QuitReason, StateIcon};
 
@@ -41,6 +42,7 @@ fn a_headless_frontend_runs_the_session_from_start_to_quit() {
 
     let stick = connects_and_allows(&mut app, &bus);
     applies_a_preset(&mut app, stick);
+    acts_from_the_desktop_file(&mut app);
     pauses(&mut app);
     closes_and_quits(&mut app);
 }
@@ -120,6 +122,34 @@ fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
             .then_some(()),
         _ => None,
     });
+}
+
+/// The launcher's Lock and Protect (ADR 0033) change the state without an order for the window,
+/// and the desktop lists the app that runs in the background with the state as its status.
+fn acts_from_the_desktop_file(app: &mut Frontend) {
+    let state = |app: &mut Frontend, wanted: Protection| {
+        app.until(wanted.key(), |event| match event {
+            Event::Protection(view) if view.shown == Some(wanted) => Some(()),
+            _ => None,
+        });
+    };
+    app.ui.mark();
+    let from = app.ui.seen().len();
+    app.desktop.hear(Heard::Action(DesktopAction::Lock));
+    state(app, Protection::Locked);
+    app.desktop.hear(Heard::Action(DesktopAction::Protect));
+    state(app, Protection::Protected);
+    assert!(
+        !app.ui.seen()[from..]
+            .iter()
+            .any(|event| matches!(event, Event::Window(_))),
+        "an action orders nothing of the window"
+    );
+    let statuses = app.desktop.statuses();
+    assert!(
+        statuses.iter().any(|status| status == "Locked"),
+        "{statuses:?}"
+    );
 }
 
 /// The words of `message` with no adapter, as the headless frontend shows them.

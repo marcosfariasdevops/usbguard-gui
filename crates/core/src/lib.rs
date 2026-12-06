@@ -99,4 +99,35 @@ mod tests {
             );
         }
     }
+
+    /// Every packaged frontend's desktop file offers the actions core takes (ADR 0033), each
+    /// starting the frontend's program with the action's name and named in the catalog's words.
+    #[test]
+    fn the_desktop_files_offer_the_actions_core_takes() {
+        use crate::desktop::action::{Action, FLAG};
+        let env = include_str!("../../../packaging/package.env");
+        let packaging = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+        let name = value(env, "NAME");
+        let english = crate::text::Text::english();
+        for frontend in value(env, "PACKAGED_FRONTENDS").split_whitespace() {
+            let app_id = value(env, &format!("{}_APP_ID", frontend.to_uppercase()));
+            let path = packaging.join(format!("{app_id}.desktop"));
+            let desktop = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let names: Vec<&str> = Action::ALL.iter().map(|action| action.name()).collect();
+            assert!(
+                desktop.contains(&format!("\nActions={};\n", names.join(";"))),
+                "{frontend}: the actions listed"
+            );
+            for action in Action::ALL {
+                let group = format!(
+                    "\n[Desktop Action {}]\nName={}\nExec={name}-{frontend} {FLAG}{}\n",
+                    action.name(),
+                    english.show(&action.message()).text,
+                    action.name()
+                );
+                assert!(desktop.contains(&group), "{frontend}: {group}");
+            }
+        }
+    }
 }

@@ -39,7 +39,9 @@ modules:
       - install -Dm755 target/release/usbguard-gui-kde /app/bin/usbguard-gui-kde
       # the Flatpak's own copy of the catalog (ADR 0024), where core's reader looks in a sandbox
       - sh scripts/package/catalog.sh /app/share/locale
-      - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.Kde.desktop /app/share/applications/dev.marcosfarias.UsbguardGui.Kde.desktop
+      # the desktop file with its actions named in the catalog's languages (ADR 0033)
+      - sh scripts/package/desktop.sh kde > kde.desktop
+      - install -Dm644 kde.desktop /app/share/applications/dev.marcosfarias.UsbguardGui.Kde.desktop
       - install -Dm644 packaging/dev.marcosfarias.UsbguardGui.Kde.svg /app/share/icons/hicolor/scalable/apps/dev.marcosfarias.UsbguardGui.Kde.svg
       - install -Dm644 input/dev.marcosfarias.UsbguardGui.Kde.metainfo.xml /app/share/metainfo/dev.marcosfarias.UsbguardGui.Kde.metainfo.xml
     sources:

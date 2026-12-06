@@ -154,6 +154,11 @@ impl Window {
         self.background() && self.launch.without_icon && !self.icon
     }
 
+    /// The action of the desktop file this run was started for, if it was started for one.
+    pub const fn action(&self) -> Option<crate::desktop::Action> {
+        self.launch.action
+    }
+
     /// Whether this app runs the background part, or waits in the background name's queue.
     pub const fn background(&self) -> bool {
         !self.launch.queued

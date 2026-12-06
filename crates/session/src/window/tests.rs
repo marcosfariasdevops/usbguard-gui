@@ -7,6 +7,7 @@ const fn launch(autostarted: bool, queued: bool, without_icon: bool) -> Launch {
         autostarted,
         queued,
         without_icon,
+        action: None,
     }
 }
 

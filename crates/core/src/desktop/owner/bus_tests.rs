@@ -24,8 +24,9 @@ use crate::desktop::within;
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
 const SCREENSAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
 const ACTIVE_CHANGED: &str = "ActiveChanged";
-/// How long a test waits for a signal that should come.
-const WAIT: Duration = Duration::from_secs(5);
+/// How long a test waits for a signal that should come: far longer than a loaded host needs
+/// (#309). The wait ends as soon as the signal is there, so only a failing test takes this long.
+const WAIT: Duration = Duration::from_secs(60);
 
 /// A bus for one test, with no service to activate and nothing of the machine's configuration:
 /// any connection may own any name. Stopped and removed when dropped.

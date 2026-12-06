@@ -347,6 +347,19 @@ pub enum Message {
     MenuDevice { device: String, state: DeviceTarget },
     /// The tray menu's Quit.
     MenuQuit,
+    /// An action of the app's desktop file, as a launcher shows it on the app's icon.
+    DesktopAction(crate::desktop::action::Action),
+    /// The title of the notification that an action of the desktop file changed nothing.
+    NoteActionFailedTitle,
+    /// Why the desktop file's Pause changed nothing: Paused cannot be offered on this system.
+    PauseUnavailable,
+    /// Why an action of the desktop file changed nothing: the daemon is reached, and the
+    /// protection state was not known by the time the action gave up waiting for it.
+    ActionStateUnknown,
+    /// Why the desktop file's Pause changed nothing: the state is Paused already.
+    ActionPausedAlready,
+    /// Why the desktop file's Pause changed nothing: Paused is not offered from Custom.
+    ActionPauseFromCustom,
     /// How long Paused has left, in minutes rounded up; 0 when it is ending now.
     PausedLeft { minutes: u64 },
     /// A device as a notification names it: its name, its maker (empty when not known), its kind and its port.
@@ -622,6 +635,12 @@ impl Message {
             Self::MenuDevices => desktop::menu_devices(),
             Self::MenuDevice { device, state } => desktop::menu_device(device, *state),
             Self::MenuQuit => desktop::menu_quit(),
+            Self::DesktopAction(action) => desktop::desktop_action(*action),
+            Self::NoteActionFailedTitle => desktop::note_action_failed_title(),
+            Self::PauseUnavailable => desktop::pause_unavailable(),
+            Self::ActionStateUnknown => desktop::action_state_unknown(),
+            Self::ActionPausedAlready => desktop::action_paused_already(),
+            Self::ActionPauseFromCustom => desktop::action_pause_from_custom(),
             Self::PausedLeft { minutes } => desktop::paused_left(*minutes),
             Self::NoteDevice {
                 device,

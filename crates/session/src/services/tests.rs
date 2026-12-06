@@ -142,6 +142,7 @@ impl Frontend {
             desktop: crate::desktop::Desktop::default(),
             launch: crate::Launch::default(),
             icon_wait: crate::ICON_WAIT,
+            action_wait: crate::ACTION_WAIT,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
             services: ServiceParts {

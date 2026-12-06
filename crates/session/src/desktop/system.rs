@@ -15,8 +15,8 @@ use usbguard_gui_core::desktop::{self as zbus_desktop, autostart, background, in
 use zbus::Connection;
 
 use super::{
-    Autostart, Background, Claim, Desktop, Heard, Hold, Instance, Look, MenuItem, Note,
-    Notifications, Report, ScreenLock, StatusIcon,
+    Action, Autostart, Background, BackgroundStatus, Claim, Desktop, Heard, Hold, Instance, Look,
+    MenuItem, Note, Notifications, Report, ScreenLock, StatusIcon,
 };
 use crate::Identity;
 
@@ -93,6 +93,7 @@ fn heard(event: zbus_desktop::Event) -> (Kind, Heard) {
             Kind::Instance,
             Heard::Raise((!token.is_empty()).then_some(token)),
         ),
+        zbus_desktop::Event::Action(action) => (Kind::Instance, Heard::Action(action)),
     }
 }
 
@@ -198,9 +199,9 @@ impl ScreenLock for Part {
 }
 
 impl Instance for Part {
-    fn claim(&mut self, token: Option<&str>) -> Claim {
+    fn claim(&mut self, token: Option<&str>, action: Option<Action>) -> Claim {
         let app_id = lock(&self.link).app_id;
-        match instance::claim(app_id, token) {
+        match instance::claim(app_id, token, action) {
             instance::Claim::First(owner) => {
                 lock(&self.link).owner = Some(owner);
                 Claim::First
@@ -213,6 +214,20 @@ impl Instance for Part {
 
     fn start(&mut self, report: Report) {
         Part::start(self, &report);
+    }
+}
+
+/// The Background portal's status message, set from the desktop thread once a part started it;
+/// natively there is none to set.
+struct SystemStatus {
+    link: Link,
+}
+
+impl BackgroundStatus for SystemStatus {
+    fn show(&mut self, status: &str) {
+        if let Some(desktop) = &lock(&self.link).desktop {
+            desktop.status(status);
+        }
     }
 }
 
@@ -302,6 +317,9 @@ pub fn system(identity: &Identity) -> Desktop {
         })),
         instance: Some(Box::new(part(Kind::Instance))),
         background: Some(Box::<SystemBackground>::default()),
+        background_status: Some(Box::new(SystemStatus {
+            link: Arc::clone(&link),
+        })),
     }
 }
 
