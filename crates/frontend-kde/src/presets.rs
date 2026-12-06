@@ -18,6 +18,7 @@ use usbguard_gui_core::presets::{
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
+use crate::keys;
 use crate::session;
 use crate::text as words;
 use crate::variant::{changed_span, flag, int, list, list_of, map};
@@ -571,7 +572,7 @@ impl ffi::PresetLibrary {
         reason = "a QML invokable has to take self, though the key is judged the same for every list"
     )]
     fn is_warning(&self, key: &QString) -> bool {
-        Error::key_warns(&key.to_string())
+        keys::warns(&key.to_string())
     }
 
     /// What Apply of the preset `id` does now, from the window's facts and the library's own state.
@@ -640,7 +641,7 @@ impl ffi::PresetLibrary {
         let key = self
             .presets()
             .and_then(|presets| presets.name_problem(&name.to_string(), except))
-            .map_or("", |p| Error::Name(p).key());
+            .map_or("", |p| keys::problem((&Error::Name(p)).into()));
         QString::from(key)
     }
 
@@ -656,7 +657,7 @@ impl ffi::PresetLibrary {
                 self.finished(
                     &QString::from(action.key()),
                     &QString::from(id.as_str()),
-                    &QString::from(answer.key),
+                    &QString::from(keys::answer(&answer, "")),
                     &QString::from(text.as_str()),
                 );
             }

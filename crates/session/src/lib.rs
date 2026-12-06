@@ -59,7 +59,7 @@ use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal, RemoveOutcome};
-use usbguard_gui_core::store::{File, Problem};
+use usbguard_gui_core::store::{self, File};
 
 pub use banner::{Banner, Tone, connection_banner};
 use desktop::{Desktop, Heard, Report};
@@ -69,7 +69,7 @@ use run::{Inner, Input};
 pub use section::Section;
 pub use services::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, PresetAction,
-    PresetRules, PresetsEvent, PresetsView, Reach, SavedStore, ServiceParts, StoreState,
+    PresetRules, PresetsEvent, PresetsView, Problem, Reach, SavedStore, ServiceParts, StoreState,
     SystemStore,
 };
 pub use settings::{Setting, SettingsView};
@@ -246,7 +246,7 @@ pub struct ActivityView {
     /// Oldest first.
     pub entries: Vec<Entry>,
     /// Why the file is not used, if it is not.
-    pub problem: Option<Problem>,
+    pub problem: Option<store::Problem>,
     pub path: Option<PathBuf>,
 }
 

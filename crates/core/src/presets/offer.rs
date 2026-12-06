@@ -1,7 +1,7 @@
 //! Whether a preset on the list can be applied now, and if it cannot (or comes with a catch), why.
 //! The Presets page offers Apply from this and shows the reason beside the button.
 
-use super::{Error, NameProblem, Presets};
+use super::Presets;
 use crate::active::Status;
 use crate::protection::Protection;
 
@@ -157,21 +157,5 @@ impl Presets {
             None
         };
         ApplyOffer { enabled, hint }
-    }
-}
-
-impl Error {
-    /// Whether an answer with this key is a warning (the user can put it right: a name, a preset that
-    /// went away) and not an error of the system.
-    #[must_use]
-    pub fn key_warns(key: &str) -> bool {
-        [
-            Self::NotFound,
-            Self::Name(NameProblem::Empty),
-            Self::Name(NameProblem::Invalid),
-            Self::Name(NameProblem::Taken),
-        ]
-        .iter()
-        .any(|error| error.key() == key)
     }
 }

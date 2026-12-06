@@ -46,7 +46,7 @@ impl Home {
         &self.0
     }
 
-    fn dirs(&self) -> Dirs {
+    pub fn dirs(&self) -> Dirs {
         let xdg = ["config", "state", "data"].map(|dir| Some(self.0.join(dir).into_os_string()));
         Dirs::under(xdg, None, IDENTITY.dir_name)
     }

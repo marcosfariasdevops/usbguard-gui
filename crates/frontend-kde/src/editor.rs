@@ -10,13 +10,14 @@ use usbguard_gui_core::text::Message;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::editor::{Edit, rule_problem, split_list, text_problem};
+use usbguard_gui_core::editor::{Action, Edit, rule_problem, split_list, text_problem};
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
     Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
 };
 
+use crate::keys;
 use crate::session;
 use crate::variant::{ToVariant, port_kinds, text};
 
@@ -159,7 +160,8 @@ mod ffi {
         /// (comma-separated), at the top of the preset, in place of the port's old one (#21).
         /// `choice` is `block`, `devices` (the connected devices `handles`, comma-separated),
         /// `kind:<key>` (`usbguard_gui_core::ports::templates::Kind::key`), `regenerate` (the
-        /// port's template with its names now) or `remove`. Ends with `edited("portTemplate", …)`.
+        /// port's template with its names now) or `remove`, read by `keys::template_choice`. Ends
+        /// with `edited("portTemplate", …)`.
         #[qinvokable]
         fn port_template(
             self: Pin<&mut PresetRules>,
@@ -345,7 +347,9 @@ impl ffi::PresetRules {
         reason = "a QML invokable has to take self, though the check is the same for every list"
     )]
     fn rule_problem(&self, text: &QString) -> QString {
-        QString::from(rule_problem(&text.to_string()).map_or("", |e| e.key()))
+        QString::from(
+            rule_problem(&text.to_string()).map_or("", |error| keys::problem((&error).into())),
+        )
     }
 
     // why: as above
@@ -368,7 +372,7 @@ impl ffi::PresetRules {
         let (key, said) = problem.as_ref().map_or_else(Default::default, |p| {
             let message = Message::edit_error(&p.error, true);
             (
-                p.error.key(),
+                keys::problem((&p.error).into()),
                 message.map_or_else(String::new, |m| words::show(&m)),
             )
         });
@@ -413,14 +417,15 @@ impl ffi::PresetRules {
         handles: &QString,
         confirmed: bool,
     ) {
+        let Some(choice) = keys::template_choice(&choice.to_string(), &handles.to_string()) else {
+            // why: the QML only sends block, devices, regenerate, remove and kind:<key>, so this is a mismatch
+            // between the page and the bridge, not something to tell the user; the bridge makes no answer of its own
+            log::error!("the Ports page chose a template there is none of: {choice}");
+            return;
+        };
         let expected = self.text().to_string();
         self.start(
-            EditChange::port_template(
-                &port_id.to_string(),
-                &via_ports.to_string(),
-                &choice.to_string(),
-                &handles.to_string(),
-            ),
+            EditChange::port_template(&port_id.to_string(), &via_ports.to_string(), choice),
             expected,
             confirmed,
         );
@@ -516,7 +521,7 @@ impl ffi::PresetRules {
     /// Tells the page how its edit ended.
     fn finish(
         mut self: Pin<&mut Self>,
-        action: &str,
+        action: Action,
         answer: &Answer,
         names: &[String],
         position: Option<usize>,
@@ -528,8 +533,8 @@ impl ffi::PresetRules {
             .as_ref()
             .map_or_else(String::new, words::show);
         self.edited(
-            &QString::from(action),
-            &QString::from(answer.key),
+            &QString::from(keys::action(action)),
+            &QString::from(keys::answer(answer, "")),
             &QString::from(names.join("\n").as_str()),
             position.map_or(-1, index_of),
             &QString::from(text.as_str()),

@@ -1387,14 +1387,4 @@ mod offer {
         assert!(!offer.enabled);
         assert_eq!(offer.hint, Some(ApplyHint::NotUnderstood));
     }
-
-    #[test]
-    fn only_what_the_user_can_put_right_is_a_warning() {
-        for key in ["notFound", "emptyName", "invalidName", "nameTaken"] {
-            assert!(Error::key_warns(key), "{key}");
-        }
-        for key in ["unwritable", "unparsed", "denied", ""] {
-            assert!(!Error::key_warns(key), "{key}");
-        }
-    }
 }

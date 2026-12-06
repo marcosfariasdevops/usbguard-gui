@@ -10,6 +10,7 @@
 //! UI thread. A job that panics still answers, as a failure.
 
 mod active;
+mod answer;
 mod editor;
 mod first_run;
 mod jobs;
@@ -27,14 +28,15 @@ use std::thread;
 use usbguard_gui_core::apply::Store;
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::devices::UsbIds;
+use usbguard_gui_core::editor::Action;
 use usbguard_gui_core::presets::presets_dir;
 use usbguard_gui_core::store::Dirs;
-use usbguard_gui_core::text::Message;
 
 use crate::run::{self, Out};
 use crate::{Event, Session};
 
 pub use active::ActiveView;
+pub use answer::{Answer, Problem};
 pub use editor::{EditChange, EditRequest};
 pub use first_run::{FirstRunEvent, Guide};
 pub use jobs::{Jobs, Reach};
@@ -70,32 +72,6 @@ impl ServiceParts<SystemBus> {
     }
 }
 
-/// How a request ended: `key` is a stable name a frontend decides by (an icon, a dialog), empty
-/// when it went through with nothing to tell; `message` is what to tell the user, if anything.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Answer {
-    pub key: &'static str,
-    pub message: Option<Message>,
-}
-
-impl Answer {
-    #[must_use]
-    pub const fn new(key: &'static str, message: Option<Message>) -> Self {
-        Self { key, message }
-    }
-
-    /// What to tell about an interrupted change whose journal could not be read, `None` for any
-    /// other answer.
-    #[must_use]
-    pub fn journal_problem(&self) -> Option<&Message> {
-        if self.key == "journal" {
-            self.message.as_ref()
-        } else {
-            None
-        }
-    }
-}
-
 /// What the preset services tell the frontend.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PresetsEvent {
@@ -109,16 +85,15 @@ pub enum PresetsEvent {
     },
     /// The active preset and how the live policy stands against it.
     Active(ActiveView),
-    /// A review of applying the preset `id` ended: what applying it would do, or why not
-    /// (`answer.key` is `ok` when there is a review).
+    /// A review of applying the preset `id` ended: what applying it would do, or why not.
     Reviewed {
         id: String,
         answer: Answer,
         review: Option<Box<usbguard_gui_core::active::Review>>,
     },
-    /// Applying the preset `id` ended (`answer.key` is `done` when it did). `names`: the input
-    /// devices that would stop working, for `lockout`; `unfinished`: some writes went through and
-    /// the change is left to settle.
+    /// Applying the preset `id` ended. `names`: the input devices that would stop working, for
+    /// [`Problem::Lockout`]; `unfinished`: some writes went through and the change is left to
+    /// settle.
     Applied {
         id: String,
         answer: Answer,
@@ -127,12 +102,12 @@ pub enum PresetsEvent {
     },
     /// Save into preset (`into`) or the live rules saved as a preset ended.
     ActiveSaved { into: bool, answer: Answer },
-    /// An edit of the rule editor ended. `tag` is the request's; `action` names the edit (`add`,
-    /// `target`, `enabled`, `delete`, `moveUp`, `moveDown`, `text`, `portTemplate`); `names` are
-    /// the input devices a lock-out would stop; `position` is the rule's place after the edit.
+    /// An edit of the rule editor ended. `tag` is the request's; `action` is what the edit was;
+    /// `names` are the input devices a lock-out would stop; `position` is the rule's place after
+    /// the edit.
     Edited {
         tag: u64,
-        action: &'static str,
+        action: Action,
         answer: Answer,
         names: Vec<String>,
         position: Option<usize>,
@@ -199,7 +174,7 @@ pub struct Services {
     active: active::Active,
     first: first_run::FirstRun,
     /// The edits waited for, by tag, with the action each answer names.
-    editing: Vec<(u64, &'static str)>,
+    editing: Vec<(u64, Action)>,
 }
 
 /// Runs the services thread until the session is stopped. A panic in what it runs is logged and
@@ -431,9 +406,9 @@ impl Session {
         self.service(move |s| s.generate_policy(chosen, label));
     }
 
-    /// Looks for the record an interrupted change left.
-    pub fn check_interrupted(&self) {
-        self.service(Services::check_interrupted);
+    /// The Retry of the interrupted change's page: looks for the record again and connects again.
+    pub fn retry_interrupted(&self) {
+        self.service(|s| s.follow(first_run::Next::CheckAndReconnect));
     }
 
     /// Settles an interrupted change: `restore` the old rules, or finish it. `confirmed`: the user

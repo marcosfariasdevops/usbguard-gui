@@ -14,10 +14,11 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::first_run::{Candidate, Interrupted, Selection, commands};
+use usbguard_gui_core::first_run::{CallOut, Candidate, Interrupted, Selection, commands};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Section, Session};
 
+use crate::keys;
 use crate::session;
 
 /// `Qt::UserRole`, where a model's own roles start.
@@ -25,8 +26,19 @@ const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
 const ROLES: [&str; 13] = [
-    "handle", "label", "vendor", "product", "deviceId", "kindName", "kindIcon", "port", "external",
-    "storage", "always", "chosen", "rule",
+    "handle",
+    "label",
+    "vendor",
+    "product",
+    "deviceId",
+    "kindName",
+    "kindIcon",
+    "port",
+    "callOut",
+    "callOutWarns",
+    "always",
+    "chosen",
+    "rule",
 ];
 
 #[cxx_qt::bridge]
@@ -103,8 +115,9 @@ mod ffi {
             roles: &QList_i32,
         );
 
-        /// The devices were listed. `result` is `ok`, or `notEmpty` (the daemon has rules now),
-        /// `denied`, `notRunning` or `error`; `text` says in words what went wrong, empty when nothing did.
+        /// The devices were listed. `result` is `ok`, or `notEmpty` (the daemon has rules now, and the
+        /// session reads them again by itself), `denied`, `notRunning` or `error`; `text` says in words
+        /// what the page tells the user, empty when it tells nothing.
         #[qsignal]
         fn load_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
 
@@ -114,13 +127,16 @@ mod ffi {
 
         /// Generating ended. `result` is `done`, `lockout` (nothing was written), `nothingChosen`,
         /// `notEmpty`, `pending`, `journal`, `denied`, `notRunning` or `error`. `text` says in
-        /// words what the page tells the user, empty when it tells nothing. `unfinished`: some writes went
-        /// through and a journal is kept. `prompts`: the password prompts it took.
+        /// words what the page tells the user, empty when it tells nothing, and `warning` whether that is
+        /// a warning and not a failure. `unfinished`: some writes went through and a journal is kept.
+        /// `prompts`: the password prompts it took. The session takes the next step by itself: it reads
+        /// the policy again or looks for an interrupted change, and `guide` follows.
         #[qsignal]
         fn generate_done(
             self: Pin<&mut PolicySetup>,
             result: &QString,
             text: &QString,
+            warning: bool,
             unfinished: bool,
             prompts: i32,
         );
@@ -133,7 +149,8 @@ mod ffi {
 
         /// Settling an interrupted change ended; `result` is as for `generateDone`, `names` are the
         /// devices that would stop working for `lockout`, one per line, and `text` says in words what the
-        /// page tells the user, empty when it tells nothing.
+        /// page tells the user, empty when it tells nothing. Once the change is settled the session looks
+        /// again and reads the policy again by itself.
         #[qsignal]
         fn settle_done(
             self: Pin<&mut PolicySetup>,
@@ -155,9 +172,9 @@ mod ffi {
         #[qinvokable]
         fn generate(self: Pin<&mut PolicySetup>, label: &QString);
 
-        /// Look for a journal an interrupted change left.
+        /// Look again for a journal an interrupted change left and read the policy again.
         #[qinvokable]
-        fn check_pending(self: Pin<&mut PolicySetup>);
+        fn retry(self: Pin<&mut PolicySetup>);
 
         /// Settle the journal: `restore` the old rules or finish the change. `confirmed`: the user saw
         /// the lock-out. `label` names the change in the helper's password prompt.
@@ -245,8 +262,11 @@ impl ffi::PolicySetup {
             5 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
             6 => text(c.row.kinds[0].icon()),
             7 => text(&c.row.port),
-            8 => QVariant::from(&c.external),
-            9 => QVariant::from(&c.storage),
+            8 => text(
+                &c.call_out()
+                    .map_or_else(String::new, |note| words::show(&Message::call_out(note))),
+            ),
+            9 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
             10 => QVariant::from(&c.required),
             11 => QVariant::from(checked),
             12 => text(&c.rule),
@@ -317,8 +337,8 @@ impl ffi::PolicySetup {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn check_pending(self: Pin<&mut Self>) {
-        session::with(Session::check_interrupted);
+    fn retry(self: Pin<&mut Self>) {
+        session::with(Session::retry_interrupted);
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -346,7 +366,7 @@ impl ffi::PolicySetup {
         self.as_mut().rust_mut().choice = Selection::new(candidates);
         // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
-        self.load_done(&QString::from(answer.key), &said(answer));
+        self.load_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
     }
 
     fn reviewed(
@@ -366,7 +386,7 @@ impl ffi::PolicySetup {
         self.as_mut().set_rule_count(count(rules.len()));
         self.as_mut().set_prompts(count(prompts));
         self.as_mut().set_lockout(lines(&lockout));
-        self.review_done(&QString::from(answer.key), &said(answer));
+        self.review_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
     }
 
     fn show_pending(mut self: Pin<&mut Self>, left: Option<&Interrupted>) {
@@ -395,11 +415,13 @@ impl ffi::PolicySetup {
             FirstRunEvent::Reviewed { answer, review } => self.reviewed(&answer, review.as_ref()),
             FirstRunEvent::Generated {
                 answer,
+                warning,
                 unfinished,
                 prompts,
             } => self.generate_done(
-                &QString::from(answer.key),
+                &QString::from(keys::answer(&answer, "done")),
                 &said(&answer),
+                warning,
                 unfinished,
                 count(prompts),
             ),
@@ -413,10 +435,14 @@ impl ffi::PolicySetup {
                     .map_or_else(String::new, words::show);
                 self.as_mut()
                     .set_journal_error(QString::from(journal.as_str()));
-                self.pending_checked(&QString::from(answer.key), &said(&answer));
+                self.pending_checked(&QString::from(keys::answer(&answer, "ok")), &said(&answer));
             }
             FirstRunEvent::Settled { answer, names } => {
-                self.settle_done(&QString::from(answer.key), &said(&answer), &lines(&names));
+                self.settle_done(
+                    &QString::from(keys::answer(&answer, "done")),
+                    &said(&answer),
+                    &lines(&names),
+                );
             }
         }
     }

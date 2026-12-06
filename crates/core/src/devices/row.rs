@@ -170,26 +170,6 @@ impl Row {
         }
     }
 
-    /// A stable name for the state, for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn state_key(&self) -> &'static str {
-        match self.state {
-            DeviceTarget::Allow => "allowed",
-            DeviceTarget::Block => "blocked",
-            DeviceTarget::Reject => "rejected",
-        }
-    }
-
-    /// A stable name for how wide Allow always is, likewise.
-    #[must_use]
-    pub const fn scope_key(&self) -> &'static str {
-        match self.scope {
-            Scope::ThisUnit => "thisUnit",
-            Scope::ThisPort => "thisPort",
-            Scope::AnyOfModel => "anyOfModel",
-        }
-    }
-
     /// The device's name, else its vendor and product, else its ID: how a hub is named in the
     /// [`Link`] of a device behind it.
     fn hub_name(&self) -> String {

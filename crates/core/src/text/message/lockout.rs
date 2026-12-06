@@ -1,6 +1,7 @@
 //! The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
 
 use super::super::{Entry, Value, tr};
+use crate::editor::Action;
 use crate::guard::Certainty;
 
 #[cfg(all(test, feature = "catalog"))]
@@ -18,24 +19,25 @@ pub enum RuleChange {
 }
 
 impl RuleChange {
-    /// The change an edit of the rule editor is, by its action (`delete`, `enabled`, `target`, `moveUp`, `moveDown`,
-    /// ...) and, for `enabled`, whether the rule is turned on.
+    /// The change an edit of the rule editor is, by its action and, for [`Action::Enabled`], whether the rule is
+    /// turned on.
     #[must_use]
-    pub fn of_action(action: &str, enabling: bool) -> Self {
+    pub const fn of_action(action: Action, enabling: bool) -> Self {
         match (action, enabling) {
-            ("delete", _) => Self::Delete,
-            ("enabled", true) => Self::Enable,
-            ("enabled", false) => Self::Disable,
-            ("target", _) => Self::Target,
+            (Action::Delete, _) => Self::Delete,
+            (Action::Enabled, true) => Self::Enable,
+            (Action::Enabled, false) => Self::Disable,
+            (Action::Target, _) => Self::Target,
             _ => Self::Move,
         }
     }
 }
 
 impl super::Message {
-    /// The title for a change to a preset's rule: by the rule editor's action and, for `enabled`, whether it turns the rule on.
+    /// The title for a change to a preset's rule: by the rule editor's action and, for [`Action::Enabled`], whether it
+    /// turns the rule on.
     #[must_use]
-    pub fn lockout_change_title(action: &str, enabling: bool) -> Self {
+    pub const fn lockout_change_title(action: Action, enabling: bool) -> Self {
         Self::LockoutChangeTitle(RuleChange::of_action(action, enabling))
     }
 

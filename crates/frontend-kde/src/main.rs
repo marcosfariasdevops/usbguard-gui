@@ -13,6 +13,7 @@ mod connection;
 mod desktop;
 mod editor;
 mod identity;
+mod keys;
 mod lockout;
 mod page_app;
 mod page_devices;

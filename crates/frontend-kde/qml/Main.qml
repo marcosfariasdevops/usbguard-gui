@@ -535,7 +535,6 @@ Kirigami.ApplicationWindow {
         id: interruptedPage
 
         InterruptedChangePage {
-            connection: appConnection
             setup: appSetup
             unreadable: appSetup.journalError
         }
@@ -545,7 +544,6 @@ Kirigami.ApplicationWindow {
         id: generatePage
 
         GeneratePolicyPage {
-            connection: appConnection
             setup: appSetup
             onSkipped: appSetup.skip()
         }

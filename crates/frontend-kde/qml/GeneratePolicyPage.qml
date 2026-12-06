@@ -13,7 +13,6 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
-    required property DaemonConnection connection
     required property PolicySetup setup
 
     // The user chose to carry on without making a policy.
@@ -50,56 +49,10 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function loaded(result, text) {
-        switch (result) {
-        case "ok":
-            message.visible = false;
-            break;
-        case "notEmpty":
-            // someone else made a policy meanwhile
-            page.connection.retry();
-            break;
-        default:
-            page.show(Kirigami.MessageType.Error, text);
-        }
-    }
-
-    function generated(result, text, unfinished, prompts) {
-        page.applying = false;
-        switch (result) {
-        case "done":
-            // the connection reads the policy again and the window moves on
-            page.connection.retry();
-            break;
-        case "notEmpty":
-            page.connection.retry();
-            break;
-        case "pending":
-            page.setup.checkPending();
-            break;
-        case "lockout":
-        case "nothingChosen":
-            page.show(Kirigami.MessageType.Warning, text);
-            break;
-        case "denied":
-            if (unfinished) {
-                page.setup.checkPending();
-            } else {
-                page.show(Kirigami.MessageType.Error, text);
-            }
-            break;
-        case "notRunning":
-            page.show(unfinished ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
-            if (unfinished) {
-                page.setup.checkPending();
-            }
-            break;
-        default:
-            if (unfinished) {
-                page.setup.checkPending();
-            } else {
-                page.show(Kirigami.MessageType.Error, text);
-            }
+    // What the session tells of an answer, if anything; what follows the answer is the session's.
+    function told(text, warning) {
+        if (text.length > 0) {
+            page.show(warning ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
         }
     }
 
@@ -109,17 +62,19 @@ Kirigami.ScrollablePage {
         target: page.setup
 
         function onLoadDone(result, text) {
-            page.loaded(result, text);
+            if (result === "ok") {
+                message.visible = false;
+            }
+            page.told(text, false);
         }
 
         function onReviewDone(result, text) {
-            if (result !== "ok") {
-                page.loaded(result, text);
-            }
+            page.told(text, false);
         }
 
-        function onGenerateDone(result, text, unfinished, prompts) {
-            page.generated(result, text, unfinished, prompts);
+        function onGenerateDone(result, text, warning, unfinished, prompts) {
+            page.applying = false;
+            page.told(text, warning);
         }
     }
 
@@ -207,29 +162,14 @@ Kirigami.ScrollablePage {
             required property string kindName
             required property string kindIcon
             required property string port
-            required property bool external
-            required property bool storage
+            required property string callOut
+            required property bool callOutWarns
             required property bool always
             required property bool chosen
             required property string rule
 
             readonly property string title: page.nameOf(label)
             readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
-            readonly property string callOut: {
-                if (always) {
-                    return Words.guideCallOutAlways;
-                }
-                if (external && storage) {
-                    return Words.guideCallOutExternalStorage;
-                }
-                if (storage) {
-                    return Words.guideCallOutStorage;
-                }
-                if (external) {
-                    return Words.guideCallOutExternal;
-                }
-                return "";
-            }
 
             width: ListView.view.width
             hoverEnabled: false
@@ -296,7 +236,7 @@ Kirigami.ScrollablePage {
 
                         Kirigami.Icon {
                             Accessible.ignored: true
-                            source: row.always ? "dialog-information" : "dialog-warning"
+                            source: row.callOutWarns ? "dialog-warning" : "dialog-information"
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                         }
@@ -305,7 +245,7 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             text: row.callOut
                             wrapMode: Text.Wrap
-                            color: row.always ? Kirigami.Theme.textColor : Kirigami.Theme.neutralTextColor
+                            color: row.callOutWarns ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
                         }
                     }
                 }

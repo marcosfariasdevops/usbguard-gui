@@ -6,11 +6,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use usbguard_gui_core::active::Status;
+use usbguard_gui_core::editor::Action;
+use usbguard_gui_core::ports::templates::{Choice, Kind, Shape};
 use usbguard_gui_core::ports::{Correction, Entry, PortId, Side, Title};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    EditChange, EditRequest, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent,
+    DeviceHandle, EditChange, EditRequest, Event, LayoutForm, PortCorrection, PortsView,
+    PresetsEvent, Problem,
 };
 
 use crate::common::{Frontend, Home, bus};
@@ -266,10 +269,10 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
         _ => None,
     });
 
-    let template = |app: &mut Frontend, choice: &str| {
+    let template = |app: &mut Frontend, choice: Choice| {
         let request = EditRequest::new(
             "saved-desk".to_owned(),
-            EditChange::port_template(entry.port.id.as_str(), &via.join(", "), choice, ""),
+            EditChange::port_template(entry.port.id.as_str(), &via.join(", "), choice),
             app.latest_library().text_of("saved-desk"),
             false,
         );
@@ -283,8 +286,8 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
                 answer,
                 ..
             }) if *done == tag => {
-                assert_eq!(*action, "portTemplate");
-                Some(answer.key)
+                assert_eq!(*action, Action::PortTemplate);
+                Some(answer.problem)
             }
             _ => None,
         })
@@ -307,8 +310,8 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
             .map(|applied| applied.template)
     };
     assert_eq!(applied(&app), None);
-    assert_eq!(template(&mut app, "block"), "");
-    assert_eq!(applied(&app), Some("block"));
+    assert_eq!(template(&mut app, Choice::Block), None);
+    assert_eq!(applied(&app), Some(Shape::Block));
     let written = for_the_port(&app);
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(written[0].0, Some(Target::Block));
@@ -319,7 +322,7 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     assert!(app.latest_library().presets.unsaved("saved-desk"));
 
     // another choice takes the place of the first one, then none
-    assert_eq!(template(&mut app, "kind:storage"), "");
+    assert_eq!(template(&mut app, Choice::Kind(Kind::Storage)), None);
     let written = for_the_port(&app);
     // the kind is allowed in the port and the rest of it is blocked
     assert_eq!(
@@ -330,9 +333,12 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
         [Some(Target::Allow), Some(Target::Block)],
         "{written:?}"
     );
-    assert_eq!(template(&mut app, "remove"), "");
+    assert_eq!(template(&mut app, Choice::Remove), None);
     assert_eq!(for_the_port(&app).len(), 0);
     assert_eq!(applied(&app), None);
-    // a choice there is no template for
-    assert_eq!(template(&mut app, "no such template"), "notFound");
+    // only a device that is connected can be chosen
+    assert_eq!(
+        template(&mut app, Choice::Devices(vec![DeviceHandle(9_999)])),
+        Some(Problem::Gone)
+    );
 }

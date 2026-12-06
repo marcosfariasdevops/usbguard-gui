@@ -9,6 +9,7 @@ use cxx_qt_lib::{QString, QVariant};
 use usbguard_gui_core::active::Review;
 use usbguard_gui_session::{ActiveView, Answer, Event, PresetsEvent};
 
+use crate::keys;
 use crate::session;
 use crate::text as words;
 use crate::variant::{list, list_of};
@@ -230,7 +231,7 @@ impl ffi::ActivePreset {
         }
         self.review_done(
             &QString::from(id),
-            &QString::from(answer.key),
+            &QString::from(keys::answer(answer, "ok")),
             &said(answer),
         );
     }
@@ -278,14 +279,14 @@ impl ffi::ActivePreset {
                 unfinished,
             } => self.as_mut().apply_done(
                 &QString::from(id.as_str()),
-                &QString::from(answer.key),
+                &QString::from(keys::answer(&answer, "done")),
                 &lines(&names),
                 unfinished,
                 &said(&answer),
             ),
             PresetsEvent::ActiveSaved { into, answer } => self.saved(
                 &QString::from(if into { "saveInto" } else { "saveAs" }),
-                &QString::from(answer.key),
+                &QString::from(keys::answer(&answer, "")),
                 &said(&answer),
             ),
             PresetsEvent::Library(_) | PresetsEvent::Done { .. } | PresetsEvent::Edited { .. } => {}

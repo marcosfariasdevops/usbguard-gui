@@ -3,6 +3,7 @@
 //! made from it), and an interrupted change (`InterruptedChangePage.qml`). See [`super`] for how a group declares its
 //! words.
 
+use crate::first_run::CallOut;
 use crate::text::{Entry, Message, Value, tr, trn};
 
 fixed! {
@@ -114,6 +115,19 @@ fixed! {
     RestoreButton => tr("@action:button", "Restore the old rules"),
     Finish => tr("@title:group", "Finish the change"),
     FinishButton => tr("@action:button", "Finish the change"),
+}
+
+impl Message {
+    /// What is said about a device of the first run's list.
+    #[must_use]
+    pub const fn call_out(note: CallOut) -> Self {
+        Self::Fixed(super::Fixed::Guide(match note {
+            CallOut::Always => Fixed::CallOutAlways,
+            CallOut::ExternalStorage => Fixed::CallOutExternalStorage,
+            CallOut::Storage => Fixed::CallOutStorage,
+            CallOut::External => Fixed::CallOutExternal,
+        }))
+    }
 }
 
 /// The words of these pages made from values.

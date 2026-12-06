@@ -1,7 +1,8 @@
 //! The page for a change to the rules that did not end (`ui/interrupted_page.blp`): writing a policy or applying a preset
 //! was cut off, and a record of it was kept. It says where the change stopped and offers both ways out, putting the old
 //! rules back or finishing it, each with its password prompts and the warning when it would leave no keyboard or mouse.
-//! The session found the record and settles it; this page shows what it found and forwards the choice.
+//! The session found the record, settles it and looks again afterwards; this page shows what it found and forwards
+//! the choice.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -9,7 +10,7 @@ use gtk::glib;
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{Page, app, guide};
-use usbguard_gui_session::{FirstRunEvent, Session};
+use usbguard_gui_session::{FirstRunEvent, Problem, Session};
 
 use crate::session;
 use crate::text;
@@ -132,10 +133,7 @@ impl InterruptedPage {
             move |_| page.ask(false)
         ));
         imp.retry.connect_clicked(|_| {
-            session::with(|session| {
-                session.check_interrupted();
-                session.retry();
-            });
+            session::with(Session::retry_interrupted);
         });
         self.show();
     }
@@ -163,21 +161,10 @@ impl InterruptedPage {
                 self.show();
             }
             FirstRunEvent::Settled { answer, names } => {
-                let words = answer.message.as_ref().map(text::plain);
-                match answer.key {
-                    "done" => session::with(|session| {
-                        session.check_interrupted();
-                        session.retry();
-                    }),
-                    "lockout" => self.ask_lockout(names),
-                    key => {
-                        if let Some(words) = words {
-                            self.alert(&words);
-                        }
-                        if key == "denied" {
-                            session::with(Session::check_interrupted);
-                        }
-                    }
+                if answer.problem == Some(Problem::Lockout) {
+                    self.ask_lockout(names);
+                } else if let Some(message) = &answer.message {
+                    self.alert(&text::plain(message));
                 }
             }
             _ => {}

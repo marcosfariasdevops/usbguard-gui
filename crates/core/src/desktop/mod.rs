@@ -34,7 +34,9 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream};
 use zbus::Connection;
 
+use crate::daemon::DeviceTarget;
 use crate::devices::{Kind, Row};
+use crate::policy::Scope;
 
 pub use notify::{Note, NoteAction};
 pub use tray::{Look, MenuItem};
@@ -88,10 +90,10 @@ pub struct DeviceSummary {
     pub port: String,
     /// The first kind of the device, [`Kind::Other`] when it has none.
     pub kind: Kind,
-    /// [`Row::scope_key`].
-    pub scope: &'static str,
-    /// [`Row::state_key`].
-    pub state: &'static str,
+    /// How wide Allow always is for it.
+    pub scope: Scope,
+    /// What the daemon does with it.
+    pub state: DeviceTarget,
     pub input: bool,
 }
 
@@ -103,8 +105,8 @@ pub fn describe_row(row: &Row) -> DeviceSummary {
         vendor: row.vendor.clone(),
         port: row.port.clone(),
         kind: row.kinds.first().copied().unwrap_or(Kind::Other),
-        scope: row.scope_key(),
-        state: row.state_key(),
+        scope: row.scope,
+        state: row.state,
         input: row.input,
     }
 }

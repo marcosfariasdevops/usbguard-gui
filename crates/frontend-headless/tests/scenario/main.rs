@@ -101,11 +101,11 @@ fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
     app.ui
         .session()
         .apply_preset("saved-desk".to_owned(), false);
-    let key = app.until("the apply to end", |event| match event {
-        Event::Presets(PresetsEvent::Applied { answer, .. }) => Some(answer.key),
+    let answer = app.until("the apply to end", |event| match event {
+        Event::Presets(PresetsEvent::Applied { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
-    assert_eq!(key, "done");
+    assert!(answer.is_done(), "{answer:?}");
     app.until("the preset active", |event| match event {
         Event::Presets(PresetsEvent::Active(view))
             if view.id.as_deref() == Some("saved-desk") && view.status == Status::Active =>

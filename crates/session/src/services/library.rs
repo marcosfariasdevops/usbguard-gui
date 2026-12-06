@@ -13,12 +13,12 @@ use usbguard_gui_core::daemon::Error as DaemonError;
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor;
 use usbguard_gui_core::ports::{PortId, templates};
-use usbguard_gui_core::presets::{Error, Preset, Presets, Saved, StoreError};
+use usbguard_gui_core::presets::{Error, Preset, Presets, Saved};
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::store::{File, State};
 use usbguard_gui_core::text::Message;
 
-use super::{Answer, PresetsEvent, SavedStore, Services, Turn};
+use super::{Answer, PresetsEvent, Problem, SavedStore, Services, Turn};
 use crate::{Event, run};
 
 /// What is known of the Helper's store.
@@ -212,35 +212,6 @@ fn stopped() -> DaemonError {
     DaemonError::Other("the job stopped unexpectedly".to_owned())
 }
 
-/// A stable name a frontend decides by, for how a change through the Helper failed.
-fn failure(error: &DaemonError) -> &'static str {
-    match error {
-        DaemonError::NotAuthorized => "denied",
-        DaemonError::NotRunning | DaemonError::NotReady => "noHelper",
-        DaemonError::Refused(message) => store_key(StoreError::key_of(message)),
-        _ => "error",
-    }
-}
-
-/// The store's key as a frontend knows it; `error` for one it does not.
-fn store_key(key: &str) -> &'static str {
-    const KEYS: [&str; 12] = [
-        "unsafeStore",
-        "unwritable",
-        "invalidId",
-        "notFound",
-        "damaged",
-        "emptyName",
-        "invalidName",
-        "nameTaken",
-        "nameDiffers",
-        "full",
-        "invalidRules",
-        "changed",
-    ];
-    KEYS.into_iter().find(|k| *k == key).unwrap_or("error")
-}
-
 /// What a change through the Helper hands back once the store was read again: what it was, the
 /// preset it made or changed, and how many presets it saved.
 type HelperDone = (PresetAction, String, Result<usize, DaemonError>);
@@ -361,7 +332,7 @@ impl Services {
                     PresetAction::Generate => Some(Message::Generated { preset }),
                     _ => None,
                 };
-                (id, Answer::new("", message))
+                (id, Answer::done(message))
             }
             Err(error) => {
                 log::warn!(
@@ -372,7 +343,7 @@ impl Services {
                 );
                 (
                     String::new(),
-                    Answer::new(error.key(), Some(Message::library_error(&error))),
+                    Answer::failed(&error, Some(Message::library_error(&error))),
                 )
             }
         };
@@ -390,14 +361,14 @@ impl Services {
                     PresetAction::SaveAll => Some(Message::PresetsSaved { count }),
                     _ => None,
                 };
-                (id, Answer::new("", message))
+                (id, Answer::done(message))
             }
             Err(error) => {
-                let key = failure(&error);
-                log::warn!("presets: {}: {key}: {error}", action.key());
+                let problem = Problem::of_helper(&error);
+                log::warn!("presets: {}: {problem:?}: {error}", action.key());
                 (
                     String::new(),
-                    Answer::new(key, Some(Message::helper_failure(&error))),
+                    Answer::failed(problem, Some(Message::helper_failure(&error))),
                 )
             }
         };
@@ -564,13 +535,13 @@ impl Services {
         let (id, answer) = match result {
             Ok(id) => {
                 let preset = self.name_of(&id);
-                (id, Answer::new("", Some(Message::Imported { preset })))
+                (id, Answer::done(Some(Message::Imported { preset })))
             }
             Err(error) => {
                 log::warn!("presets: import: {}: {}", error.key(), error.detail());
                 (
                     String::new(),
-                    Answer::new(error.key(), Some(Message::import_error(&error))),
+                    Answer::failed(&error, Some(Message::import_error(&error))),
                 )
             }
         };
@@ -679,7 +650,7 @@ impl Services {
                             failure.raw()
                         );
                         let answer =
-                            Answer::new(failure.key(), Some(Message::devices_failure(&failure)));
+                            Answer::failed(&failure, Some(Message::devices_failure(&failure)));
                         s.announce(PresetAction::Generate, String::new(), answer);
                     }
                 }

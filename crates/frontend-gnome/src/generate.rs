@@ -1,8 +1,8 @@
 //! The first run (`ui/generate_page.blp`): `USBGuard` runs with no rules, so it blocks every device; the user chooses the
 //! connected devices to allow and the rules for them are written, after a confirmation, through the password prompt.
 //! A device left unticked gets no rule and stays blocked. What is offered, what is ticked at first, the rules a choice
-//! writes, what it costs and whether it would leave no keyboard or mouse are core's and the session's; this page keeps
-//! what is ticked ([`Selection`]) and forwards it. Nothing is changed until the user asks (ADR 0009).
+//! writes, what it costs, whether it would leave no keyboard or mouse and what follows each answer are core's and the
+//! session's; this page keeps what is ticked ([`Selection`]), forwards it and shows what it is told. Nothing is changed until the user asks (ADR 0009).
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -102,18 +102,9 @@ fn count(value: usize) -> u64 {
 
 /// What is said about a device in the list, and whether it is a warning rather than a note.
 fn call_out(candidate: &Candidate) -> Option<(String, bool)> {
-    let fixed = if candidate.required {
-        return Some((words(guide::Fixed::CallOutAlways), false));
-    } else if candidate.external && candidate.storage {
-        guide::Fixed::CallOutExternalStorage
-    } else if candidate.storage {
-        guide::Fixed::CallOutStorage
-    } else if candidate.external {
-        guide::Fixed::CallOutExternal
-    } else {
-        return None;
-    };
-    Some((words(fixed), true))
+    candidate
+        .call_out()
+        .map(|note| (text::plain(&Message::call_out(note)), note.warns()))
 }
 
 impl GeneratePage {
@@ -154,54 +145,25 @@ impl GeneratePage {
             FirstRunEvent::Loaded { answer, candidates } => {
                 imp.choice.replace(Selection::new(candidates.clone()));
                 self.show_devices();
-                self.answered(answer);
+                self.say(answer, true);
             }
             FirstRunEvent::Reviewed { answer, review } => {
                 imp.review.replace(review.clone());
                 self.show_review();
-                if answer.key != "ok" {
-                    self.answered(answer);
-                }
+                self.say(answer, true);
             }
             FirstRunEvent::Generated {
-                answer, unfinished, ..
+                answer, warning, ..
             } => {
                 imp.applying.set(false);
                 self.show_review();
-                self.generated(answer, *unfinished);
+                self.say(answer, !*warning);
             }
             FirstRunEvent::Checked { .. } | FirstRunEvent::Settled { .. } => {}
         }
     }
 
-    /// What came of listing the devices or reviewing a choice.
-    fn answered(&self, answer: &Answer) {
-        match answer.key {
-            "ok" => {}
-            // someone else made a policy meanwhile
-            "notEmpty" => session::with(Session::retry),
-            _ => self.say(answer, true),
-        }
-    }
-
-    /// What came of writing the rules: the window moves on once the policy is read again.
-    fn generated(&self, answer: &Answer, unfinished: bool) {
-        match answer.key {
-            "done" | "notEmpty" => session::with(Session::retry),
-            "pending" => session::with(Session::check_interrupted),
-            "lockout" | "nothingChosen" => self.say(answer, false),
-            key => {
-                if !unfinished || key == "notRunning" {
-                    self.say(answer, !unfinished);
-                }
-                if unfinished {
-                    session::with(Session::check_interrupted);
-                }
-            }
-        }
-    }
-
-    /// Tells the answer's words, as a failure that stays until dismissed or in passing.
+    /// Tells the answer's words, if it has any, as a failure that stays until dismissed or in passing.
     fn say(&self, answer: &Answer, failure: bool) {
         let (Some(message), Some(window)) = (
             answer.message.as_ref(),

@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
+use crate::daemon::DeviceTarget;
 use crate::devices::Row;
 
 /// A side of the computer the outline draws ports on.
@@ -87,27 +88,15 @@ pub enum Status {
 }
 
 impl Status {
-    /// A stable name for the QML: no UI text.
+    /// The icon for the state of a port: an icon name of the freedesktop theme.
     #[must_use]
-    pub const fn key(self) -> &'static str {
+    pub const fn icon(self) -> &'static str {
         match self {
-            Self::Empty => "empty",
-            Self::Allowed => "allowed",
-            Self::Blocked => "blocked",
-            Self::Unknown => "unknown",
+            Self::Empty => "drive-removable-media-usb",
+            Self::Allowed => "emblem-success",
+            Self::Blocked => "emblem-locked",
+            Self::Unknown => "dialog-question",
         }
-    }
-}
-
-/// The icon for a state of a port (`empty`, `allowed`, `blocked`, `unknown`) or of a device in it
-/// (`allowed`, `blocked`, `rejected`, `unknown`): an icon name of the freedesktop theme.
-#[must_use]
-pub fn state_icon(state: &str) -> &'static str {
-    match state {
-        "allowed" => "emblem-success",
-        "blocked" | "rejected" => "emblem-locked",
-        "empty" => "drive-removable-media-usb",
-        _ => "dialog-question",
     }
 }
 
@@ -118,8 +107,20 @@ pub struct Plugged {
     pub handle: Option<u32>,
     /// Its name or ID, empty when it has neither.
     pub label: String,
-    /// `allowed`, `blocked` or `rejected` as [`Row::state_key`], or `unknown`.
-    pub state: &'static str,
+    /// What the daemon does with it; `None` when the daemon does not list it.
+    pub state: Option<DeviceTarget>,
+}
+
+impl Plugged {
+    /// The icon for the state of a device in a port: an icon name of the freedesktop theme.
+    #[must_use]
+    pub const fn icon(&self) -> &'static str {
+        match self.state {
+            Some(DeviceTarget::Allow) => "emblem-success",
+            Some(DeviceTarget::Block | DeviceTarget::Reject) => "emblem-locked",
+            None => "dialog-question",
+        }
+    }
 }
 
 /// A port as the outline shows it.
@@ -274,7 +275,7 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
         .map(|row| Plugged {
             handle: Some(row.handle.0),
             label: row.label().to_owned(),
-            state: row.state_key(),
+            state: Some(row.state),
         })
         .collect();
     if devices.is_empty() {
@@ -286,17 +287,17 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
             } else {
                 device.name.clone()
             },
-            state: "unknown",
+            state: None,
         }));
     }
     let status = if devices.is_empty() {
         Status::Empty
     } else if devices
         .iter()
-        .any(|d| d.state == "blocked" || d.state == "rejected")
+        .any(|d| matches!(d.state, Some(DeviceTarget::Block | DeviceTarget::Reject)))
     {
         Status::Blocked
-    } else if devices.iter().all(|d| d.state == "allowed") {
+    } else if devices.iter().all(|d| d.state == Some(DeviceTarget::Allow)) {
         Status::Allowed
     } else {
         Status::Unknown

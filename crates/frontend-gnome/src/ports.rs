@@ -10,14 +10,14 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::devices::{Action, Row as DeviceRow};
-use usbguard_gui_core::ports::templates::{Applied, Kind};
+use usbguard_gui_core::ports::templates::{Applied, Choice, Kind};
 use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
 use usbguard_gui_core::rules_view::Row as RuleRow;
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
 use usbguard_gui_core::text::{Message, port_text};
 use usbguard_gui_session::{
-    ActiveView, Answer, DeviceHandle, EditChange, EditRequest, LayoutForm, PortCorrection,
-    PortsView, PresetsView, Session,
+    ActiveView, Answer, DeviceHandle, DeviceTarget, EditChange, EditRequest, LayoutForm,
+    PortCorrection, PortsView, PresetsView, Problem, Session,
 };
 
 use crate::session;
@@ -86,7 +86,7 @@ mod imp {
         /// The tag of the template edit that waits for its answer.
         pub waiting: Cell<Option<u64>>,
         /// The last template asked for, to send again once the lock-out warning is confirmed.
-        pub asked: RefCell<(String, String)>,
+        pub asked: RefCell<Option<super::Choice>>,
         /// A device request waits for its password prompt.
         pub busy: Cell<bool>,
         /// The page's own actions, the menu's.
@@ -242,20 +242,29 @@ fn count(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
-/// The symbolic icon of a port's or a device's state (`empty`, `allowed`, `blocked`, `rejected`, `unknown`), which its
-/// words go with: the state is never told by the icon alone.
-fn state_icon(state: &str) -> &'static str {
+/// The symbolic icon for what is in a port, taken together, which its words go with: the state is never told by the
+/// icon alone.
+const fn status_icon(status: Status) -> &'static str {
+    match status {
+        Status::Allowed => "object-select-symbolic",
+        Status::Blocked => "system-lock-screen-symbolic",
+        Status::Empty => "media-removable-symbolic",
+        Status::Unknown => "dialog-question-symbolic",
+    }
+}
+
+/// The icon for a device in a port, by what the daemon does with it.
+const fn device_icon(state: Option<DeviceTarget>) -> &'static str {
     match state {
-        "allowed" => "object-select-symbolic",
-        "blocked" | "rejected" => "system-lock-screen-symbolic",
-        "empty" => "media-removable-symbolic",
-        _ => "dialog-question-symbolic",
+        Some(DeviceTarget::Allow) => "object-select-symbolic",
+        Some(DeviceTarget::Block | DeviceTarget::Reject) => "system-lock-screen-symbolic",
+        None => "dialog-question-symbolic",
     }
 }
 
 /// A button with an icon and a label under it, for a port on the outline.
 fn port_button(entry: &Entry) -> gtk::Button {
-    let image = gtk::Image::from_icon_name(state_icon(entry.status.key()));
+    let image = gtk::Image::from_icon_name(status_icon(entry.status));
     image.set_icon_size(gtk::IconSize::Large);
     image.set_accessible_role(gtk::AccessibleRole::Presentation);
     if entry.status == Status::Empty {
@@ -302,7 +311,7 @@ fn port_row(entry: &Entry, depth: usize) -> adw::ActionRow {
         .use_markup(false)
         .activatable(true)
         .build();
-    let image = gtk::Image::from_icon_name(state_icon(entry.status.key()));
+    let image = gtk::Image::from_icon_name(status_icon(entry.status));
     image.set_accessible_role(gtk::AccessibleRole::Presentation);
     image.set_margin_start(i32::try_from(depth * 24).unwrap_or_default());
     if entry.status == Status::Empty {
@@ -895,7 +904,7 @@ impl PortsPage {
             regenerate.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
                 self,
-                move |_| page.write_template("regenerate", "", false)
+                move |_| page.write_template(Choice::Regenerate, false)
             ));
             container.append(&regenerate);
         }
@@ -917,7 +926,7 @@ impl PortsPage {
         button(ps::Fixed::BlockEverything).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_| page.write_template("block", "", false)
+            move |_| page.write_template(Choice::Block, false)
         ));
         button(ps::Fixed::OnlyDevices).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
@@ -934,7 +943,7 @@ impl PortsPage {
         remove.connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_| page.write_template("remove", "", false)
+            move |_| page.write_template(Choice::Remove, false)
         ));
         container.append(&buttons);
         let first = wrapped(&page_words(ps::Page::WrittenFirst {
@@ -966,13 +975,13 @@ impl PortsPage {
     }
 
     fn device_row(&self, device: &Plugged) -> adw::ActionRow {
-        let state = text::plain(&Message::device_state_key(device.state));
+        let state = text::plain(&Message::plugged_state(device.state));
         let row = adw::ActionRow::builder()
             .title(port_text::device_name(&device.label))
             .subtitle(state.as_str())
             .use_markup(false)
             .build();
-        let image = gtk::Image::from_icon_name(state_icon(device.state));
+        let image = gtk::Image::from_icon_name(device_icon(device.state));
         image.set_accessible_role(gtk::AccessibleRole::Presentation);
         row.add_prefix(&image);
         row.upcast_ref::<gtk::Widget>()
@@ -993,7 +1002,9 @@ impl PortsPage {
                 .use_underline(true)
                 .valign(gtk::Align::Center)
                 .sensitive(
-                    !(busy || action == PortDeviceAction::Allow && device.state == "allowed"),
+                    !(busy
+                        || action == PortDeviceAction::Allow
+                            && device.state == Some(DeviceTarget::Allow)),
                 )
                 .build();
             button.connect_clicked(glib::clone!(
@@ -1052,9 +1063,8 @@ impl PortsPage {
         }
     }
 
-    /// Writes a template for the open port into the active preset: `choice` is `block`, `devices` (with
-    /// `handles`, separated by commas), `kind:<key>`, `regenerate` or `remove`.
-    fn write_template(&self, choice: &str, handles: &str, confirmed: bool) {
+    /// Writes what the user chose for the open port into the active preset.
+    fn write_template(&self, choice: Choice, confirmed: bool) {
         let imp = self.imp();
         if imp.waiting.get().is_some() {
             return;
@@ -1071,10 +1081,10 @@ impl PortsPage {
             .borrow()
             .as_ref()
             .map_or_default(|view| view.text_of(&active));
-        imp.asked.replace((choice.to_owned(), handles.to_owned()));
+        imp.asked.replace(Some(choice.clone()));
         let request = EditRequest::new(
             active,
-            EditChange::port_template(&id, &entry.via_names(), choice, handles),
+            EditChange::port_template(&id, &entry.via_names(), choice),
             expected,
             confirmed,
         );
@@ -1094,8 +1104,8 @@ impl PortsPage {
         let Some(window) = self.root().and_downcast::<Window>() else {
             return;
         };
-        match answer.key {
-            "" => {
+        match answer.problem {
+            None => {
                 let preset = imp
                     .active
                     .borrow()
@@ -1110,8 +1120,8 @@ impl PortsPage {
                     .build();
                 window.add_toast(toast);
             }
-            "lockout" => self.ask_lockout(names),
-            _ => window.alert(&page_words(ps::Page::TemplateNotWritten {
+            Some(Problem::Lockout) => self.ask_lockout(names),
+            Some(_) => window.alert(&page_words(ps::Page::TemplateNotWritten {
                 reason: answer.message.as_ref().map_or_default(text::plain),
             })),
         }
@@ -1138,8 +1148,10 @@ impl PortsPage {
                 #[weak(rename_to = page)]
                 self,
                 move |_, _| {
-                    let (choice, handles) = page.imp().asked.borrow().clone();
-                    page.write_template(&choice, &handles, true);
+                    let asked = page.imp().asked.borrow().clone();
+                    if let Some(choice) = asked {
+                        page.write_template(choice, true);
+                    }
                 }
             ),
         );
@@ -1214,12 +1226,12 @@ impl PortsPage {
                 #[weak(rename_to = page)]
                 self,
                 move |_, _| {
-                    let handles: Vec<String> = checks
+                    let handles = checks
                         .iter()
                         .filter(|(_, check)| check.is_active())
-                        .map(|(handle, _)| handle.to_string())
+                        .map(|(handle, _)| DeviceHandle(*handle))
                         .collect();
-                    page.write_template("devices", &handles.join(","), false);
+                    page.write_template(Choice::Devices(handles), false);
                 }
             ),
         );
@@ -1271,7 +1283,7 @@ impl PortsPage {
                     if let Some(kind) =
                         Kind::ALL.get(usize::try_from(kinds.selected()).unwrap_or_default())
                     {
-                        page.write_template(&format!("kind:{}", kind.key()), "", false);
+                        page.write_template(Choice::Kind(*kind), false);
                     }
                 }
             ),

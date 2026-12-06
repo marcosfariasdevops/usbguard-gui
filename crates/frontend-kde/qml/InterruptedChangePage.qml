@@ -10,7 +10,6 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
-    required property DaemonConnection connection
     required property PolicySetup setup
 
     // What is said when the record itself cannot be read; empty otherwise.
@@ -48,22 +47,16 @@ Kirigami.ScrollablePage {
     function settled(result, text, names) {
         switch (result) {
         case "done":
+            // the session looks again and reads the policy again: the window moves on by itself
             message.visible = false;
             page.changeSettled(page.restoring);
-            // read the policy again: the window moves on by itself
-            page.setup.checkPending();
-            page.connection.retry();
             break;
         case "lockout":
             page.lockoutNames = names;
             lockoutDialog.open();
             break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, text);
-            page.setup.checkPending();
-            break;
         default:
-            // notRunning and any other failure
+            // a refused password prompt, a stopped service and any other failure
             page.show(Kirigami.MessageType.Error, text);
         }
     }
@@ -81,10 +74,7 @@ Kirigami.ScrollablePage {
             text: Words.appRetry
             icon.name: "view-refresh"
             enabled: !page.setup.busy
-            onTriggered: {
-                page.setup.checkPending();
-                page.connection.retry();
-            }
+            onTriggered: page.setup.retry()
         }
     ]
 

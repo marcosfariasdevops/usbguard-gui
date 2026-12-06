@@ -119,13 +119,19 @@ fn external_and_storage_devices_are_called_out_and_unchecked() {
     for internal in [w.keyboard, w.camera] {
         let c = by(internal);
         assert!(!c.external && !c.storage && c.checked_by_default());
+        assert_eq!(c.call_out(), None);
     }
     // in a port the user can plug into
     let mouse = by(w.mouse);
     assert!(mouse.external && !mouse.storage && !mouse.checked_by_default());
+    assert_eq!(mouse.call_out(), Some(CallOut::External));
+    assert_eq!(hub.call_out(), Some(CallOut::Always));
+    assert!(!CallOut::Always.warns());
     // external storage is both
     let flash = by(w.flash);
     assert!(flash.external && flash.storage && !flash.checked_by_default());
+    assert_eq!(flash.call_out(), Some(CallOut::ExternalStorage));
+    assert!(CallOut::ExternalStorage.warns());
     // the checked ones come first
     let order: Vec<bool> = found.iter().map(Candidate::called_out).collect();
     assert_eq!(order, [false, false, false, true, true]);
@@ -145,6 +151,7 @@ fn a_device_without_a_connect_type_is_external_and_storage_is_called_out_anywher
     assert!(by_name("No attribute").external);
     let card = by_name("Card reader");
     assert!(!card.external && card.storage && !card.checked_by_default());
+    assert_eq!(card.call_out(), Some(CallOut::Storage));
 }
 
 #[test]

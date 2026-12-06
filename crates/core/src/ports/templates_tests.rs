@@ -127,7 +127,7 @@ fn the_template_goes_first_and_replaces_the_ports_old_one() {
     assert_eq!(second.rules().count(), 4);
     assert_eq!(
         applied(&second, &id(), &via(&["1-1", "2-2"])).map(|a| (a.template, a.kind)),
-        Some(("kind", Some(Kind::Audio)))
+        Some((Shape::Kind, Some(Kind::Audio)))
     );
     assert_eq!(remove(&second, &id()).to_string(), preset.to_string());
 }
@@ -175,10 +175,10 @@ fn a_template_is_told_apart_and_another_ports_is_left_alone() {
     let mine = applied(&doc, &id(), &names).expect("a template");
     assert_eq!(
         (mine.template, mine.devices, mine.stale),
-        ("block", 0, false)
+        (Shape::Block, 0, false)
     );
     let theirs = applied(&doc, &other, &via(&["1-2"])).expect("a template");
-    assert_eq!((theirs.template, theirs.devices), ("devices", 1));
+    assert_eq!((theirs.template, theirs.devices), (Shape::Devices, 1));
     assert_eq!(remove(&doc, &other).rules().count(), 1);
 }
 
@@ -194,7 +194,10 @@ fn renumbered_buses_make_a_template_stale_until_it_is_regenerated() {
     let fixed = regenerate(&doc, &id(), &now);
     let after = applied(&fixed, &id(), &now).expect("a template");
     assert!(!after.stale);
-    assert_eq!((after.template, after.kind), ("kind", Some(Kind::Input)));
+    assert_eq!(
+        (after.template, after.kind),
+        (Shape::Kind, Some(Kind::Input))
+    );
     assert!(
         fixed
             .to_string()
@@ -228,23 +231,20 @@ fn a_choice_from_the_page_writes_regenerates_or_removes() {
     let names = via(&["1-1", "2-2"]);
     let devices = [mouse()];
     let empty = Document::default();
-    let choose = |doc: &Document, choice: &str, handles: &[DeviceHandle]| {
-        edited(doc, (&id(), &names, choice, handles), &devices)
-    };
+    let choose = |doc: &Document, choice: Choice| edited(doc, (&id(), &names, &choice), &devices);
     let kind = |doc: &Document| applied(doc, &id(), &names).map(|a| (a.template, a.kind));
-    let doc = choose(&empty, "kind:storage", &[]).expect("written");
-    assert_eq!(kind(&doc), Some(("kind", Some(Kind::Storage))));
-    let doc = choose(&doc, "devices", &[DeviceHandle(1)]).expect("written");
-    assert_eq!(kind(&doc), Some(("devices", None)));
+    let doc = choose(&empty, Choice::Kind(Kind::Storage)).expect("written");
+    assert_eq!(kind(&doc), Some((Shape::Kind, Some(Kind::Storage))));
+    let doc = choose(&doc, Choice::Devices(vec![DeviceHandle(1)])).expect("written");
+    assert_eq!(kind(&doc), Some((Shape::Devices, None)));
     assert_eq!(
-        choose(&doc, "devices", &[DeviceHandle(9)]),
+        choose(&doc, Choice::Devices(vec![DeviceHandle(9)])),
         Err(EditError::Gone)
     );
-    assert_eq!(choose(&doc, "kind:teapot", &[]), Err(EditError::NotFound));
-    let doc = choose(&doc, "block", &[]).expect("written");
-    assert_eq!(kind(&doc), Some(("block", None)));
+    let doc = choose(&doc, Choice::Block).expect("written");
+    assert_eq!(kind(&doc), Some((Shape::Block, None)));
     assert_eq!(
-        choose(&doc, "remove", &[]).map(|d| d.rules().count()),
+        choose(&doc, Choice::Remove).map(|d| d.rules().count()),
         Ok(0)
     );
 }
