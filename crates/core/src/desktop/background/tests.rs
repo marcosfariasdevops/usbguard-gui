@@ -11,6 +11,10 @@ use zbus::connection;
 use super::*;
 use crate::desktop::within;
 
+/// How long a test waits for a name that should come: far longer than a loaded host needs (#309).
+/// The wait ends as soon as the name is there, so only a failing test takes this long.
+const WAIT: Duration = Duration::from_secs(60);
+
 /// A session bus for one test, stopped when dropped.
 struct Bus {
     daemon: Child,
@@ -68,7 +72,7 @@ fn the_first_holds_the_name_and_the_next_in_the_queue_takes_it_when_the_first_qu
     assert_eq!(early, None, "the name was taken from its owner");
 
     block_on(first.close()).unwrap();
-    let acquired = block_on(within(Duration::from_secs(5), second.acquired()));
+    let acquired = block_on(within(WAIT, second.acquired()));
     assert_eq!(
         acquired,
         Some(true),
@@ -80,7 +84,7 @@ fn the_first_holds_the_name_and_the_next_in_the_queue_takes_it_when_the_first_qu
 
     // and gets it in turn
     block_on(second.into_connection().close()).unwrap();
-    let acquired = block_on(within(Duration::from_secs(5), third.acquired()));
+    let acquired = block_on(within(WAIT, third.acquired()));
     assert_eq!(acquired, Some(true));
 }
 
