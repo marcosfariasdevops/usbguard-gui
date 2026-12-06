@@ -5,15 +5,36 @@
 
 use std::time::Duration;
 
-use usbguard_gui_core::connection::fake::FakeBus;
+use usbguard_gui_core::connection::State;
+use usbguard_gui_core::connection::fake::{FakeBus, Fault};
 use usbguard_gui_core::desktop::Note;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
+use usbguard_gui_core::text::Message;
 
 use super::{Frontend, bus_with_helper};
 use crate::desktop::fake::{FakeDesktop, Shown};
 use crate::desktop::{Action, Claim, Heard};
 use crate::start::{Arguments, StartUp, begin};
 use crate::{Event, Identity, Launch, Order};
+
+/// The outcomes of the changes of the protection state the frontend was told of.
+fn changes(ui: &Frontend) -> Vec<&Event> {
+    ui.seen
+        .iter()
+        .filter(|event| matches!(event, Event::Protected { .. }))
+        .collect()
+}
+
+/// What the window was ordered to say in passing.
+fn said(ui: &Frontend) -> Vec<&Message> {
+    ui.seen
+        .iter()
+        .filter_map(|event| match event {
+            Event::Window(Order::Say(message)) => Some(message),
+            _ => None,
+        })
+        .collect()
+}
 
 const IDENTITY: Identity = Identity {
     app_id: "org.example.App",
@@ -97,6 +118,12 @@ fn an_app_started_for_an_action_does_it_once_the_state_is_known() {
         _ => None,
     });
     assert_eq!(first, Some(Protection::Protected));
+    // a launch for an action is a launch: with no app running, its window shows as well
+    assert!(
+        ui.seen.contains(&Event::Window(Order::Show)),
+        "the window shows: {:#?}",
+        ui.seen
+    );
 }
 
 #[test]
@@ -152,6 +179,56 @@ fn an_action_without_the_daemon_changes_nothing_and_says_why() {
     assert_eq!(said.len(), 1);
     assert_eq!(said[0].title, "Protection not changed");
     assert_eq!(said[0].body, "The app cannot reach the USBGuard service.");
+    // no call was made, so there is no outcome, and a window that is not on screen says nothing
+    ui.run_for(Duration::from_millis(50));
+    assert!(changes(&ui).is_empty(), "{:?}", changes(&ui));
+    assert!(self::said(&ui).is_empty(), "{:?}", self::said(&ui));
+}
+
+#[test]
+fn an_action_that_is_not_tried_is_said_in_a_window_that_is_on_screen() {
+    let bus = FakeBus::new(false, false);
+    let desktop = FakeDesktop::default();
+    let mut ui = without_icon(&bus, &desktop, None);
+    ui.until("the daemon not reached", |event| match event {
+        Event::Connection(State::Connecting) => None,
+        Event::Connection(_) => Some(()),
+        _ => None,
+    });
+    ui.session.window_shown(true);
+    desktop.hear(Heard::Action(Action::Lock));
+    ui.until("the reason in the window", |event| {
+        (*event == Event::Window(Order::Say(Message::ProtectionNotConnectedHint))).then_some(())
+    });
+    ui.settle("the notification", || !notes(&desktop, "action").is_empty());
+    ui.run_for(Duration::from_millis(50));
+    assert_eq!(notes(&desktop, "action").len(), 1);
+    assert!(changes(&ui).is_empty(), "{:?}", changes(&ui));
+}
+
+#[test]
+fn an_action_that_waited_too_long_for_the_state_is_not_done_and_says_so() {
+    // the bus never says whether the service runs: the state stays unknown
+    let bus = bus_with_helper();
+    bus.bus().fault = Fault::Hangs;
+    let desktop = FakeDesktop::default();
+    let launch = Launch {
+        without_icon: true,
+        action: Some(Action::Lock),
+        ..Launch::default()
+    };
+    let wait = Duration::from_millis(50);
+    let mut ui = Frontend::launch_acting(&bus, desktop.desktop(false), launch, wait);
+    ui.settle("the notification", || !notes(&desktop, "action").is_empty());
+    let said = notes(&desktop, "action");
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].title, "Protection not changed");
+    assert_eq!(said[0].body, "The app cannot reach the USBGuard service.");
+    // given up, not kept for later: the service answers now, and nothing is locked
+    bus.bus().fault = Fault::None;
+    ui.run_for(Duration::from_millis(100));
+    assert!(changes(&ui).is_empty(), "{:?}", changes(&ui));
+    assert_eq!(notes(&desktop, "action").len(), 1);
 }
 
 #[test]

@@ -114,6 +114,9 @@ pub struct Parts<C, L> {
     pub launch: Launch,
     /// How long an app started with the session to stay out of sight waits for a status icon.
     pub icon_wait: Duration,
+    /// How long an action of the desktop file waits for the protection state to be known
+    /// (ADR 0033).
+    pub action_wait: Duration,
     /// How often the clock looks while something waits on it: the time left while Paused.
     pub tick: Duration,
     /// How often the rules are listed while connected: the daemon has no signal for them.
@@ -124,6 +127,9 @@ pub struct Parts<C, L> {
 
 /// The tick of a real session: the time left changes once a second.
 pub const TICK: Duration = Duration::from_secs(1);
+/// How long an action of the desktop file waits for the protection state in a real session. One
+/// that waited longer is not done: the user asked for it now, not for whenever the daemon answers.
+pub const ACTION_WAIT: Duration = Duration::from_secs(30);
 /// The rule listing of a real session.
 pub const LISTING_EVERY: Duration = Duration::from_mins(3);
 
@@ -146,6 +152,7 @@ impl Parts<SystemBus, SystemHelper> {
             desktop,
             launch,
             icon_wait: ICON_WAIT,
+            action_wait: ACTION_WAIT,
             tick: TICK,
             listing_every: LISTING_EVERY,
             services: ServiceParts::system(&dirs),
@@ -489,6 +496,7 @@ impl Session {
             mut desktop,
             launch,
             icon_wait,
+            action_wait,
             tick,
             listing_every,
             services: service_parts,
@@ -564,6 +572,7 @@ impl Session {
                     outside: run::Outside::new(
                         Window::new(launch),
                         icon_wait,
+                        action_wait,
                         desktop,
                         report,
                         settings_file,

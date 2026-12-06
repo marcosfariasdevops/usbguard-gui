@@ -107,6 +107,13 @@ pub fn pause_unavailable() -> Entry {
     )
 }
 
+pub fn action_state_unknown() -> Entry {
+    tr(
+        "@info why a launcher's action changed nothing",
+        "The protection state was not known in time.",
+    )
+}
+
 pub fn paused_left(minutes: u64) -> Entry {
     if minutes == 0 {
         tr("@info", "Paused is ending now.")
@@ -301,6 +308,7 @@ pub fn samples() -> Vec<Message> {
         Message::DesktopAction(Action::Pause),
         Message::NoteActionFailedTitle,
         Message::PauseUnavailable,
+        Message::ActionStateUnknown,
         Message::PausedLeft { minutes: 0 },
         Message::PausedLeft { minutes: 1 },
         Message::PausedLeft { minutes: 5 },

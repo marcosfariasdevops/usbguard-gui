@@ -50,13 +50,14 @@ impl Outside {
     pub fn new(
         window: Window,
         icon_wait: Duration,
+        action_wait: Duration,
         desktop: Desktop,
         report: Report,
         settings: File<Settings>,
         view: Arc<Mutex<SettingsView>>,
     ) -> Self {
         Self {
-            asked: Asked::started_for(window.action()),
+            asked: Asked::new(window.action(), action_wait),
             window,
             icon_wait,
             icon_at: None,

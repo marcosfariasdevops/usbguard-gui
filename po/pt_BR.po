@@ -120,6 +120,11 @@ msgid "Paused needs the USBGuard GUI helper on a system with systemd."
 msgstr "A pausa precisa do auxiliar do USBGuard GUI em um sistema com systemd."
 
 #: crates/core/src/text/message/desktop.rs
+msgctxt "@info why a launcher's action changed nothing"
+msgid "The protection state was not known in time."
+msgstr "O estado da proteção não foi conhecido a tempo."
+
+#: crates/core/src/text/message/desktop.rs
 msgctxt "@info"
 msgid "Paused is ending now."
 msgstr "A pausa está terminando agora."
