@@ -137,6 +137,12 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
             }
 
             StackPage {
+              name: "interrupted";
+
+              child: $UsbguardGuiInterruptedPage interrupted {};
+            }
+
+            StackPage {
               name: "checking";
 
               child: Adw.StatusPage checking {

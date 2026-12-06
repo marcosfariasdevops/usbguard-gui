@@ -97,6 +97,8 @@ mod imp {
         #[template_child]
         pub guide: TemplateChild<crate::guide::GuidePage>,
         #[template_child]
+        pub interrupted: TemplateChild<crate::interrupted::InterruptedPage>,
+        #[template_child]
         pub checking: TemplateChild<adw::StatusPage>,
         /// The section the user chose.
         pub section: Cell<usize>,
@@ -112,6 +114,7 @@ mod imp {
 
         fn class_init(klass: &mut Self::Class) {
             <crate::guide::GuidePage as gtk::prelude::StaticType>::static_type();
+            <crate::interrupted::InterruptedPage as gtk::prelude::StaticType>::static_type();
             <crate::devices::DevicesPage as gtk::prelude::StaticType>::static_type();
             <crate::rules::RulesPage as gtk::prelude::StaticType>::static_type();
             <crate::activity::ActivityPage as gtk::prelude::StaticType>::static_type();
@@ -243,6 +246,7 @@ impl Window {
                 self.imp().devices.set_busy(*busy);
                 self.imp().rules.set_devices_busy(*busy);
             }
+            Event::FirstRun(event) => self.imp().interrupted.hear(event),
             Event::Rules(rules) => self.imp().rules.show_rules(rules),
             Event::RulesBusy(busy) => self.imp().rules.set_busy(*busy),
             Event::RuleRemoved {
@@ -311,7 +315,13 @@ impl Window {
         let section = SECTIONS.get(imp.section.get()).unwrap_or(&SECTIONS[0]);
         let guided = !BESIDE_THE_GUIDE.contains(&section.name);
         let guide = imp.guide_state.get();
-        if guided && guide == Guide::Checking {
+        // an unfinished change shows over every section: applying a preset may have left it
+        if guide == Guide::Interrupted {
+            imp.stack.set_visible_child_name("interrupted");
+            imp.content_page.set_title(&text::guide(
+                usbguard_gui_core::text::pages::guide::Fixed::UnfinishedTitle,
+            ));
+        } else if guided && guide == Guide::Checking {
             imp.stack.set_visible_child_name("checking");
             imp.content_page.set_title(&text::app(section.word));
         } else if let Some(title) = guided.then(|| imp.guide.show(guide)).flatten() {
@@ -420,6 +430,7 @@ impl Window {
         Pages {
             devices: imp.devices.get(),
             rules: imp.rules.get(),
+            interrupted: imp.interrupted.get(),
             activity: imp.activity.get(),
         }
     }
@@ -438,5 +449,6 @@ impl Window {
 pub struct Pages {
     pub devices: crate::devices::DevicesPage,
     pub rules: crate::rules::RulesPage,
+    pub interrupted: crate::interrupted::InterruptedPage,
     pub activity: crate::activity::ActivityPage,
 }

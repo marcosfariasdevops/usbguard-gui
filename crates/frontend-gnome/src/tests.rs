@@ -4,8 +4,10 @@
 use adw::prelude::*;
 use gtk::gio;
 use usbguard_gui_core::activity::{self, Entry};
+use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::devices::{Action, Change, Kind, Link, Outcome, Row};
+use usbguard_gui_core::first_run::{Choice, Interrupted};
 use usbguard_gui_core::guard::{Certainty, Lockout, When};
 use usbguard_gui_core::policy::Scope;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
@@ -13,8 +15,8 @@ use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::{self, Reach, Removal, RemoveOutcome};
 use usbguard_gui_core::store::Problem;
 use usbguard_gui_session::{
-    ActivityView, DeviceAsk, DeviceHandle, DeviceTarget, Error, Event, Guide, Order,
-    ProtectionView, RuleId, Rules,
+    ActivityView, Answer, DeviceAsk, DeviceHandle, DeviceTarget, Error, Event, FirstRunEvent,
+    Guide, Order, ProtectionView, RuleId, Rules,
 };
 
 use crate::window::Window;
@@ -84,6 +86,7 @@ fn the_window_its_pages_and_dialogs_build() {
     devices_and_activity(&window);
     protection(&window);
     rules(&window);
+    interrupted(&window);
 
     let about = crate::about_dialog();
     assert!(!about.comments().is_empty());
@@ -354,4 +357,49 @@ fn rules(window: &Window) {
     window.handle(&Event::Rules(Rules::Cleared));
     window.handle(&Event::Connection(State::NotRunning));
     assert_eq!(page.open_state().0, "status");
+}
+
+/// An unfinished change shows over every section, with both ways out, and asks before one that may lock out.
+fn interrupted(window: &Window) {
+    let page = window.pages().interrupted;
+    window.choose(4);
+    window.handle(&Event::Guide(Guide::Interrupted));
+    assert_eq!(window.page().0, "interrupted", "over Activity too");
+    window.handle(&Event::FirstRun(FirstRunEvent::Checked {
+        answer: Answer::new("ok", None),
+        interrupted: Some(Interrupted {
+            old: 3,
+            target: 5,
+            live: Live::Mixed,
+            restore: Choice {
+                prompts: 1,
+                lockout: None,
+            },
+            finish: Choice {
+                prompts: 2,
+                lockout: Some(vec!["Keyboard".into()]),
+            },
+        }),
+    }));
+    let (heading, ways, open) = page.open_state();
+    assert_ne!(heading, "");
+    assert!(ways);
+    assert!(!open);
+    window.handle(&Event::FirstRun(FirstRunEvent::Settled {
+        answer: Answer::new("lockout", None),
+        names: vec!["Keyboard".into()],
+    }));
+    assert!(page.open_state().2);
+    window.handle(&Event::FirstRun(FirstRunEvent::Checked {
+        answer: Answer::new(
+            "journal",
+            Some(usbguard_gui_core::text::Message::PauseExplained),
+        ),
+        interrupted: None,
+    }));
+    let (unreadable, ways, _) = page.open_state();
+    assert_ne!(unreadable, heading);
+    assert!(!ways);
+    window.handle(&Event::Guide(Guide::None));
+    assert_eq!(window.page().0, "activity");
 }
