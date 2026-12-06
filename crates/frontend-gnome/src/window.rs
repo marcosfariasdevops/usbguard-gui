@@ -11,6 +11,7 @@ use usbguard_gui_session::{
     connection_banner,
 };
 
+use crate::guide::Explained;
 use crate::session;
 use crate::text;
 
@@ -400,10 +401,10 @@ impl Window {
             Guide::Interrupted => ("interrupted", text::guide(guide::Fixed::UnfinishedTitle)),
             Guide::Generate => ("generate", text::guide(guide::Fixed::SetUpTitle)),
             Guide::Checking => ("checking", text::app(entry.word)),
-            shown @ (Guide::NotInstalled
-            | Guide::NotRunning
-            | Guide::Incompatible
-            | Guide::ReadsDenied) => ("guide", imp.guide.show(shown).unwrap_or_default()),
+            Guide::NotInstalled => ("guide", imp.guide.show(Explained::NotInstalled)),
+            Guide::NotRunning => ("guide", imp.guide.show(Explained::NotRunning)),
+            Guide::Incompatible => ("guide", imp.guide.show(Explained::Incompatible)),
+            Guide::ReadsDenied => ("guide", imp.guide.show(Explained::ReadsDenied)),
         };
         imp.stack.set_visible_child_name(page);
         imp.content_page.set_title(&title);
