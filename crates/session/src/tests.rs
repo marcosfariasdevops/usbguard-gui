@@ -2,6 +2,7 @@
 //! what a frontend sees from connecting to a daemon restart. The UI thread is this test's thread,
 //! which runs the closures the session hands it; the Helper's clock is the session's.
 
+mod action;
 mod desktop;
 mod outside;
 mod raw_log;

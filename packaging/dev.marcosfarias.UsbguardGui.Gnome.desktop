@@ -9,3 +9,16 @@ Terminal=false
 Categories=GTK;GNOME;System;Security;
 Keywords=usb;device;guard;allow;block;policy;
 StartupNotify=true
+Actions=protect;lock;pause;
+
+[Desktop Action protect]
+Name=Protect
+Exec=usbguard-gui-gnome --action=protect
+
+[Desktop Action lock]
+Name=Lock
+Exec=usbguard-gui-gnome --action=lock
+
+[Desktop Action pause]
+Name=Pause for 15 Minutes
+Exec=usbguard-gui-gnome --action=pause

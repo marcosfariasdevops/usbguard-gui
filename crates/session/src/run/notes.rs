@@ -68,7 +68,7 @@ fn device_icon(row: &Row) -> &'static str {
 }
 
 /// A notification with no buttons.
-fn plain(title: String, body: String, icon: &str) -> Note {
+pub(super) fn plain(title: String, body: String, icon: &str) -> Note {
     Note {
         title,
         body,

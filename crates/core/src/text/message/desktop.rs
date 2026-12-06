@@ -4,6 +4,7 @@
 use super::super::{Entry, tr, trn};
 use super::Message;
 use crate::daemon::DeviceTarget;
+use crate::desktop::action::Action;
 use crate::devices::Kind;
 use crate::protection::Wanted;
 
@@ -74,6 +75,36 @@ pub fn menu_device(device: &str, state: DeviceTarget) -> Entry {
 
 pub fn menu_quit() -> Entry {
     tr("@action:inmenu", "Quit")
+}
+
+/// The words are the ones in each packaged frontend's desktop file, which a launcher shows as they
+/// are written there: header capitalization, as both desktops' guidelines ask of a menu item.
+pub fn desktop_action(action: Action) -> Entry {
+    match action {
+        Action::Protect => tr(
+            "@action:inmenu an action of the app's desktop file: back to Protected",
+            "Protect",
+        ),
+        Action::Lock => tr(
+            "@action:inmenu an action of the app's desktop file: change to Locked",
+            "Lock",
+        ),
+        Action::Pause => tr(
+            "@action:inmenu an action of the app's desktop file: change to Paused for 15 minutes",
+            "Pause for 15 Minutes",
+        ),
+    }
+}
+
+pub fn note_action_failed_title() -> Entry {
+    tr("@title:notification", "Protection not changed")
+}
+
+pub fn pause_unavailable() -> Entry {
+    tr(
+        "@info",
+        "Paused needs the USBGuard GUI helper on a system with systemd.",
+    )
 }
 
 pub fn paused_left(minutes: u64) -> Entry {
@@ -265,6 +296,11 @@ pub fn samples() -> Vec<Message> {
             state: DeviceTarget::Block,
         },
         Message::MenuQuit,
+        Message::DesktopAction(Action::Protect),
+        Message::DesktopAction(Action::Lock),
+        Message::DesktopAction(Action::Pause),
+        Message::NoteActionFailedTitle,
+        Message::PauseUnavailable,
         Message::PausedLeft { minutes: 0 },
         Message::PausedLeft { minutes: 1 },
         Message::PausedLeft { minutes: 5 },

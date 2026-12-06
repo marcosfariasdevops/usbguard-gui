@@ -347,6 +347,12 @@ pub enum Message {
     MenuDevice { device: String, state: DeviceTarget },
     /// The tray menu's Quit.
     MenuQuit,
+    /// An action of the app's desktop file, as a launcher shows it on the app's icon.
+    DesktopAction(crate::desktop::action::Action),
+    /// The title of the notification that an action of the desktop file changed nothing.
+    NoteActionFailedTitle,
+    /// Why the desktop file's Pause changed nothing: Paused cannot be offered on this system.
+    PauseUnavailable,
     /// How long Paused has left, in minutes rounded up; 0 when it is ending now.
     PausedLeft { minutes: u64 },
     /// A device as a notification names it: its name, its maker (empty when not known), its kind and its port.
@@ -622,6 +628,9 @@ impl Message {
             Self::MenuDevices => desktop::menu_devices(),
             Self::MenuDevice { device, state } => desktop::menu_device(device, *state),
             Self::MenuQuit => desktop::menu_quit(),
+            Self::DesktopAction(action) => desktop::desktop_action(*action),
+            Self::NoteActionFailedTitle => desktop::note_action_failed_title(),
+            Self::PauseUnavailable => desktop::pause_unavailable(),
             Self::PausedLeft { minutes } => desktop::paused_left(*minutes),
             Self::NoteDevice {
                 device,

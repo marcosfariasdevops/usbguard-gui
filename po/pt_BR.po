@@ -93,6 +93,33 @@ msgid "Quit"
 msgstr "Sair"
 
 #: crates/core/src/text/message/desktop.rs
+msgctxt "@action:inmenu an action of the app's desktop file: back to Protected"
+msgid "Protect"
+msgstr "Proteger"
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@action:inmenu an action of the app's desktop file: change to Locked"
+msgid "Lock"
+msgstr "Trancar"
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt ""
+"@action:inmenu an action of the app's desktop file: change to Paused for 15 "
+"minutes"
+msgid "Pause for 15 Minutes"
+msgstr "Pausar por 15 minutos"
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@title:notification"
+msgid "Protection not changed"
+msgstr "Proteção não alterada"
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@info"
+msgid "Paused needs the USBGuard GUI helper on a system with systemd."
+msgstr "A pausa precisa do auxiliar do USBGuard GUI em um sistema com systemd."
+
+#: crates/core/src/text/message/desktop.rs
 msgctxt "@info"
 msgid "Paused is ending now."
 msgstr "A pausa está terminando agora."

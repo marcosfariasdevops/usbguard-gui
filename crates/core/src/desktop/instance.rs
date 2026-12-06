@@ -1,7 +1,8 @@
 //! One app per session (#15): the first run owns the app id on the session bus; a second asks it
 //! to show its window, passing on the activation token its launcher gave it (so Wayland lets the
-//! window come to the front), and exits. The Flatpak may own its own id without a permission
-//! (ADR 0005).
+//! window come to the front), and exits. A launch for an action of the desktop file
+//! ([`Action`], ADR 0033) asks the first to do it instead, and the window stays as it is. The
+//! Flatpak may own its own id without a permission (ADR 0005).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -11,6 +12,7 @@ use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::{Connection, Variant, connection, interface};
 
 use super::Event;
+use super::action::Action;
 use super::proxy::ApplicationProxy;
 use crate::daemon::wire;
 
@@ -28,7 +30,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 pub enum Claim {
     /// This is the first: keep the [`Owner`] and hand it to the desktop thread.
     First(Owner),
-    /// Another app was running and was asked to show its window.
+    /// Another app was running and was asked to show its window, or to do the action.
     Raised,
     /// Another app owns the name but did not answer in time: do not start a second one.
     Unanswered,
@@ -90,12 +92,13 @@ impl Gate {
     }
 }
 
-/// Claims `app_id` on the session bus, or hands `token` to the app that holds it.
+/// Claims `app_id` on the session bus, or hands `token` to the app that holds it, with the
+/// `action` this launch is for when it is for one.
 ///
 /// The interface is served before the name is requested, so a second launch that calls as soon as
 /// the name is owned gets an answer (zbus drops a call that arrives before it serves the object).
 #[must_use]
-pub fn claim(app_id: &str, token: Option<&str>) -> Claim {
+pub fn claim(app_id: &str, token: Option<&str>, action: Option<Action>) -> Claim {
     futures_executor::block_on(async {
         let gate = Gate::default();
         let application = Application {
@@ -123,7 +126,7 @@ pub fn claim(app_id: &str, token: Option<&str>) -> Claim {
                     .iter()
                     .map(|t| ("activation-token", Variant::from(*t)))
                     .collect();
-                match activate(&conn, app_id, &data, ANSWER_WITHIN).await {
+                match activate(&conn, app_id, action, &data, ANSWER_WITHIN).await {
                     Ok(()) => Claim::Raised,
                     // starting anyway would run two keepers, trays and writers of the state (ADR 0009)
                     Err(error) => {
@@ -137,17 +140,22 @@ pub fn claim(app_id: &str, token: Option<&str>) -> Claim {
     })
 }
 
-/// Calls `Activate` on the app that owns `app_id`, giving up after `within`.
+/// Calls `Activate` on the app that owns `app_id`, or `ActivateAction` for `action`, giving up
+/// after `within`.
 pub(crate) async fn activate(
     conn: &Connection,
     app_id: &str,
+    action: Option<Action>,
     data: &HashMap<&str, Variant<'_>>,
     within: Duration,
 ) -> Result<(), String> {
     let path = object_path(app_id);
     let call = async {
         let app = wire(ApplicationProxy::new(conn, app_id, path.as_str()).await)?;
-        wire(app.activate(data).await)
+        match action {
+            Some(action) => wire(app.activate_action(action.name(), &[], data).await),
+            None => wire(app.activate(data).await),
+        }
     };
     match super::within(within, call).await {
         Some(answer) => answer.map_err(|e| e.to_string()),
@@ -155,7 +163,8 @@ pub(crate) async fn activate(
     }
 }
 
-/// `org.freedesktop.Application` on the first app, reporting [`Event::Raise`].
+/// `org.freedesktop.Application` on the first app, reporting [`Event::Raise`] and, for an action
+/// of the desktop file, [`Event::Action`].
 pub struct Application {
     pub report: Arc<dyn Fn(Event) + Send + Sync>,
 }
@@ -189,9 +198,14 @@ impl Application {
         platform_data: HashMap<String, Variant<'_>>,
     ) {
         log::debug!(
-            "asked for action {action_name} ({} parameters)",
-            parameter.len()
+            "asked for action {action_name} ({} parameters, {} platform data)",
+            parameter.len(),
+            platform_data.len()
         );
-        (self.report)(Event::Raise(token(&platform_data)));
+        // the window stays as it is: the action changes the state, as the status icon's menu does
+        match Action::from_name(&action_name) {
+            Some(action) => (self.report)(Event::Action(action)),
+            None => log::warn!("asked for an action the app does not have: {action_name}"),
+        }
     }
 }
