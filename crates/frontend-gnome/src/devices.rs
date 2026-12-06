@@ -138,15 +138,6 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
 }
 
-/// How a sentence names a device with this label.
-fn device_name(label: &str) -> String {
-    if label.is_empty() {
-        text::plain(&Message::DeviceWithoutName)
-    } else {
-        label.to_owned()
-    }
-}
-
 /// The symbolic icon of a kind of device: core's name, or the one GNOME's icon theme has where it has not that one.
 pub fn kind_icon(kind: Kind) -> String {
     match kind {
@@ -376,7 +367,7 @@ impl DevicesPage {
         };
         let imp = self.imp();
         close(&imp.always);
-        let device = device_name(row.label());
+        let device = text::row(&RowText::device_in_sentence(row.label()));
         let any_of_model = row.scope == Scope::AnyOfModel;
         let body = gtk::Label::builder().wrap(true).xalign(0.0).build();
         let only_port = gtk::CheckButton::builder()
@@ -531,7 +522,7 @@ impl DevicesPage {
             .map(|row| row.label().to_owned())
             .or_else(|| self.row(handle).map(|row| row.label().to_owned()))
             .unwrap_or_default();
-        let device = device_name(&label);
+        let device = text::row(&RowText::device_in_sentence(&label));
         match outcome {
             Outcome::NeedsConfirmation { .. } => self.ask_lockout(handle, &device, outcome),
             Outcome::Failed { .. } => {

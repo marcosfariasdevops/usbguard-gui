@@ -150,11 +150,7 @@ const fn target_icon(target: Option<Target>) -> &'static str {
 
 /// How a sentence names a rule.
 fn name_of(label: &str) -> String {
-    if label.is_empty() {
-        words(Fixed::ThisRule)
-    } else {
-        label.to_owned()
-    }
+    text::row(&RowText::rule_in_sentence(label, RulePage::Preset))
 }
 
 fn banner() -> adw::Banner {

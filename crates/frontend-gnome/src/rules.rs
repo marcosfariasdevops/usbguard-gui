@@ -153,15 +153,6 @@ const fn target_icon(target: Option<Target>) -> &'static str {
     }
 }
 
-/// How the question before a delete names the rule.
-fn rule_name(label: &str) -> String {
-    if label.is_empty() {
-        text::devices(Fixed::ThisRule)
-    } else {
-        label.to_owned()
-    }
-}
-
 impl RuleRow {
     fn new() -> Self {
         let this: Self = glib::Object::new();
@@ -427,7 +418,12 @@ impl RulesPage {
         match outcome {
             RemoveOutcome::Done | RemoveOutcome::Busy => {}
             RemoveOutcome::NeedsConfirmation { lockout, names } => {
-                self.ask_lockout(removal.id.0, &rule_name(label), lockout.certainty, names);
+                self.ask_lockout(
+                    removal.id.0,
+                    &text::row(&RowText::rule_in_sentence(label, RulePage::Rules)),
+                    lockout.certainty,
+                    names,
+                );
             }
             _ => self.say_removed(outcome, label),
         }
@@ -435,11 +431,7 @@ impl RulesPage {
 
     /// Says why a delete did nothing: that the rule changed meanwhile, or what failed.
     fn say_removed(&self, outcome: &RemoveOutcome, label: &str) {
-        let rule = if label.is_empty() {
-            text::plain(&Message::RuleWithoutName)
-        } else {
-            label.to_owned()
-        };
+        let rule = text::row(&RowText::rule_in_outcome(label));
         let (Some(message), Some(window)) = (
             Message::removal_outcome(&rule, outcome),
             self.root().and_downcast::<Window>(),
