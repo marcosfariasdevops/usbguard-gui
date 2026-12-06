@@ -546,7 +546,6 @@ Kirigami.ApplicationWindow {
         id: generatePage
 
         GeneratePolicyPage {
-            connection: appConnection
             setup: appSetup
             onSkipped: appSetup.skip()
         }

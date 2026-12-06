@@ -48,22 +48,16 @@ Kirigami.ScrollablePage {
     function settled(result, text, names) {
         switch (result) {
         case "done":
+            // the session looks again and reads the policy again: the window moves on by itself
             message.visible = false;
             page.changeSettled(page.restoring);
-            // read the policy again: the window moves on by itself
-            page.setup.checkPending();
-            page.connection.retry();
             break;
         case "lockout":
             page.lockoutNames = names;
             lockoutDialog.open();
             break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, text);
-            page.setup.checkPending();
-            break;
         default:
-            // notRunning and any other failure
+            // a refused password prompt, a stopped service and any other failure
             page.show(Kirigami.MessageType.Error, text);
         }
     }

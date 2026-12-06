@@ -14,7 +14,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::first_run::{Candidate, Interrupted, Selection, commands};
+use usbguard_gui_core::first_run::{CallOut, Candidate, Interrupted, Selection, commands};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Answer, Event, FirstRunEvent, Session};
 
@@ -26,8 +26,19 @@ const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
 const ROLES: [&str; 13] = [
-    "handle", "label", "vendor", "product", "deviceId", "kindName", "kindIcon", "port", "external",
-    "storage", "always", "chosen", "rule",
+    "handle",
+    "label",
+    "vendor",
+    "product",
+    "deviceId",
+    "kindName",
+    "kindIcon",
+    "port",
+    "callOut",
+    "callOutWarns",
+    "always",
+    "chosen",
+    "rule",
 ];
 
 #[cxx_qt::bridge]
@@ -104,8 +115,9 @@ mod ffi {
             roles: &QList_i32,
         );
 
-        /// The devices were listed. `result` is `ok`, or `notEmpty` (the daemon has rules now),
-        /// `denied`, `notRunning` or `error`; `text` says in words what went wrong, empty when nothing did.
+        /// The devices were listed. `result` is `ok`, or `notEmpty` (the daemon has rules now, and the
+        /// session reads them again by itself), `denied`, `notRunning` or `error`; `text` says in words
+        /// what the page tells the user, empty when it tells nothing.
         #[qsignal]
         fn load_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
 
@@ -115,13 +127,16 @@ mod ffi {
 
         /// Generating ended. `result` is `done`, `lockout` (nothing was written), `nothingChosen`,
         /// `notEmpty`, `pending`, `journal`, `denied`, `notRunning` or `error`. `text` says in
-        /// words what the page tells the user, empty when it tells nothing. `unfinished`: some writes went
-        /// through and a journal is kept. `prompts`: the password prompts it took.
+        /// words what the page tells the user, empty when it tells nothing, and `warning` whether that is
+        /// a warning and not a failure. `unfinished`: some writes went through and a journal is kept.
+        /// `prompts`: the password prompts it took. The session takes the next step by itself: it reads
+        /// the policy again or looks for an interrupted change, and `guide` follows.
         #[qsignal]
         fn generate_done(
             self: Pin<&mut PolicySetup>,
             result: &QString,
             text: &QString,
+            warning: bool,
             unfinished: bool,
             prompts: i32,
         );
@@ -134,7 +149,8 @@ mod ffi {
 
         /// Settling an interrupted change ended; `result` is as for `generateDone`, `names` are the
         /// devices that would stop working for `lockout`, one per line, and `text` says in words what the
-        /// page tells the user, empty when it tells nothing.
+        /// page tells the user, empty when it tells nothing. Once the change is settled the session looks
+        /// again and reads the policy again by itself.
         #[qsignal]
         fn settle_done(
             self: Pin<&mut PolicySetup>,
@@ -239,8 +255,11 @@ impl ffi::PolicySetup {
             5 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
             6 => text(c.row.kinds[0].icon()),
             7 => text(&c.row.port),
-            8 => QVariant::from(&c.external),
-            9 => QVariant::from(&c.storage),
+            8 => text(
+                &c.call_out()
+                    .map_or_else(String::new, |note| words::show(&Message::call_out(note))),
+            ),
+            9 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
             10 => QVariant::from(&c.required),
             11 => QVariant::from(checked),
             12 => text(&c.rule),
@@ -384,11 +403,13 @@ impl ffi::PolicySetup {
             FirstRunEvent::Reviewed { answer, review } => self.reviewed(&answer, review.as_ref()),
             FirstRunEvent::Generated {
                 answer,
+                warning,
                 unfinished,
                 prompts,
             } => self.generate_done(
                 &QString::from(keys::answer(&answer, "done")),
                 &said(&answer),
+                warning,
                 unfinished,
                 count(prompts),
             ),

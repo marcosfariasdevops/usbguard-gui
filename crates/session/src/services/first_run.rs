@@ -12,8 +12,51 @@ use usbguard_gui_core::daemon::{DeviceHandle, Error};
 use usbguard_gui_core::first_run::{Candidate, Failure, Interrupted, Review};
 use usbguard_gui_core::text::Message;
 
-use super::{Answer, Services, Turn, no_journal};
-use crate::Event;
+use super::{Answer, Problem, Services, Turn, no_journal};
+use crate::{Event, run};
+
+/// What the session does by itself once a first-run job has answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    Nothing,
+    /// Connect again: the rules are listed and the guide goes by them.
+    Reconnect,
+    /// Look for the record of an interrupted change.
+    Check,
+    /// Both, after a change was settled.
+    CheckAndReconnect,
+}
+
+/// What follows a failure to list the devices or to review the choice.
+pub(super) const fn after_listing(failure: &Failure) -> Next {
+    match failure {
+        // someone else made a policy meanwhile
+        Failure::NotEmpty => Next::Reconnect,
+        _ => Next::Nothing,
+    }
+}
+
+/// What follows writing the first policy, with whether what the answer tells is a warning.
+pub(super) const fn after_generating(problem: Option<Problem>, unfinished: bool) -> (Next, bool) {
+    match problem {
+        None | Some(Problem::NotEmpty) => (Next::Reconnect, false),
+        Some(Problem::Pending) => (Next::Check, false),
+        Some(Problem::Lockout | Problem::NothingChosen) => (Next::Nothing, true),
+        // the page of the interrupted change says what is left
+        Some(_) if unfinished => (Next::Check, true),
+        Some(_) => (Next::Nothing, false),
+    }
+}
+
+/// What follows settling an interrupted change.
+pub(super) const fn after_settling(problem: Option<Problem>) -> Next {
+    match problem {
+        None => Next::CheckAndReconnect,
+        // a refused password prompt may have left the change where it was, or not
+        Some(Problem::Denied) => Next::Check,
+        Some(_) => Next::Nothing,
+    }
+}
 
 /// What the first run tells the frontend.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,20 +64,27 @@ pub enum FirstRunEvent {
     /// A job runs, other than the review of the choice.
     Busy(bool),
     /// The devices to choose from, each with whether it is chosen at first; none when they could
-    /// not be listed.
+    /// not be listed. When the daemon has rules by now ([`Problem::NotEmpty`]) the session
+    /// connects again by itself, which lists them and takes the guide off the page.
     Loaded {
         answer: Answer,
         candidates: Vec<(Candidate, bool)>,
     },
-    /// What the latest choice would write.
+    /// What the latest choice would write; [`Problem::NotEmpty`] is followed as for `Loaded`.
     Reviewed {
         answer: Answer,
         review: Option<Review>,
     },
-    /// Writing the rules ended. `unfinished`: some writes went through and a journal is kept;
-    /// `prompts`: the password prompts it took.
+    /// Writing the rules ended. The session takes the next step by itself: it connects again
+    /// once the rules are written (or the daemon turned out to have some), and looks for the
+    /// record of an interrupted change when one is in the way or this change left one, so the
+    /// guide moves on. The answer has a message only when there is something to tell on this
+    /// page ([`Message::write_failed_because`]); `warning`: what it tells is a warning (the user
+    /// can put it right, or the change is settled on the page that follows), not a failure. `unfinished`: some writes went through
+    /// and a journal is kept; `prompts`: the password prompts it took.
     Generated {
         answer: Answer,
+        warning: bool,
         unfinished: bool,
         prompts: usize,
     },
@@ -44,7 +94,9 @@ pub enum FirstRunEvent {
         interrupted: Option<Interrupted>,
     },
     /// Settling an interrupted change ended; `names`: the devices that would stop working, for
-    /// [`Problem::Lockout`](super::Problem::Lockout).
+    /// [`Problem::Lockout`], which waits for the user's confirmation. Once it is settled the
+    /// session looks for the record again and connects again by itself, so the guide moves on;
+    /// after a password prompt that was refused it looks again at what is left.
     Settled { answer: Answer, names: Vec<String> },
 }
 
@@ -145,6 +197,19 @@ pub(super) fn stopped(unfinished: bool) -> Failure {
 impl Services {
     fn first_run(&self, event: FirstRunEvent) {
         self.emit(Event::FirstRun(event));
+    }
+
+    /// Takes the step that follows an answer, after the answer was sent.
+    fn follow(&mut self, next: Next) {
+        match next {
+            Next::Nothing => {}
+            Next::Reconnect => self.ask(run::Input::Retry),
+            Next::Check => self.check_interrupted(),
+            Next::CheckAndReconnect => {
+                self.check_interrupted();
+                self.ask(run::Input::Retry);
+            }
+        }
     }
 
     fn set_first_busy(&mut self, busy: bool) {
@@ -270,6 +335,7 @@ impl Services {
                     answer: Answer::failed(&failure, Message::devices_not_listed_because(&failure)),
                     candidates: Vec::new(),
                 });
+                self.follow(after_listing(&failure));
             }
         }
     }
@@ -304,8 +370,8 @@ impl Services {
             self.review_choice(chosen);
             return;
         }
-        let (answer, review) = match result {
-            Ok(review) => (Answer::done(None), Some(review)),
+        let (answer, review, next) = match result {
+            Ok(review) => (Answer::done(None), Some(review), Next::Nothing),
             Err(failure) => {
                 log::warn!(
                     "first run: review failed: {}: {}",
@@ -315,10 +381,12 @@ impl Services {
                 (
                     Answer::failed(&failure, Message::devices_not_listed_because(&failure)),
                     None,
+                    after_listing(&failure),
                 )
             }
         };
         self.first_run(FirstRunEvent::Reviewed { answer, review });
+        self.follow(next);
     }
 
     pub(super) fn generate_policy(&mut self, chosen: Vec<DeviceHandle>, label: String) {
@@ -366,11 +434,14 @@ impl Services {
                 )
             }
         };
+        let (next, warning) = after_generating(answer.problem, unfinished);
         self.first_run(FirstRunEvent::Generated {
             answer,
+            warning,
             unfinished,
             prompts,
         });
+        self.follow(next);
     }
 
     /// Looks for a journal an interrupted change left; after the job that runs, if one does, so it
@@ -482,15 +553,12 @@ impl Services {
         result: Result<Outcome, Failure>,
     ) {
         self.finish_first_job();
-        match result {
+        let (answer, names) = match result {
             Ok(outcome) => {
                 log::info!("the interrupted rule change was settled");
                 // with nothing to write the Helper was not called, and is told the active preset
                 self.change_settled(resolution, through_preset && !outcome.wrote_nothing());
-                self.first_run(FirstRunEvent::Settled {
-                    answer: Answer::done(None),
-                    names: Vec::new(),
-                });
+                (Answer::done(None), Vec::new())
             }
             Err(failure) => {
                 log::warn!("settling failed: {}: {}", failure.key(), failure.raw());
@@ -498,11 +566,14 @@ impl Services {
                     Failure::Lockout(names) => names.clone(),
                     _ => Vec::new(),
                 };
-                self.first_run(FirstRunEvent::Settled {
-                    answer: Answer::failed(&failure, Message::settle_failed_because(&failure)),
+                (
+                    Answer::failed(&failure, Message::settle_failed_because(&failure)),
                     names,
-                });
+                )
             }
-        }
+        };
+        let next = after_settling(answer.problem);
+        self.first_run(FirstRunEvent::Settled { answer, names });
+        self.follow(next);
     }
 }

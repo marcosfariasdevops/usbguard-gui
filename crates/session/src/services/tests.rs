@@ -514,9 +514,83 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
         _ => None,
     });
     assert!(answer.is_done(), "{answer:?}");
-    ui.session.check_interrupted();
-    // nothing is left to settle, and the policy is still empty
+    // the session looks again by itself: nothing is left to settle, and the policy is still empty
     ui.guide(Guide::Generate);
+}
+
+#[test]
+fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let keyboard = bus
+        .fake
+        .plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+    let dir = TempDir::new();
+    let journal = dir.journal();
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), dir);
+    ui.guide(Guide::Generate);
+    // another copy of the app was cut off in a change meanwhile
+    journal
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+
+    ui.mark();
+    ui.session
+        .generate_policy(vec![keyboard], "the first policy".to_owned());
+    let (answer, warning) = ui.until("the answer", |event| match event {
+        Event::FirstRun(FirstRunEvent::Generated {
+            answer, warning, ..
+        }) => Some((answer.clone(), *warning)),
+        _ => None,
+    });
+    assert_eq!(answer.problem, Some(Problem::Pending));
+    assert_eq!((answer.message, warning), (None, false), "nothing to tell");
+    // the session looks for the record by itself, and the guide moves to its page
+    ui.guide(Guide::Interrupted);
+    assert_eq!(ui.live_rules().len(), 0, "nothing was written");
+}
+
+#[test]
+fn the_session_decides_what_follows_a_first_run_answer() {
+    use super::first_run::{Next, after_generating, after_listing, after_settling};
+    use usbguard_gui_core::first_run::Failure;
+
+    assert_eq!(after_listing(&Failure::NotEmpty), Next::Reconnect);
+    assert_eq!(after_listing(&Failure::Pending), Next::Nothing);
+
+    // written, or someone else wrote a policy: the rules are read again
+    assert_eq!(after_generating(None, false), (Next::Reconnect, false));
+    assert_eq!(
+        after_generating(Some(Problem::NotEmpty), false),
+        (Next::Reconnect, false)
+    );
+    assert_eq!(
+        after_generating(Some(Problem::Pending), false),
+        (Next::Check, false)
+    );
+    // the user can put these right
+    for problem in [Problem::Lockout, Problem::NothingChosen] {
+        assert_eq!(
+            after_generating(Some(problem), false),
+            (Next::Nothing, true)
+        );
+    }
+    // a change cut off half way goes on on the page of the interrupted change
+    for problem in [Problem::Denied, Problem::NotRunning, Problem::Error] {
+        assert_eq!(after_generating(Some(problem), true), (Next::Check, true));
+        assert_eq!(
+            after_generating(Some(problem), false),
+            (Next::Nothing, false)
+        );
+    }
+
+    assert_eq!(after_settling(None), Next::CheckAndReconnect);
+    assert_eq!(after_settling(Some(Problem::Denied)), Next::Check);
+    assert_eq!(after_settling(Some(Problem::Lockout)), Next::Nothing);
+    assert_eq!(after_settling(Some(Problem::NotRunning)), Next::Nothing);
 }
 
 #[test]
