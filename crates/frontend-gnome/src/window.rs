@@ -7,7 +7,9 @@ use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::text::pages::{Page, app, devices};
-use usbguard_gui_session::{DeviceAsk, DeviceHandle, Event, Guide, Order, QuitReason, Session};
+use usbguard_gui_session::{
+    DeviceAsk, DeviceHandle, Event, Guide, Order, PresetsEvent, QuitReason, Session,
+};
 
 use crate::session;
 use crate::text;
@@ -93,6 +95,8 @@ mod imp {
         #[template_child]
         pub rules: TemplateChild<crate::rules::RulesPage>,
         #[template_child]
+        pub ports: TemplateChild<crate::ports::PortsPage>,
+        #[template_child]
         pub activity: TemplateChild<crate::activity::ActivityPage>,
         #[template_child]
         pub guide: TemplateChild<crate::guide::GuidePage>,
@@ -125,6 +129,7 @@ mod imp {
             <crate::devices::DevicesPage as gtk::prelude::StaticType>::static_type();
             <crate::rules::RulesPage as gtk::prelude::StaticType>::static_type();
             <crate::activity::ActivityPage as gtk::prelude::StaticType>::static_type();
+            <crate::ports::PortsPage as gtk::prelude::StaticType>::static_type();
             klass.bind_template();
         }
 
@@ -207,7 +212,10 @@ impl Window {
         let clear = gio::ActionEntry::builder("clear-activity")
             .activate(|window: &Self, _, _| window.imp().activity.ask_clear())
             .build();
-        self.add_action_entries([retry, clear]);
+        let presets = gio::ActionEntry::builder("show-presets")
+            .activate(|window: &Self, _, _| window.show_section(2))
+            .build();
+        self.add_action_entries([retry, clear, presets]);
         self.action_set_enabled("clear-activity", false);
         let clear_words = text::devices(devices::Fixed::Clear);
         imp.clear
@@ -268,6 +276,7 @@ impl Window {
             Event::Busy(busy) => {
                 self.imp().devices.set_busy(*busy);
                 self.imp().rules.set_devices_busy(*busy);
+                self.imp().ports.set_busy(*busy);
             }
             Event::FirstRun(event) => {
                 self.imp().interrupted.hear(event);
@@ -286,6 +295,12 @@ impl Window {
                 row,
                 ..
             } => self.imp().devices.finished(*handle, outcome, row.as_ref()),
+            Event::Ports(view) => self.imp().ports.show_ports(view),
+            Event::Presets(PresetsEvent::Library(view)) => self.imp().ports.set_presets(view),
+            Event::Presets(PresetsEvent::Active(view)) => self.imp().ports.set_active(view),
+            Event::Presets(PresetsEvent::Edited {
+                tag, answer, names, ..
+            }) => self.imp().ports.edited(*tag, answer, names),
             Event::Activity(view) => {
                 self.imp().activity.show(view);
                 self.action_set_enabled("clear-activity", self.imp().activity.has_entries());
@@ -317,6 +332,26 @@ impl Window {
         let dialog = crate::settings::SettingsDialog::new(&view, self.imp().helper.get());
         dialog.present(Some(self));
         self.imp().settings.replace(Some(dialog.downgrade()));
+    }
+
+    /// Says `toast` in passing, as it is built.
+    pub fn add_toast(&self, toast: adw::Toast) {
+        self.imp().toasts.add_toast(toast);
+    }
+
+    /// The policy's rules as the Rules page last listed them.
+    pub fn rule_rows(&self) -> Vec<usbguard_gui_core::rules_view::Row> {
+        self.imp().rules.rows()
+    }
+
+    /// The connected devices as the Devices page last showed them.
+    pub fn device_rows(&self) -> Vec<usbguard_gui_core::devices::Row> {
+        self.imp().devices.rows()
+    }
+
+    /// Allow always for a device of the Ports page: its question is asked on the Devices page.
+    pub fn allow_always_from_port(&self, handle: DeviceHandle) {
+        self.show_device(handle, DeviceAsk::AllowAlways);
     }
 
     /// Says `words` in passing.
@@ -494,6 +529,7 @@ impl Window {
             interrupted: imp.interrupted.get(),
             generate: imp.generate.get(),
             activity: imp.activity.get(),
+            ports: imp.ports.get(),
         }
     }
 
@@ -514,4 +550,5 @@ pub struct Pages {
     pub interrupted: crate::interrupted::InterruptedPage,
     pub generate: crate::generate::GeneratePage,
     pub activity: crate::activity::ActivityPage,
+    pub ports: crate::ports::PortsPage,
 }
