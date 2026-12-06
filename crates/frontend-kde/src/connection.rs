@@ -40,18 +40,9 @@ use usbguard_gui_core::text::{Message, RowText};
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
 fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
-    let device = device_name(row.map_or("", Row::label));
+    let device = words::row(&RowText::device_in_sentence(row.map_or("", Row::label)));
     Message::device_outcome(&device, outcome)
         .map_or_else(String::new, |message| words::show(&message))
-}
-
-/// How a sentence names a device with this label.
-fn device_name(label: &str) -> String {
-    if label.is_empty() {
-        words::show(&Message::DeviceWithoutName)
-    } else {
-        label.to_owned()
-    }
 }
 
 /// `Qt::UserRole`, where a model's own roles start.
@@ -63,6 +54,7 @@ const ROLES: [&str; 16] = [
     "title",
     "maker",
     "makerLine",
+    "makerAlone",
     "deviceId",
     "kindText",
     "kindIcon",
@@ -70,11 +62,10 @@ const ROLES: [&str; 16] = [
     "deviceState",
     "scope",
     "input",
-    "label",
+    "sentenceName",
     "unreadable",
     "linkText",
     "stateText",
-    "makerAlone",
 ];
 
 #[cxx_qt::bridge]
@@ -208,7 +199,7 @@ mod ffi {
         #[qsignal]
         fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
 
-        /// A device in the list as a JS object `{label, vendor, port, kind, kindName, scope, state, input}`, with its
+        /// A device in the list as a JS object `{label, sentenceName, vendor, port, kind, kindName, scope, input}`, with its
         /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
         fn describe(self: &DaemonConnection, handle: i32) -> QVariant;
@@ -380,21 +371,21 @@ impl ffi::DaemonConnection {
             1 => text(&words::row(&RowText::device_title(row))),
             2 => text(&row.maker()),
             3 => text(&words::row(&RowText::device_maker(row, true))),
-            4 => text(&row.id),
-            5 => text(&words::show(&Message::DeviceKinds {
+            4 => text(&words::row(&RowText::device_maker(row, false))),
+            5 => text(&row.id),
+            6 => text(&words::show(&Message::DeviceKinds {
                 kind: row.kinds[0],
                 also: row.kinds[1..].to_vec(),
             })),
-            6 => text(row.kinds[0].icon()),
-            7 => text(&row.port),
-            8 => text(keys::device_state(row.state)),
-            9 => text(keys::scope(row.scope)),
-            10 => QVariant::from(&row.input),
-            11 => text(row.label()),
-            12 => QVariant::from(&row.unreadable),
-            13 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
-            14 => text(&words::show(&Message::DeviceState(row.state))),
-            15 => text(&words::row(&RowText::device_maker(row, false))),
+            7 => text(row.kinds[0].icon()),
+            8 => text(&row.port),
+            9 => text(keys::device_state(row.state)),
+            10 => text(keys::scope(row.scope)),
+            11 => QVariant::from(&row.input),
+            12 => text(&words::row(&RowText::device_in_sentence(row.label()))),
+            13 => QVariant::from(&row.unreadable),
+            14 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
+            15 => text(&words::show(&Message::DeviceState(row.state))),
             _ => QVariant::default(),
         }
     }

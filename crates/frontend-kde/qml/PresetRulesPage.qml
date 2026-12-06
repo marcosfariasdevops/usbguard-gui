@@ -53,10 +53,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.presetsThisRule;
-    }
-
     function show(type, text) {
         message.type = type;
         message.plainText = text;
@@ -94,7 +90,7 @@ Kirigami.ScrollablePage {
         page.pendingPosition = position;
         page.pendingText = text;
         page.pendingTarget = target;
-        page.pendingLabel = page.nameOf(label);
+        page.pendingLabel = label;
         page.send(false);
     }
 
@@ -109,9 +105,9 @@ Kirigami.ScrollablePage {
     function add() {
         addDialog.close();
         if (typed.checked) {
-            page.begin("addRule", -1, ruleField.text, "", "");
+            page.begin("addRule", -1, ruleField.text, "", PresetsText.ruleName(""));
         } else {
-            page.begin("addDevice", deviceBox.currentValue, "", onlyPort.checked ? "port" : "", deviceBox.currentText);
+            page.begin("addDevice", deviceBox.currentValue, "", onlyPort.checked ? "port" : "", PresetsText.ruleName(deviceBox.currentText));
         }
     }
 
@@ -409,7 +405,8 @@ Kirigami.ScrollablePage {
             required property string kindsText
             required property bool conditional
             required property string comment
-            required property string label
+            // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
+            required property string sentenceName
             required property bool disabled
 
             property bool expanded: false
@@ -504,10 +501,10 @@ Kirigami.ScrollablePage {
                     Layout.alignment: Qt.AlignVCenter
                     checked: !row.disabled
                     enabled: page.canEdit
-                    Accessible.name: PresetsText.ruleEnabled(page.nameOf(row.label))
+                    Accessible.name: PresetsText.ruleEnabled(row.sentenceName)
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: checked ? Words.presetsEnabledHint : Words.presetsDisabledHint
-                    onToggled: page.begin("enabled", row.index, row.rawText, checked ? "on" : "off", row.label)
+                    onToggled: page.begin("enabled", row.index, row.rawText, checked ? "on" : "off", row.sentenceName)
                     // every edit, a refused one too, rebuilds the list, so the switch shows what is stored
                 }
 
@@ -521,7 +518,7 @@ Kirigami.ScrollablePage {
                             displayHint: Kirigami.DisplayHint.IconOnly
                             tooltip: Words.presetsMoveUpHint
                             enabled: page.canEdit && row.index > 0
-                            onTriggered: page.begin("moveUp", row.index, row.rawText, "", row.label)
+                            onTriggered: page.begin("moveUp", row.index, row.rawText, "", row.sentenceName)
                         },
                         Kirigami.Action {
                             text: Words.presetsMoveDown
@@ -529,7 +526,7 @@ Kirigami.ScrollablePage {
                             displayHint: Kirigami.DisplayHint.IconOnly
                             tooltip: Words.presetsMoveDownHint
                             enabled: page.canEdit && row.index < list.count - 1
-                            onTriggered: page.begin("moveDown", row.index, row.rawText, "", row.label)
+                            onTriggered: page.begin("moveDown", row.index, row.rawText, "", row.sentenceName)
                         },
                         Kirigami.Action {
                             text: Words.presetsChangeTo
@@ -541,7 +538,7 @@ Kirigami.ScrollablePage {
                                 icon.name: "emblem-success"
                                 checkable: true
                                 checked: row.target === "allow"
-                                onTriggered: page.begin("target", row.index, row.rawText, "allow", row.label)
+                                onTriggered: page.begin("target", row.index, row.rawText, "allow", row.sentenceName)
                             }
 
                             Kirigami.Action {
@@ -549,7 +546,7 @@ Kirigami.ScrollablePage {
                                 icon.name: "emblem-locked"
                                 checkable: true
                                 checked: row.target === "block"
-                                onTriggered: page.begin("target", row.index, row.rawText, "block", row.label)
+                                onTriggered: page.begin("target", row.index, row.rawText, "block", row.sentenceName)
                             }
 
                             Kirigami.Action {
@@ -557,7 +554,7 @@ Kirigami.ScrollablePage {
                                 icon.name: "emblem-error"
                                 checkable: true
                                 checked: row.target === "reject"
-                                onTriggered: page.begin("target", row.index, row.rawText, "reject", row.label)
+                                onTriggered: page.begin("target", row.index, row.rawText, "reject", row.sentenceName)
                             }
                         },
                         Kirigami.Action {
@@ -576,7 +573,7 @@ Kirigami.ScrollablePage {
                                 page.pendingPosition = row.index;
                                 page.pendingText = row.rawText;
                                 page.pendingTarget = "";
-                                page.pendingLabel = page.nameOf(row.label);
+                                page.pendingLabel = row.sentenceName;
                                 deleteDialog.open();
                             }
                         }

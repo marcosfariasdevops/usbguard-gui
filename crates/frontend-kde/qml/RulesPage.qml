@@ -46,14 +46,10 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.devicesThisRule;
-    }
-
     function begin(ruleId, label) {
         message.visible = false;
         page.actingId = ruleId;
-        page.actingLabel = page.nameOf(label);
+        page.actingLabel = label;
     }
 
     function show(type, text) {
@@ -221,7 +217,8 @@ Kirigami.ScrollablePage {
             required property bool conditional
             required property string comment
             required property string reason
-            required property string label
+            // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
+            required property string sentenceName
             required property bool readable
 
             property bool expanded: false
@@ -330,7 +327,7 @@ Kirigami.ScrollablePage {
                             icon.name: "edit-delete"
                             enabled: !page.rules.busy && !page.connection.busy
                             onTriggered: {
-                                page.begin(row.ruleId, row.label);
+                                page.begin(row.ruleId, row.sentenceName);
                                 page.rules.removeRule(row.ruleId, false);
                             }
                         }

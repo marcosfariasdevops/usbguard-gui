@@ -28,10 +28,13 @@ const SAID_BY_THE_SESSION: [app::Fixed; 10] = [
     app::Fixed::NoAnswer,
 ];
 
-/// The words core says as what heads a row (`RowText`), which a model hands the QML finished in a role: no page names
-/// them either.
-const SAID_BY_A_ROW: [Fixed; 7] = [
+/// The words core says as what heads a row and as how a sentence names a device or a rule (`RowText`), which a model
+/// hands the QML finished: no page names them either.
+const SAID_BY_A_ROW: [Fixed; 10] = [
+    Fixed::Devices(devices::Fixed::UnnamedDevice),
     Fixed::Devices(devices::Fixed::UnreadableDevice),
+    Fixed::Devices(devices::Fixed::ThisRule),
+    Fixed::Presets(presets::Fixed::ThisRule),
     Fixed::Devices(devices::Fixed::RuleNotUnderstood),
     Fixed::Devices(devices::Fixed::EveryDevice),
     Fixed::Devices(devices::Fixed::MatchingDevices),

@@ -65,7 +65,6 @@ mod ffi {
         #[qproperty(QString, app_broad_in_policy, cxx_name = "appBroadInPolicy", READ, CONSTANT)]
         // devices
         #[qproperty(QString, devices_devices_title, cxx_name = "devicesDevicesTitle", READ, CONSTANT)]
-        #[qproperty(QString, devices_unnamed_device, cxx_name = "devicesUnnamedDevice", READ, CONSTANT)]
         #[qproperty(QString, devices_waiting_for_prompt, cxx_name = "devicesWaitingForPrompt", READ, CONSTANT)]
         #[qproperty(QString, devices_block_anyway, cxx_name = "devicesBlockAnyway", READ, CONSTANT)]
         #[qproperty(QString, devices_always_title, cxx_name = "devicesAlwaysTitle", READ, CONSTANT)]
@@ -84,7 +83,6 @@ mod ffi {
         #[qproperty(QString, devices_block, cxx_name = "devicesBlock", READ, CONSTANT)]
         #[qproperty(QString, devices_allow_always, cxx_name = "devicesAllowAlways", READ, CONSTANT)]
         #[qproperty(QString, devices_rules_title, cxx_name = "devicesRulesTitle", READ, CONSTANT)]
-        #[qproperty(QString, devices_this_rule, cxx_name = "devicesThisRule", READ, CONSTANT)]
         #[qproperty(QString, devices_delete_anyway, cxx_name = "devicesDeleteAnyway", READ, CONSTANT)]
         #[qproperty(QString, devices_rules_not_connected, cxx_name = "devicesRulesNotConnected", READ, CONSTANT)]
         #[qproperty(QString, devices_loading_rules, cxx_name = "devicesLoadingRules", READ, CONSTANT)]
@@ -183,7 +181,6 @@ mod ffi {
         #[qproperty(QString, presets_delete_asks, cxx_name = "presetsDeleteAsks", READ, CONSTANT)]
         #[qproperty(QString, presets_more_actions, cxx_name = "presetsMoreActions", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_title, cxx_name = "presetsRulesTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_this_rule, cxx_name = "presetsThisRule", READ, CONSTANT)]
         #[qproperty(QString, presets_delete_anyway, cxx_name = "presetsDeleteAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_enable_anyway, cxx_name = "presetsEnableAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_disable_anyway, cxx_name = "presetsDisableAnyway", READ, CONSTANT)]
@@ -419,7 +416,6 @@ pub struct WordsRust {
     app_broad_in_policy: QString,
     // devices
     devices_devices_title: QString,
-    devices_unnamed_device: QString,
     devices_waiting_for_prompt: QString,
     devices_block_anyway: QString,
     devices_always_title: QString,
@@ -438,7 +434,6 @@ pub struct WordsRust {
     devices_block: QString,
     devices_allow_always: QString,
     devices_rules_title: QString,
-    devices_this_rule: QString,
     devices_delete_anyway: QString,
     devices_rules_not_connected: QString,
     devices_loading_rules: QString,
@@ -537,7 +532,6 @@ pub struct WordsRust {
     presets_delete_asks: QString,
     presets_more_actions: QString,
     presets_rules_title: QString,
-    presets_this_rule: QString,
     presets_delete_anyway: QString,
     presets_enable_anyway: QString,
     presets_disable_anyway: QString,
@@ -777,7 +771,6 @@ impl Default for WordsRust {
             app_broad_in_policy: say(Fixed::App(pages::app::Fixed::BroadInPolicy)),
             // devices
             devices_devices_title: say(Fixed::Devices(pages::devices::Fixed::DevicesTitle)),
-            devices_unnamed_device: say(Fixed::Devices(pages::devices::Fixed::UnnamedDevice)),
             devices_waiting_for_prompt: say(Fixed::Devices(pages::devices::Fixed::WaitingForPrompt)),
             devices_block_anyway: say(Fixed::Devices(pages::devices::Fixed::BlockAnyway)),
             devices_always_title: say(Fixed::Devices(pages::devices::Fixed::AlwaysTitle)),
@@ -796,7 +789,6 @@ impl Default for WordsRust {
             devices_block: say(Fixed::Devices(pages::devices::Fixed::Block)),
             devices_allow_always: say(Fixed::Devices(pages::devices::Fixed::AllowAlways)),
             devices_rules_title: say(Fixed::Devices(pages::devices::Fixed::RulesTitle)),
-            devices_this_rule: say(Fixed::Devices(pages::devices::Fixed::ThisRule)),
             devices_delete_anyway: say(Fixed::Devices(pages::devices::Fixed::DeleteAnyway)),
             devices_rules_not_connected: say(Fixed::Devices(pages::devices::Fixed::RulesNotConnected)),
             devices_loading_rules: say(Fixed::Devices(pages::devices::Fixed::LoadingRules)),
@@ -895,7 +887,6 @@ impl Default for WordsRust {
             presets_delete_asks: say(Fixed::Presets(pages::presets::Fixed::DeleteAsks)),
             presets_more_actions: say(Fixed::Presets(pages::presets::Fixed::MoreActions)),
             presets_rules_title: say(Fixed::Presets(pages::presets::Fixed::RulesTitle)),
-            presets_this_rule: say(Fixed::Presets(pages::presets::Fixed::ThisRule)),
             presets_delete_anyway: say(Fixed::Presets(pages::presets::Fixed::DeleteAnyway)),
             presets_enable_anyway: say(Fixed::Presets(pages::presets::Fixed::EnableAnyway)),
             presets_disable_anyway: say(Fixed::Presets(pages::presets::Fixed::DisableAnyway)),

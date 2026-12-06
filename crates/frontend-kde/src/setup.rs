@@ -25,12 +25,11 @@ use crate::session;
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 13] = [
+const ROLES: [&str; 12] = [
     "handle",
     "title",
     "maker",
     "makerLine",
-    "deviceId",
     "kindName",
     "kindIcon",
     "port",
@@ -258,18 +257,17 @@ impl ffi::PolicySetup {
             1 => text(&words::row(&RowText::candidate_title(c))),
             2 => text(&c.maker()),
             3 => text(&words::row(&RowText::candidate_maker(c))),
-            4 => text(&c.row.id),
-            5 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
-            6 => text(c.row.kinds[0].icon()),
-            7 => text(&c.row.port),
-            8 => text(
+            4 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
+            5 => text(c.row.kinds[0].icon()),
+            6 => text(&c.row.port),
+            7 => text(
                 &c.call_out()
                     .map_or_else(String::new, |note| words::show(&Message::call_out(note))),
             ),
-            9 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
-            10 => QVariant::from(&c.required),
-            11 => QVariant::from(checked),
-            12 => text(&c.rule),
+            8 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
+            9 => QVariant::from(&c.required),
+            10 => QVariant::from(checked),
+            11 => text(&c.rule),
             _ => QVariant::default(),
         }
     }
