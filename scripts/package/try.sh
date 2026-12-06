@@ -118,7 +118,13 @@ case $FRONTEND in
     fi
     Xvfb :99 -nolisten tcp >/dev/null 2>&1 &
     display="DISPLAY=:99 GDK_BACKEND=x11 GSK_RENDERER=cairo"
-    sleep 1 ;;
+    # why: on a loaded host the server takes longer than a fixed second to listen; the app started before it fails to open the display
+    tries=0
+    until [ -S /tmp/.X11-unix/X99 ]; do
+      tries=$((tries + 1))
+      [ "$tries" -le 100 ] || { echo "Xvfb did not start" >&2; exit 1; }
+      sleep 0.1
+    done ;;
 esac
 # why: $display is one or more NAME=value words for env, split on purpose
 # shellcheck disable=SC2086
