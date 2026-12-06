@@ -14,6 +14,7 @@ mod activity;
 mod devices;
 mod guide;
 mod protection;
+mod rules;
 mod session;
 mod text;
 mod window;

@@ -91,6 +91,8 @@ mod imp {
         #[template_child]
         pub devices: TemplateChild<crate::devices::DevicesPage>,
         #[template_child]
+        pub rules: TemplateChild<crate::rules::RulesPage>,
+        #[template_child]
         pub activity: TemplateChild<crate::activity::ActivityPage>,
         #[template_child]
         pub guide: TemplateChild<crate::guide::GuidePage>,
@@ -111,6 +113,7 @@ mod imp {
         fn class_init(klass: &mut Self::Class) {
             <crate::guide::GuidePage as gtk::prelude::StaticType>::static_type();
             <crate::devices::DevicesPage as gtk::prelude::StaticType>::static_type();
+            <crate::rules::RulesPage as gtk::prelude::StaticType>::static_type();
             <crate::activity::ActivityPage as gtk::prelude::StaticType>::static_type();
             klass.bind_template();
         }
@@ -223,6 +226,7 @@ impl Window {
         match event {
             Event::Connection(state) => {
                 self.imp().devices.set_connected(state.is_connected());
+                self.imp().rules.set_connected(state.is_connected());
                 self.imp().connection.replace(Some(state.clone()));
                 self.show_banner();
                 self.show_page();
@@ -235,7 +239,17 @@ impl Window {
             Event::Protection(view) => self.show_protection(view),
             Event::Protected { outcome, .. } => self.protected(outcome),
             Event::Devices { rows, changes } => self.imp().devices.show_rows(rows, changes),
-            Event::Busy(busy) => self.imp().devices.set_busy(*busy),
+            Event::Busy(busy) => {
+                self.imp().devices.set_busy(*busy);
+                self.imp().rules.set_devices_busy(*busy);
+            }
+            Event::Rules(rules) => self.imp().rules.show_rules(rules),
+            Event::RulesBusy(busy) => self.imp().rules.set_busy(*busy),
+            Event::RuleRemoved {
+                removal,
+                outcome,
+                label,
+            } => self.imp().rules.removed(removal, outcome, label),
             Event::DeviceFinished {
                 handle,
                 outcome,
@@ -321,6 +335,10 @@ impl Window {
                 .as_ref(),
         );
         self.show_page();
+        // why: USBGuard says nothing when its rules change, so they are listed again as their page is shown
+        if imp.stack.visible_child_name().as_deref() == Some("rules") {
+            session::with(Session::refresh_rules);
+        }
         imp.split.set_show_content(true);
     }
 
@@ -396,11 +414,12 @@ impl Window {
         )
     }
 
-    /// The Devices and Activity pages.
+    /// The Devices, Rules and Activity pages.
     pub fn pages(&self) -> Pages {
         let imp = self.imp();
         Pages {
             devices: imp.devices.get(),
+            rules: imp.rules.get(),
             activity: imp.activity.get(),
         }
     }
@@ -418,5 +437,6 @@ impl Window {
 #[cfg(test)]
 pub struct Pages {
     pub devices: crate::devices::DevicesPage,
+    pub rules: crate::rules::RulesPage,
     pub activity: crate::activity::ActivityPage,
 }

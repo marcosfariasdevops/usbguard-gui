@@ -1,0 +1,89 @@
+using Gtk 4.0;
+
+template $UsbguardGuiRuleRow: ListBoxRow {
+  activatable: false;
+
+  child: Box {
+    orientation: vertical;
+    spacing: 12;
+    margin-top: 12;
+    margin-bottom: 12;
+    margin-start: 12;
+    margin-end: 12;
+
+    Box {
+      spacing: 12;
+
+      Image icon {
+        icon-size: large;
+        valign: start;
+        accessible-role: presentation;
+      }
+
+      Box {
+        orientation: vertical;
+        spacing: 3;
+        hexpand: true;
+
+        Label title {
+          xalign: 0;
+          ellipsize: end;
+
+          styles [
+            "heading",
+          ]
+        }
+
+        Label decision {
+          xalign: 0;
+          wrap: true;
+          wrap-mode: word_char;
+        }
+
+        Label maker {
+          xalign: 0;
+          ellipsize: end;
+
+          styles [
+            "dimmed",
+          ]
+        }
+
+        Label details {
+          xalign: 0;
+          wrap: true;
+          wrap-mode: word_char;
+
+          styles [
+            "dimmed",
+          ]
+        }
+      }
+    }
+
+    Label rule_text {
+      xalign: 0;
+      wrap: true;
+      wrap-mode: char;
+      selectable: true;
+      visible: false;
+
+      styles [
+        "monospace",
+      ]
+    }
+
+    Box {
+      halign: end;
+      spacing: 6;
+
+      ToggleButton show_text {
+        use-underline: true;
+      }
+
+      Button delete {
+        use-underline: true;
+      }
+    }
+  };
+}

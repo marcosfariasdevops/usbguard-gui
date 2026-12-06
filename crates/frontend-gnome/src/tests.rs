@@ -9,9 +9,12 @@ use usbguard_gui_core::devices::{Action, Change, Kind, Link, Outcome, Row};
 use usbguard_gui_core::guard::{Certainty, Lockout, When};
 use usbguard_gui_core::policy::Scope;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
+use usbguard_gui_core::rule::Target;
+use usbguard_gui_core::rules_view::{self, Reach, Removal, RemoveOutcome};
 use usbguard_gui_core::store::Problem;
 use usbguard_gui_session::{
-    ActivityView, DeviceAsk, DeviceHandle, DeviceTarget, Event, Guide, Order, ProtectionView,
+    ActivityView, DeviceAsk, DeviceHandle, DeviceTarget, Error, Event, Guide, Order,
+    ProtectionView, RuleId, Rules,
 };
 
 use crate::window::Window;
@@ -80,6 +83,7 @@ fn the_window_its_pages_and_dialogs_build() {
 
     devices_and_activity(&window);
     protection(&window);
+    rules(&window);
 
     let about = crate::about_dialog();
     assert!(!about.comments().is_empty());
@@ -258,4 +262,96 @@ fn protection(window: &Window) {
     window.choose_protection(Wanted::Paused);
     let dialog = window.visible_dialog().expect("how long to pause");
     dialog.force_close();
+}
+
+fn rule(id: u32, name: &str, reach: Reach) -> rules_view::Row {
+    rules_view::Row {
+        id: RuleId(id),
+        text: format!("allow name \"{name}\""),
+        raw: format!("allow name \"{name}\""),
+        target: Some(Target::Allow),
+        name: name.into(),
+        vendor: String::new(),
+        product: String::new(),
+        device_id: String::new(),
+        reach,
+        port: "1-2".into(),
+        kinds: vec![Kind::Keyboard],
+        conditional: true,
+        comment: String::new(),
+        problem: String::new(),
+    }
+}
+
+/// The Rules page plays the listings in order, says why there is no list, and asks before a delete that may lock out.
+fn rules(window: &Window) {
+    let page = window.pages().rules;
+    // the window is not connected since the Devices test
+    assert_eq!(page.open_state().0, "status");
+    window.handle(&Event::Connection(State::Connected { devices: vec![] }));
+    assert_eq!(page.open_state().0, "status", "loading");
+
+    let keyboard = rule(1, "Keyboard", Reach::AnyOfModel);
+    let every = rule(2, "", Reach::EveryDevice);
+    window.handle(&Event::Rules(Rules::Listed {
+        lines: vec![],
+        rows: vec![keyboard.clone(), every.clone()],
+        changes: None,
+    }));
+    assert_eq!(page.open_state().0, "list");
+    let titles = page.titles();
+    assert_eq!(titles[0], "Keyboard");
+    assert_ne!(titles[1], "");
+    let mouse = rule(3, "Mouse", Reach::AnyOfModel);
+    window.handle(&Event::Rules(Rules::Listed {
+        lines: vec![],
+        rows: vec![mouse.clone(), every.clone()],
+        changes: Some(vec![Change::Remove(0), Change::Insert(0)]),
+    }));
+    assert_eq!(page.titles()[0], "Mouse");
+
+    window.handle(&Event::Rules(Rules::Failed(Error::NotAuthorized)));
+    assert!(
+        page.open_state().2,
+        "a failed listing says so, over the rows before"
+    );
+    assert_eq!(page.titles().len(), 2);
+    window.handle(&Event::RulesBusy(true));
+    assert!(page.open_state().1);
+    window.handle(&Event::RulesBusy(false));
+
+    window.handle(&Event::RuleRemoved {
+        removal: Removal {
+            ticket: 1,
+            id: RuleId(3),
+            text: mouse.text.clone(),
+            confirmed: false,
+        },
+        outcome: RemoveOutcome::NeedsConfirmation {
+            lockout: Lockout {
+                certainty: Certainty::Certain,
+                when: When::Now,
+                devices: vec![],
+            },
+            names: vec!["Mouse".into()],
+        },
+        label: "Mouse".into(),
+    });
+    assert!(page.open_state().3);
+    // the rule is gone since: the warning goes with it
+    window.handle(&Event::Rules(Rules::Listed {
+        lines: vec![],
+        rows: vec![every],
+        changes: Some(vec![Change::Remove(0)]),
+    }));
+    assert!(!page.open_state().3);
+    window.handle(&Event::Rules(Rules::Listed {
+        lines: vec![],
+        rows: vec![],
+        changes: Some(vec![Change::Remove(0)]),
+    }));
+    assert_eq!(page.open_state().0, "status", "no rules");
+    window.handle(&Event::Rules(Rules::Cleared));
+    window.handle(&Event::Connection(State::NotRunning));
+    assert_eq!(page.open_state().0, "status");
 }
