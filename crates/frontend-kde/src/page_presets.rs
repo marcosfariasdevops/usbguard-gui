@@ -16,7 +16,9 @@ use cxx_qt_lib::QString;
 use usbguard_gui_core::text::pages::Page;
 use usbguard_gui_core::text::pages::presets::{Page as Presets, PresetFacts, RuleFacts};
 
-use crate::text::{count, say_page as say};
+use usbguard_gui_core::text::{RowText, RulePage};
+
+use crate::text::{count, row, say_page as say};
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -178,9 +180,10 @@ mod ffi {
         #[qinvokable]
         fn position(self: &PresetsText, position: i32) -> QString;
 
-        /// The `maker` and product a rule names, and its USB `id`.
+        /// How a sentence names a rule with this `label`, the name or the ID it names: the label, or the words for a rule
+        /// that names no device.
         #[qinvokable]
-        fn maker(self: &PresetsText, maker: &QString, id: &QString) -> QString;
+        fn rule_name(self: &PresetsText, label: &QString) -> QString;
 
         /// The accessible name of the switch of the rule for `device`.
         #[qinvokable]
@@ -411,11 +414,14 @@ impl ffi::PresetsText {
         })
     }
 
-    fn maker(&self, maker: &QString, id: &QString) -> QString {
-        presets(Presets::Maker {
-            maker: maker.to_string(),
-            id: id.to_string(),
-        })
+    fn rule_name(&self, label: &QString) -> QString {
+        QString::from(
+            row(&RowText::rule_in_sentence(
+                &label.to_string(),
+                RulePage::Preset,
+            ))
+            .as_str(),
+        )
     }
 
     fn rule_enabled(&self, device: &QString) -> QString {

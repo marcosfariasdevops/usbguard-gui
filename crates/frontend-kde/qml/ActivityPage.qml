@@ -115,7 +115,7 @@ Kirigami.ScrollablePage {
 
             required property var modelData
 
-            readonly property string name: modelData.device.length > 0 ? modelData.device : Words.devicesUnnamedDevice
+            readonly property string name: modelData.title
             readonly property string outcome: modelData.eventText
             readonly property string details: {
                 const parts = [];

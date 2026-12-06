@@ -8,6 +8,7 @@ mod outcomes;
 pub mod pages;
 pub mod ports;
 mod presets;
+mod rows;
 
 use super::{Entry, Value, tr};
 use crate::activity::Event;
@@ -22,6 +23,7 @@ use crate::store::Problem;
 pub use desktop::DeviceButton;
 use outcomes::AppFile;
 pub use outcomes::Fault;
+pub use rows::{RowText, RulePage};
 
 /// What a frontend shows, by a typed id: a variant per message, its values as fields.
 #[derive(Clone, Debug, PartialEq, Eq)]

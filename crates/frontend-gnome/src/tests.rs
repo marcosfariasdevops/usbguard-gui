@@ -134,8 +134,26 @@ fn devices_and_activity(window: &Window) {
     let mut renamed = keyboard.clone();
     renamed.name = "Unifying receiver".into();
     window.handle(&Event::Devices {
-        rows: vec![renamed, stick.clone()],
+        rows: vec![renamed.clone(), stick.clone()],
         changes: vec![Change::Update(0)],
+    });
+    assert_eq!(pages.devices.titles(), ["Unifying receiver", "046d:c52b"]);
+    // a device with no name and no ID, and one this app cannot read, are headed by the words for them
+    let mut bare = stick.clone();
+    bare.id.clear();
+    let mut odd = row(3, "block id 1 odd", DeviceTarget::Block);
+    odd.unreadable = true;
+    window.handle(&Event::Devices {
+        rows: vec![renamed.clone(), bare, odd],
+        changes: vec![Change::Update(1), Change::Insert(2)],
+    });
+    let titles = pages.devices.titles();
+    assert!(!titles[1].is_empty() && titles[1] != "046d:c52b");
+    assert!(!titles[2].is_empty() && titles[2] != "block id 1 odd");
+    assert_ne!(titles[1], titles[2]);
+    window.handle(&Event::Devices {
+        rows: vec![renamed, stick.clone()],
+        changes: vec![Change::Remove(2), Change::Update(1)],
     });
     assert_eq!(pages.devices.titles(), ["Unifying receiver", "046d:c52b"]);
 

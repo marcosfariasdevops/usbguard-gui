@@ -59,10 +59,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.devicesUnnamedDevice;
-    }
-
     // Closes the dialogs without their answer being taken as a Cancel.
     function closeDialogs() {
         lockoutDialog.answered = true;
@@ -70,13 +66,13 @@ Kirigami.ScrollablePage {
         alwaysDialog.close();
     }
 
-    // An action starts for this device: a dialog still open for another one is closed first.
+    // An action starts for this device, named as a sentence names it: a dialog still open for another one is closed first.
     function begin(handle, label, port, scope) {
         page.closeDialogs();
         message.visible = false;
         const devices = page.known;
         devices[handle] = {
-            label: nameOf(label),
+            label: label,
             port: port,
             scope: scope
         };
@@ -370,9 +366,14 @@ Kirigami.ScrollablePage {
             id: row
 
             required property int handle
-            required property string deviceName
-            required property string vendor
-            required property string product
+            // what heads the row: the device's name or ID, or the words for a device without one
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the line under the title, with the USB ID; a device that cannot be read shows the daemon's text there
+            required property string makerLine
+            // the same line without the USB ID, for the layout that shows the ID in a column
+            required property string makerAlone
             required property string deviceId
             required property string kindText
             required property string kindIcon
@@ -380,16 +381,15 @@ Kirigami.ScrollablePage {
             required property string deviceState
             required property string scope
             required property bool input
-            required property string label
-            // the daemon describes it in words this app cannot read: deviceName is that text
+            // how a sentence names the device: its name or ID, or the words for a device without one
+            required property string sentenceName
+            // the daemon describes it in words this app cannot read
             required property bool unreadable
             // how it reaches the computer, in words; empty when the daemon does not say
             required property string linkText
             // the device's state in words
             required property string stateText
 
-            readonly property string title: unreadable ? Words.devicesUnreadableDevice : page.nameOf(label)
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
             readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
 
             width: ListView.view.width
@@ -429,7 +429,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         visible: text.length > 0
                         // with a USB ID column the ID is not repeated here
-                        text: row.unreadable ? row.deviceName : page.columns > 1 ? row.maker : row.maker.length > 0 ? DevicesText.makerAndId(row.maker, row.deviceId) : row.deviceId
+                        text: page.columns > 1 ? row.makerAlone : row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -544,7 +544,7 @@ Kirigami.ScrollablePage {
                             icon.name: "dialog-ok-apply"
                             enabled: row.deviceState !== "allowed" && !page.connection.busy
                             onTriggered: {
-                                page.begin(row.handle, row.label, row.port, row.scope);
+                                page.begin(row.handle, row.sentenceName, row.port, row.scope);
                                 page.connection.allow(row.handle);
                             }
                         },
@@ -553,7 +553,7 @@ Kirigami.ScrollablePage {
                             icon.name: "dialog-cancel"
                             enabled: !page.connection.busy
                             onTriggered: {
-                                page.begin(row.handle, row.label, row.port, row.scope);
+                                page.begin(row.handle, row.sentenceName, row.port, row.scope);
                                 page.connection.block(row.handle, false);
                             }
                         },
@@ -564,7 +564,7 @@ Kirigami.ScrollablePage {
                             visible: !row.unreadable
                             enabled: !page.connection.busy
                             onTriggered: {
-                                page.begin(row.handle, row.label, row.port, row.scope);
+                                page.begin(row.handle, row.sentenceName, row.port, row.scope);
                                 page.askAlways(row.handle);
                             }
                         }

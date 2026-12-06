@@ -56,10 +56,6 @@ mod ffi {
             state: &QString,
         ) -> QString;
 
-        /// The vendor and product from the USB ID database with the USB ID.
-        #[qinvokable]
-        fn maker_and_id(self: &DevicesText, maker: &QString, id: &QString) -> QString;
-
         /// A device's kind, how it is connected (`link`, or empty) and its port, in one line.
         #[qinvokable]
         fn kind_link_port(
@@ -149,13 +145,6 @@ impl ffi::DevicesText {
             port: port.to_string(),
             state: state.to_string(),
         })))
-    }
-
-    fn maker_and_id(&self, maker: &QString, id: &QString) -> QString {
-        devices(Devices::MakerAndId {
-            maker: maker.to_string(),
-            id: id.to_string(),
-        })
     }
 
     fn kind_link_port(&self, kind: &QString, link: &QString, port: &QString) -> QString {

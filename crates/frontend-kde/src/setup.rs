@@ -15,7 +15,7 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use usbguard_gui_core::first_run::{CallOut, Candidate, Interrupted, Selection, commands};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Section, Session};
 
 use crate::keys;
@@ -25,12 +25,11 @@ use crate::session;
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 13] = [
+const ROLES: [&str; 12] = [
     "handle",
-    "label",
-    "vendor",
-    "product",
-    "deviceId",
+    "title",
+    "maker",
+    "makerLine",
     "kindName",
     "kindIcon",
     "port",
@@ -255,21 +254,20 @@ impl ffi::PolicySetup {
         };
         match role - USER_ROLE {
             0 => QVariant::from(&i32::try_from(c.row.handle.0).unwrap_or(i32::MAX)),
-            1 => text(c.row.label()),
-            2 => text(&c.row.vendor),
-            3 => text(&c.row.product),
-            4 => text(&c.row.id),
-            5 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
-            6 => text(c.row.kinds[0].icon()),
-            7 => text(&c.row.port),
-            8 => text(
+            1 => text(&words::row(&RowText::candidate_title(c))),
+            2 => text(&c.maker()),
+            3 => text(&words::row(&RowText::candidate_maker(c))),
+            4 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
+            5 => text(c.row.kinds[0].icon()),
+            6 => text(&c.row.port),
+            7 => text(
                 &c.call_out()
                     .map_or_else(String::new, |note| words::show(&Message::call_out(note))),
             ),
-            9 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
-            10 => QVariant::from(&c.required),
-            11 => QVariant::from(checked),
-            12 => text(&c.rule),
+            8 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
+            9 => QVariant::from(&c.required),
+            10 => QVariant::from(checked),
+            11 => text(&c.rule),
             _ => QVariant::default(),
         }
     }

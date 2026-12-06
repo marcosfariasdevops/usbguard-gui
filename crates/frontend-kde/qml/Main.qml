@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
             root.raiseWindow();
             return;
         }
-        page.begin(handle, device.label, device.port, device.scope);
+        page.begin(handle, device.sentenceName, device.port, device.scope);
         if (ask === "allowAlways") {
             root.raiseWindow();
             page.askAlways(handle);

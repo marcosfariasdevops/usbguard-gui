@@ -12,10 +12,10 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::Change;
 use usbguard_gui_core::rule::Target;
-use usbguard_gui_core::rules_view::{Reach, Removal, RemoveOutcome, Row};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::{Fixed, Page as Devices};
+use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{RuleId, Rules, Session};
 
 use crate::session;
@@ -153,15 +153,6 @@ const fn target_icon(target: Option<Target>) -> &'static str {
     }
 }
 
-/// How the question before a delete names the rule.
-fn rule_name(label: &str) -> String {
-    if label.is_empty() {
-        text::devices(Fixed::ThisRule)
-    } else {
-        label.to_owned()
-    }
-}
-
 impl RuleRow {
     fn new() -> Self {
         let this: Self = glib::Object::new();
@@ -203,15 +194,7 @@ impl RuleRow {
         imp.label.replace(row.label().to_owned());
         imp.readable.set(row.readable());
         imp.icon.set_icon_name(Some(target_icon(row.target)));
-        let title = if !row.readable() {
-            text::devices(Fixed::RuleNotUnderstood)
-        } else if row.reach == Reach::EveryDevice {
-            text::devices(Fixed::EveryDevice)
-        } else if row.label().is_empty() {
-            text::devices(Fixed::MatchingDevices)
-        } else {
-            row.label().to_owned()
-        };
+        let title = text::row(&RowText::rule_title(row, RulePage::Rules));
         imp.title.set_label(&title);
         let decision = if row.readable() {
             text::devices_page(Devices::RuleDecision {
@@ -222,20 +205,7 @@ impl RuleRow {
             row.problem.clone()
         };
         imp.decision.set_label(&decision);
-        let maker = [row.vendor.as_str(), row.product.as_str()]
-            .iter()
-            .filter(|part| !part.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let second = if maker.is_empty() {
-            row.device_id.clone()
-        } else {
-            text::devices_page(Devices::MakerAndId {
-                maker: maker.clone(),
-                id: row.device_id.clone(),
-            })
-        };
+        let second = text::row(&RowText::rule_maker(row, RulePage::Rules));
         imp.maker.set_label(&second);
         imp.maker.set_visible(!second.is_empty());
         let mut details = Vec::new();
@@ -273,7 +243,7 @@ impl RuleRow {
                 rule: title,
                 decision,
             })),
-            gtk::accessible::Property::Description(&maker),
+            gtk::accessible::Property::Description(&row.maker()),
         ]);
     }
 
@@ -448,7 +418,12 @@ impl RulesPage {
         match outcome {
             RemoveOutcome::Done | RemoveOutcome::Busy => {}
             RemoveOutcome::NeedsConfirmation { lockout, names } => {
-                self.ask_lockout(removal.id.0, &rule_name(label), lockout.certainty, names);
+                self.ask_lockout(
+                    removal.id.0,
+                    &text::row(&RowText::rule_in_sentence(label, RulePage::Rules)),
+                    lockout.certainty,
+                    names,
+                );
             }
             _ => self.say_removed(outcome, label),
         }
@@ -456,11 +431,7 @@ impl RulesPage {
 
     /// Says why a delete did nothing: that the rule changed meanwhile, or what failed.
     fn say_removed(&self, outcome: &RemoveOutcome, label: &str) {
-        let rule = if label.is_empty() {
-            text::plain(&Message::RuleWithoutName)
-        } else {
-            label.to_owned()
-        };
+        let rule = text::row(&RowText::rule_in_outcome(label));
         let (Some(message), Some(window)) = (
             Message::removal_outcome(&rule, outcome),
             self.root().and_downcast::<Window>(),
