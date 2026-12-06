@@ -14,20 +14,21 @@ on:
 
 # why: a newer push or retitle makes the running job's result stale, so it cancels the older run of the same pull request (or, for a
 # push, of the same branch: dev, master). Pull requests run side by side, each job in a build directory of its own (scripts/ci/target.sh). A body
-# edit starts a run whose jobs are all skipped (see the jobs' if): it takes its own group, so it never cancels a real run. A second push
+# edit of a WIP: pull request starts a run whose jobs are all skipped (see the jobs' if): it takes its own group, so it never cancels a real run. A second push
 # to dev cancels the first push's post-merge run (if pushes to dev trigger a run at all): the newer commit contains the older.
 # A schedule has no pull request and its github.ref is the default branch, the push group's: it gets its own, so it never cancels a
 # post-merge run
 concurrency:
-  group: ci-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title.from && '-body' || '' }}
+  group: ci-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && startsWith(github.event.pull_request.title, 'WIP:') && '-wip-edit' || '' }}
   cancel-in-progress: true
 
 jobs:
   # why: the shared crates (core, the session, the Helper, the headless frontend) and every check that needs no toolkit, in the base
   # image, which has no Qt and no GTK: a shared crate that started to need one fails to build here (ADR 0024)
   check:
-    # why: a retitle (WIP: removed) runs the gate, an edit of the body alone does not
-    if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || github.event.changes.title.from) }}
+    # why: a retitle that removes WIP: runs the gate. Forgejo's edited event carries no changes (#312), so a retitle cannot be told from a
+    # body edit: an edit of a pull request that is not WIP: runs the gate again, one of a WIP: pull request runs nothing
+    if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || !startsWith(github.event.pull_request.title, 'WIP:')) }}
     # why: the light runner takes two jobs at once (3 GB each); the heavy Gradle jobs keep the one-job docker runner
     runs-on: light
     # why: a run takes a few minutes; a hung test (#76) would otherwise hold the runner until someone notices
@@ -144,7 +145,7 @@ jobs:
   # request that changes only documentation or another frontend's crate skips its steps (scripts/ci/changes.sh); a change to the shared
   # crates runs them, since the frontend is built on them. The job still runs, so its check can be required
   kde:
-    if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || github.event.changes.title.from) }}
+    if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || !startsWith(github.event.pull_request.title, 'WIP:')) }}
     runs-on: light
     timeout-minutes: 20
     container:
@@ -193,7 +194,7 @@ jobs:
         run: sccache --show-stats
 
   gnome:
-    if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || github.event.changes.title.from) }}
+    if: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || !startsWith(github.event.pull_request.title, 'WIP:')) }}
     runs-on: light
     timeout-minutes: 20
     container:
@@ -328,7 +329,7 @@ jobs:
   package-build:
     # why: a stable check name per frontend (the image tag in the matrix would otherwise be part of it), as branch protection names it
     name: package-build (${{ matrix.frontend }})
-    if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
+    if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || !startsWith(github.event.pull_request.title, 'WIP:')) }}
     runs-on: docker
     timeout-minutes: 30
     strategy:
@@ -395,7 +396,7 @@ jobs:
     # why: a stable check name per frontend, as in package-build
     name: package-try (${{ matrix.frontend }})
     needs: package-build
-    if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || github.event.changes.title.from) }}
+    if: ${{ github.event_name != 'schedule' && !startsWith(github.event.pull_request.title, 'WIP:') && (github.event.action != 'edited' || !startsWith(github.event.pull_request.title, 'WIP:')) }}
     runs-on: docker
     timeout-minutes: 15
     strategy:
