@@ -1,8 +1,9 @@
 #!/bin/sh
 # Tests of the release and packaging scripts that need no build: the version check, the choice of the newest package file, tag.sh
 # in a throwaway repository (promotion, the origin/master check), metainfo.sh failing on a git error, the pinned images,
-# the i18n extraction and check (no QML read; words in the QML and a frontend's own message not on the allowlist fail), and
-# the pseudo-translation. Run it in the dev box: sh scripts/dev/box sh scripts/check/scripts.sh
+# the i18n extraction and check (no QML read; words in the QML and a frontend's own message not on the allowlist fail), the
+# pseudo-translation, and the packaged desktop file with its actions named in the catalog's languages. Run it in the dev box:
+# sh scripts/dev/box sh scripts/check/scripts.sh
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
@@ -287,6 +288,15 @@ if command -v msgfmt >/dev/null; then
   printf 'msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\n\nmsgid "Allow"\nmsgstr "Permitir"\n' > "$cat/po/pt_BR.po"
   expect 'catalog: one language' ok 'pt_BR/LC_MESSAGES/usbguard-gui.mo' sh "$cat/scripts/package/catalog.sh" "$cat/out"
   [ -s "$cat/out/pt_BR/LC_MESSAGES/usbguard-gui.mo" ] || fail 'catalog: no .mo written'
+fi
+
+# desktop.sh: the desktop file a package installs names each of its three actions (ADR 0033) in pt_BR beside the English
+if command -v msgfmt >/dev/null && command -v msggrep >/dev/null; then
+  for fe in $(sh scripts/frontends.sh --packaged); do
+    expect "desktop: $fe keeps the English" ok 'Name=Pause for 15 Minutes' sh scripts/package/desktop.sh "$fe"
+    named=$(sh scripts/package/desktop.sh "$fe" | grep -c '^Name\[pt_BR\]=' || true)
+    [ "$named" = 3 ] || fail "desktop: $fe names $named of its 3 actions in pt_BR"
+  done
 fi
 
 # the CI images: one number for every stage (scripts/ci/image.sh refuses two), the same in ci.yml and release.yml
