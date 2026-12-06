@@ -9,6 +9,7 @@ fn main() {
             .depend("QtQml.Models")
             .qml_files([
                 "qml/Main.qml",
+                "qml/SessionBanner.qml",
                 "qml/ConnectionBanner.qml",
                 "qml/DevicesPage.qml",
                 "qml/RulesPage.qml",

@@ -34,18 +34,6 @@ mod ffi {
         #[qinvokable]
         fn not_changed(self: &AppText, detail: &QString) -> QString;
 
-        /// What Paused means: `left` how long it has left in words, or empty; `helper` whether the helper is there.
-        #[qinvokable]
-        fn paused_banner(self: &AppText, left: &QString, helper: bool) -> QString;
-
-        /// The version of USBGuard is not supported.
-        #[qinvokable]
-        fn not_supported(self: &AppText) -> QString;
-
-        /// Not connected: `detail` is the reason, a clause.
-        #[qinvokable]
-        fn not_connected(self: &AppText, detail: &QString) -> QString;
-
         /// A command to copy, by what it is for.
         #[qinvokable]
         fn command(self: &AppText, label: &QString) -> QString;
@@ -80,23 +68,6 @@ impl ffi::AppText {
 
     fn not_changed(&self, detail: &QString) -> QString {
         app(App::NotChanged {
-            detail: detail.to_string(),
-        })
-    }
-
-    fn paused_banner(&self, left: &QString, helper: bool) -> QString {
-        app(App::PausedBanner {
-            left: left.to_string(),
-            helper,
-        })
-    }
-
-    fn not_supported(&self) -> QString {
-        app(App::NotSupported)
-    }
-
-    fn not_connected(&self, detail: &QString) -> QString {
-        app(App::NotConnected {
             detail: detail.to_string(),
         })
     }

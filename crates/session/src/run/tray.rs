@@ -8,56 +8,22 @@ use usbguard_gui_core::protection::{self, PAUSE_CHOICES, Protection, Wanted};
 use usbguard_gui_core::text::Message;
 
 use super::Inner;
-use crate::DeviceChoice;
 use crate::desktop::Note;
+use crate::state_view::Standing as Shown;
+use crate::{Choice, DeviceChoice, ProtectionView, StateIcon};
 
 /// The key of the notification that tells a change of the state when no status icon shows it.
 const STATE_KEY: &str = "protection";
 
-/// What the status icon shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shown {
-    Protection(Protection),
-    /// A change of state failed, or the Helper could not end Paused: an error, never Protected.
-    Failed,
-    /// Not connected, or the state is not known yet.
-    NotConnected,
-}
-
-impl Shown {
-    const fn icon(self) -> &'static str {
-        match self {
-            Self::Protection(Protection::Protected) => "security-high",
-            Self::Protection(Protection::Locked) => "object-locked",
-            Self::Protection(Protection::Paused) => "security-low",
-            Self::Protection(Protection::Custom) => "security-medium",
-            Self::Failed => "dialog-error",
-            Self::NotConnected => "dialog-warning",
-        }
-    }
-
-    /// The state's name; `left` is how long Paused has left in words, or empty.
-    fn name(self, left: &str) -> Message {
-        match self {
-            Self::Protection(protection) => Message::ProtectionName {
-                protection,
-                left: left.to_owned(),
-            },
-            Self::Failed => Message::ProtectionFailed,
-            Self::NotConnected => Message::ProtectionNotConnected,
-        }
-    }
-
-    /// What the state means, for the tooltip.
-    fn hint(self, left: &str) -> Message {
-        match self {
-            Self::Protection(protection) => Message::ProtectionHint {
-                protection,
-                left: left.to_owned(),
-            },
-            Self::Failed => Message::ProtectionEndFailedHint,
-            Self::NotConnected => Message::ProtectionNotConnectedHint,
-        }
+/// The status icon's name of its theme for a state.
+const fn icon(shown: Shown) -> &'static str {
+    match shown.icon() {
+        StateIcon::Protected => "security-high",
+        StateIcon::Locked => "object-locked",
+        StateIcon::Paused => "security-low",
+        StateIcon::Custom => "security-medium",
+        StateIcon::Failed => "dialog-error",
+        StateIcon::NotConnected => "dialog-warning",
     }
 }
 
@@ -116,18 +82,17 @@ impl Inner {
         if !self.connected {
             return Shown::NotConnected;
         }
-        if self.outside.tray.failure.is_some() || view.is_some_and(|view| view.end_failed) {
+        if self.outside.tray.failure.is_some() {
             return Shown::Failed;
         }
-        view.and_then(|view| view.shown)
-            .map_or(Shown::NotConnected, Shown::Protection)
+        view.map_or(Shown::NotConnected, ProtectionView::standing)
     }
 
     /// How long Paused has left, in words; empty unless it is Paused with a deadline.
     fn paused_left(&self) -> String {
         self.shown
             .as_ref()
-            .and_then(crate::ProtectionView::left)
+            .and_then(ProtectionView::left)
             .map_or_else(String::new, |left| self.say(&left))
     }
 
@@ -137,7 +102,7 @@ impl Inner {
             _ => self.say(&shown.hint(left)),
         };
         Look {
-            icon: shown.icon().to_owned(),
+            icon: icon(shown).to_owned(),
             title: self.say(&Message::TrayTitle {
                 state: Box::new(shown.name(left)),
             }),
@@ -151,26 +116,28 @@ impl Inner {
         let view = self.shown.as_ref();
         let now = view.and_then(|view| view.shown);
         let connected = self.connected;
-        let state = |wanted: Wanted, protection: Protection, icon: &str| MenuItem {
-            checked: Some(now == Some(protection)),
-            enabled: connected && now != Some(protection),
+        // which states can be chosen is the view's answer, as in the window's menu; the state now is not offered again
+        let [protected, locked, paused] = view.map_or_else(
+            || ProtectionView::default().choices(),
+            ProtectionView::choices,
+        );
+        let state = |choice: &Choice| MenuItem {
+            checked: Some(choice.checked),
+            enabled: connected && choice.enabled && !choice.checked,
             ..item(
-                match wanted {
+                match choice.wanted {
                     Wanted::Protected => "protected",
                     _ => "locked",
                 },
-                self.say(&Message::MenuProtection(wanted)),
-                icon,
+                self.say(&Message::MenuProtection(choice.wanted)),
+                "",
             )
         };
-        let mut protected = state(Wanted::Protected, Protection::Protected, "");
-        // a baseline that allows unknown devices has no Protected state to reach
-        protected.enabled &= view.is_some_and(|view| view.baseline_guarded);
         let mut items = vec![
             item("open", self.say(&Message::MenuOpen), "window"),
             separator(),
-            protected,
-            state(Wanted::Locked, Protection::Locked, ""),
+            state(&protected),
+            state(&locked),
         ];
         if let Some(current @ (Protection::Paused | Protection::Custom)) = now {
             items.push(MenuItem {
@@ -181,7 +148,7 @@ impl Inner {
         } else {
             // the Helper starts and ends Paused: offered whenever it can (ADR 0025)
             items.push(MenuItem {
-                enabled: connected && view.is_some_and(|view| view.can_pause),
+                enabled: connected && paused.enabled,
                 children: PAUSE_CHOICES
                     .iter()
                     .map(|minutes| {
