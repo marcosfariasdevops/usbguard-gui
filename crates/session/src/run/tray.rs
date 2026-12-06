@@ -8,56 +8,22 @@ use usbguard_gui_core::protection::{self, PAUSE_CHOICES, Protection, Wanted};
 use usbguard_gui_core::text::Message;
 
 use super::Inner;
-use crate::DeviceChoice;
 use crate::desktop::Note;
+use crate::state_view::Standing as Shown;
+use crate::{DeviceChoice, StateIcon};
 
 /// The key of the notification that tells a change of the state when no status icon shows it.
 const STATE_KEY: &str = "protection";
 
-/// What the status icon shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shown {
-    Protection(Protection),
-    /// A change of state failed, or the Helper could not end Paused: an error, never Protected.
-    Failed,
-    /// Not connected, or the state is not known yet.
-    NotConnected,
-}
-
-impl Shown {
-    const fn icon(self) -> &'static str {
-        match self {
-            Self::Protection(Protection::Protected) => "security-high",
-            Self::Protection(Protection::Locked) => "object-locked",
-            Self::Protection(Protection::Paused) => "security-low",
-            Self::Protection(Protection::Custom) => "security-medium",
-            Self::Failed => "dialog-error",
-            Self::NotConnected => "dialog-warning",
-        }
-    }
-
-    /// The state's name; `left` is how long Paused has left in words, or empty.
-    fn name(self, left: &str) -> Message {
-        match self {
-            Self::Protection(protection) => Message::ProtectionName {
-                protection,
-                left: left.to_owned(),
-            },
-            Self::Failed => Message::ProtectionFailed,
-            Self::NotConnected => Message::ProtectionNotConnected,
-        }
-    }
-
-    /// What the state means, for the tooltip.
-    fn hint(self, left: &str) -> Message {
-        match self {
-            Self::Protection(protection) => Message::ProtectionHint {
-                protection,
-                left: left.to_owned(),
-            },
-            Self::Failed => Message::ProtectionEndFailedHint,
-            Self::NotConnected => Message::ProtectionNotConnectedHint,
-        }
+/// The status icon's name of its theme for a state.
+const fn icon(shown: Shown) -> &'static str {
+    match shown.icon() {
+        StateIcon::Protected => "security-high",
+        StateIcon::Locked => "object-locked",
+        StateIcon::Paused => "security-low",
+        StateIcon::Custom => "security-medium",
+        StateIcon::Failed => "dialog-error",
+        StateIcon::NotConnected => "dialog-warning",
     }
 }
 
@@ -134,7 +100,7 @@ impl Inner {
             _ => self.say(&shown.hint(left)),
         };
         Look {
-            icon: shown.icon().to_owned(),
+            icon: icon(shown).to_owned(),
             title: self.say(&Message::TrayTitle {
                 state: Box::new(shown.name(left)),
             }),
