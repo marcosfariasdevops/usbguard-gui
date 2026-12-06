@@ -106,6 +106,10 @@ mod imp {
         pub section: Cell<usize>,
         pub connection: RefCell<Option<State>>,
         pub guide_state: Cell<Guide>,
+        /// The Settings dialog, while it is open.
+        pub settings: RefCell<Option<glib::WeakRef<crate::settings::SettingsDialog>>>,
+        /// The helper that turns protection back on without a prompt is installed.
+        pub helper: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -242,7 +246,23 @@ impl Window {
                 self.show_page();
             }
             Event::Window(order) => self.obey(order),
-            Event::Protection(view) => self.show_protection(view),
+            Event::Protection(view) => {
+                self.imp().helper.set(view.helper);
+                if let Some(dialog) = self.settings_dialog() {
+                    dialog.set_helper(view.helper);
+                }
+                self.show_protection(view);
+            }
+            Event::Settings(view) => {
+                if let Some(dialog) = self.settings_dialog() {
+                    dialog.show(view);
+                }
+            }
+            Event::LockOutChecked(names) => {
+                if let Some(dialog) = self.settings_dialog() {
+                    dialog.lock_out_checked(names);
+                }
+            }
             Event::Protected { outcome, .. } => self.protected(outcome),
             Event::Devices { rows, changes } => self.imp().devices.show_rows(rows, changes),
             Event::Busy(busy) => {
@@ -272,6 +292,31 @@ impl Window {
             }
             _ => {}
         }
+    }
+
+    /// The Settings dialog, while it is open.
+    fn settings_dialog(&self) -> Option<crate::settings::SettingsDialog> {
+        self.imp()
+            .settings
+            .borrow()
+            .as_ref()
+            .and_then(glib::WeakRef::upgrade)
+    }
+
+    /// Opens Settings, or raises it when it is open.
+    pub fn show_settings(&self) {
+        if let Some(dialog) = self.settings_dialog() {
+            dialog.present(Some(self));
+            return;
+        }
+        let mut view = None;
+        session::with(|session| view = Some(session.settings()));
+        let Some(view) = view else {
+            return;
+        };
+        let dialog = crate::settings::SettingsDialog::new(&view, self.imp().helper.get());
+        dialog.present(Some(self));
+        self.imp().settings.replace(Some(dialog.downgrade()));
     }
 
     /// Says `words` in passing.
