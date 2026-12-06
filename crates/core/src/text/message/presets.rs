@@ -6,11 +6,12 @@
 use super::super::{Entry, tr, trn};
 use super::Message;
 use super::outcomes::Fault;
+use super::pages::presets::{Page as PresetsPage, PresetFacts};
 use crate::active::Failure as ApplyFailure;
 use crate::daemon::Error as DaemonError;
 use crate::editor::EditError;
 use crate::first_run::Failure as ChangeFailure;
-use crate::presets::{Error, ImportError, MAX_PRESETS, NameProblem, StoreError};
+use crate::presets::{Error, ImportError, ListRow, MAX_PRESETS, NameProblem, StoreError};
 use crate::store::Problem;
 
 /// A count as the number that picks a plural form.
@@ -179,6 +180,30 @@ impl Message {
             EditError::Invalid(_) => Self::RuleInvalid,
             EditError::NotDeciding => Self::RuleNotDeciding,
         })
+    }
+
+    /// What a row of the list of presets says under its name: what the preset holds and how it stands, or why
+    /// its file is not used.
+    #[must_use]
+    pub fn preset_row(row: &ListRow) -> Self {
+        row.damage.as_ref().map_or_else(
+            || {
+                Self::Page(super::pages::Page::Presets(PresetsPage::Summary(
+                    PresetFacts {
+                        active: row.active,
+                        modified: row.modified,
+                        unsaved: row.unsaved,
+                        saved: row.saved,
+                        not_reviewed: row.not_reviewed,
+                        rules: number(row.rule_count),
+                        broad: number(row.broad_count),
+                        disabled: number(row.disabled_count),
+                        unreadable: number(row.unreadable_lines),
+                    },
+                )))
+            },
+            |problem| Self::damaged_preset(problem, row.saved),
+        )
     }
 
     /// Why a preset file cannot be used; `saved`: it is a file of the helper's store.
@@ -753,6 +778,40 @@ mod tests {
         assert_eq!(
             Message::helper_failure(&DaemonError::NotAuthorized),
             Message::PasswordRefused
+        );
+    }
+
+    #[test]
+    fn a_row_of_the_presets_says_what_it_holds_or_why_it_is_not_used() {
+        use crate::presets::{ApplyOffer, ListRow};
+        use crate::text::Text;
+        let row = ListRow {
+            id: "home".into(),
+            name: "Home".into(),
+            rule_count: 4,
+            unreadable_lines: 0,
+            disabled_count: 1,
+            broad_count: 2,
+            damage: None,
+            saved: true,
+            unsaved: true,
+            active: true,
+            modified: true,
+            not_reviewed: true,
+            apply: ApplyOffer::default(),
+        };
+        let said = |row: &ListRow| Text::english().show(&Message::preset_row(row)).text;
+        assert_eq!(
+            said(&row),
+            "Active, modified · Unsaved changes · Not reviewed · 4 rules · 2 broad rules · 1 rule disabled"
+        );
+        let damaged = ListRow {
+            damage: Some(Problem::Newer(9)),
+            ..row
+        };
+        assert_eq!(
+            Message::preset_row(&damaged),
+            Message::damaged_preset(&Problem::Newer(9), true)
         );
     }
 

@@ -1164,6 +1164,83 @@ mod listing {
     }
 
     #[test]
+    fn a_row_says_how_its_preset_stands_in_the_window() {
+        use crate::active::Status;
+        use crate::presets::{ApplyFacts, ApplyHint, ApplyOffer};
+        use crate::protection::Protection;
+        let dir = Dir::new("listing-standing");
+        let mut presets = dir.open();
+        let desk = presets.create("Desk", "allow id 046d:c31c\n").unwrap();
+        let open = presets.create("Open", "allow\n").unwrap();
+        fs::write(dir.file("broken"), "not toml at all = = =").unwrap();
+        let presets = dir.open();
+        let facts = ApplyFacts {
+            connected: true,
+            protection: Some(Protection::Protected),
+            busy: false,
+            active_id: desk.clone(),
+            active_status: Status::Modified,
+        };
+        let unreviewed = [open.clone(), "broken".to_owned()];
+        let rows = presets.rows(&facts.context(true), &unreviewed);
+        let [first, second, broken] = rows.as_slice() else {
+            panic!("{rows:?}");
+        };
+        assert_eq!(
+            (first.id.as_str(), second.id.as_str()),
+            (desk.as_str(), open.as_str())
+        );
+        // the active preset the live policy has moved away from: Apply puts it back
+        assert!(first.active && first.modified && !first.not_reviewed && !first.warns());
+        assert_eq!(
+            first.apply,
+            ApplyOffer {
+                enabled: true,
+                hint: None
+            }
+        );
+        // an imported preset with a broad rule carries the warning until it is applied
+        assert!(!second.active && !second.modified && second.not_reviewed);
+        assert_eq!(second.broad_count, 1);
+        assert!(second.warns());
+        assert!(second.apply.enabled);
+        // a file that is not used is no preset: it warns, and is never active, reviewed or applied
+        assert!(broken.warns() && !broken.active && !broken.not_reviewed);
+        assert_eq!(broken.apply, ApplyOffer::default());
+
+        // in effect: the active one is not modified and has nothing to apply; not reviewed without a broad
+        // rule is no warning
+        let in_effect = ApplyFacts {
+            active_status: Status::Active,
+            ..facts.clone()
+        };
+        let rows = presets.rows(&in_effect.context(true), std::slice::from_ref(&desk));
+        assert!(rows[0].active && !rows[0].modified && !rows[0].apply.enabled);
+        assert!(rows[0].not_reviewed && !rows[0].warns());
+        // while Paused every row says to end it first
+        let paused = ApplyFacts {
+            protection: Some(Protection::Paused),
+            ..facts
+        };
+        for row in &presets.rows(&paused.context(true), &[])[..2] {
+            assert_eq!(
+                row.apply,
+                ApplyOffer {
+                    enabled: false,
+                    hint: Some(ApplyHint::EndPausedFirst)
+                }
+            );
+        }
+        // with nothing known of the window no preset is active
+        assert!(
+            presets
+                .list()
+                .iter()
+                .all(|row| !row.active && !row.apply.enabled)
+        );
+    }
+
+    #[test]
     fn a_draft_is_counted_and_reviewed_against_its_saved_copy() {
         let dir = Dir::new("listing-drafts");
         let saved = Saved {

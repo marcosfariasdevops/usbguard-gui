@@ -18,6 +18,7 @@ mod library;
 mod store;
 #[cfg(test)]
 pub mod tests;
+mod view;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -40,8 +41,9 @@ pub use answer::{Answer, Problem};
 pub use editor::{EditChange, EditRequest};
 pub use first_run::{FirstRunEvent, Guide};
 pub use jobs::{Jobs, Reach};
-pub use library::{PresetAction, PresetRules, PresetsView, StoreState};
+pub use library::{PresetAction, StoreState};
 pub use store::{SavedStore, SystemStore};
+pub use view::{ModifiedNotice, PresetRules, PresetsStanding, PresetsView};
 
 /// What the services run on: the real system ([`ServiceParts::system`]), or fakes in a test.
 pub struct ServiceParts<C> {
@@ -138,6 +140,7 @@ pub const fn hears(event: &Event) -> bool {
         event,
         Event::Connection(_)
             | Event::PolicyEmpty(_)
+            | Event::Protection(_)
             | Event::Rules(_)
             | Event::Helper(_)
             | Event::AllowAlwaysStarted
@@ -276,8 +279,12 @@ impl Services {
 
     fn hear(&mut self, event: Event) {
         match event {
-            Event::Connection(state) => self.connection(&state),
+            Event::Connection(state) => {
+                self.connection(&state);
+                self.library_connected(state.is_connected());
+            }
             Event::PolicyEmpty(empty) => self.policy_empty(empty),
+            Event::Protection(view) => self.library_protection(view.shown),
             Event::Rules(rules) => self.listed(rules),
             Event::Helper(state) => self.helper_state(state),
             Event::AllowAlwaysStarted => self.allow_always_started(),
@@ -288,8 +295,9 @@ impl Services {
 
     /// The presets changed: every service sees them as they are now.
     fn presets_changed(&mut self) {
+        self.check_marks();
         self.show_library();
-        self.check_active();
+        self.show_active();
     }
 }
 
@@ -300,55 +308,65 @@ impl Session {
         self.services.send(Input::Do(Box::new(work))).ok();
     }
 
+    /// An action of the user's on the presets: the broad rules of a preset imported before it are no longer
+    /// shown, and the presets are sent again when that changed their view.
+    fn preset_action(&self, work: impl FnOnce(&mut Services) + Send + 'static) {
+        self.service(move |s| {
+            s.forget_imported();
+            work(s);
+            s.refresh_library();
+        });
+    }
+
     /// A preset made from the text of a rule file (empty: no rules). Answered by
     /// [`PresetsEvent::Done`], as is every change of the library.
     pub fn create_preset(&self, name: String, rules: String) {
-        self.service(move |s| s.create(&name, &rules));
+        self.preset_action(move |s| s.create(&name, &rules));
     }
 
     /// A preset that allows the devices connected and allowed now.
     pub fn generate_preset(&self, name: String) {
-        self.service(move |s| s.generate(name));
+        self.preset_action(move |s| s.generate(name));
     }
 
     /// Renames a preset: a draft here, a saved one through the Helper (one password prompt).
     pub fn rename_preset(&self, id: String, name: String) {
-        self.service(move |s| s.rename(id, &name));
+        self.preset_action(move |s| s.rename(id, &name));
     }
 
     /// A copy of a preset under another name.
     pub fn duplicate_preset(&self, id: String, name: String) {
-        self.service(move |s| s.duplicate(&id, &name));
+        self.preset_action(move |s| s.duplicate(&id, &name));
     }
 
     /// Deletes a preset: a draft here, a saved one through the Helper (one password prompt).
     pub fn remove_preset(&self, id: String) {
-        self.service(move |s| s.remove(id));
+        self.preset_action(move |s| s.remove(id));
     }
 
     /// Makes a preset from the rule file at `path`, named after the file; it is never applied.
     pub fn import_preset(&self, path: PathBuf) {
-        self.service(move |s| s.import(&path));
+        self.preset_action(move |s| s.import(&path));
     }
 
     /// Writes the preset `id` to `path` as `USBGuard` rule text.
     pub fn export_preset(&self, id: String, path: PathBuf) {
-        self.service(move |s| s.export(id, &path));
+        self.preset_action(move |s| s.export(id, &path));
     }
 
     /// Save: the draft `id` goes into the Helper's store (one password prompt).
     pub fn save_preset(&self, id: String) {
-        self.service(move |s| s.save(id));
+        self.preset_action(move |s| s.save(id));
     }
 
     /// Save All: every draft in turn, until one is refused or dismissed.
     pub fn save_all_presets(&self) {
-        self.service(Services::save_all);
+        self.preset_action(Services::save_all);
     }
 
     /// Drops the unsaved changes of a saved preset, or a draft never saved.
     pub fn discard_preset(&self, id: String) {
-        self.service(move |s| s.discard(id));
+        self.preset_action(move |s| s.discard(id));
     }
 
     /// Reads the Helper's store again, after it could not be read.
@@ -364,29 +382,29 @@ impl Session {
     /// What applying the preset `id` would do, from reads only; answered by
     /// [`PresetsEvent::Reviewed`].
     pub fn review_preset(&self, id: String) {
-        self.service(move |s| s.review(id));
+        self.preset_action(move |s| s.review(id));
     }
 
     /// Moves the live policy to the preset `id`; `confirmed`: the user saw the lock-out. Answered
     /// by [`PresetsEvent::Applied`].
     pub fn apply_preset(&self, id: String, confirmed: bool) {
-        self.service(move |s| s.apply(id, confirmed));
+        self.preset_action(move |s| s.apply(id, confirmed));
     }
 
     /// Save into preset: the active preset's rules become the live ones. Answered by
     /// [`PresetsEvent::ActiveSaved`].
     pub fn save_into_preset(&self) {
-        self.service(Services::save_into);
+        self.preset_action(Services::save_into);
     }
 
     /// Makes a preset of the live rules, which becomes the active one with the Helper.
     pub fn save_live_as(&self, name: String) {
-        self.service(move |s| s.save_live_as(&name));
+        self.preset_action(move |s| s.save_live_as(&name));
     }
 
     /// An edit of a preset's rules; answered by [`PresetsEvent::Edited`].
     pub fn edit_preset(&self, request: EditRequest) {
-        self.service(move |s| s.edit(request));
+        self.preset_action(move |s| s.edit(request));
     }
 
     /// Lists the connected devices to choose from, while the policy is empty.

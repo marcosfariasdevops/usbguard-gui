@@ -4,10 +4,8 @@
 
 use std::sync::Arc;
 
-use usbguard_gui_core::active::Status;
 use usbguard_gui_core::editor::Edit;
-use usbguard_gui_core::presets::{ApplyContext, ApplyHint, ApplyOffer};
-use usbguard_gui_core::protection::Protection;
+use usbguard_gui_core::presets::{ApplyHint, ApplyOffer};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
@@ -34,34 +32,21 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
     let store = saved_desk();
     let home = Home::new();
     let mut app = Frontend::start(&home, &bus, Arc::clone(&store));
-    let view = app.library("the saved presets", |view| {
-        view.store == StoreState::Known && view.presets.is_saved("saved-desk")
+    // what the Presets page offers comes with the view: once connected, Apply works for a saved preset
+    let view = app.library("the saved presets, with Apply", |view| {
+        view.store == StoreState::Known
+            && view.row("saved-desk").is_some_and(|row| row.apply.enabled)
     });
     assert!(view.presets.has_store(), "with the Helper there is a store");
+    assert!(!view.unprotected, "so the presets are protected");
     assert!(!view.presets.unsaved("saved-desk"));
-    // what the Presets page offers: Apply works for a saved preset, not while Paused or unconnected
-    let ready = ApplyContext {
-        connected: true,
-        protection: Some(Protection::Protected),
-        busy: false,
-        store_known: true,
-        active_id: "",
-        active_status: Status::Modified,
-    };
+    assert!(view.can_apply && view.can_save);
     assert_eq!(
-        view.presets.apply_offer("saved-desk", &ready),
-        ApplyOffer {
+        view.row("saved-desk").map(|row| row.apply),
+        Some(ApplyOffer {
             enabled: true,
             hint: None
-        }
-    );
-    let paused = ApplyContext {
-        protection: Some(Protection::Paused),
-        ..ready
-    };
-    assert_eq!(
-        view.presets.apply_offer("saved-desk", &paused).hint,
-        Some(ApplyHint::EndPausedFirst)
+        })
     );
 
     // a new preset is a draft: every rule of it is in the diff
@@ -81,11 +66,11 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
     );
     // with the store only a saved preset is applied: this one says to save it first
     assert_eq!(
-        view.presets.apply_offer(&office, &ready),
-        ApplyOffer {
+        view.row(&office).map(|row| row.apply),
+        Some(ApplyOffer {
             enabled: false,
             hint: Some(ApplyHint::SaveFirst)
-        }
+        })
     );
 
     // saving puts it in the store, after which there is nothing to save
@@ -102,7 +87,7 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
     let view = app.library("the saved draft", |view| view.presets.is_saved(&saved));
     assert!(!view.presets.unsaved(&saved));
     assert_eq!(view.presets.save_diff(&saved), None);
-    assert!(view.presets.apply_offer(&saved, &ready).enabled);
+    assert!(view.row(&saved).is_some_and(|row| row.apply.enabled));
 }
 
 #[test]
@@ -184,12 +169,12 @@ fn save_all_saves_every_draft_and_a_draft_never_saved_can_be_discarded() {
     assert!(drafts.iter().all(|id| view.presets.save_diff(id).is_some()));
     // what the page lists and what Save All reviews, worked out by the shared code
     assert_eq!(view.presets.unsaved_count(), 3);
-    assert_eq!(view.presets.list().len(), 3);
+    assert_eq!(view.rows.len(), 3);
     assert_eq!(view.presets.save_all_review().len(), 3);
     assert_eq!(
         view.presets
             .row_of(&drafts[1])
-            .map(|at| view.presets.list()[at].name.clone()),
+            .map(|at| view.rows[at].name.clone()),
         Some("Travel".to_owned())
     );
 
@@ -225,8 +210,8 @@ fn without_the_helper_there_is_no_store_and_the_presets_are_files() {
     let home = Home::new();
     let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
     let view = app.library("the presets known", |view| view.store == StoreState::Known);
-    // what the unprotected notice is shown for
     assert!(!view.presets.has_store());
+    assert!(!view.unprotected, "no preset yet to say it of");
 
     app.ui.mark();
     app.ui
@@ -239,7 +224,9 @@ fn without_the_helper_there_is_no_store_and_the_presets_are_files() {
         !view.presets.is_saved(&id),
         "nothing is saved without a store"
     );
+    // the session says when the unprotected notice shows
     assert!(!view.presets.has_store());
+    assert!(view.unprotected);
 
     // and it can still be edited
     let request = EditRequest::new(

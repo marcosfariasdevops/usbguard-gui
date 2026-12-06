@@ -114,6 +114,13 @@ fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
         }
         _ => None,
     });
+    // its row says it is the active one, in effect, so there is nothing to apply
+    let view = app.library("the active preset in its row", |view| {
+        view.row("saved-desk").is_some_and(|row| row.active) && !view.applying
+    });
+    let row = view.row("saved-desk").expect("the saved preset");
+    assert!(!row.modified && !row.apply.enabled, "{row:?}");
+    assert_eq!(view.modified, None);
     // the stick is still allowed, now by the preset's rule
     app.until("the stick in the rows", |event| match event {
         Event::Devices { rows, .. } => rows
@@ -181,6 +188,12 @@ fn pauses(app: &mut Frontend) {
         .map(|choice| (choice.enabled, choice.checked));
     assert_eq!(offered, [(true, false), (true, false), (false, true)]);
     assert_eq!(view.headline(said).icon, StateIcon::Paused);
+    // and no preset is applied until it ends: the session says so with the presets
+    let presets = app.library("Apply shut while Paused", |view| !view.can_apply);
+    assert_eq!(
+        presets.row("saved-desk").and_then(|row| row.apply.hint),
+        Some(usbguard_gui_core::presets::ApplyHint::EndPausedFirst)
+    );
     assert_eq!(
         view.banner(said).map(|banner| banner.action),
         Some(true),

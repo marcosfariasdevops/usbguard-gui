@@ -409,6 +409,116 @@ fn without_the_helper_applying_a_preset_equal_to_the_live_rules_names_nothing() 
 }
 
 #[test]
+fn the_presets_are_shown_against_the_connection_the_protection_and_the_active_preset() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[
+        ("saved-desk", "Desk", "allow id 046d:c31c\n"),
+        ("saved-stick", "Stick only", "allow id 0781:5567\n"),
+    ]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    // connected, the protection and the saved presets known: the session says what Apply of each does
+    let view = ui.library("Apply offered", |view| {
+        view.can_apply && view.row("saved-stick").is_some_and(|row| row.apply.enabled)
+    });
+    assert!(view.connected && view.can_generate && view.can_save);
+    assert!(!view.unprotected, "the Helper keeps them");
+    assert_eq!(view.modified, None);
+    ui.helper_known();
+
+    // the preset that equals the live rules becomes the active one, in effect: its row says so
+    ui.mark();
+    ui.session.apply_preset("saved-desk".to_owned(), false);
+    let (answer, _) = ui.applied();
+    assert!(answer.is_done(), "{answer:?}");
+    let view = ui.library("the active preset in its row", |view| {
+        view.row("saved-desk").is_some_and(|row| row.active) && !view.applying
+    });
+    let desk = view.row("saved-desk").expect("Desk");
+    assert!(!desk.modified && !desk.apply.enabled, "in effect: {desk:?}");
+    assert!(
+        view.row("saved-stick")
+            .is_some_and(|row| !row.active && row.apply.enabled)
+    );
+
+    // the live policy moves away from it: the row and the notice say Modified
+    a_rule_appears(&bus);
+    ui.session.window_active(true);
+    let view = ui.library("Modified", |view| view.modified.is_some());
+    assert_eq!(
+        view.modified,
+        Some(super::ModifiedNotice {
+            id: "saved-desk".into(),
+            name: "Desk".into(),
+            can_save_into: true,
+        })
+    );
+    let desk = view.row("saved-desk").expect("Desk");
+    assert!(desk.active && desk.modified && desk.apply.enabled);
+    assert!(
+        view.rules("saved-desk")
+            .is_some_and(|rules| rules.modified && rules.can_apply)
+    );
+
+    // while Paused nothing is applied, and each row says to end it first
+    ui.mark();
+    ui.session.pause(15);
+    let view = ui.library("Apply shut while Paused", |view| !view.can_apply);
+    assert!(view.connected);
+    assert_eq!(
+        view.row("saved-stick").map(|row| row.apply.hint),
+        Some(Some(usbguard_gui_core::presets::ApplyHint::EndPausedFirst))
+    );
+    assert!(
+        view.rules("saved-desk")
+            .is_some_and(|rules| !rules.can_apply)
+    );
+}
+
+#[test]
+fn the_broad_rules_of_an_imported_preset_are_shown_until_the_next_action() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[]));
+    let dir = TempDir::new();
+    let file = dir.0.join("open.conf");
+    std::fs::write(&file, "allow id 046d:c31c\nallow\n").unwrap();
+    let mut ui = Frontend::start(&bus, store, dir);
+    ui.library("the store read", |view| view.store == StoreState::Known);
+
+    ui.mark();
+    ui.session.import_preset(file);
+    let (id, answer) = ui.done(PresetAction::Import);
+    assert!(answer.is_done(), "{answer:?}");
+    // the view that came before the answer has the row, not reviewed, and the broad rule
+    let view = ui.library("the imported preset", |view| view.row(&id).is_some());
+    let rules: Vec<&str> = view
+        .imported_broad
+        .iter()
+        .map(|broad| broad.rule.as_str())
+        .collect();
+    assert_eq!(rules, ["allow"]);
+    let row = view.row(&id).expect("the imported preset");
+    assert!(row.not_reviewed && row.warns(), "{row:?}");
+    assert!(!row.apply.enabled, "with the store a draft is saved first");
+
+    // reading the files again is no action of the user's on a preset: the rules stay
+    ui.mark();
+    ui.session.reload_presets();
+    let view = ui.library("the presets read again", |_| true);
+    assert_eq!(view.imported_broad.len(), 1);
+
+    // the next action clears them, whatever it is
+    ui.mark();
+    ui.session.review_preset(id.clone());
+    let view = ui.library("the broad rules gone", |view| {
+        view.imported_broad.is_empty()
+    });
+    assert!(
+        view.row(&id).is_some_and(|row| row.not_reviewed),
+        "still not applied"
+    );
+}
+
+#[test]
 fn a_draft_is_saved_through_the_helper() {
     let bus = bus_with_keyboard(true);
     let store = Arc::new(FakeStore::with(&[]));
@@ -480,11 +590,11 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
     ui.session.edit_preset(block(2, true));
     let (answer, _) = ui.edited(2);
     assert!(answer.is_done(), "{answer:?}");
-    let view = ui.library("the edited preset", |_| true);
-    assert_eq!(
-        view.rules(&id).unwrap().rows[0].0.target,
-        Some(Target::Block)
-    );
+    // why: the view is sent again when what the presets are shown against changes, so the edit is waited for
+    ui.library("the edited preset", |view| {
+        view.rules(&id)
+            .is_some_and(|rules| rules.rows[0].0.target == Some(Target::Block))
+    });
 }
 
 #[test]
