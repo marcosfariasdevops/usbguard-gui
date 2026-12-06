@@ -195,6 +195,7 @@ mod ffi {
         #[qproperty(QString, presets_export_hint, cxx_name = "presetsExportHint", READ, CONSTANT)]
         #[qproperty(QString, presets_duplicate_asks, cxx_name = "presetsDuplicateAsks", READ, CONSTANT)]
         #[qproperty(QString, presets_delete_asks, cxx_name = "presetsDeleteAsks", READ, CONSTANT)]
+        #[qproperty(QString, presets_more_actions, cxx_name = "presetsMoreActions", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_title, cxx_name = "presetsRulesTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_this_rule, cxx_name = "presetsThisRule", READ, CONSTANT)]
         #[qproperty(QString, presets_delete_anyway, cxx_name = "presetsDeleteAnyway", READ, CONSTANT)]
@@ -565,6 +566,7 @@ pub struct WordsRust {
     presets_export_hint: QString,
     presets_duplicate_asks: QString,
     presets_delete_asks: QString,
+    presets_more_actions: QString,
     presets_rules_title: QString,
     presets_this_rule: QString,
     presets_delete_anyway: QString,
@@ -939,6 +941,7 @@ impl Default for WordsRust {
             presets_export_hint: say(Fixed::Presets(pages::presets::Fixed::ExportHint)),
             presets_duplicate_asks: say(Fixed::Presets(pages::presets::Fixed::DuplicateAsks)),
             presets_delete_asks: say(Fixed::Presets(pages::presets::Fixed::DeleteAsks)),
+            presets_more_actions: say(Fixed::Presets(pages::presets::Fixed::MoreActions)),
             presets_rules_title: say(Fixed::Presets(pages::presets::Fixed::RulesTitle)),
             presets_this_rule: say(Fixed::Presets(pages::presets::Fixed::ThisRule)),
             presets_delete_anyway: say(Fixed::Presets(pages::presets::Fixed::DeleteAnyway)),
