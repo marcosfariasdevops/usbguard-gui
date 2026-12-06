@@ -56,7 +56,10 @@ export RUSTFLAGS CFLAGS CXXFLAGS CARGO_TARGET_DIR
 target=$CARGO_TARGET_DIR/release
 mkdir -p "$app" "$helper" "$common/usr/share/locale"
 install -Dm755 "$target/$PACKAGE" "$app/usr/bin/$PACKAGE"
-install -Dm644 "packaging/$APP_ID.desktop" "$app/usr/share/applications/$APP_ID.desktop"
+# the desktop file with its actions named in the catalog's languages (ADR 0033)
+mkdir -p "$app/usr/share/applications"
+sh scripts/package/desktop.sh "$FRONTEND" > "$app/usr/share/applications/$APP_ID.desktop"
+chmod 644 "$app/usr/share/applications/$APP_ID.desktop"
 install -Dm644 "packaging/$APP_ID.svg" "$app/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
 # a symbolic icon, for a frontend whose desktop shows one (the GNOME HIG's)
 if [ -f "packaging/$APP_ID-symbolic.svg" ]; then

@@ -15,6 +15,9 @@ for frontend in $FRONTENDS; do
     [ -f "$f" ] || { echo "the frontend $frontend has no $f" >&2; exit 1; }
   done
   desktop-file-validate "packaging/$APP_ID.desktop"
+  # why: the file as the packages install it, with its actions named in the catalog's languages (ADR 0033)
+  sh scripts/package/desktop.sh "$frontend" > "$tmp/$APP_ID.desktop"
+  desktop-file-validate "$tmp/$APP_ID.desktop"
   grep -qx "Exec=$PACKAGE.*" "packaging/$APP_ID.desktop" || { echo "packaging/$APP_ID.desktop does not start $PACKAGE" >&2; exit 1; }
   # why: the metainfo with its releases, as stage.sh installs it; its URLs are not fetched (scripts/check/flatpak.sh says why)
   sh scripts/package/metainfo.sh "$frontend" > "$tmp/$APP_ID.metainfo.xml"
