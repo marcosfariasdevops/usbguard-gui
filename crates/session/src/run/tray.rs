@@ -10,7 +10,7 @@ use usbguard_gui_core::text::Message;
 use super::Inner;
 use crate::desktop::Note;
 use crate::state_view::Standing as Shown;
-use crate::{DeviceChoice, StateIcon};
+use crate::{Choice, DeviceChoice, ProtectionView, StateIcon};
 
 /// The key of the notification that tells a change of the state when no status icon shows it.
 const STATE_KEY: &str = "protection";
@@ -79,18 +79,17 @@ impl Inner {
         if !self.connected {
             return Shown::NotConnected;
         }
-        if self.outside.tray.failure.is_some() || view.is_some_and(|view| view.end_failed) {
+        if self.outside.tray.failure.is_some() {
             return Shown::Failed;
         }
-        view.and_then(|view| view.shown)
-            .map_or(Shown::NotConnected, Shown::Protection)
+        view.map_or(Shown::NotConnected, ProtectionView::standing)
     }
 
     /// How long Paused has left, in words; empty unless it is Paused with a deadline.
     fn paused_left(&self) -> String {
         self.shown
             .as_ref()
-            .and_then(crate::ProtectionView::left)
+            .and_then(ProtectionView::left)
             .map_or_else(String::new, |left| self.say(&left))
     }
 
@@ -114,26 +113,28 @@ impl Inner {
         let view = self.shown.as_ref();
         let now = view.and_then(|view| view.shown);
         let connected = self.connected;
-        let state = |wanted: Wanted, protection: Protection, icon: &str| MenuItem {
-            checked: Some(now == Some(protection)),
-            enabled: connected && now != Some(protection),
+        // which states can be chosen is the view's answer, as in the window's menu; the state now is not offered again
+        let [protected, locked, paused] = view.map_or_else(
+            || ProtectionView::default().choices(),
+            ProtectionView::choices,
+        );
+        let state = |choice: &Choice| MenuItem {
+            checked: Some(choice.checked),
+            enabled: connected && choice.enabled && !choice.checked,
             ..item(
-                match wanted {
+                match choice.wanted {
                     Wanted::Protected => "protected",
                     _ => "locked",
                 },
-                self.say(&Message::MenuProtection(wanted)),
-                icon,
+                self.say(&Message::MenuProtection(choice.wanted)),
+                "",
             )
         };
-        let mut protected = state(Wanted::Protected, Protection::Protected, "");
-        // a baseline that allows unknown devices has no Protected state to reach
-        protected.enabled &= view.is_some_and(|view| view.baseline_guarded);
         let mut items = vec![
             item("open", self.say(&Message::MenuOpen), "window"),
             separator(),
-            protected,
-            state(Wanted::Locked, Protection::Locked, ""),
+            state(&protected),
+            state(&locked),
         ];
         if let Some(current @ (Protection::Paused | Protection::Custom)) = now {
             items.push(MenuItem {
@@ -144,7 +145,7 @@ impl Inner {
         } else {
             // the Helper starts and ends Paused: offered whenever it can (ADR 0025)
             items.push(MenuItem {
-                enabled: connected && view.is_some_and(|view| view.can_pause),
+                enabled: connected && paused.enabled,
                 children: PAUSE_CHOICES
                     .iter()
                     .map(|minutes| {

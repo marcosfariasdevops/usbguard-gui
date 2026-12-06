@@ -322,6 +322,28 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_end_is_said_in_place_of_the_state_s_banner_and_custom_still_offers_no_way_back() {
+        let mut paused = view(Protection::Paused);
+        paused.paused_left = Some(300);
+        paused.end_failed = true;
+        assert_eq!(
+            paused
+                .banner(say)
+                .map(|banner| (banner.words, banner.tone, banner.action)),
+            Some((Message::ProtectionEndFailedHint, Tone::Error, true)),
+            "the error, not the Paused banner"
+        );
+        let mut custom = view(Protection::Custom);
+        custom.end_failed = true;
+        assert_eq!(
+            custom
+                .banner(say)
+                .map(|banner| (banner.words, banner.tone, banner.action)),
+            Some((Message::ProtectionEndFailedHint, Tone::Error, false))
+        );
+    }
+
+    #[test]
     fn the_banner_shows_while_not_protected_and_custom_offers_no_way_back() {
         assert_eq!(view(Protection::Protected).banner(say), None);
         let locked = view(Protection::Locked).banner(say);

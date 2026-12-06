@@ -21,12 +21,13 @@ fn the_policy_is_generated_from_the_connected_devices() {
     app.until("the empty policy", |event| {
         (*event == Event::PolicyEmpty(true)).then_some(())
     });
-    app.until("the page to write a first policy", |event| {
-        (*event == Event::Guide(Guide::Generate)).then_some(())
+    let guide = app.until("the page to write a first policy", |event| match event {
+        Event::Guide(guide @ Guide::Generate) => Some(*guide),
+        _ => None,
     });
     // which section it covers is the session's answer: the ones that read the daemon, not the presets
-    assert_eq!(Guide::Generate.over(Section::Devices), Guide::Generate);
-    assert_eq!(Guide::Generate.over(Section::Presets), Guide::None);
+    assert_eq!(guide.over(Section::Devices), Guide::Generate);
+    assert_eq!(guide.over(Section::Presets), Guide::None);
 
     app.ui.mark();
     app.ui.session().list_candidates();
