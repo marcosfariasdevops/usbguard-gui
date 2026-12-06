@@ -1,16 +1,17 @@
 //! The windows, dialogs and pages, created under a display: a template child named in Rust and missing in its
 //! Blueprint file fails here, not when a user opens it (ADR 0030). GTK runs on one thread, so this is one test.
 
+use adw::prelude::*;
 use gtk::gio;
-use gtk::prelude::*;
 use usbguard_gui_core::activity::{self, Entry};
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::devices::{Action, Change, Kind, Link, Outcome, Row};
 use usbguard_gui_core::guard::{Certainty, Lockout, When};
 use usbguard_gui_core::policy::Scope;
+use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::store::Problem;
 use usbguard_gui_session::{
-    ActivityView, DeviceAsk, DeviceHandle, DeviceTarget, Event, Guide, Order,
+    ActivityView, DeviceAsk, DeviceHandle, DeviceTarget, Event, Guide, Order, ProtectionView,
 };
 
 use crate::window::Window;
@@ -78,6 +79,7 @@ fn the_window_its_pages_and_dialogs_build() {
     assert_eq!(window.page().0, "rules");
 
     devices_and_activity(&window);
+    protection(&window);
 
     let about = crate::about_dialog();
     assert!(!about.comments().is_empty());
@@ -175,4 +177,85 @@ fn devices_and_activity(window: &Window) {
     assert_eq!(titles.len(), 2);
     assert_eq!(titles[1], "Old", "newest first");
     assert!(problem);
+}
+
+/// The state is named on the button at all times and explained by the banner while it is not Protected; the choices
+/// follow what the session offers, and Locked and Paused ask first.
+fn protection(window: &Window) {
+    // not connected: named so, nothing offered, no banner
+    window.handle(&Event::Protection(ProtectionView::default()));
+    let (name, banner) = window.protection_words();
+    assert_ne!(name, "");
+    assert_eq!(banner, None);
+    assert_eq!(window.protection_choices(), [(false, false); 3]);
+
+    let view = |shown| ProtectionView {
+        shown: Some(shown),
+        helper: true,
+        baseline_guarded: true,
+        can_pause: true,
+        ..ProtectionView::default()
+    };
+    window.handle(&Event::Protection(view(Protection::Protected)));
+    let (protected, banner) = window.protection_words();
+    assert_ne!(protected, name);
+    assert_eq!(banner, None);
+    assert_eq!(
+        window.protection_choices(),
+        [(true, true), (true, false), (true, false)]
+    );
+
+    for shown in [Protection::Locked, Protection::Custom] {
+        window.handle(&Event::Protection(view(shown)));
+        let (words, banner) = window.protection_words();
+        assert_ne!(words, protected, "{shown:?}");
+        assert!(banner.is_some_and(|banner| !banner.is_empty()), "{shown:?}");
+    }
+    // Custom offers no Paused, and Protected only with a baseline that blocks unknown devices
+    let mut custom = view(Protection::Custom);
+    custom.baseline_guarded = false;
+    window.handle(&Event::Protection(custom));
+    assert_eq!(
+        window.protection_choices(),
+        [(false, false), (true, false), (false, false)]
+    );
+
+    // Paused: the time left the session gives, on the button and in the banner
+    let mut paused = view(Protection::Paused);
+    paused.paused_left = Some(600);
+    paused.paused_until = Some(1_700_000_600);
+    window.handle(&Event::Protection(paused.clone()));
+    let (words, banner) = window.protection_words();
+    assert!(words.contains("10"), "{words}");
+    assert!(banner.is_some_and(|banner| banner.contains("10")));
+    assert_eq!(
+        window.protection_choices(),
+        [(true, false), (true, false), (false, true)]
+    );
+    // the Helper could not end it: an error, never Protected
+    paused.end_failed = true;
+    window.handle(&Event::Protection(paused));
+    let (failed, banner) = window.protection_words();
+    assert_ne!(failed, words);
+    assert_ne!(failed, protected);
+    assert!(banner.is_some());
+
+    // Locked that would leave no keyboard asks first; so does Paused, for how long
+    window.handle(&Event::Protected {
+        wanted: Wanted::Locked,
+        outcome: protection::Outcome::NeedsConfirmation {
+            lockout: Lockout {
+                certainty: Certainty::Certain,
+                when: When::Now,
+                devices: vec![],
+            },
+            names: vec!["Receiver".into()],
+        },
+    });
+    let dialog = window.visible_dialog().expect("the warning before Locked");
+    dialog.force_close();
+    window.handle(&Event::Protection(view(Protection::Protected)));
+    window.choose_protection(Wanted::Paused);
+    let dialog = window.visible_dialog().expect("how long to pause");
+    dialog.force_close();
 }

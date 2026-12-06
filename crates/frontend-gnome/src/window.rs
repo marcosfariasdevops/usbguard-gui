@@ -1,6 +1,6 @@
 //! The main window (`ui/window.blp`): the sections in a sidebar beside the page, which collapse into one column in a
 //! narrow window (ADR 0030); the banner that says where the app stands with `USBGuard` while it is not connected; the
-//! guide pages; and what the session orders the window to do.
+//! guide pages; and what the session orders the window to do. The protection state is `protection.rs`'s.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -71,6 +71,12 @@ mod imp {
         #[template_child]
         pub menu_button: TemplateChild<gtk::MenuButton>,
         #[template_child]
+        pub protection_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub protection_icon: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub protection_label: TemplateChild<gtk::Label>,
+        #[template_child]
         pub sections: TemplateChild<gtk::ListBox>,
         #[template_child]
         pub content_page: TemplateChild<adw::NavigationPage>,
@@ -78,6 +84,8 @@ mod imp {
         pub clear: TemplateChild<gtk::Button>,
         #[template_child]
         pub banner: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub protection_banner: TemplateChild<adw::Banner>,
         #[template_child]
         pub stack: TemplateChild<gtk::Stack>,
         #[template_child]
@@ -206,6 +214,7 @@ impl Window {
             let active = window.is_active();
             session::with(|session| session.window_active(active));
         });
+        self.set_up_protection();
         self.show_page();
     }
 
@@ -223,6 +232,8 @@ impl Window {
                 self.show_page();
             }
             Event::Window(order) => self.obey(order),
+            Event::Protection(view) => self.show_protection(view),
+            Event::Protected { outcome, .. } => self.protected(outcome),
             Event::Devices { rows, changes } => self.imp().devices.show_rows(rows, changes),
             Event::Busy(busy) => self.imp().devices.set_busy(*busy),
             Event::DeviceFinished {
