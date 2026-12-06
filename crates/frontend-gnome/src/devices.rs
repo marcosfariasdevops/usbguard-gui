@@ -11,9 +11,9 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::{Action, Change, Kind, Outcome, Row};
 use usbguard_gui_core::policy::Scope;
-use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::{Device, Fixed, Page as Devices};
+use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{DeviceAsk, DeviceHandle, DeviceTarget};
 
 use crate::session;
@@ -208,30 +208,9 @@ impl DeviceRow {
         imp.allowed.set(row.state == DeviceTarget::Allow);
         let kind = row.kinds.first().copied().unwrap_or(Kind::Other);
         imp.icon.set_icon_name(Some(&kind_icon(kind)));
-        let title = if row.unreadable {
-            text::devices(Fixed::UnreadableDevice)
-        } else if row.label().is_empty() {
-            text::devices(Fixed::UnnamedDevice)
-        } else {
-            row.label().to_owned()
-        };
+        let title = text::row(&RowText::device_title(row));
         imp.title.set_label(&title);
-        let maker = [row.vendor.as_str(), row.product.as_str()]
-            .iter()
-            .filter(|part| !part.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let second = if row.unreadable {
-            row.name.clone()
-        } else if maker.is_empty() {
-            row.id.clone()
-        } else {
-            text::devices_page(Devices::MakerAndId {
-                maker: maker.clone(),
-                id: row.id.clone(),
-            })
-        };
+        let second = text::row(&RowText::device_maker(row, true));
         imp.maker.set_label(&second);
         imp.maker.set_visible(!second.is_empty());
         let kinds = text::plain(&Message::DeviceKinds {
@@ -266,7 +245,7 @@ impl DeviceRow {
                     state,
                 }),
             ))),
-            gtk::accessible::Property::Description(&maker),
+            gtk::accessible::Property::Description(&row.maker()),
         ]);
     }
 

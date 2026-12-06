@@ -2,7 +2,7 @@
 //! GNOME HIG asks of its role, by the role alone. The words, their translation and their values are core's.
 
 use usbguard_gui_core::text::pages::{self, Page, app, devices, guide};
-use usbguard_gui_core::text::{self, Message, Role, Shown};
+use usbguard_gui_core::text::{self, Message, Role, RowText, Shown};
 
 /// The message, finished and in GNOME's form, with its mnemonic as GTK writes it (`_` before the letter), for a widget
 /// that reads one (`use-underline`).
@@ -44,6 +44,11 @@ pub fn show_devices(fixed: devices::Fixed) -> String {
 /// A message of the Devices, Rules and Activity pages made from values.
 pub fn devices_page(page: devices::Page) -> String {
     plain(&Message::Page(Page::Devices(page)))
+}
+
+/// A line of a row: the device's or the rule's own text as it is, its words in GNOME's form.
+pub fn row(line: &RowText) -> String {
+    line.shown(plain)
 }
 
 /// Messages as a list in running text, with the language's separator between them.

@@ -13,9 +13,9 @@ use gtk::{gio, glib};
 use usbguard_gui_core::active::Status;
 use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rule::Target;
-use usbguard_gui_core::rules_view::{Reach, Row};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets, RuleFacts};
+use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{Answer, DeviceHandle, EditChange, EditRequest, Problem};
 
 use crate::preset_review::{
@@ -515,30 +515,12 @@ impl Editor {
         rules: usize,
         can_edit: bool,
     ) -> adw::ExpanderRow {
-        let title = if row.reach == Reach::EveryDevice {
-            words(Fixed::EveryDevice)
-        } else if row.label().is_empty() {
-            words(Fixed::MatchingDevices)
-        } else {
-            row.label().to_owned()
-        };
+        let title = text::row(&RowText::rule_title(row, RulePage::Preset));
         let decision = page_words(Presets::Decision {
             target: text::plain(&Message::rule_target(row.target)),
             reach: Message::reach_text(row.reach),
         });
-        let maker = [row.vendor.as_str(), row.product.as_str()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let second = if maker.is_empty() {
-            row.device_id.clone()
-        } else {
-            page_words(Presets::Maker {
-                maker: maker.clone(),
-                id: row.device_id.clone(),
-            })
-        };
+        let second = text::row(&RowText::rule_maker(row, RulePage::Preset));
         let details = page_words(Presets::Details(RuleFacts {
             disabled,
             port: row.port.clone(),
@@ -591,7 +573,7 @@ impl Editor {
                 decision,
                 disabled,
             })),
-            gtk::accessible::Property::Description(&maker),
+            gtk::accessible::Property::Description(&row.maker()),
         ]);
         let sent = Sent {
             change: Change::Delete(at),
