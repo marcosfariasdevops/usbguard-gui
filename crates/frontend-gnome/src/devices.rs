@@ -332,6 +332,11 @@ impl DevicesPage {
     }
 
     /// A device request waits for its password prompt, or no longer does.
+    /// The rows as the session sent them last.
+    pub fn rows(&self) -> Vec<Row> {
+        self.imp().rows.borrow().clone()
+    }
+
     pub fn set_busy(&self, busy: bool) {
         let imp = self.imp();
         imp.waiting.set(busy);

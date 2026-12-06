@@ -10,6 +10,7 @@ use usbguard_gui_core::devices::{Action, Change, Kind, Link, Outcome, Row};
 use usbguard_gui_core::first_run::{Candidate, Choice, Interrupted, Review};
 use usbguard_gui_core::guard::{Certainty, Lockout, When};
 use usbguard_gui_core::policy::Scope;
+use usbguard_gui_core::ports;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::{self, Reach, Removal, RemoveOutcome};
@@ -88,6 +89,7 @@ fn the_window_its_pages_and_dialogs_build() {
     rules(&window);
     interrupted(&window);
     generate(&window);
+    ports(&window);
     settings();
 
     let about = crate::about_dialog();
@@ -480,6 +482,119 @@ fn generate(window: &Window) {
 
 /// Settings shows the session's values, offers Start in the background only with autostart and the screen lock only
 /// with the helper, and says when the file is not used.
+fn port(id: &str, via: &str, device: Option<&str>) -> ports::Port {
+    ports::Port {
+        id: ports::PortId::from_string(id.into()),
+        controller: "pci0000:00/0000:00:14.0".into(),
+        connect_type: ports::ConnectType::Hotplug,
+        location: None,
+        halves: vec![ports::Half {
+            via_port: via.into(),
+            super_speed: false,
+            device: device.map(|name| ports::Device {
+                vendor: 1,
+                product: 2,
+                name: name.into(),
+                hub: false,
+            }),
+        }],
+        parent: None,
+        behind_removable_hub: false,
+    }
+}
+
+fn port_entry(port: ports::Port, side: Option<ports::Side>) -> ports::Entry {
+    let devices = port
+        .devices()
+        .map(|device| ports::Plugged {
+            handle: Some(7),
+            label: device.name.clone(),
+            state: "blocked",
+        })
+        .collect::<Vec<_>>();
+    ports::Entry {
+        status: if devices.is_empty() {
+            ports::Status::Empty
+        } else {
+            ports::Status::Blocked
+        },
+        devices,
+        port,
+        correction: ports::Correction::default(),
+        firmware_side: side,
+    }
+}
+
+fn ports(window: &Window) {
+    use usbguard_gui_core::ports::Layouts;
+    use usbguard_gui_session::{ActiveView, PortsView, PresetsEvent};
+    let page = window.pages().ports;
+    // nothing read yet: no ports
+    assert_eq!(page.state().0, "none");
+
+    let left = port_entry(port("a-1", "1-1", Some("Stick")), Some(ports::Side::Left));
+    let other = port_entry(port("a-2", "1-2", None), None);
+    let outline = ports::Outline {
+        sides: vec![(ports::Side::Left, vec![left.clone()])],
+        unplaced: vec![other.clone()],
+        docked: vec![],
+        tree: vec![
+            ports::Line::Controller("0000:00:14.0".into()),
+            ports::Line::Port {
+                depth: 1,
+                entry: left,
+            },
+            ports::Line::Port {
+                depth: 1,
+                entry: other,
+            },
+        ],
+        hidden: 0,
+    };
+    window.handle(&Event::Ports(PortsView {
+        outline,
+        layouts: Layouts::default(),
+        problem: None,
+    }));
+    let (shown, sides, rows, outline_shown) = page.state();
+    assert_eq!(shown, "ports");
+    assert_eq!(sides, [0, 1, 0, 0], "the placed port on its side");
+    assert_eq!(rows, 1, "the port the outline cannot place, in a list");
+    assert!(outline_shown);
+
+    // the tree in place of the outline, and back
+    page.toggle_tree();
+    assert!(!page.state().3);
+    page.toggle_tree();
+    assert!(page.state().3);
+
+    // the port dialog, with an active preset to write a template into
+    assert!(page.open_for_test("a-1"));
+    window.handle(&Event::Presets(PresetsEvent::Active(ActiveView {
+        id: Some("home".into()),
+        name: "Home".into(),
+        status: usbguard_gui_core::active::Status::None,
+        offer_save: false,
+        busy: false,
+        unreviewed: vec![],
+    })));
+    window.handle(&Event::Busy(true));
+    window.handle(&Event::Busy(false));
+    assert!(
+        !page.open_for_test("gone"),
+        "no dialog for a port that is gone"
+    );
+
+    // the ports read again without the port: its dialog closes
+    assert!(page.open_for_test("a-2"));
+    window.handle(&Event::Ports(PortsView {
+        outline: ports::Outline::default(),
+        layouts: Layouts::default(),
+        problem: Some("disk full".into()),
+    }));
+    assert_eq!(page.state().0, "none");
+}
+
 fn settings() {
     use usbguard_gui_core::store::{Problem, Settings};
     use usbguard_gui_session::SettingsView;

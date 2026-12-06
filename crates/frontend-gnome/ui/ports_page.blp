@@ -1,0 +1,181 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $UsbguardGuiPortsPage: Adw.Bin {
+  child: Box {
+    orientation: vertical;
+
+    Adw.Banner problem {
+      use-markup: false;
+    }
+
+    Stack stack {
+      vexpand: true;
+
+      StackPage {
+        name: "ports";
+
+        child: ScrolledWindow {
+          hscrollbar-policy: never;
+
+          child: Adw.Clamp {
+            maximum-size: 900;
+            margin-top: 24;
+            margin-bottom: 24;
+            margin-start: 12;
+            margin-end: 12;
+
+            child: Box {
+              orientation: vertical;
+              spacing: 24;
+
+              Box {
+                spacing: 6;
+
+                Label layout_label {}
+
+                DropDown layouts {}
+
+                // why: its tooltip and name, core's words, are set in Rust (ports.rs), as the .blp holds no words
+                Button new_layout {
+                  icon-name: "list-add-symbolic";
+                }
+
+                Box {
+                  hexpand: true;
+                }
+
+                // why: as above
+                MenuButton menu {
+                  icon-name: "view-more-symbolic";
+                }
+              }
+
+              // the outline: the back of the computer at the top, the front at the bottom, as seen from above
+              Grid outline {
+                halign: center;
+                row-spacing: 12;
+                column-spacing: 12;
+
+                Box back {
+                  halign: center;
+                  spacing: 6;
+
+                  layout {
+                    column: 1;
+                    row: 0;
+                  }
+                }
+
+                Box left {
+                  orientation: vertical;
+                  valign: center;
+                  halign: end;
+                  spacing: 6;
+
+                  layout {
+                    column: 0;
+                    row: 1;
+                  }
+                }
+
+                Label computer {
+                  width-request: 240;
+                  height-request: 140;
+
+                  styles [
+                    "card",
+                    "dimmed",
+                  ]
+
+                  layout {
+                    column: 1;
+                    row: 1;
+                  }
+                }
+
+                Box right {
+                  orientation: vertical;
+                  valign: center;
+                  halign: start;
+                  spacing: 6;
+
+                  layout {
+                    column: 2;
+                    row: 1;
+                  }
+                }
+
+                Box front {
+                  halign: center;
+                  spacing: 6;
+
+                  layout {
+                    column: 1;
+                    row: 2;
+                  }
+                }
+              }
+
+              Adw.PreferencesGroup others_group {
+                Box {
+                  orientation: vertical;
+                  spacing: 12;
+
+                  Label not_placed {
+                    xalign: 0;
+                    wrap: true;
+
+                    styles [
+                      "dimmed",
+                    ]
+                  }
+
+                  ListBox others {
+                    selection-mode: none;
+
+                    styles [
+                      "boxed-list",
+                    ]
+                  }
+                }
+              }
+
+              Adw.PreferencesGroup dock_group {
+                ListBox dock {
+                  selection-mode: none;
+
+                  styles [
+                    "boxed-list",
+                  ]
+                }
+              }
+
+              Label hidden {
+                xalign: 0;
+                wrap: true;
+
+                styles [
+                  "dimmed",
+                ]
+              }
+
+              Box tree {
+                orientation: vertical;
+                spacing: 24;
+              }
+            };
+          };
+        };
+      }
+
+      StackPage {
+        name: "none";
+
+        child: Adw.StatusPage no_ports {
+          icon-name: "media-removable-symbolic";
+        };
+      }
+    }
+  };
+}
