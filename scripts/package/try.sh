@@ -103,7 +103,26 @@ code=0
 command -v runuser >/dev/null || dnf install -y -q util-linux
 # why: an app whose QML fails to load exits non-zero at once (it must not keep running windowless), which the check below
 # reports as an early exit; the grep names the likely cause
-(cd / && runuser -u tester -- env HOME=/home/tester QT_QPA_PLATFORM=offscreen timeout 10 "$app") > "$log" 2>&1 || code=$?
+# why: Qt draws offscreen without a display server; GTK has no such platform, so a GTK frontend starts on a virtual X display, a
+# test tool like runuser
+display=QT_QPA_PLATFORM=offscreen
+case $FRONTEND in
+  kde) ;;
+  *)
+    if ! command -v Xvfb >/dev/null; then
+      case $format in
+        deb) DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb >/dev/null ;;
+        rpm) dnf install -y -q xorg-x11-server-Xvfb ;;
+        arch) pacman -S --noconfirm --needed --disable-download-timeout xorg-server-xvfb >/dev/null ;;
+      esac
+    fi
+    Xvfb :99 -nolisten tcp >/dev/null 2>&1 &
+    display="DISPLAY=:99 GDK_BACKEND=x11 GSK_RENDERER=cairo"
+    sleep 1 ;;
+esac
+# why: $display is one or more NAME=value words for env, split on purpose
+# shellcheck disable=SC2086
+(cd / && runuser -u tester -- env HOME=/home/tester $display timeout 10 "$app") > "$log" 2>&1 || code=$?
 cat "$log"
 if grep -Eq 'is not installed|failed to load|Cannot load library|error while loading shared libraries' "$log"; then
   echo "the app is missing a runtime dependency" >&2
