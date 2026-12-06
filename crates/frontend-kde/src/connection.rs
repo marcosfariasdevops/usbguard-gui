@@ -22,17 +22,19 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
+use usbguard_gui_core::connection::State;
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
     DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
+    connection_banner,
 };
 
 use crate::session;
 use crate::text as words;
-use crate::variant::{ToVariant, map};
+use crate::variant::{ToVariant, banner, choices, map};
 use usbguard_gui_core::text::Message;
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
@@ -98,7 +100,10 @@ mod ffi {
         /// no rules; `connected` is true while `state` is `connected`; `busy` is true while a device action waits for its password prompt. `protection` is
         /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
         /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
-        /// `baselineGuarded` is false when the baseline allows unknown devices: Protected cannot be reached then;
+        /// `protectionIcon` is the key of the state's icon (`protected`, `locked`, `paused`, `custom`, `failed`, `notConnected`);
+        /// `protectionChoices` is what the menu offers, as a JS object `{protected, locked, paused}` of `{enabled, checked, hint}`;
+        /// `protectionBanner` and `connectionBanner` are the banners as the session says them, each a JS object
+        /// `{shown, text, tone, action}` (`banner` in `variant.rs`);
         /// `pausedUntil` is when the Helper ends Paused, in seconds since the epoch, or 0 (ADR 0025);
         /// `pausedLeft` is how many seconds it has left while it is shown, refreshed by the session;
         /// `canPause`: the Helper can keep a deadline, so Paused is offered; `endFailed`: the Helper
@@ -121,9 +126,10 @@ mod ffi {
         #[qproperty(bool, busy)]
         #[qproperty(QString, protection)]
         #[qproperty(bool, helper)]
-        #[qproperty(bool, baseline_guarded)]
-        #[qproperty(QString, paused_left_text)]
-        #[qproperty(bool, can_pause)]
+        #[qproperty(QString, protection_icon)]
+        #[qproperty(QVariant, protection_choices)]
+        #[qproperty(QVariant, protection_banner)]
+        #[qproperty(QVariant, connection_banner)]
         #[qproperty(QVariant, port_map)]
         #[qproperty(QString, ports_problem)]
         #[qproperty(QVariant, port_layouts)]
@@ -313,9 +319,10 @@ pub struct DaemonConnectionRust {
     busy: bool,
     protection: QString,
     helper: bool,
-    baseline_guarded: bool,
-    paused_left_text: QString,
-    can_pause: bool,
+    protection_icon: QString,
+    protection_choices: QVariant,
+    protection_banner: QVariant,
+    connection_banner: QVariant,
     port_map: QVariant,
     ports_problem: QString,
     port_layouts: QVariant,
@@ -326,6 +333,7 @@ pub struct DaemonConnectionRust {
 
 impl Default for DaemonConnectionRust {
     fn default() -> Self {
+        let protection = ProtectionView::default();
         Self {
             state: QString::from("connecting"),
             connected: false,
@@ -335,9 +343,10 @@ impl Default for DaemonConnectionRust {
             busy: false,
             protection: QString::default(),
             helper: false,
-            baseline_guarded: true,
-            paused_left_text: QString::default(),
-            can_pause: false,
+            protection_icon: QString::from(protection.headline(words::show).icon.key()),
+            protection_choices: choices(&protection),
+            protection_banner: banner(protection.banner(words::show).as_ref()),
+            connection_banner: banner(connection_banner(&State::Connecting).as_ref()),
             port_map: Outline::default().to_variant(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
@@ -597,6 +606,8 @@ impl ffi::DaemonConnection {
                 // `connected` first: a handler of `stateChanged` that reads it sees the new value
                 self.as_mut().set_connected(state.is_connected());
                 self.as_mut().set_state(QString::from(state.key()));
+                self.as_mut()
+                    .set_connection_banner(banner(connection_banner(&state).as_ref()));
                 self.set_detail(QString::from(state.detail().as_str()));
             }
             Event::PolicyEmpty(empty) => self.set_policy_empty(empty),
@@ -622,13 +633,11 @@ impl ffi::DaemonConnection {
         let shown = view.shown.map_or("", |shown| shown.key());
         self.as_mut().set_protection(QString::from(shown));
         self.as_mut().set_helper(view.helper);
-        self.as_mut().set_baseline_guarded(view.baseline_guarded);
-        self.as_mut().set_can_pause(view.can_pause);
-        let left = view
-            .left()
-            .map_or_else(String::new, |left| words::show(&left));
+        let icon = view.headline(words::show).icon;
+        self.as_mut().set_protection_icon(QString::from(icon.key()));
+        self.as_mut().set_protection_choices(choices(view));
         self.as_mut()
-            .set_paused_left_text(QString::from(left.as_str()));
+            .set_protection_banner(banner(view.banner(words::show).as_ref()));
     }
 
     fn show_ports(mut self: Pin<&mut Self>, view: &PortsView) {

@@ -2,44 +2,32 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import dev.marcosfarias.usbguardgui
 
-// What the connection to USBGuard is doing, shown on every page while it is not up.
+// What the connection to USBGuard is doing, shown on every page while it is not up. The session says what it shows:
+// {shown, text, tone, action}.
 Kirigami.InlineMessage {
     id: banner
 
     required property DaemonConnection connection
 
-    readonly property string status: connection.state
+    readonly property var shown: connection.connectionBanner
+    readonly property var tones: ({
+            "information": Kirigami.MessageType.Information,
+            "warning": Kirigami.MessageType.Warning,
+            "error": Kirigami.MessageType.Error
+        })
 
     width: parent ? parent.width : implicitWidth
-    visible: !connection.connected
+    visible: shown.shown
     position: Kirigami.InlineMessage.Position.Header
-    type: status === "connecting" ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
-    text: {
-        switch (status) {
-        case "connecting":
-            return Words.appConnecting;
-        case "notRunning":
-            return Words.appNotRunning;
-        case "notInstalled":
-            return Words.appNotInstalled;
-        case "incompatible":
-            return AppText.notSupported();
-        case "readsDenied":
-            return Words.appReadsDenied;
-        default:
-            if (connection.detail.length > 0) {
-                return AppText.notConnected(connection.detail);
-            }
-            return Words.appNoAnswer;
-        }
-    }
+    type: tones[shown.tone]
+    text: shown.text
 
     Accessible.role: Accessible.AlertMessage
     Accessible.name: text
 
     actions: [
         Kirigami.Action {
-            visible: banner.status !== "connecting"
+            visible: banner.shown.action
             text: Words.appRetry
             icon.name: "view-refresh"
             onTriggered: banner.connection.retry()

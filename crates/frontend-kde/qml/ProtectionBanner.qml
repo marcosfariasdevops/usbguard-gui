@@ -2,37 +2,40 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import dev.marcosfarias.usbguardgui
 
-// The protection state on every page while it is not Protected: what it means and how to go back.
+// The protection state on every page while it is not Protected: what it means and how to go back. The session says
+// what it shows: {shown, text, tone, action}, and the key of the state's icon.
 Kirigami.InlineMessage {
     id: banner
 
     required property DaemonConnection connection
-    // How long Paused has left, in words, or empty.
-    property string pausedLeft: ""
 
-    readonly property string protection: connection.protection
+    readonly property var shown: connection.protectionBanner
+    readonly property var tones: ({
+            "information": Kirigami.MessageType.Information,
+            "warning": Kirigami.MessageType.Warning,
+            "error": Kirigami.MessageType.Error
+        })
+    readonly property var icons: ({
+            "protected": "security-high",
+            "locked": "object-locked",
+            "paused": "security-low",
+            "custom": "security-medium",
+            "failed": "dialog-error",
+            "notConnected": "dialog-warning"
+        })
 
-    visible: protection === "locked" || protection === "paused" || protection === "custom"
+    visible: shown.shown
     position: Kirigami.InlineMessage.Position.Header
-    type: protection === "locked" ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
-    icon.source: protection === "locked" ? "object-locked" : protection === "paused" ? "security-low" : "security-medium"
-    text: {
-        switch (protection) {
-        case "locked":
-            return Words.appLockedBanner;
-        case "paused":
-            return AppText.pausedBanner(banner.pausedLeft, banner.connection.helper);
-        default:
-            return Words.appCustomBanner;
-        }
-    }
+    type: tones[shown.tone]
+    icon.source: icons[connection.protectionIcon]
+    text: shown.text
 
     Accessible.role: Accessible.AlertMessage
     Accessible.name: text
 
     actions: [
         Kirigami.Action {
-            visible: banner.protection !== "custom"
+            visible: banner.shown.action
             text: Words.appBackToProtected
             icon.name: "security-high"
             onTriggered: banner.connection.protect("protected", false, false)

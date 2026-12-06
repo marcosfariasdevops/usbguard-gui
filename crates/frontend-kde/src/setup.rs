@@ -16,7 +16,7 @@ use cxx_qt_lib::{
 };
 use usbguard_gui_core::first_run::{Candidate, Interrupted, Selection, commands};
 use usbguard_gui_core::text::Message;
-use usbguard_gui_session::{Answer, Event, FirstRunEvent, Session};
+use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Section, Session};
 
 use crate::session;
 
@@ -169,6 +169,11 @@ mod ffi {
         #[qinvokable]
         fn skip(self: Pin<&mut PolicySetup>);
 
+        /// The guide page the window shows in place of the section `section` (`devices`, `rules`, `presets`,
+        /// `ports`, `activity`, `settings`, `about`), as `guide` names it; empty when the section's own page shows.
+        #[qinvokable]
+        fn page_over(self: &PolicySetup, section: &QString) -> QString;
+
         /// A command to copy, by name: `setup`, `diagnose`, `version`, `allowReads`, or
         /// `install-fedora`, `install-debian`, `install-arch`. Empty for another name.
         #[qinvokable]
@@ -194,6 +199,8 @@ pub struct PolicySetupRust {
     restore_lockout: QString,
     finish_lockout: QString,
     guide: QString,
+    /// The page the session last said the state calls for, which `guide` names.
+    shown: Guide,
     journal_error: QString,
     choice: Selection,
 }
@@ -271,6 +278,11 @@ impl ffi::PolicySetup {
     )]
     fn command(&self, key: &QString) -> QString {
         QString::from(commands::by_key(&key.to_string()).unwrap_or_default())
+    }
+
+    fn page_over(&self, section: &QString) -> QString {
+        let section = Section::from_key(&section.to_string());
+        QString::from(self.rust().shown.over(section).key())
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -423,7 +435,11 @@ impl cxx_qt::Initialize for ffi::PolicySetup {
                 let guide = *guide;
                 // why: as above
                 object
-                    .queue(move |object| object.set_guide(QString::from(guide.key())))
+                    .queue(move |mut object| {
+                        // the page first: a handler of `guideChanged` asks `pageOver`
+                        object.as_mut().rust_mut().shown = guide;
+                        object.set_guide(QString::from(guide.key()));
+                    })
                     .ok();
             }
             _ => {}
