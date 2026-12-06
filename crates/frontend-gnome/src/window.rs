@@ -5,53 +5,50 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::connection::State;
-use usbguard_gui_core::text::pages::{Page, app, devices};
+use usbguard_gui_core::text::pages::{app, devices};
 use usbguard_gui_session::{
-    DeviceAsk, DeviceHandle, Event, Guide, Order, PresetsEvent, QuitReason, Session,
+    DeviceAsk, DeviceHandle, Event, Guide, Order, PresetsEvent, QuitReason, Section, Session,
+    connection_banner,
 };
 
+use crate::guide::Explained;
 use crate::session;
 use crate::text;
 
-/// A section of the window: its name in the stack, its word and its icon.
-struct Section {
-    name: &'static str,
+/// A section in the sidebar: its page in the stack is named by the section's key; its word and its icon.
+struct Entry {
+    section: Section,
     word: app::Fixed,
     icon: &'static str,
 }
 
-const SECTIONS: [Section; 5] = [
-    Section {
-        name: "devices",
+const SECTIONS: [Entry; 5] = [
+    Entry {
+        section: Section::Devices,
         word: app::Fixed::Devices,
         icon: "drive-removable-media-symbolic",
     },
-    Section {
-        name: "rules",
+    Entry {
+        section: Section::Rules,
         word: app::Fixed::Rules,
         icon: "view-list-symbolic",
     },
-    Section {
-        name: "presets",
+    Entry {
+        section: Section::Presets,
         word: app::Fixed::Presets,
         icon: "emblem-documents-symbolic",
     },
-    Section {
-        name: "ports",
+    Entry {
+        section: Section::Ports,
         word: app::Fixed::Ports,
         icon: "computer-symbolic",
     },
-    Section {
-        name: "activity",
+    Entry {
+        section: Section::Activity,
         word: app::Fixed::Activity,
         icon: "document-open-recent-symbolic",
     },
 ];
-
-/// The sections a guide page does not cover: they read no state of the daemon, so they stay open while it is not
-/// reached, as in the KDE app.
-const BESIDE_THE_GUIDE: [&str; 2] = ["presets", "activity"];
 
 mod imp {
     use std::cell::{Cell, RefCell};
@@ -380,62 +377,40 @@ impl Window {
         self.imp().toasts.add_toast(toast);
     }
 
-    /// The banner: where the app stands with `USBGuard`, while it is not connected.
+    /// The banner: where the app stands with `USBGuard`, while it is not connected, as the session says it.
     fn show_banner(&self) {
         let imp = self.imp();
-        let connection = imp.connection.borrow();
-        let words = match connection.as_ref() {
-            None | Some(State::Connected { .. }) => None,
-            Some(State::Connecting) => Some(text::app(app::Fixed::Connecting)),
-            Some(State::NotRunning) => Some(text::app(app::Fixed::NotRunning)),
-            Some(State::NotInstalled) => Some(text::app(app::Fixed::NotInstalled)),
-            Some(State::Incompatible(_)) => Some(text::page(Page::App(app::Page::NotSupported))),
-            Some(State::ReadsDenied) => Some(text::app(app::Fixed::ReadsDenied)),
-            Some(State::Error(detail)) if detail.is_empty() => {
-                Some(text::app(app::Fixed::NoAnswer))
-            }
-            Some(State::Error(detail)) => Some(text::page(Page::App(app::Page::NotConnected {
-                detail: detail.clone(),
-            }))),
-        };
-        // why: while it connects there is nothing to retry; the banner only says so
-        let button = !matches!(connection.as_ref(), Some(State::Connecting));
+        let banner = imp.connection.borrow().as_ref().and_then(connection_banner);
+        let retry = banner.as_ref().is_some_and(|banner| banner.action);
         imp.banner
-            .set_button_label(button.then(|| text::app(app::Fixed::Retry)).as_deref());
-        imp.banner.set_title(words.as_deref().unwrap_or_default());
-        imp.banner.set_revealed(words.is_some());
+            .set_button_label(retry.then(|| text::app(app::Fixed::Retry)).as_deref());
+        imp.banner.set_revealed(banner.is_some());
+        imp.banner
+            .set_title(&banner.map_or_else(String::new, |banner| text::plain(&banner.words)));
     }
 
-    /// The page the state calls for: a guide page, the check of the daemon, or the chosen section.
+    /// The page the session says the state calls for over the chosen section: a guide page, the check of the
+    /// daemon, or the section's own.
     fn show_page(&self) {
+        use usbguard_gui_core::text::pages::guide;
         let imp = self.imp();
-        let section = SECTIONS.get(imp.section.get()).unwrap_or(&SECTIONS[0]);
-        let guided = !BESIDE_THE_GUIDE.contains(&section.name);
-        let guide = imp.guide_state.get();
+        let entry = SECTIONS.get(imp.section.get()).unwrap_or(&SECTIONS[0]);
         let before = imp.stack.visible_child_name();
-        // an unfinished change shows over every section: applying a preset may have left it
-        if guide == Guide::Interrupted {
-            imp.stack.set_visible_child_name("interrupted");
-            imp.content_page.set_title(&text::guide(
-                usbguard_gui_core::text::pages::guide::Fixed::UnfinishedTitle,
-            ));
-        } else if guided && guide == Guide::Generate {
-            imp.stack.set_visible_child_name("generate");
-            imp.content_page.set_title(&text::guide(
-                usbguard_gui_core::text::pages::guide::Fixed::SetUpTitle,
-            ));
-        } else if guided && guide == Guide::Checking {
-            imp.stack.set_visible_child_name("checking");
-            imp.content_page.set_title(&text::app(section.word));
-        } else if let Some(title) = guided.then(|| imp.guide.show(guide)).flatten() {
-            imp.stack.set_visible_child_name("guide");
-            imp.content_page.set_title(&title);
-        } else {
-            imp.stack.set_visible_child_name(section.name);
-            imp.content_page.set_title(&text::app(section.word));
-        }
+        let (page, title) = match imp.guide_state.get().over(entry.section) {
+            Guide::None => (entry.section.key(), text::app(entry.word)),
+            Guide::Interrupted => ("interrupted", text::guide(guide::Fixed::UnfinishedTitle)),
+            Guide::Generate => ("generate", text::guide(guide::Fixed::SetUpTitle)),
+            Guide::Checking => ("checking", text::app(entry.word)),
+            Guide::NotInstalled => ("guide", imp.guide.show(Explained::NotInstalled)),
+            Guide::NotRunning => ("guide", imp.guide.show(Explained::NotRunning)),
+            Guide::Incompatible => ("guide", imp.guide.show(Explained::Incompatible)),
+            Guide::ReadsDenied => ("guide", imp.guide.show(Explained::ReadsDenied)),
+        };
+        imp.stack.set_visible_child_name(page);
+        imp.content_page.set_title(&title);
         let now = imp.stack.visible_child_name();
-        imp.clear.set_visible(now.as_deref() == Some("activity"));
+        imp.clear
+            .set_visible(now.as_deref() == Some(Section::Activity.key()));
         // the devices to choose from are listed each time the first run's page comes up
         if now.as_deref() == Some("generate") && before != now {
             session::with(Session::list_candidates);
@@ -453,7 +428,7 @@ impl Window {
         );
         self.show_page();
         // why: USBGuard says nothing when its rules change, so they are listed again as their page is shown
-        if imp.stack.visible_child_name().as_deref() == Some("rules") {
+        if imp.stack.visible_child_name().as_deref() == Some(Section::Rules.key()) {
             session::with(Session::refresh_rules);
         }
         imp.split.set_show_content(true);

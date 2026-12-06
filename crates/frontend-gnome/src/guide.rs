@@ -7,7 +7,6 @@ use adw::subclass::prelude::*;
 use gtk::{gdk, glib};
 use usbguard_gui_core::first_run::commands;
 use usbguard_gui_core::text::pages::{app, guide};
-use usbguard_gui_session::Guide;
 
 use crate::text;
 use crate::window::Window;
@@ -104,12 +103,21 @@ struct Content {
     pieces: Vec<Piece>,
 }
 
-/// The page for `guide`; `None` for a state that has no guide page of this kind.
-fn content(guide: Guide) -> Option<Content> {
+/// A state of the connection that has a page here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Explained {
+    NotInstalled,
+    NotRunning,
+    Incompatible,
+    ReadsDenied,
+}
+
+/// The page for `explained`.
+fn content(explained: Explained) -> Content {
     use guide::Fixed as G;
     let install = |key| commands::by_key(key).unwrap_or_default();
-    Some(match guide {
-        Guide::NotInstalled => Content {
+    match explained {
+        Explained::NotInstalled => Content {
             title: G::InstallTitle,
             icon: "system-software-install-symbolic",
             heading: G::NotInstalled,
@@ -120,7 +128,7 @@ fn content(guide: Guide) -> Option<Content> {
                 Piece::Command(Some(G::Arch), install("install-arch")),
             ],
         },
-        Guide::NotRunning => Content {
+        Explained::NotRunning => Content {
             title: G::StartTitle,
             icon: "system-run-symbolic",
             heading: G::NotRunning,
@@ -131,29 +139,27 @@ fn content(guide: Guide) -> Option<Content> {
                 Piece::Command(None, commands::DIAGNOSE),
             ],
         },
-        Guide::Incompatible => Content {
+        Explained::Incompatible => Content {
             title: G::UpdateTitle,
             icon: "dialog-warning-symbolic",
             heading: G::Incompatible,
             explanation: G::IncompatibleText,
             pieces: vec![Piece::Command(Some(G::ShowVersion), commands::VERSION)],
         },
-        Guide::ReadsDenied => Content {
+        Explained::ReadsDenied => Content {
             title: G::AllowReadingTitle,
             icon: "dialog-warning-symbolic",
             heading: G::ReadsDenied,
             explanation: G::ReadsDeniedText,
             pieces: vec![Piece::Command(Some(G::AllowReading), commands::ALLOW_READS)],
         },
-        Guide::None | Guide::Checking | Guide::Interrupted | Guide::Generate => return None,
-    })
+    }
 }
 
 impl GuidePage {
-    /// Shows the page for `guide` and answers the window's title for it; `None`, and the page unchanged, for a state
-    /// that has no guide page of this kind.
-    pub fn show(&self, guide: Guide) -> Option<String> {
-        let content = content(guide)?;
+    /// Shows the page for `explained` and answers the window's title for it.
+    pub fn show(&self, explained: Explained) -> String {
+        let content = content(explained);
         let imp = self.imp();
         imp.status.set_icon_name(Some(content.icon));
         imp.status.set_title(&text::guide(content.heading));
@@ -180,7 +186,7 @@ impl GuidePage {
                 }
             }
         }
-        Some(text::guide(content.title))
+        text::guide(content.title)
     }
 }
 

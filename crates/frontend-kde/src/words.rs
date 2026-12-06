@@ -31,7 +31,6 @@ mod ffi {
         #[qproperty(QString, app_ports, cxx_name = "appPorts", READ, CONSTANT)]
         #[qproperty(QString, app_activity, cxx_name = "appActivity", READ, CONSTANT)]
         #[qproperty(QString, app_protected, cxx_name = "appProtected", READ, CONSTANT)]
-        #[qproperty(QString, app_no_protected, cxx_name = "appNoProtected", READ, CONSTANT)]
         #[qproperty(QString, app_locked, cxx_name = "appLocked", READ, CONSTANT)]
         #[qproperty(QString, app_paused, cxx_name = "appPaused", READ, CONSTANT)]
         #[qproperty(QString, app_settings, cxx_name = "appSettings", READ, CONSTANT)]
@@ -52,16 +51,7 @@ mod ffi {
         #[qproperty(QString, app_pause_five, cxx_name = "appPauseFive", READ, CONSTANT)]
         #[qproperty(QString, app_pause_quarter, cxx_name = "appPauseQuarter", READ, CONSTANT)]
         #[qproperty(QString, app_pause_hour, cxx_name = "appPauseHour", READ, CONSTANT)]
-        #[qproperty(QString, app_locked_banner, cxx_name = "appLockedBanner", READ, CONSTANT)]
-        #[qproperty(QString, app_paused_banner, cxx_name = "appPausedBanner", READ, CONSTANT)]
-        #[qproperty(QString, app_paused_no_helper, cxx_name = "appPausedNoHelper", READ, CONSTANT)]
-        #[qproperty(QString, app_custom_banner, cxx_name = "appCustomBanner", READ, CONSTANT)]
         #[qproperty(QString, app_back_to_protected, cxx_name = "appBackToProtected", READ, CONSTANT)]
-        #[qproperty(QString, app_connecting, cxx_name = "appConnecting", READ, CONSTANT)]
-        #[qproperty(QString, app_not_running, cxx_name = "appNotRunning", READ, CONSTANT)]
-        #[qproperty(QString, app_not_installed, cxx_name = "appNotInstalled", READ, CONSTANT)]
-        #[qproperty(QString, app_reads_denied, cxx_name = "appReadsDenied", READ, CONSTANT)]
-        #[qproperty(QString, app_no_answer, cxx_name = "appNoAnswer", READ, CONSTANT)]
         #[qproperty(QString, app_retry, cxx_name = "appRetry", READ, CONSTANT)]
         #[qproperty(QString, app_command, cxx_name = "appCommand", READ, CONSTANT)]
         #[qproperty(QString, app_copy, cxx_name = "appCopy", READ, CONSTANT)]
@@ -402,7 +392,6 @@ pub struct WordsRust {
     app_ports: QString,
     app_activity: QString,
     app_protected: QString,
-    app_no_protected: QString,
     app_locked: QString,
     app_paused: QString,
     app_settings: QString,
@@ -423,16 +412,7 @@ pub struct WordsRust {
     app_pause_five: QString,
     app_pause_quarter: QString,
     app_pause_hour: QString,
-    app_locked_banner: QString,
-    app_paused_banner: QString,
-    app_paused_no_helper: QString,
-    app_custom_banner: QString,
     app_back_to_protected: QString,
-    app_connecting: QString,
-    app_not_running: QString,
-    app_not_installed: QString,
-    app_reads_denied: QString,
-    app_no_answer: QString,
     app_retry: QString,
     app_command: QString,
     app_copy: QString,
@@ -777,7 +757,6 @@ impl Default for WordsRust {
             app_ports: say(Fixed::App(pages::app::Fixed::Ports)),
             app_activity: say(Fixed::App(pages::app::Fixed::Activity)),
             app_protected: say(Fixed::App(pages::app::Fixed::Protected)),
-            app_no_protected: say(Fixed::App(pages::app::Fixed::NoProtected)),
             app_locked: say(Fixed::App(pages::app::Fixed::Locked)),
             app_paused: say(Fixed::App(pages::app::Fixed::Paused)),
             app_settings: say(Fixed::App(pages::app::Fixed::Settings)),
@@ -798,16 +777,7 @@ impl Default for WordsRust {
             app_pause_five: say(Fixed::App(pages::app::Fixed::PauseFive)),
             app_pause_quarter: say(Fixed::App(pages::app::Fixed::PauseQuarter)),
             app_pause_hour: say(Fixed::App(pages::app::Fixed::PauseHour)),
-            app_locked_banner: say(Fixed::App(pages::app::Fixed::LockedBanner)),
-            app_paused_banner: say(Fixed::App(pages::app::Fixed::PausedBanner)),
-            app_paused_no_helper: say(Fixed::App(pages::app::Fixed::PausedNoHelper)),
-            app_custom_banner: say(Fixed::App(pages::app::Fixed::CustomBanner)),
             app_back_to_protected: say(Fixed::App(pages::app::Fixed::BackToProtected)),
-            app_connecting: say(Fixed::App(pages::app::Fixed::Connecting)),
-            app_not_running: say(Fixed::App(pages::app::Fixed::NotRunning)),
-            app_not_installed: say(Fixed::App(pages::app::Fixed::NotInstalled)),
-            app_reads_denied: say(Fixed::App(pages::app::Fixed::ReadsDenied)),
-            app_no_answer: say(Fixed::App(pages::app::Fixed::NoAnswer)),
             app_retry: say(Fixed::App(pages::app::Fixed::Retry)),
             app_command: say(Fixed::App(pages::app::Fixed::Command)),
             app_copy: say(Fixed::App(pages::app::Fixed::Copy)),

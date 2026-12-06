@@ -2,37 +2,28 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import dev.marcosfarias.usbguardgui
 
-// The protection state on every page while it is not Protected: what it means and how to go back.
-Kirigami.InlineMessage {
+// The protection state on every page while it is not Protected: what it means and how to go back, as the session
+// says it, with the icon the state's key names.
+SessionBanner {
     id: banner
 
     required property DaemonConnection connection
-    // How long Paused has left, in words, or empty.
-    property string pausedLeft: ""
 
-    readonly property string protection: connection.protection
+    readonly property var icons: ({
+            "protected": "security-high",
+            "locked": "object-locked",
+            "paused": "security-low",
+            "custom": "security-medium",
+            "failed": "dialog-error",
+            "notConnected": "dialog-warning"
+        })
 
-    visible: protection === "locked" || protection === "paused" || protection === "custom"
-    position: Kirigami.InlineMessage.Position.Header
-    type: protection === "locked" ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
-    icon.source: protection === "locked" ? "object-locked" : protection === "paused" ? "security-low" : "security-medium"
-    text: {
-        switch (protection) {
-        case "locked":
-            return Words.appLockedBanner;
-        case "paused":
-            return AppText.pausedBanner(banner.pausedLeft, banner.connection.helper);
-        default:
-            return Words.appCustomBanner;
-        }
-    }
-
-    Accessible.role: Accessible.AlertMessage
-    Accessible.name: text
+    shown: connection.protectionBanner
+    icon.source: icons[connection.protectionIcon]
 
     actions: [
         Kirigami.Action {
-            visible: banner.protection !== "custom"
+            visible: banner.shown.action
             text: Words.appBackToProtected
             icon.name: "security-high"
             onTriggered: banner.connection.protect("protected", false, false)
