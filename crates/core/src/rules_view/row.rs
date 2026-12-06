@@ -28,21 +28,6 @@ pub enum Reach {
     NoDevice,
 }
 
-impl Reach {
-    /// A stable name for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::EveryDevice => "everyDevice",
-            Self::ThisUnit => "thisUnit",
-            Self::AnyOfModel => "anyOfModel",
-            Self::Narrowed => "narrowed",
-            Self::NoDevice => "noDevice",
-        }
-    }
-}
-
 /// What the page shows about one rule. Every text is already safe to show (see
 /// [`crate::devices::text`]).
 #[derive(Clone, Debug, PartialEq, Eq)]

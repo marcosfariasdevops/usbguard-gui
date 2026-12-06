@@ -1,8 +1,10 @@
-//! What heads a row of a list and the line that names its maker, for a connected device, a rule and a device of the
-//! first run's list: the device's or the rule's own text where it has one, else the words for one that has none.
+//! What heads a row of a list and the line that names its maker, for a connected device, a rule, a device of the
+//! first run's list and an entry of the activity, and how a sentence names a device or a rule: the device's or the
+//! rule's own text where it has one, else the words for one that has none.
 
 use super::Message;
 use super::pages::{Fixed, Page, devices, guide, presets};
+use crate::activity::Entry;
 use crate::devices::Row as Device;
 use crate::first_run::Candidate;
 use crate::rules_view::{Reach, Row as Rule};
@@ -52,10 +54,11 @@ impl RowText {
     /// out), the ID alone when the maker is not known, and for a device this app cannot read the daemon's text.
     #[must_use]
     pub fn device_maker(row: &Device, with_id: bool) -> Self {
-        let maker = row.maker();
         if row.unreadable {
-            Self::Own(row.name.clone())
-        } else if !with_id {
+            return Self::Own(row.name.clone());
+        }
+        let maker = row.maker();
+        if !with_id {
             Self::Own(maker)
         } else if maker.is_empty() {
             Self::Own(row.id.clone())
@@ -129,6 +132,48 @@ impl RowText {
                 maker,
                 id: candidate.row.id.clone(),
             })))
+        }
+    }
+
+    /// How a sentence names a device with this `label` ([`Device::label`]): the label, else the words for a device
+    /// without a name.
+    #[must_use]
+    pub fn device_in_sentence(label: &str) -> Self {
+        Self::own_or(label, || Message::DeviceWithoutName)
+    }
+
+    /// How a sentence of `page` names a rule with this `label` ([`Rule::label`]), as the question before a delete
+    /// does: the label, else the words for a rule that names no device.
+    #[must_use]
+    pub fn rule_in_sentence(label: &str, page: RulePage) -> Self {
+        Self::own_or(label, || {
+            Message::Fixed(match page {
+                RulePage::Rules => Fixed::Devices(devices::Fixed::ThisRule),
+                RulePage::Preset => Fixed::Presets(presets::Fixed::ThisRule),
+            })
+        })
+    }
+
+    /// How what came of deleting a rule names it ([`Message::removal_outcome`]): its `label`, else the words for a
+    /// rule without a name.
+    #[must_use]
+    pub fn rule_in_outcome(label: &str) -> Self {
+        Self::own_or(label, || Message::RuleWithoutName)
+    }
+
+    /// What heads an entry of the activity: the device as the entry names it, else that it has no name.
+    #[must_use]
+    pub fn activity_title(entry: &Entry) -> Self {
+        Self::own_or(&entry.device, || {
+            Message::Fixed(Fixed::Devices(devices::Fixed::UnnamedDevice))
+        })
+    }
+
+    fn own_or(text: &str, words: impl FnOnce() -> Message) -> Self {
+        if text.is_empty() {
+            Self::Words(words())
+        } else {
+            Self::Own(text.to_owned())
         }
     }
 
@@ -354,6 +399,47 @@ mod tests {
         let by_id = candidate(device("", "", "", "046d:c52b"));
         assert_eq!(RowText::candidate_title(&by_id), own("046d:c52b"));
         assert_eq!(RowText::candidate_maker(&by_id), own("046d:c52b"));
+    }
+
+    #[test]
+    fn a_sentence_names_a_device_or_a_rule_by_its_label_else_in_words() {
+        assert_eq!(RowText::device_in_sentence("Mouse"), own("Mouse"));
+        assert_eq!(
+            RowText::device_in_sentence(""),
+            RowText::Words(Message::DeviceWithoutName)
+        );
+        for page in [RulePage::Rules, RulePage::Preset] {
+            assert_eq!(RowText::rule_in_sentence("Keyboard", page), own("Keyboard"));
+        }
+        assert_eq!(
+            RowText::rule_in_sentence("", RulePage::Rules),
+            fixed(Fixed::Devices(devices::Fixed::ThisRule))
+        );
+        assert_eq!(
+            RowText::rule_in_sentence("", RulePage::Preset),
+            fixed(Fixed::Presets(presets::Fixed::ThisRule))
+        );
+        assert_eq!(RowText::rule_in_outcome("046d:c31c"), own("046d:c31c"));
+        assert_eq!(
+            RowText::rule_in_outcome(""),
+            RowText::Words(Message::RuleWithoutName)
+        );
+    }
+
+    #[test]
+    fn an_activity_entry_is_headed_by_its_device_else_the_words_for_none() {
+        let mut entry = Entry {
+            time: 0,
+            device: "Mouse".into(),
+            port: String::new(),
+            event: crate::activity::Event::Block,
+        };
+        assert_eq!(RowText::activity_title(&entry), own("Mouse"));
+        entry.device.clear();
+        assert_eq!(
+            RowText::activity_title(&entry),
+            fixed(Fixed::Devices(devices::Fixed::UnnamedDevice))
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::devices::{Action, Kind, Outcome, Row};
 use usbguard_gui_core::keeper::LetIn;
-use usbguard_gui_core::text::{DeviceButton, Message};
+use usbguard_gui_core::text::{DeviceButton, Message, RowText};
 
 use super::Inner;
 use crate::DeviceChoice;
@@ -85,11 +85,7 @@ impl Inner {
 
     /// How a sentence names a device with this label.
     fn device_name(&self, label: &str) -> String {
-        if label.is_empty() {
-            self.say(&Message::DeviceWithoutName)
-        } else {
-            label.to_owned()
-        }
+        RowText::device_in_sentence(label).shown(|message| self.say(message))
     }
 
     /// What a notification says of a device: its name, maker, kind and port.
