@@ -92,6 +92,12 @@ fn the_window_its_pages_and_dialogs_build() {
     ports(&window);
     settings();
 
+    // the session hides the window as it closes, and the app runs on; it shows it again
+    window.handle(&Event::Window(Order::Hide));
+    assert!(!window.is_visible());
+    window.handle(&Event::Window(Order::Show));
+    assert!(window.is_visible());
+
     let about = crate::about_dialog();
     assert!(!about.comments().is_empty());
 }
