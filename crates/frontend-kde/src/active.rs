@@ -26,10 +26,9 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// The active preset, as the Helper keeps it. `activeId` and `activeName` are empty when
-        /// there is none: without the Helper, or when the preset cannot be read. `status` is
-        /// `none`, `unknown` (the live rules are not known now), `active` or `modified`.
-        /// `offerSave`: there is no active preset and no preset equals the live rules, so saving them
-        /// as a preset is offered. `busy` is true while a review or an apply runs.
+        /// there is none: without the Helper, or when the preset cannot be read. How it stands against
+        /// the rules `USBGuard` has, and what the Presets page offers of it, come with the presets
+        /// (`PresetLibrary`).
         ///
         /// The last review (`reviewDone`): `added`, `removed` and `moved` are rules, one per line,
         /// with their counts; `prompts` is how many password prompts applying costs (one with the
@@ -38,15 +37,11 @@ mod ffi {
         /// they are, one per line, by reason (with `...Count`).
         ///
         /// `broad` is the broad rules the last review found among those the apply adds or moves,
-        /// as a JS array of `{rule, kinds, live}`. `unreviewed` is the ids of the imported presets not applied
-        /// since, one per line.
+        /// as a JS array of `{rule, kinds, live}`.
         #[qobject]
         #[qml_element]
         #[qproperty(QString, active_id)]
         #[qproperty(QString, active_name)]
-        #[qproperty(QString, status)]
-        #[qproperty(bool, offer_save)]
-        #[qproperty(bool, busy)]
         #[qproperty(QString, added)]
         #[qproperty(QString, removed)]
         #[qproperty(QString, moved)]
@@ -62,7 +57,6 @@ mod ffi {
         #[qproperty(QString, held_unapplicable)]
         #[qproperty(i32, held_unapplicable_count)]
         #[qproperty(QVariant, broad)]
-        #[qproperty(QString, unreviewed)]
         type ActivePreset = super::ActivePresetRust;
 
         /// A review ended: `key` is `ok`, `notFound`, `notSaved` (with the helper's store, a draft
@@ -114,9 +108,6 @@ mod ffi {
 pub struct ActivePresetRust {
     active_id: QString,
     active_name: QString,
-    status: QString,
-    offer_save: bool,
-    busy: bool,
     added: QString,
     removed: QString,
     moved: QString,
@@ -132,7 +123,6 @@ pub struct ActivePresetRust {
     held_unapplicable: QString,
     held_unapplicable_count: i32,
     broad: QVariant,
-    unreviewed: QString,
 }
 
 impl Default for ActivePresetRust {
@@ -140,9 +130,6 @@ impl Default for ActivePresetRust {
         Self {
             active_id: QString::default(),
             active_name: QString::default(),
-            status: QString::from("none"),
-            offer_save: false,
-            busy: false,
             added: QString::default(),
             removed: QString::default(),
             moved: QString::default(),
@@ -158,7 +145,6 @@ impl Default for ActivePresetRust {
             held_unapplicable: QString::default(),
             held_unapplicable_count: 0,
             broad: list(std::iter::empty()),
-            unreviewed: QString::default(),
         }
     }
 }
@@ -183,16 +169,11 @@ fn said(answer: &Answer) -> QString {
 }
 
 impl ffi::ActivePreset {
-    /// Shows the active preset and its status as the session gives them.
+    /// Shows the active preset as the session gives it.
     fn show(mut self: Pin<&mut Self>, view: &ActiveView) {
         let id = view.id.clone().unwrap_or_default();
         self.as_mut().set_active_id(QString::from(id.as_str()));
-        self.as_mut()
-            .set_active_name(QString::from(view.name.as_str()));
-        self.as_mut().set_status(QString::from(view.status.key()));
-        self.as_mut().set_offer_save(view.offer_save);
-        self.as_mut().set_busy(view.busy);
-        self.set_unreviewed(lines(&view.unreviewed));
+        self.set_active_name(QString::from(view.name.as_str()));
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one

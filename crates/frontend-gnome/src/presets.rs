@@ -9,15 +9,13 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::active::{Review, Status};
-use usbguard_gui_core::presets::{ApplyFacts, ListRow, export_file_name};
-use usbguard_gui_core::protection::Protection;
-use usbguard_gui_core::rule::BroadRule;
+use usbguard_gui_core::active::Review;
+use usbguard_gui_core::presets::{ListRow, export_file_name};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::app;
-use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets, PresetFacts};
+use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_session::{
-    ActiveView, Answer, PresetAction, PresetsEvent, PresetsView, Problem, Session, StoreState,
+    Answer, PresetAction, PresetsEvent, PresetsView, Problem, Session, StoreState,
 };
 
 use crate::preset_editor::Editor;
@@ -30,14 +28,12 @@ use crate::text;
 use crate::window::Window;
 
 mod imp {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::rc::Rc;
 
     use adw::subclass::prelude::*;
     use gtk::glib;
-    use usbguard_gui_core::protection::Protection;
-    use usbguard_gui_core::rule::BroadRule;
-    use usbguard_gui_session::{ActiveView, PresetsView};
+    use usbguard_gui_session::PresetsView;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/presets_page.ui")]
@@ -66,17 +62,10 @@ mod imp {
         pub empty: TemplateChild<adw::StatusPage>,
         #[template_child]
         pub empty_new: TemplateChild<gtk::Button>,
-        /// The presets as the session sent them last.
+        /// The presets as the session sent them last, with everything the page says and offers of them.
         pub view: RefCell<Option<PresetsView>>,
-        /// The active preset as the session sent it last.
-        pub active: RefCell<Option<ActiveView>>,
-        pub connected: Cell<bool>,
-        /// The protection state, `None` while it is not known.
-        pub protection: Cell<Option<Protection>>,
         /// The preset a review or an apply is for, and its name.
         pub applying: RefCell<Option<(String, String)>>,
-        /// The broad rules of the preset just imported, shown until the next action.
-        pub imported: RefCell<Vec<BroadRule>>,
         /// The editor of a preset's rules and text, while it is open.
         pub editor: RefCell<Option<Rc<crate::preset_editor::Editor>>>,
     }
@@ -134,14 +123,6 @@ impl NameMode {
             Self::SaveLive => (Fixed::SaveLiveTitle, Fixed::Save),
         }
     }
-}
-
-/// What every row of the list is shown against.
-struct Shown {
-    facts: ApplyFacts,
-    store_known: bool,
-    waiting: bool,
-    unreviewed: Vec<String>,
 }
 
 /// The icon of a preset's row, which its words go with: it is never told by the icon alone.
@@ -209,18 +190,6 @@ impl PresetsPage {
         self.show();
     }
 
-    /// The daemon is reached, or no longer is.
-    pub fn set_connected(&self, connected: bool) {
-        self.imp().connected.set(connected);
-        self.show();
-    }
-
-    /// The protection state, `None` while it is not known: Apply waits while it is Paused.
-    pub fn set_protection(&self, protection: Option<Protection>) {
-        self.imp().protection.set(protection);
-        self.show();
-    }
-
     /// One event of the session's about the presets.
     pub fn hear(&self, event: &PresetsEvent) {
         let imp = self.imp();
@@ -229,10 +198,8 @@ impl PresetsPage {
                 imp.view.replace(Some(view.clone()));
                 self.show();
             }
-            PresetsEvent::Active(view) => {
-                imp.active.replace(Some(view.clone()));
-                self.show();
-            }
+            // why: what the page shows of the active preset comes with the presets' view
+            PresetsEvent::Active(_) => {}
             PresetsEvent::Done { action, id, answer } => self.done(*action, id, answer),
             PresetsEvent::Reviewed { id, answer, review } => {
                 self.reviewed(id, answer, review.as_deref());
@@ -259,80 +226,51 @@ impl PresetsPage {
         self.imp().view.borrow().clone()
     }
 
-    /// The active preset as the session sent it last.
-    pub fn active(&self) -> Option<ActiveView> {
-        self.imp().active.borrow().clone()
-    }
-
-    /// Whether the daemon is reached.
-    pub fn connected(&self) -> bool {
-        self.imp().connected.get()
-    }
-
-    /// What the window knows that decides whether a preset can be applied.
-    pub fn facts(&self) -> ApplyFacts {
-        let imp = self.imp();
-        let active = imp.active.borrow();
-        ApplyFacts {
-            connected: imp.connected.get(),
-            protection: imp.protection.get(),
-            busy: active.as_ref().is_some_and(|active| active.busy),
-            active_id: active
-                .as_ref()
-                .and_then(|active| active.id.clone())
-                .unwrap_or_default(),
-            active_status: active.as_ref().map_or(Status::None, |active| active.status),
-        }
-    }
-
-    fn store_known(&self) -> bool {
+    /// Whether Save and Save All can be asked now, as the session says.
+    fn can_save(&self) -> bool {
         self.imp()
             .view
             .borrow()
             .as_ref()
-            .is_some_and(|view| view.store == StoreState::Known)
+            .is_some_and(|view| view.can_save)
     }
 
-    fn waiting(&self) -> bool {
+    /// Whether the window lets a preset be applied now, as the session says.
+    fn can_apply(&self) -> bool {
         self.imp()
             .view
             .borrow()
             .as_ref()
-            .is_some_and(|view| view.waiting)
+            .is_some_and(|view| view.can_apply)
     }
 
     /// Shows the presets, the notices and the editor as they are now.
     fn show(&self) {
         let imp = self.imp();
         let view = imp.view.borrow().clone();
-        let active = imp.active.borrow().clone();
-        self.show_banners(view.as_ref(), active.as_ref());
-        let generating = view.as_ref().is_some_and(|view| view.generating);
+        let view = view.as_ref();
+        self.show_banners(view);
         imp.from_devices
-            .set_sensitive(imp.connected.get() && !generating);
-        let unsaved = view.as_ref().map_or(0, |view| view.presets.unsaved_count());
+            .set_sensitive(view.is_some_and(|view| view.can_generate));
+        let unsaved = view.map_or(0, |view| view.presets.unsaved_count());
         imp.save_all.set_visible(unsaved > 0);
         imp.save_all
-            .set_sensitive(!self.waiting() && self.store_known());
-        let listed = view.as_ref().map_or(0, |view| view.presets.presets().len());
-        imp.unprotected.set_visible(
-            view.as_ref()
-                .is_some_and(|view| !view.presets.has_store() && listed > 0),
-        );
-        self.show_notices(active.as_ref(), listed);
-        self.show_list(view.as_ref());
+            .set_sensitive(view.is_some_and(|view| view.can_save));
+        imp.unprotected
+            .set_visible(view.is_some_and(|view| view.unprotected));
+        self.show_notices(view);
+        self.show_list(view);
         let editor = imp.editor.borrow().clone();
         if let Some(editor) = editor {
             editor.refresh();
         }
     }
 
-    fn show_banners(&self, view: Option<&PresetsView>, active: Option<&ActiveView>) {
+    fn show_banners(&self, view: Option<&PresetsView>) {
         let imp = self.imp();
         let busy = if view.is_some_and(|view| view.generating) {
             Some(Fixed::ReadingDevices)
-        } else if view.is_some_and(|view| view.waiting) || active.is_some_and(|active| active.busy)
-        {
+        } else if view.is_some_and(|view| view.waiting || view.applying) {
             Some(Fixed::Working)
         } else if view.is_some_and(|view| view.store == StoreState::Loading) {
             Some(Fixed::ReadingSaved)
@@ -363,13 +301,13 @@ impl PresetsPage {
 
     /// The active preset that no longer matches the rules `USBGuard` has, the offer to save the rules as a preset
     /// when none is active, and the broad rules of the preset just imported.
-    fn show_notices(&self, active: Option<&ActiveView>, listed: usize) {
+    fn show_notices(&self, view: Option<&PresetsView>) {
         let imp = self.imp();
         imp.notices.remove_all();
-        if let Some(active) = active.filter(|active| active.status == Status::Modified) {
+        if let Some(modified) = view.and_then(|view| view.modified.as_ref()) {
             let row = notice(
                 &page_words(Presets::ActiveModified {
-                    preset: active.name.clone(),
+                    preset: modified.name.clone(),
                 }),
                 "dialog-warning-symbolic",
             );
@@ -377,21 +315,14 @@ impl PresetsPage {
                 &show_words(Fixed::SaveInto),
                 Some(&words(Fixed::SaveIntoHint)),
             );
-            save.set_sensitive(!active.busy);
-            save.connect_clicked(glib::clone!(
-                #[weak(rename_to = page)]
-                self,
-                move |_| {
-                    page.imp().imported.replace(Vec::new());
-                    session::with(Session::save_into_preset);
-                }
-            ));
+            save.set_sensitive(modified.can_save_into);
+            save.connect_clicked(|_| session::with(Session::save_into_preset));
             let reapply = button(
                 &show_words(Fixed::ReapplyPreset),
                 Some(&words(Fixed::ReapplyHint)),
             );
-            reapply.set_sensitive(self.facts().open());
-            let (id, name) = (active.id.clone().unwrap_or_default(), active.name.clone());
+            reapply.set_sensitive(view.is_some_and(|view| view.can_apply));
+            let (id, name) = (modified.id.clone(), modified.name.clone());
             reapply.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
                 self,
@@ -401,7 +332,7 @@ impl PresetsPage {
             row.add_suffix(&reapply);
             imp.notices.append(&row);
         }
-        if active.is_some_and(|active| active.offer_save) && listed > 0 {
+        if view.is_some_and(|view| view.offer_save) {
             let row = notice(&words(Fixed::NoneActive), "dialog-information-symbolic");
             let save = button(&show_words(Fixed::SaveAs), None);
             save.connect_clicked(glib::clone!(
@@ -412,8 +343,8 @@ impl PresetsPage {
             row.add_suffix(&save);
             imp.notices.append(&row);
         }
-        let imported = imp.imported.borrow().clone();
-        if let Some(content) = broad(&imported, &words(Fixed::ImportedBroad), 5) {
+        let imported = view.map_or_default(|view| view.imported_broad.as_slice());
+        if let Some(content) = broad(imported, &words(Fixed::ImportedBroad), 5) {
             content.set_margin_top(12);
             content.set_margin_bottom(12);
             content.set_margin_start(12);
@@ -430,21 +361,10 @@ impl PresetsPage {
     fn show_list(&self, view: Option<&PresetsView>) {
         let imp = self.imp();
         imp.list.remove_all();
-        let rows = view.map_or_default(|view| view.presets.list());
-        let shown = Shown {
-            facts: self.facts(),
-            store_known: self.store_known(),
-            waiting: self.waiting(),
-            unreviewed: self
-                .imp()
-                .active
-                .borrow()
-                .as_ref()
-                .map_or_default(|active| active.unreviewed.clone()),
-        };
+        let rows = view.map_or_default(|view| view.rows.as_slice());
         if let Some(view) = view {
-            for row in &rows {
-                imp.list.append(&self.preset_row(view, row, &shown));
+            for row in rows {
+                imp.list.append(&self.preset_row(view, row));
             }
         }
         imp.list.set_visible(!rows.is_empty());
@@ -452,40 +372,20 @@ impl PresetsPage {
     }
 
     /// A preset's row: its name and what it holds, Save and Apply, and the other actions in a menu.
-    fn preset_row(&self, view: &PresetsView, row: &ListRow, shown: &Shown) -> adw::ActionRow {
+    /// The row says how its preset stands (`ListRow`); this only lays it out.
+    fn preset_row(&self, view: &PresetsView, row: &ListRow) -> adw::ActionRow {
         let damaged = row.damaged();
-        let is_active =
-            !damaged && !shown.facts.active_id.is_empty() && row.id == shown.facts.active_id;
-        let not_reviewed = !damaged && shown.unreviewed.contains(&row.id);
-        let summary = row.damage.as_ref().map_or_else(
-            || {
-                page_words(Presets::Summary(PresetFacts {
-                    active: is_active,
-                    modified: is_active && shown.facts.active_status == Status::Modified,
-                    unsaved: row.unsaved,
-                    saved: row.saved,
-                    not_reviewed,
-                    rules: count(row.rule_count),
-                    broad: count(row.broad_count),
-                    disabled: count(row.disabled_count),
-                    unreadable: count(row.unreadable_lines),
-                }))
-            },
-            |problem| text::plain(&Message::damaged_preset(problem, row.saved)),
-        );
+        let summary = text::plain(&Message::preset_row(row));
         let widget = adw::ActionRow::builder()
             .title(row.name.as_str())
             .subtitle(summary.as_str())
             .use_markup(false)
             .activatable(!damaged)
             .build();
-        let icon = gtk::Image::from_icon_name(row_icon(
-            damaged || (not_reviewed && row.broad_count > 0),
-            is_active,
-        ));
+        let icon = gtk::Image::from_icon_name(row_icon(row.warns(), row.active));
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         widget.add_prefix(&icon);
-        if not_reviewed {
+        if row.not_reviewed {
             widget.set_tooltip_text(Some(&words(Fixed::NotReviewedHint)));
         }
         let accessible = if damaged {
@@ -508,25 +408,18 @@ impl PresetsPage {
                 self,
                 move |_| page.open_editor(&id, false)
             ));
-            self.add_save_and_apply(view, row, is_active, shown, &widget);
+            self.add_save_and_apply(view, row, &widget);
         }
         if !damaged || row.saved {
-            widget.add_suffix(&self.row_menu(row, shown, &widget));
+            widget.add_suffix(&self.row_menu(view, row, &widget));
         }
         widget
     }
 
-    fn add_save_and_apply(
-        &self,
-        view: &PresetsView,
-        row: &ListRow,
-        is_active: bool,
-        shown: &Shown,
-        widget: &adw::ActionRow,
-    ) {
+    fn add_save_and_apply(&self, view: &PresetsView, row: &ListRow, widget: &adw::ActionRow) {
         if row.unsaved {
             let save = button(&show_words(Fixed::Save), Some(&words(Fixed::SaveHint)));
-            save.set_sensitive(!shown.waiting && shown.store_known);
+            save.set_sensitive(view.can_save);
             let (id, name) = (row.id.clone(), row.name.clone());
             save.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
@@ -535,19 +428,19 @@ impl PresetsPage {
             ));
             widget.add_suffix(&save);
         }
-        let offer = shown.facts.offer(&view.presets, &row.id, shown.store_known);
-        let hint = offer
+        let hint = row
+            .apply
             .hint
             .map(|hint| text::plain(&Message::apply_hint(hint)));
         let apply = button(
-            &show_words(if is_active {
+            &show_words(if row.active {
                 Fixed::Reapply
             } else {
                 Fixed::ApplyAsks
             }),
             hint.as_deref(),
         );
-        apply.set_sensitive(offer.enabled);
+        apply.set_sensitive(row.apply.enabled);
         let (id, name) = (row.id.clone(), row.name.clone());
         apply.connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
@@ -558,7 +451,13 @@ impl PresetsPage {
     }
 
     /// The menu of a preset's other actions, on an action group of its row.
-    fn row_menu(&self, row: &ListRow, shown: &Shown, widget: &adw::ActionRow) -> gtk::MenuButton {
+    /// Which of them can be asked now is the session's (`PresetsView`, `ListRow`).
+    fn row_menu(
+        &self,
+        view: &PresetsView,
+        row: &ListRow,
+        widget: &adw::ActionRow,
+    ) -> gtk::MenuButton {
         let group = gio::SimpleActionGroup::new();
         let menu = gio::Menu::new();
         let damaged = row.damaged();
@@ -588,7 +487,7 @@ impl PresetsPage {
             add(
                 "rename",
                 Fixed::RenameAsks,
-                !shown.waiting,
+                view.can_rename,
                 |page, id, name| {
                     page.ask_name(NameMode::Rename, id, name);
                 },
@@ -596,7 +495,7 @@ impl PresetsPage {
             add(
                 "export",
                 Fixed::ExportAsks,
-                row.unreadable_lines == 0,
+                row.can_export,
                 Self::ask_export,
             );
             add("duplicate", Fixed::DuplicateAsks, true, |page, id, name| {
@@ -606,7 +505,7 @@ impl PresetsPage {
         add(
             "delete",
             Fixed::DeleteAsks,
-            !shown.waiting,
+            view.can_delete,
             Self::ask_delete,
         );
         widget.insert_action_group("row", Some(&group));
@@ -630,36 +529,29 @@ impl PresetsPage {
         }
     }
 
-    /// A change of the library ended.
+    /// A change of the library ended: the row of a preset just imported takes the focus, and what the change
+    /// ended with is said. The presets as they are after it came with the session's view before this.
     fn done(&self, action: PresetAction, id: &str, answer: &Answer) {
         let imp = self.imp();
-        imp.imported.replace(Vec::new());
-        if answer.is_done() && action == PresetAction::Import {
-            let broad: Vec<BroadRule> = imp.view.borrow().as_ref().map_or_default(|view| {
-                view.presets
-                    .get(id)
-                    .map_or_default(usbguard_gui_core::presets::Preset::broad_rules)
-            });
-            imp.imported.replace(broad);
-            if let Some(row) = imp
+        if answer.is_done()
+            && action == PresetAction::Import
+            && let Some(row) = imp
                 .view
                 .borrow()
                 .as_ref()
                 .and_then(|view| view.presets.row_of(id))
                 .and_then(|at| imp.list.row_at_index(i32::try_from(at).unwrap_or(i32::MAX)))
-            {
-                row.grab_focus();
-            }
+        {
+            row.grab_focus();
         }
-        self.show();
         self.said(answer);
     }
 
     /// Apply: what changes is read first, and the review follows the answer.
     pub fn ask_apply(&self, id: &str, name: &str) {
-        let imp = self.imp();
-        imp.imported.replace(Vec::new());
-        imp.applying.replace(Some((id.to_owned(), name.to_owned())));
+        self.imp()
+            .applying
+            .replace(Some((id.to_owned(), name.to_owned())));
         let id = id.to_owned();
         session::with(|session| session.review_preset(id));
     }
@@ -699,7 +591,7 @@ impl PresetsPage {
             !locked_out,
         );
         dialog.set_extra_child(Some(&scrolled(&apply_extra(review))));
-        dialog.set_response_enabled("apply", self.facts().open());
+        dialog.set_response_enabled("apply", self.can_apply());
         let id = id.to_owned();
         dialog.connect_response(Some("apply"), move |_, _| {
             let id = id.clone();
@@ -727,7 +619,6 @@ impl PresetsPage {
     /// The name dialog: new, from the connected devices, rename, duplicate, or the rules `USBGuard` has saved as a
     /// preset. `id` and `name` are the preset renamed or duplicated.
     fn ask_name(&self, mode: NameMode, id: &str, name: &str) {
-        self.imp().imported.replace(Vec::new());
         let (title, act) = mode.words();
         let first = match mode {
             NameMode::New => String::new(),
@@ -815,7 +706,6 @@ impl PresetsPage {
     }
 
     fn ask_delete(&self, id: &str, name: &str) {
-        self.imp().imported.replace(Vec::new());
         let dialog = alert(
             &words(Fixed::DeleteTitle),
             Some(&page_words(Presets::DeleteText {
@@ -834,7 +724,6 @@ impl PresetsPage {
     }
 
     fn ask_discard(&self, id: &str, name: &str) {
-        self.imp().imported.replace(Vec::new());
         let dialog = alert(
             &words(Fixed::DiscardTitle),
             Some(&page_words(Presets::DiscardText {
@@ -854,7 +743,6 @@ impl PresetsPage {
 
     /// Save: what changes in the saved copy first; Save then asks for the password.
     fn ask_save(&self, id: &str, name: &str) {
-        self.imp().imported.replace(Vec::new());
         let Some(review) = self
             .imp()
             .view
@@ -878,7 +766,7 @@ impl PresetsPage {
             true,
         );
         dialog.set_extra_child(Some(&scrolled(&changes(&review.diff))));
-        dialog.set_response_enabled("save", !self.waiting() && self.store_known());
+        dialog.set_response_enabled("save", self.can_save());
         let id = id.to_owned();
         dialog.connect_response(Some("save"), move |_, _| {
             let id = id.clone();
@@ -888,7 +776,6 @@ impl PresetsPage {
     }
 
     fn ask_save_all(&self) {
-        self.imp().imported.replace(Vec::new());
         let reviews = self
             .imp()
             .view
@@ -922,7 +809,7 @@ impl PresetsPage {
             true,
         );
         dialog.set_extra_child(Some(&scrolled(&extra)));
-        dialog.set_response_enabled("save", !self.waiting() && self.store_known());
+        dialog.set_response_enabled("save", self.can_save());
         dialog.connect_response(Some("save"), |_, _| {
             session::with(Session::save_all_presets);
         });
@@ -931,7 +818,6 @@ impl PresetsPage {
 
     /// Import: a rule file chosen in the file dialog (the portal in the Flatpak) becomes a preset, never applied.
     fn ask_import(&self) {
-        self.imp().imported.replace(Vec::new());
         let rules = gtk::FileFilter::new();
         rules.set_name(Some(&words(Fixed::RuleFiles)));
         rules.add_pattern("*.conf");
@@ -961,7 +847,6 @@ impl PresetsPage {
 
     /// Export: the file dialog proposes a file named after the preset.
     fn ask_export(&self, id: &str, name: &str) {
-        self.imp().imported.replace(Vec::new());
         let conf = gtk::FileFilter::new();
         conf.set_name(Some(&words(Fixed::ConfFiles)));
         conf.add_pattern("*.conf");
@@ -991,7 +876,6 @@ impl PresetsPage {
     /// Opens the editor of the preset `id`: its rules, or its text with `as_text`.
     pub fn open_editor(&self, id: &str, as_text: bool) {
         let imp = self.imp();
-        imp.imported.replace(Vec::new());
         let open = imp.editor.borrow().clone();
         let editor = match open {
             Some(editor) if editor.id() == id => editor,
@@ -1114,11 +998,8 @@ impl PresetsPage {
 
     /// Whether Apply of the preset `id` takes a click now.
     pub fn apply_enabled(&self, id: &str) -> bool {
-        self.view().is_some_and(|view| {
-            self.facts()
-                .offer(&view.presets, id, self.store_known())
-                .enabled
-        })
+        self.view()
+            .is_some_and(|view| view.row(id).is_some_and(|row| row.apply.enabled))
     }
 
     /// The open editor, if any.

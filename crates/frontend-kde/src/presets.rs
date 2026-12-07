@@ -12,9 +12,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
-use usbguard_gui_core::presets::{
-    ApplyFacts, ApplyOffer, Error, ListRow, Preset, Presets, export_file_name,
-};
+use usbguard_gui_core::presets::{Error, ListRow, Presets, export_file_name};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
@@ -27,23 +25,21 @@ use crate::variant::{changed_span, flag, int, list, list_of, map};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 12] = [
+const ROLES: [&str; 13] = [
     "presetId",
     "name",
-    "ruleCount",
-    "unreadableLines",
+    "canExport",
+    "exportTooltip",
     "damaged",
-    "reason",
-    "disabledCount",
-    "broadCount",
     "saved",
     "unsaved",
+    "isActive",
+    "notReviewed",
+    "warns",
+    "summary",
     "applyEnabled",
     "applyTooltip",
 ];
-
-/// The roles that depend on [`ApplyFacts`]: what Apply of a row does and says.
-const APPLY_ROLES: [i32; 2] = [USER_ROLE + 10, USER_ROLE + 11];
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -79,6 +75,17 @@ mod ffi {
         /// `storeProblem` is `loading` while the saved presets are read, `unreadable` when they
         /// could not be (`storeText` says why), else empty; until it is empty nothing is saved or
         /// applied.
+        ///
+        /// What the page offers and says now is the session's, and comes with the presets: `canGenerate`
+        /// (a preset from the connected devices), `canRename`, `canDelete`, `canSave` (Save and Save All), `canApply` (the window
+        /// lets a preset be applied; each row's `applyEnabled` and `applyTooltip` say what Apply of it
+        /// does), `applying` (a review or an apply runs), `unprotected` (the notice that no store keeps
+        /// the presets), `modified` (the notice that the rules moved away from the active preset
+        /// `modifiedId`, `modifiedName`, with `canSaveInto`), `offerSave` (the notice that offers to save
+        /// the rules as a preset) and `importedBroad`, the broad rules of the preset just imported as a JS
+        /// array of `{rule, kinds, live}` (`BroadRule` in `variant.rs`), `[]` after the next action. Each
+        /// row says whether it `isActive`, is `notReviewed` and `warns`, its `summary`, and whether it
+        /// `canExport`, with what to tell beside Export (`exportTooltip`).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -90,7 +97,19 @@ mod ffi {
         #[qproperty(bool, store)]
         #[qproperty(i32, unsaved_count)]
         #[qproperty(bool, waiting)]
+        #[qproperty(bool, can_generate)]
+        #[qproperty(bool, can_rename)]
+        #[qproperty(bool, can_delete)]
+        #[qproperty(bool, can_save)]
         #[qproperty(bool, can_apply)]
+        #[qproperty(bool, applying)]
+        #[qproperty(bool, unprotected)]
+        #[qproperty(bool, modified)]
+        #[qproperty(QString, modified_id)]
+        #[qproperty(QString, modified_name)]
+        #[qproperty(bool, can_save_into)]
+        #[qproperty(bool, offer_save)]
+        #[qproperty(QVariant, imported_broad)]
         #[qproperty(QString, store_problem)]
         #[qproperty(QString, store_text)]
         type PresetLibrary = super::PresetLibraryRust;
@@ -167,11 +186,6 @@ mod ffi {
         #[qinvokable]
         fn export_name(self: &PresetLibrary, name: &QString) -> QString;
 
-        /// The broad rules among the enabled ones of the preset `id` as a JS array of
-        /// `{rule, kinds, live}` (`BroadRule` in `variant.rs`; kinds: `bare`, `interfaceOnly`, `noId`, `condition`, `unappliable`); `[]` for none.
-        #[qinvokable]
-        fn broad_rules(self: &PresetLibrary, id: &QString) -> QVariant;
-
         /// The name of the preset `id`, or empty.
         #[qinvokable]
         fn name_of(self: &PresetLibrary, id: &QString) -> QString;
@@ -216,20 +230,6 @@ mod ffi {
         #[qinvokable]
         fn discard(self: Pin<&mut PresetLibrary>, id: &QString);
 
-        /// What the rest of the window knows that decides whether Apply works: whether it is `connected`,
-        /// the key of the `protection`, whether the active preset is `busy` (being read or applied) and the
-        /// id and the status key of the active preset. Each row's `applyEnabled` and `applyTooltip` follow
-        /// from them and the library's own state; `canApply` says whether any preset can be applied now.
-        #[qinvokable]
-        fn set_apply_facts(
-            self: Pin<&mut PresetLibrary>,
-            connected: bool,
-            protection: &QString,
-            busy: bool,
-            active_id: &QString,
-            active_status: &QString,
-        );
-
         /// Whether an answer's `key` (from `finished` or the active preset's `saved`) is a warning the user can put right
         /// and not an error.
         #[qinvokable]
@@ -249,7 +249,6 @@ mod ffi {
     impl cxx_qt::Initialize for PresetLibrary {}
 }
 
-#[derive(Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each bool is a QML property the bridge declares, one field apiece"
@@ -263,14 +262,56 @@ pub struct PresetLibraryRust {
     store: bool,
     unsaved_count: i32,
     waiting: bool,
+    can_generate: bool,
+    can_rename: bool,
+    can_delete: bool,
+    can_save: bool,
     can_apply: bool,
+    applying: bool,
+    unprotected: bool,
+    modified: bool,
+    modified_id: QString,
+    modified_name: QString,
+    can_save_into: bool,
+    offer_save: bool,
+    imported_broad: QVariant,
     store_problem: QString,
     store_text: QString,
-    /// What the window last said of the connection and the active preset.
-    facts: ApplyFacts,
     /// The presets as the session last gave them.
     view: Option<PresetsView>,
     rows: Vec<ListRow>,
+}
+
+impl Default for PresetLibraryRust {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            problem: QString::default(),
+            problem_text: QString::default(),
+            path: QString::default(),
+            busy: false,
+            store: false,
+            unsaved_count: 0,
+            waiting: false,
+            can_generate: false,
+            can_rename: false,
+            can_delete: false,
+            can_save: false,
+            can_apply: false,
+            applying: false,
+            unprotected: false,
+            modified: false,
+            modified_id: QString::default(),
+            modified_name: QString::default(),
+            can_save_into: false,
+            offer_save: false,
+            imported_broad: list(std::iter::empty()),
+            store_problem: QString::default(),
+            store_text: QString::default(),
+            view: None,
+            rows: Vec::new(),
+        }
+    }
 }
 
 fn index_of(value: usize) -> i32 {
@@ -301,18 +342,21 @@ impl ffi::PresetLibrary {
         match role - USER_ROLE {
             0 => text(&row.id),
             1 => text(&row.name),
-            2 => QVariant::from(&index_of(row.rule_count)),
-            3 => QVariant::from(&index_of(row.unreadable_lines)),
+            2 => QVariant::from(&row.can_export),
+            3 => text(&words::show(&Message::export_hint(row))),
             4 => QVariant::from(&row.damaged()),
-            5 => text(&row.damage.as_ref().map_or_else(String::new, |problem| {
-                words::show(&Message::damaged_preset(problem, row.saved))
-            })),
-            6 => QVariant::from(&index_of(row.disabled_count)),
-            7 => QVariant::from(&index_of(row.broad_count)),
-            8 => QVariant::from(&row.saved),
-            9 => QVariant::from(&row.unsaved),
-            10 => QVariant::from(&self.offer(&row.id).enabled),
-            11 => text(&self.offer_tooltip(&row.id)),
+            5 => QVariant::from(&row.saved),
+            6 => QVariant::from(&row.unsaved),
+            7 => QVariant::from(&row.active),
+            8 => QVariant::from(&row.not_reviewed),
+            9 => QVariant::from(&row.warns()),
+            10 => text(&words::show(&Message::preset_row(row))),
+            11 => QVariant::from(&row.apply.enabled),
+            12 => text(
+                &row.apply
+                    .hint
+                    .map_or_else(String::new, |hint| words::show(&Message::apply_hint(hint))),
+            ),
             _ => QVariant::default(),
         }
     }
@@ -338,13 +382,14 @@ impl ffi::PresetLibrary {
         self.rust().view.as_ref().map(|view| &*view.presets)
     }
 
-    /// Shows the presets as the session gave them and why the directory is not usable, if it is not.
+    /// Shows the presets as the session gave them, with what the page offers and says of them, and why the
+    /// directory is not usable, if it is not.
     fn show(mut self: Pin<&mut Self>, view: PresetsView) {
         let path = view
             .presets
             .dir()
             .map_or_else(String::new, |p| p.display().to_string());
-        let new = view.presets.list();
+        let new = view.rows.clone();
         let count = index_of(view.presets.presets().len());
         let (key, problem) = view.presets.problem().map_or_else(
             || (QString::default(), QString::default()),
@@ -362,13 +407,10 @@ impl ffi::PresetLibrary {
         let unsaved = view.presets.unsaved_count();
         let (store_key, has_store) = (view.store.key(), view.presets.has_store());
         let (generating, waiting) = (view.generating, view.waiting);
-        // the view first: what a delegate reads of it (`applyEnabled`) is asked again when the reset makes it
+        // the rows first, so a binding that reads a flag of the page finds the rows it goes with
+        self.as_mut().show_rows(new);
+        self.as_mut().show_offers(&view);
         self.as_mut().rust_mut().view = Some(view);
-        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
-        unsafe { self.as_mut().begin_reset_model() };
-        self.as_mut().rust_mut().rows = new;
-        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
-        unsafe { self.as_mut().end_reset_model() };
         self.as_mut().set_path(QString::from(path.as_str()));
         self.as_mut().set_store_problem(QString::from(store_key));
         self.as_mut()
@@ -380,6 +422,61 @@ impl ffi::PresetLibrary {
         self.as_mut().set_busy(generating);
         self.as_mut().set_waiting(waiting);
         self.set_problem_text(problem);
+    }
+
+    /// What the page offers and says now, as the session's view has it.
+    fn show_offers(mut self: Pin<&mut Self>, view: &PresetsView) {
+        self.as_mut().set_can_generate(view.can_generate);
+        self.as_mut().set_can_rename(view.can_rename);
+        self.as_mut().set_can_delete(view.can_delete);
+        self.as_mut().set_can_save(view.can_save);
+        self.as_mut().set_can_apply(view.can_apply);
+        self.as_mut().set_applying(view.applying);
+        self.as_mut().set_unprotected(view.unprotected);
+        let (id, name, can_save_into) = view.modified.as_ref().map_or_default(|notice| {
+            (
+                notice.id.as_str(),
+                notice.name.as_str(),
+                notice.can_save_into,
+            )
+        });
+        self.as_mut().set_modified_id(QString::from(id));
+        self.as_mut().set_modified_name(QString::from(name));
+        self.as_mut().set_can_save_into(can_save_into);
+        self.as_mut().set_modified(view.modified.is_some());
+        self.as_mut().set_offer_save(view.offer_save);
+        self.set_imported_broad(list_of(&view.imported_broad));
+    }
+
+    /// Puts `new` in place of the rows. The same presets in the same order, as when only what they are
+    /// shown against changed, are told as changed rows, so the list keeps its place and its open menu;
+    /// anything else is a reset.
+    fn show_rows(mut self: Pin<&mut Self>, new: Vec<ListRow>) {
+        let same = {
+            let old = &self.rust().rows;
+            old.len() == new.len() && old.iter().zip(&new).all(|(old, new)| old.id == new.id)
+        };
+        if same {
+            if self.rust().rows == new {
+                return;
+            }
+            self.as_mut().rust_mut().rows = new;
+            let roles: Vec<i32> = (USER_ROLE..).take(ROLES.len()).collect();
+            if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &roles) {
+                let no_parent = QModelIndex::default();
+                let (first, last) = (
+                    self.index(first, 0, &no_parent),
+                    self.index(last, 0, &no_parent),
+                );
+                self.as_mut().data_changed(&first, &last, &roles);
+            }
+            return;
+        }
+        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().rows = new;
+        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
+        unsafe { self.as_mut().end_reset_model() };
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -508,14 +605,6 @@ impl ffi::PresetLibrary {
         QString::from(export_file_name(&name.to_string()).as_str())
     }
 
-    fn broad_rules(&self, id: &QString) -> QVariant {
-        let broad = self
-            .presets()
-            .and_then(|presets| presets.get(&id.to_string()))
-            .map_or_default(Preset::broad_rules);
-        list_of(&broad)
-    }
-
     fn name_of(&self, id: &QString) -> QString {
         self.presets()
             .and_then(|presets| presets.get(&id.to_string()))
@@ -573,55 +662,6 @@ impl ffi::PresetLibrary {
     )]
     fn is_warning(&self, key: &QString) -> bool {
         keys::warns(&key.to_string())
-    }
-
-    /// What Apply of the preset `id` does now, from the window's facts and the library's own state.
-    fn offer(&self, id: &str) -> ApplyOffer {
-        let store_known = self
-            .rust()
-            .view
-            .as_ref()
-            .is_some_and(|view| view.store == StoreState::Known);
-        self.presets()
-            .map_or_default(|presets| self.rust().facts.offer(presets, id, store_known))
-    }
-
-    fn offer_tooltip(&self, id: &str) -> String {
-        self.offer(id)
-            .hint
-            .map_or_else(String::new, |hint| words::show(&Message::apply_hint(hint)))
-    }
-
-    fn set_apply_facts(
-        mut self: Pin<&mut Self>,
-        connected: bool,
-        protection: &QString,
-        busy: bool,
-        active_id: &QString,
-        active_status: &QString,
-    ) {
-        let facts = ApplyFacts::from_keys(
-            connected,
-            &protection.to_string(),
-            busy,
-            &active_id.to_string(),
-            &active_status.to_string(),
-        );
-        // the QML hands the facts over whenever one of its bindings is evaluated again, so most calls change nothing
-        if facts == self.rust().facts {
-            return;
-        }
-        let open = facts.open();
-        self.as_mut().rust_mut().facts = facts;
-        self.as_mut().set_can_apply(open);
-        if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &APPLY_ROLES) {
-            let no_parent = QModelIndex::default();
-            let (first, last) = (
-                self.index(first, 0, &no_parent),
-                self.index(last, 0, &no_parent),
-            );
-            self.as_mut().data_changed(&first, &last, &roles);
-        }
     }
 
     fn name_problem_text(&self, name: &QString, except: &QString) -> QString {

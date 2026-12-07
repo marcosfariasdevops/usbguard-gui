@@ -61,8 +61,11 @@ mod ffi {
     unsafe extern "RustQt" {
         /// The rules of the preset `presetId` (`presetName`), in order: the first that matches a
         /// device decides it. `found` is false when no preset has that id. `unreadableLines` counts
-        /// the lines the parser does not understand, which are kept and not listed. `busy` is true
-        /// while an edit reads the connected devices. `textProblem` and `textProblemText` are
+        /// the lines the parser does not understand, which are kept and not listed. `presetActive`: it is
+        /// the active preset; `modified`: and the rules `USBGuard` has moved away from it, which the editor
+        /// says; `canApply`: Apply can be asked for from the editor now; `canEdit`: a rule can be added, changed,
+        /// moved or deleted and the text saved now; `busy` is true while an edit reads the connected devices.
+        /// All five are the session's. `textProblem` and `textProblemText` are
         /// what `checkText` found, as `edited`'s keys and the words for them; empty when the text can be
         /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
         /// 1, the column in characters), else 0.
@@ -74,6 +77,10 @@ mod ffi {
         #[qproperty(bool, found)]
         #[qproperty(i32, count)]
         #[qproperty(i32, unreadable_lines)]
+        #[qproperty(bool, preset_active)]
+        #[qproperty(bool, modified)]
+        #[qproperty(bool, can_apply)]
+        #[qproperty(bool, can_edit)]
         #[qproperty(bool, busy)]
         #[qproperty(QString, text_problem)]
         #[qproperty(QString, text_problem_text)]
@@ -230,13 +237,22 @@ mod ffi {
     impl cxx_qt::Initialize for PresetRules {}
 }
 
+// why: each bool is a QML property the bridge declares, and cxx-qt wants one field apiece
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a QML property the bridge declares, one field apiece"
+)]
 pub struct PresetRulesRust {
     preset_id: QString,
     preset_name: QString,
     found: bool,
     count: i32,
     unreadable_lines: i32,
+    preset_active: bool,
+    modified: bool,
+    can_apply: bool,
+    can_edit: bool,
     busy: bool,
     text_problem: QString,
     text_problem_text: QString,
@@ -312,17 +328,30 @@ impl ffi::PresetRules {
         let id = self.preset_id().to_string();
         let rules = self.rust().view.as_ref().and_then(|view| view.rules(&id));
         let found = rules.is_some();
+        let (active, modified, can_apply) = rules
+            .as_ref()
+            .map_or_default(|r| (r.active, r.modified, r.can_apply));
+        let (can_edit, checking) = rules.as_ref().map_or_default(|r| (r.can_edit, r.checking));
         let (rows, name, unreadable) =
             rules.map_or_else(Default::default, |r| (r.rows, r.name, r.unreadable));
         let count = index_of(rows.len());
-        // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
-        unsafe { self.as_mut().begin_reset_model() };
-        self.as_mut().rust_mut().rows = rows;
-        // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
-        unsafe { self.as_mut().end_reset_model() };
+        // why: the presets are sent again when only what they are shown against changed; the same rules are
+        // no reset, so the list keeps its place
+        if self.rust().rows != rows {
+            // SAFETY: called on this model's own QObject from the Qt thread that runs the callback; the rows are edited only after it and `end_reset_model` follows before any other call on the model, so Qt sees a reset as one bracketed change.
+            unsafe { self.as_mut().begin_reset_model() };
+            self.as_mut().rust_mut().rows = rows;
+            // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
+            unsafe { self.as_mut().end_reset_model() };
+        }
         self.as_mut().set_preset_name(QString::from(name.as_str()));
         self.as_mut().set_found(found);
         self.as_mut().set_count(count);
+        self.as_mut().set_preset_active(active);
+        self.as_mut().set_modified(modified);
+        self.as_mut().set_can_apply(can_apply);
+        self.as_mut().set_can_edit(can_edit);
+        self.as_mut().set_busy(checking);
         self.set_unreadable_lines(index_of(unreadable));
     }
 
@@ -387,12 +416,11 @@ impl ffi::PresetRules {
 
     /// Hands the edit to the session; one at a time for each list.
     fn start(mut self: Pin<&mut Self>, change: EditChange, expected: String, confirmed: bool) {
-        if *self.busy() {
+        if self.rust().waiting.is_some() {
             return;
         }
         let request = EditRequest::new(self.preset_id().to_string(), change, expected, confirmed);
         self.as_mut().rust_mut().waiting = Some(request.tag);
-        self.as_mut().set_busy(true);
         session::with(|session| session.edit_preset(request));
     }
 
@@ -526,7 +554,6 @@ impl ffi::PresetRules {
         position: Option<usize>,
     ) {
         self.as_mut().rust_mut().waiting = None;
-        self.as_mut().set_busy(false);
         let text = answer
             .message
             .as_ref()

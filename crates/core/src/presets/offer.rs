@@ -23,8 +23,8 @@ pub struct ApplyContext<'a> {
     pub active_status: Status,
 }
 
-/// What the window last said of the connection and the active preset, as a frontend hands it over in
-/// words and keys; with the library's own state it makes an [`ApplyContext`].
+/// What the session knows of the connection, the protection and the active preset, kept between its events;
+/// with the library's own state it makes an [`ApplyContext`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyFacts {
     pub connected: bool,
@@ -47,22 +47,16 @@ impl Default for ApplyFacts {
 }
 
 impl ApplyFacts {
-    /// The facts from a frontend's keys: `protection` and `active_status` as their `key`s name them (any
-    /// other is not known).
+    /// The facts with what the library knows: `store_known` is whether the saved presets have been read.
     #[must_use]
-    pub fn from_keys(
-        connected: bool,
-        protection: &str,
-        busy: bool,
-        active_id: &str,
-        active_status: &str,
-    ) -> Self {
-        Self {
-            connected,
-            protection: Protection::from_key(protection),
-            busy,
-            active_id: active_id.to_owned(),
-            active_status: Status::from_key(active_status).unwrap_or(Status::Unknown),
+    pub fn context(&self, store_known: bool) -> ApplyContext<'_> {
+        ApplyContext {
+            connected: self.connected,
+            protection: self.protection,
+            busy: self.busy,
+            store_known,
+            active_id: &self.active_id,
+            active_status: self.active_status,
         }
     }
 
@@ -70,23 +64,6 @@ impl ApplyFacts {
     #[must_use]
     pub fn open(&self) -> bool {
         ApplyContext::open(self.connected, self.protection, self.busy)
-    }
-
-    /// What the page offers for the preset `id` of `presets`; `store_known` is whether the saved presets
-    /// have been read.
-    #[must_use]
-    pub fn offer(&self, presets: &Presets, id: &str, store_known: bool) -> ApplyOffer {
-        presets.apply_offer(
-            id,
-            &ApplyContext {
-                connected: self.connected,
-                protection: self.protection,
-                busy: self.busy,
-                store_known,
-                active_id: &self.active_id,
-                active_status: self.active_status,
-            },
-        )
     }
 }
 

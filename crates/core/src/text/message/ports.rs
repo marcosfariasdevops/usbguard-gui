@@ -9,7 +9,7 @@
 use super::Message;
 use crate::ports::templates::{Applied, Kind, Shape};
 use crate::ports::{Contents, Entry, Title};
-use crate::presets::ApplyHint;
+use crate::presets::{ApplyHint, ListRow};
 use crate::text::pages::{self, Page, ports_settings, presets as presets_text};
 use crate::text::{Text, current};
 
@@ -215,6 +215,16 @@ impl Message {
             ApplyHint::AppliesSaved => presets_text::Fixed::AppliesSaved,
         };
         Self::Fixed(pages::Fixed::Presets(fixed))
+    }
+
+    /// What Export of a row of the presets does, or why it is off.
+    #[must_use]
+    pub const fn export_hint(row: &ListRow) -> Self {
+        Self::Fixed(pages::Fixed::Presets(if row.can_export {
+            presets_text::Fixed::ExportHint
+        } else {
+            presets_text::Fixed::NotUnderstood
+        }))
     }
 }
 

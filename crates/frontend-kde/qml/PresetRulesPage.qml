@@ -18,7 +18,6 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
     required property PresetRules rules
-    required property ActivePreset active
 
     // Apply the preset: the Presets page shows what changes and applies it.
     signal applyRequested(string id, string name)
@@ -35,8 +34,8 @@ Kirigami.ScrollablePage {
     // The pending change turns a rule on, rather than off.
     readonly property bool enabling: page.pendingTarget === "on"
 
-    readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
-    readonly property bool canEdit: page.rules.found && !page.rules.busy
+    // Whether a rule can be added, changed, moved or deleted now is the session's.
+    readonly property bool canEdit: page.rules.canEdit
 
     title: page.rules.found ? PresetsText.rulesOf(page.rules.presetName) : Words.presetsRulesTitle
 
@@ -165,8 +164,9 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
-            visible: page.isActive && page.active.status === "modified"
-            enabled: page.connection.connected && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
+            // whether the rules moved away from this preset, and whether Apply can be asked now, are the session's
+            visible: page.rules.modified
+            enabled: page.rules.canApply
             tooltip: Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
         }
@@ -195,7 +195,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.isActive && page.active.status === "modified"
+            visible: page.rules.modified
             type: Kirigami.MessageType.Information
             text: PresetsText.changedActive(page.rules.presetName)
             Accessible.role: Accessible.AlertMessage
