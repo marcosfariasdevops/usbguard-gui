@@ -50,13 +50,8 @@ Kirigami.ScrollablePage {
         page.actingLabel = label;
     }
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
-    function finished(ruleId, result, detail, names, text) {
+    // What came of a delete: its words and how they are shown (tone) are core's.
+    function finished(ruleId, result, tone, names, text) {
         switch (result) {
         case "done":
             message.visible = false;
@@ -67,22 +62,18 @@ Kirigami.ScrollablePage {
             page.lockoutNames = names;
             lockoutDialog.open();
             break;
-        case "changed":
-            page.show(Kirigami.MessageType.Warning, text);
-            break;
-        case "busy":
-            break;
         default:
-            // denied, notRunning and any other failure
-            page.show(Kirigami.MessageType.Error, text);
+            if (text.length > 0) {
+                message.tell(tone, text);
+            }
         }
     }
 
     Connections {
         target: page.rules
 
-        function onRemovalFinished(ruleId, result, detail, names, text) {
-            page.finished(ruleId, result, detail, names, text);
+        function onRemovalFinished(ruleId, result, tone, names, text) {
+            page.finished(ruleId, result, tone, names, text);
         }
     }
 

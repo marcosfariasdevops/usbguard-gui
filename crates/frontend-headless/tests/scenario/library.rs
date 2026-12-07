@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, Tone};
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{Answer, Event, PresetAction, PresetsEvent, Problem, StoreState};
 
@@ -67,7 +67,10 @@ fn a_preset_is_made_from_the_connected_devices_copied_renamed_exported_and_delet
         session.duplicate_preset(made.clone(), "Desk".to_owned());
     });
     assert_eq!(answer.problem, Some(Problem::NameTaken));
-    assert!(answer.warns() && answer.message.is_some(), "{answer:?}");
+    assert!(
+        answer.tone == Tone::Warning && !answer.tone.stays() && answer.message.is_some(),
+        "{answer:?}"
+    );
     let (copy, answer) = change(&mut app, PresetAction::Duplicate, |session| {
         session.duplicate_preset(made.clone(), "Copy".to_owned());
     });

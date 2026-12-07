@@ -154,7 +154,7 @@ impl Services {
         } = request;
         match parsed(change) {
             Ok(pending) => self.start_edit(tag, preset, pending, expected, confirmed),
-            Err((action, error)) => self.edited(tag, action, None, &Err(error)),
+            Err((action, error)) => self.edited(tag, action, None, &Err(error), None),
         }
     }
 
@@ -176,7 +176,13 @@ impl Services {
             .and_then(|id| presets.get(id))
             .map(|preset| (preset.id().to_owned(), preset.text()));
         let Some((preset, expected)) = active else {
-            return self.edited(tag, Action::PortTemplate, None, &Err(EditError::NotFound));
+            return self.edited(
+                tag,
+                Action::PortTemplate,
+                None,
+                &Err(EditError::NotFound),
+                None,
+            );
         };
         let pending = Pending::PortTemplate { port, via, choice };
         self.start_edit(tag, preset, pending, expected, confirmed);
@@ -228,19 +234,25 @@ impl Services {
             Pending::Edit(edit) => edit,
             Pending::PortTemplate { port, via, choice } => {
                 let Some(document) = self.library.presets.get(&preset).map(Preset::document) else {
-                    return self.edited(tag, Action::PortTemplate, None, &Err(EditError::NotFound));
+                    return self.edited(
+                        tag,
+                        Action::PortTemplate,
+                        None,
+                        &Err(EditError::NotFound),
+                        None,
+                    );
                 };
                 match templates::edited(document, (&port, &via, &choice), &around.devices) {
                     Ok(document) => Edit::Text(document),
                     Err(error) => {
-                        return self.edited(tag, Action::PortTemplate, None, &Err(error));
+                        return self.edited(tag, Action::PortTemplate, None, &Err(error), None);
                     }
                 }
             }
             Pending::Device { handle, only_port } => {
                 match rule_for_device(&around.devices, handle, only_port) {
                     Ok(rule) => Edit::Add(rule),
-                    Err(error) => return self.edited(tag, Action::Add, None, &Err(error)),
+                    Err(error) => return self.edited(tag, Action::Add, None, &Err(error), None),
                 }
             }
         };
@@ -261,14 +273,25 @@ impl Services {
         } else {
             request.edit.action()
         };
-        self.edited(tag, action, position_after(&request.edit, count), &result);
+        // a saved text says what it means for the rules in use; an edit of the list shows in the list
+        let saved = (action == Action::Text).then(|| {
+            let presets = &self.library.presets;
+            Message::text_saved(self.active.tracker.shown(presets) == Some(request.preset.as_str()))
+        });
+        self.edited(
+            tag,
+            action,
+            position_after(&request.edit, count),
+            &result,
+            saved,
+        );
     }
 
     /// After a panic on the services thread: each edit waited for ends as a failure.
     pub(super) fn editor_recover(&mut self) {
         for (tag, action) in std::mem::take(&mut self.editing) {
             let stopped = EditError::Unwritable("the change stopped unexpectedly".to_owned());
-            self.edited(tag, action, None, &Err(stopped));
+            self.edited(tag, action, None, &Err(stopped), None);
         }
     }
 
@@ -278,10 +301,11 @@ impl Services {
         action: Action,
         position: Option<usize>,
         result: &Result<(), EditError>,
+        saved: Option<Message>,
     ) {
         self.editing.retain(|(waiting, _)| *waiting != tag);
         let (answer, names, position) = match result {
-            Ok(()) => (Answer::done(None), Vec::new(), position),
+            Ok(()) => (Answer::done(saved), Vec::new(), position),
             Err(error) => {
                 log::warn!(
                     "rule editor: {action:?}: {}: {}",

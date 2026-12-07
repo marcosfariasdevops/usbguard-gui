@@ -514,16 +514,10 @@ impl PresetsPage {
         self.root().and_downcast::<Window>()
     }
 
-    /// Says what a change ended with: a warning the user can put right, or an error.
+    /// Says what a change ended with, the way its answer says.
     fn said(&self, answer: &Answer) {
-        let (Some(window), Some(message)) = (self.window(), answer.message.as_ref()) else {
-            return;
-        };
-        let words = text::plain(message);
-        if answer.warns() {
-            window.toast(&words);
-        } else {
-            window.alert(&words);
+        if let (Some(window), Some(message)) = (self.window(), answer.message.as_ref()) {
+            window.tell(&text::plain(message), answer.tone);
         }
     }
 
@@ -601,14 +595,7 @@ impl PresetsPage {
     /// An apply ended: what it tells is said. One refused for a lock-out tells nothing: the session reviews the
     /// preset again by itself, and the review that follows asks.
     fn applied(&self, answer: &Answer) {
-        let (Some(window), Some(message)) = (self.window(), answer.message.as_ref()) else {
-            return;
-        };
-        if answer.is_done() {
-            window.toast(&text::plain(message));
-        } else {
-            window.alert(&text::plain(message));
-        }
+        self.said(answer);
     }
 
     /// The name dialog: new, from the connected devices, rename, duplicate, or the rules `USBGuard` has saved as a

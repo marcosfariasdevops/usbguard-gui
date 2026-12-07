@@ -147,38 +147,31 @@ impl GeneratePage {
             FirstRunEvent::Loaded { answer, candidates } => {
                 imp.choice.replace(Selection::new(candidates.clone()));
                 self.show_devices();
-                self.say(answer, true);
+                self.say(answer);
             }
             FirstRunEvent::Reviewed { answer, review } => {
                 imp.review.replace(review.clone());
                 self.show_review();
-                self.say(answer, true);
+                self.say(answer);
             }
-            FirstRunEvent::Generated {
-                answer, warning, ..
-            } => {
+            FirstRunEvent::Generated { answer, .. } => {
                 imp.applying.set(false);
                 self.show_review();
-                self.say(answer, !*warning);
+                self.say(answer);
             }
             FirstRunEvent::Checked { .. } | FirstRunEvent::Settled { .. } => {}
         }
     }
 
-    /// Tells the answer's words, if it has any, as a failure that stays until dismissed or in passing.
-    fn say(&self, answer: &Answer, failure: bool) {
+    /// Tells the answer's words, if it has any, the way the answer says.
+    fn say(&self, answer: &Answer) {
         let (Some(message), Some(window)) = (
             answer.message.as_ref(),
             self.root().and_downcast::<Window>(),
         ) else {
             return;
         };
-        let words = text::plain(message);
-        if failure {
-            window.alert(&words);
-        } else {
-            window.toast(&words);
-        }
+        window.tell(&text::plain(message), answer.tone);
     }
 
     /// The devices to choose from, as listed.

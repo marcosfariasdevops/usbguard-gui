@@ -19,7 +19,7 @@ use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, P
 use crate::devices::lockout_names;
 use crate::guard::{self, Lockout};
 use crate::protect::{Tightener, protective};
-use crate::text::Message;
+use crate::text::{Message, Tone};
 
 /// The daemon's `InsertedDevicePolicy` and `ImplicitPolicyTarget` at one moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -180,6 +180,18 @@ impl Outcome {
         match self {
             Self::Failed(error) => Message::explain(error),
             _ => String::new(),
+        }
+    }
+
+    /// How grave what [`Message::protect_outcome`] says of it is: a change that was not started, because another one
+    /// runs or the password prompt was refused, is a warning, and one that could not be made an error. The outcomes
+    /// that say nothing are news.
+    #[must_use]
+    pub const fn tone(&self) -> Tone {
+        match self {
+            Self::Done | Self::NeedsConfirmation { .. } => Tone::Information,
+            Self::Busy | Self::Failed(Error::NotAuthorized) => Tone::Warning,
+            Self::NoHelper | Self::Failed(_) => Tone::Error,
         }
     }
 

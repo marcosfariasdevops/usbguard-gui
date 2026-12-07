@@ -4,15 +4,8 @@
 
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::text::Message;
+pub use usbguard_gui_core::text::Tone;
 use usbguard_gui_core::text::pages::{self, Page, app};
-
-/// How grave what a banner says is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tone {
-    Information,
-    Warning,
-    Error,
-}
 
 /// A banner, while there is something to say.
 #[derive(Clone, Debug, PartialEq, Eq)]

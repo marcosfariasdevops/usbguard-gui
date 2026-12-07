@@ -16,9 +16,11 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 /// The words the shared code hands the QML finished, so no page names them and they have no property: a banner's text
 /// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), what the Rules
 /// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
-/// screen lock's option (`AppSettings.lockNote`), and the word of the button that makes an edit of a preset or a port's
-/// template anyway (`PresetRules.lockoutConfirm`, `DaemonConnection.templateLockoutConfirm`).
-const SAID_FINISHED: [Fixed; 44] = [
+/// screen lock's option (`AppSettings.lockNote`), the word of the button that makes an edit of a preset or a port's
+/// template anyway (`PresetRules.lockoutConfirm`, `DaemonConnection.templateLockoutConfirm`), why a change of the
+/// protection state changed nothing (`DaemonConnection.protectFinished`), and what a saved rule text means for the rules
+/// in use (`PresetRules.edited`).
+const SAID_FINISHED: [Fixed; 50] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
@@ -29,6 +31,10 @@ const SAID_FINISHED: [Fixed; 44] = [
     Fixed::App(app::Fixed::NotInstalled),
     Fixed::App(app::Fixed::ReadsDenied),
     Fixed::App(app::Fixed::NoAnswer),
+    Fixed::App(app::Fixed::NotChangedDenied),
+    Fixed::App(app::Fixed::NotChangedNotRunning),
+    Fixed::App(app::Fixed::NotChangedBusy),
+    Fixed::App(app::Fixed::NotChangedNoHelper),
     Fixed::Devices(devices::Fixed::RulesNotConnected),
     Fixed::Devices(devices::Fixed::LoadingRules),
     Fixed::Devices(devices::Fixed::NoRules),
@@ -56,6 +62,8 @@ const SAID_FINISHED: [Fixed; 44] = [
     Fixed::Guide(guide::Fixed::ReadsDenied),
     Fixed::Guide(guide::Fixed::ReadsDeniedText),
     Fixed::Guide(guide::Fixed::AllowReading),
+    Fixed::Presets(presets::Fixed::SavedActive),
+    Fixed::Presets(presets::Fixed::SavedInactive),
     Fixed::Presets(presets::Fixed::DeleteAnyway),
     Fixed::Presets(presets::Fixed::EnableAnyway),
     Fixed::Presets(presets::Fixed::DisableAnyway),

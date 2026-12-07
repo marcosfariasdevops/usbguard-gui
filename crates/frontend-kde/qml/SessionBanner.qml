@@ -6,11 +6,12 @@ import org.kde.kirigami as Kirigami
 Kirigami.InlineMessage {
     id: banner
 
-    // {shown, text, tone, action}; tone is "information", "warning" or "error".
+    // {shown, text, tone, action}; tone is "information", "positive", "warning" or "error".
     required property var shown
 
     readonly property var tones: ({
             "information": Kirigami.MessageType.Information,
+            "positive": Kirigami.MessageType.Positive,
             "warning": Kirigami.MessageType.Warning,
             "error": Kirigami.MessageType.Error
         })

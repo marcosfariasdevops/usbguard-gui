@@ -27,12 +27,27 @@ pub enum Order {
     Quit { code: i32 },
     /// Put the device `handle` before the user on the window's list of devices, for `ask`: a device
     /// chosen from a notification or the status icon's menu, or a device action from another page.
+    /// `raise`: the window shows itself and comes to the front for it; otherwise it stays as it is.
     ShowDevice {
         handle: DeviceHandle,
         ask: DeviceAsk,
+        raise: bool,
     },
     /// Say `Message` in passing in the window, where the user just did something.
     Say(Message),
+}
+
+impl Order {
+    /// The order to put the device `handle` before the user for `ask`. The window is raised for a device to look
+    /// at, which may be gone already, and for a question; a change the session makes by itself leaves it as it is.
+    #[must_use]
+    pub const fn show_device(handle: DeviceHandle, ask: DeviceAsk) -> Self {
+        Self::ShowDevice {
+            handle,
+            ask,
+            raise: !matches!(ask, DeviceAsk::Nothing),
+        }
+    }
 }
 
 /// What the window does with the device it puts before the user ([`Order::ShowDevice`]).

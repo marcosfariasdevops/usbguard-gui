@@ -30,10 +30,6 @@ mod ffi {
         #[qinvokable]
         fn locked(self: &AppText, names: &QString) -> QString;
 
-        /// The protection state was not changed: `detail` is the reason, a clause.
-        #[qinvokable]
-        fn not_changed(self: &AppText, detail: &QString) -> QString;
-
         /// A command to copy, by what it is for.
         #[qinvokable]
         fn command(self: &AppText, label: &QString) -> QString;
@@ -63,12 +59,6 @@ impl ffi::AppText {
     fn locked(&self, names: &QString) -> QString {
         app(App::Locked {
             names: names.to_string(),
-        })
-    }
-
-    fn not_changed(&self, detail: &QString) -> QString {
-        app(App::NotChanged {
-            detail: detail.to_string(),
         })
     }
 

@@ -138,13 +138,13 @@ mod ffi {
         /// is no longer what the list showed; nothing was removed), `busy`, or `confirmCertain` and
         /// `confirmPossible` when removing it would lock the user out (nothing was changed; `names`
         /// are the input devices that would stop working, one per line). `text` says in words what
-        /// happened, for the outcomes that have a sentence; empty for the others.
+        /// happened, for the outcomes that have a sentence; empty for the others. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn removal_finished(
             self: Pin<&mut RulesModel>,
             rule_id: i32,
             result: &QString,
-            detail: &QString,
+            tone: &QString,
             names: &QString,
             text: &QString,
         );
@@ -378,7 +378,7 @@ impl ffi::RulesModel {
         self.removal_finished(
             i32::try_from(removal.id.0).unwrap_or(i32::MAX),
             &QString::from(keys::remove_outcome(outcome)),
-            &QString::from(outcome.detail().as_str()),
+            &QString::from(keys::tone(outcome.tone())),
             &QString::from(names.as_str()),
             &QString::from(text.as_str()),
         );

@@ -228,12 +228,6 @@ Kirigami.ScrollablePage {
         saveAllDialog.open();
     }
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
     // Export: the file dialog proposes a file named after the preset.
     function askExport(id, name) {
         page.targetId = id;
@@ -242,18 +236,14 @@ Kirigami.ScrollablePage {
         exportDialog.open();
     }
 
-    // How a change that ended is shown: its words come with it, only the kind of message is decided here.
-    function finished(action, id, key, text) {
-        if (key !== "") {
-            page.show(page.library.isWarning(key) ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
-            return;
-        }
-        if (action === "import") {
+    // How a change that ended is shown: its words and the kind of message (tone) come with it.
+    function finished(action, id, key, text, tone) {
+        if (key === "" && action === "import") {
             list.currentIndex = page.library.rowOf(id);
             list.positionViewAtIndex(list.currentIndex, ListView.Contain);
         }
         if (text !== "") {
-            page.show(Kirigami.MessageType.Positive, text);
+            message.tell(tone, text);
         }
     }
 
@@ -294,44 +284,33 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.library
 
-        function onFinished(action, id, key, text) {
-            page.finished(action, id, key, text);
+        function onFinished(action, id, key, text, tone) {
+            page.finished(action, id, key, text, tone);
         }
     }
 
     Connections {
         target: page.active
 
-        function onReviewDone(id, key, text) {
+        function onReviewDone(id, key, text, tone) {
             if (id !== page.applyId) {
                 return;
             }
             if (key === "ok") {
                 applyDialog.open();
             } else {
-                page.show(Kirigami.MessageType.Error, text);
+                message.tell(tone, text);
             }
         }
 
-        function onApplyDone(id, key, names, unfinished, text) {
-            switch (key) {
-            case "done":
-                page.show(Kirigami.MessageType.Positive, text);
-                break;
-            case "lockout":
-                // the session reviews the preset again by itself: reviewDone follows, and asks
-                break;
-            default:
-                page.show(Kirigami.MessageType.Error, text);
-            }
+        // an apply refused for a lock-out says nothing: the session reviews the preset again by itself, reviewDone
+        // follows, and asks
+        function onApplyDone(id, key, unfinished, text, tone) {
+            page.finished("apply", id, key, text, tone);
         }
 
-        function onSaved(action, key, text) {
-            if (key === "") {
-                page.show(Kirigami.MessageType.Positive, text);
-            } else {
-                page.finished(action, "", key, text);
-            }
+        function onSaved(action, key, text, tone) {
+            page.finished(action, "", key, text, tone);
         }
     }
 

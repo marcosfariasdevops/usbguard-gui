@@ -35,35 +35,29 @@ Kirigami.ScrollablePage {
         }
     ]
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
     // What the session tells of an answer, if anything; what follows the answer is the session's.
-    function told(text, warning) {
+    function told(text, tone) {
         if (text.length > 0) {
-            page.show(warning ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
+            message.tell(tone, text);
         }
     }
 
     Connections {
         target: page.setup
 
-        function onLoadDone(result, text) {
+        function onLoadDone(result, text, tone) {
             if (result === "ok") {
                 message.visible = false;
             }
-            page.told(text, false);
+            page.told(text, tone);
         }
 
-        function onReviewDone(result, text) {
-            page.told(text, false);
+        function onReviewDone(result, text, tone) {
+            page.told(text, tone);
         }
 
-        function onGenerateDone(result, text, warning, unfinished, prompts) {
-            page.told(text, warning);
+        function onGenerateDone(result, text, tone, unfinished, prompts) {
+            page.told(text, tone);
         }
     }
 

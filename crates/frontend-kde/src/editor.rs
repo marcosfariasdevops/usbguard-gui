@@ -110,20 +110,21 @@ mod ffi {
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
         /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`
-        /// or `text`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
-        /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
+        /// or `text`; `key` is empty when it was saved, else `lockout` (send it again confirmed, after the question
+        /// `lockoutTitle`, `lockoutText` and `lockoutConfirm` hold by then), `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule`, `nul`, `notDeciding`,
         /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`text` says why,
         /// in a sentence, empty for a lock-out).
-        /// `position` is the rule's place after the edit, -1 for none.
+        /// `position` is the rule's place after the edit, -1 for none. A saved `text` edit says in `text` what
+        /// saving means for the rules in use. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn edited(
             self: Pin<&mut PresetRules>,
             action: &QString,
             key: &QString,
-            names: &QString,
             position: i32,
             text: &QString,
+            tone: &QString,
         );
 
         /// Lists the rules of this preset, read again from its file.
@@ -568,9 +569,9 @@ impl ffi::PresetRules {
         self.edited(
             &QString::from(keys::action(action)),
             &QString::from(keys::answer(answer, "")),
-            &QString::from(names.join("\n").as_str()),
             position.map_or(-1, index_of),
             &QString::from(text.as_str()),
+            &QString::from(keys::tone(answer.tone)),
         );
     }
 

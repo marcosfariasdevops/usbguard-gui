@@ -427,12 +427,7 @@ impl RulesPage {
         ) else {
             return;
         };
-        let words = text::plain(&message);
-        if matches!(outcome, RemoveOutcome::Changed) {
-            window.toast(&words);
-        } else {
-            window.alert(&words);
-        }
+        window.tell(&text::plain(&message), outcome.tone());
     }
 
     /// Asks before deleting a rule without which no keyboard or mouse may work.

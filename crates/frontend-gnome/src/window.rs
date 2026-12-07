@@ -5,6 +5,7 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
+use usbguard_gui_core::text::Tone;
 use usbguard_gui_core::text::pages::{app, devices};
 use usbguard_gui_session::{
     DeviceAsk, DeviceHandle, Event, Guide, Order, PresetsEvent, QuitReason, Section, Session,
@@ -75,6 +76,9 @@ mod imp {
     pub struct Window {
         #[template_child]
         pub toasts: TemplateChild<adw::ToastOverlay>,
+        /// What the window told, oldest first, each with whether it stays until dismissed.
+        #[cfg(test)]
+        pub told: RefCell<Vec<(String, bool)>>,
         #[template_child]
         pub split: TemplateChild<adw::NavigationSplitView>,
         #[template_child]
@@ -344,20 +348,28 @@ impl Window {
         self.imp().toasts.add_toast(toast);
     }
 
-    /// Allow always for a device of the Ports page: its question is asked on the Devices page.
-    pub fn allow_always_from_port(&self, handle: DeviceHandle) {
-        self.show_device(handle, DeviceAsk::AllowAlways);
-    }
-
     /// Says `words` in passing.
     pub fn toast(&self, words: &str) {
+        #[cfg(test)]
+        self.imp().told.borrow_mut().push((words.to_owned(), false));
         self.imp()
             .toasts
             .add_toast(adw::Toast::new(&glib::markup_escape_text(words)));
     }
 
+    /// Tells `words` as their `tone` says: in passing, or until the user dismisses them.
+    pub fn tell(&self, words: &str, tone: Tone) {
+        if tone.stays() {
+            self.alert(words);
+        } else {
+            self.toast(words);
+        }
+    }
+
     /// Says `words`, about something that failed, until the user dismisses them.
-    pub fn alert(&self, words: &str) {
+    fn alert(&self, words: &str) {
+        #[cfg(test)]
+        self.imp().told.borrow_mut().push((words.to_owned(), true));
         let toast = adw::Toast::new(&glib::markup_escape_text(words));
         toast.set_timeout(0);
         toast.set_priority(adw::ToastPriority::High);
@@ -424,11 +436,12 @@ impl Window {
         imp.split.set_show_content(true);
     }
 
-    /// Shows the device `handle` on the Devices page; `ask` says whether to raise the window, and what to ask there.
-    fn show_device(&self, handle: DeviceHandle, ask: DeviceAsk) {
+    /// Shows the device `handle` on the Devices page and asks there what `ask` says; `raise`: the session wants
+    /// the window in front for it.
+    fn show_device(&self, handle: DeviceHandle, ask: DeviceAsk, raise: bool) {
         self.show_section(0);
-        let listed = self.imp().devices.show_device(handle, ask);
-        if !listed || ask != DeviceAsk::Nothing {
+        self.imp().devices.show_device(handle, ask);
+        if raise {
             self.present();
         }
     }
@@ -437,7 +450,7 @@ impl Window {
     fn obey(&self, order: &Order) {
         match order {
             Order::Show => self.present(),
-            Order::ShowDevice { handle, ask } => self.show_device(*handle, *ask),
+            Order::ShowDevice { handle, ask, raise } => self.show_device(*handle, *ask, *raise),
             Order::Hide => self.set_visible(false),
             Order::Raise { token } => {
                 if let Some(token) = token {
@@ -483,6 +496,11 @@ impl Window {
     pub fn banner_words(&self) -> Option<String> {
         let banner = &self.imp().banner;
         banner.is_revealed().then(|| banner.title().to_string())
+    }
+
+    /// What the window told since the last call, oldest first, each with whether it stays until dismissed.
+    pub fn told(&self) -> Vec<(String, bool)> {
+        self.imp().told.take()
     }
 
     /// The name of the page on screen, and the content's title.

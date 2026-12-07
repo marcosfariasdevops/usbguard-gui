@@ -13,7 +13,7 @@ use crate::daemon::{
 use crate::guard::{self, Certainty, Lockout, Subject, Verdict};
 use crate::policy::{Options, ViaPort, rule_for};
 use crate::rule::{AttributeKind, Target};
-use crate::text::Message;
+use crate::text::{Message, Tone};
 
 /// What the user chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +104,17 @@ impl Outcome {
         match self {
             Self::NeedsConfirmation { names, .. } => names,
             _ => &[],
+        }
+    }
+
+    /// How grave what [`Message::device_outcome`] says of it is: a call that failed is an error, a device that is gone
+    /// or still blocked by an earlier rule a warning. The outcomes that say nothing are news.
+    #[must_use]
+    pub const fn tone(&self) -> Tone {
+        match self {
+            Self::Done | Self::NeedsConfirmation { .. } | Self::Busy => Tone::Information,
+            Self::Gone | Self::Shadowed => Tone::Warning,
+            Self::Failed { .. } => Tone::Error,
         }
     }
 

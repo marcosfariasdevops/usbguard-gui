@@ -154,8 +154,10 @@ impl InterruptedPage {
             FirstRunEvent::Settled { answer, names } => {
                 if answer.problem == Some(Problem::Lockout) {
                     self.ask_lockout(names);
-                } else if let Some(message) = &answer.message {
-                    self.alert(&text::plain(message));
+                } else if let (Some(message), Some(window)) =
+                    (&answer.message, self.root().and_downcast::<Window>())
+                {
+                    window.tell(&text::plain(message), answer.tone);
                 }
             }
             _ => {}
@@ -265,12 +267,6 @@ impl InterruptedPage {
         );
         dialog.present(self.root().as_ref());
         imp.dialog.replace(Some(dialog));
-    }
-
-    fn alert(&self, words: &str) {
-        if let Some(window) = self.root().and_downcast::<Window>() {
-            window.alert(words);
-        }
     }
 }
 

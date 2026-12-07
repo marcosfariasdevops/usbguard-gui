@@ -16,7 +16,8 @@ use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
 use usbguard_gui_core::text::{Message, port_text};
 use usbguard_gui_session::{
-    Answer, DeviceHandle, DeviceTarget, LayoutForm, PortCorrection, PortsView, Problem, Session,
+    Answer, DeviceChoice, DeviceHandle, DeviceTarget, LayoutForm, PortCorrection, PortsView,
+    Problem, Session,
 };
 
 use crate::session;
@@ -996,11 +997,10 @@ impl PortsPage {
                     match action {
                         PortDeviceAction::Allow => act(handle, Action::Allow),
                         PortDeviceAction::Block => act(handle, Action::Block),
-                        PortDeviceAction::AllowAlways => {
-                            if let Some(window) = page.root().and_downcast::<Window>() {
-                                window.allow_always_from_port(handle);
-                            }
-                        }
+                        // the session has the window ask Allow always's question on the Devices page
+                        PortDeviceAction::AllowAlways => session::with(|session| {
+                            session.choose_device(handle, DeviceChoice::AllowAlways);
+                        }),
                     }
                 }
             ));
@@ -1088,9 +1088,12 @@ impl PortsPage {
                 window.add_toast(toast);
             }
             Some(Problem::Lockout) => self.ask_lockout(names),
-            Some(_) => window.alert(&page_words(ps::Page::TemplateNotWritten {
-                reason: answer.message.as_ref().map_or_default(text::plain),
-            })),
+            Some(_) => window.tell(
+                &page_words(ps::Page::TemplateNotWritten {
+                    reason: answer.message.as_ref().map_or_default(text::plain),
+                }),
+                answer.tone,
+            ),
         }
     }
 

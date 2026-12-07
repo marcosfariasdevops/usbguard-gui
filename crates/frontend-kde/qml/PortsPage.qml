@@ -56,13 +56,13 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.connection
 
-        function onPortTemplateWritten(key, names, text) {
+        function onPortTemplateWritten(key, names, text, tone) {
             if (key === "") {
                 page.showTemplateMessage(Kirigami.MessageType.Positive, PortsSettingsText.templateWritten(page.connection.templatePreset));
             } else if (key === "lockout") {
                 templateLockoutDialog.open();
             } else {
-                page.showTemplateMessage(Kirigami.MessageType.Error, PortsSettingsText.templateNotWritten(text));
+                templateMessage.tell(tone, PortsSettingsText.templateNotWritten(text));
             }
         }
     }

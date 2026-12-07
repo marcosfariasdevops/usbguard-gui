@@ -49,12 +49,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
     // Sends the pending edit; `confirmed`: the user saw the lock-out.
     function send(confirmed) {
         message.visible = false;
@@ -112,7 +106,7 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.rules
 
-        function onEdited(action, key, names, position, text) {
+        function onEdited(action, key, position, text, tone) {
             switch (key) {
             case "":
                 if (position >= 0) {
@@ -124,7 +118,7 @@ Kirigami.ScrollablePage {
                 lockoutDialog.open();
                 break;
             default:
-                page.show(key === "atEdge" ? Kirigami.MessageType.Information : Kirigami.MessageType.Error, text);
+                message.tell(tone, text);
             }
         }
     }

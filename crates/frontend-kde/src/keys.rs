@@ -71,13 +71,6 @@ pub const fn problem(problem: Problem) -> &'static str {
     }
 }
 
-/// Whether the answer the page got as `key` is a warning the user can put right, and not an error of the system.
-pub fn warns(key: &str) -> bool {
-    Problem::WARNINGS
-        .into_iter()
-        .any(|warning| problem(warning) == key)
-}
-
 /// What an edit of a preset's rules was, as the `edited` signal names it.
 pub const fn action(action: Action) -> &'static str {
     match action {
@@ -240,10 +233,11 @@ pub const fn state_icon(icon: StateIcon) -> &'static str {
     }
 }
 
-/// The look of a banner.
+/// How grave what a banner or a result tells is, which a page shows as its kind of message.
 pub const fn tone(tone: Tone) -> &'static str {
     match tone {
         Tone::Information => "information",
+        Tone::Positive => "positive",
         Tone::Warning => "warning",
         Tone::Error => "error",
     }
@@ -548,16 +542,6 @@ mod tests {
     }
 
     #[test]
-    fn only_what_the_user_can_put_right_is_a_warning() {
-        for key in ["notFound", "emptyName", "invalidName", "nameTaken"] {
-            assert!(warns(key), "{key}");
-        }
-        for key in ["unwritable", "unparsed", "denied", ""] {
-            assert!(!warns(key), "{key}");
-        }
-    }
-
-    #[test]
     fn a_choice_of_the_ports_page_is_read_from_its_name() {
         assert_eq!(template_choice("block", ""), Some(Choice::Block));
         assert_eq!(
@@ -772,6 +756,7 @@ mod tests {
         }
         for (look, name) in [
             (Tone::Information, "information"),
+            (Tone::Positive, "positive"),
             (Tone::Warning, "warning"),
             (Tone::Error, "error"),
         ] {

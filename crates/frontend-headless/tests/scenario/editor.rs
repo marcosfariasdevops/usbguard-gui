@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use usbguard_gui_core::editor::{Action, Edit};
 use usbguard_gui_core::rule::{Target, parse_rule};
-use usbguard_gui_core::text::{Message, pages};
+use usbguard_gui_core::text::{Message, Tone, pages};
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
     Answer, EditChange, EditRequest, Event, PresetAction, PresetRules, PresetsEvent, Problem,
@@ -148,6 +148,7 @@ fn a_rule_is_added_changed_enabled_moved_and_deleted() {
     // the first rule cannot go up
     let edited = editor.edit(EditChange::Rule(Edit::MoveUp { at: 0 }), Some(0), false);
     assert_eq!(edited.answer.problem, Some(Problem::AtEdge));
+    assert_eq!(edited.answer.tone, Tone::Information, "nothing failed");
     assert!(edited.answer.message.is_some());
 
     // delete
@@ -241,12 +242,21 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
     );
     assert_eq!(edited.answer.problem, Some(Problem::InvalidRule));
     assert!(edited.answer.message.is_some());
+    assert!(
+        edited.answer.tone.stays(),
+        "a failure stays until dismissed"
+    );
     let edited = editor.edit(EditChange::Text("allow id 1:2\0\n".to_owned()), None, false);
     assert_eq!(edited.answer.problem, Some(Problem::Nul));
     assert_eq!(editor.texts(), before, "nothing was changed");
 
     let text = format!("{KEYBOARD}\n# kept as written\nblock id 1234:5678\n");
-    editor.ok(EditChange::Text(text), None);
+    let edited = editor.ok(EditChange::Text(text), None);
+    // what the page says of a saved text comes with the answer: the preset is not the active one
+    assert_eq!(
+        (edited.answer.message, edited.answer.tone),
+        (Some(Message::text_saved(false)), Tone::Positive)
+    );
     assert_eq!(editor.texts(), [KEYBOARD, "block id 1234:5678"]);
     assert!(
         editor.text().contains("# kept as written"),

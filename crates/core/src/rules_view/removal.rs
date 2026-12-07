@@ -8,7 +8,7 @@
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleId};
 use crate::devices::actions::lockout_names;
 use crate::guard::{self, Certainty, Lockout};
-use crate::text::Message;
+use crate::text::{Message, Tone};
 
 /// One request to delete a rule. `ticket` is the caller's own number for it, echoed back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +72,17 @@ impl RemoveOutcome {
         match self {
             Self::Failed(error) => Message::explain(error),
             _ => String::new(),
+        }
+    }
+
+    /// How grave what [`Message::removal_outcome`] says of it is: a call that failed is an error, a rule that changed
+    /// meanwhile a warning. The outcomes that say nothing are news.
+    #[must_use]
+    pub const fn tone(&self) -> Tone {
+        match self {
+            Self::Done | Self::NeedsConfirmation { .. } | Self::Busy => Tone::Information,
+            Self::Changed => Tone::Warning,
+            Self::Failed(_) => Tone::Error,
         }
     }
 }

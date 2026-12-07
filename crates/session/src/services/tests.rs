@@ -21,7 +21,7 @@ use usbguard_gui_core::presets::StoreError;
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::{Rule, Target, parse_rule};
 use usbguard_gui_core::store::{File, State};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, Tone};
 
 use super::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, PresetAction, PresetsEvent,
@@ -837,14 +837,12 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
 
     ui.mark();
     ui.session.generate_policy(vec![keyboard]);
-    let (answer, warning) = ui.until("the answer", |event| match event {
-        Event::FirstRun(FirstRunEvent::Generated {
-            answer, warning, ..
-        }) => Some((answer.clone(), *warning)),
+    let answer = ui.until("the answer", |event| match event {
+        Event::FirstRun(FirstRunEvent::Generated { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
     assert_eq!(answer.problem, Some(Problem::Pending));
-    assert_eq!((answer.message, warning), (None, false), "nothing to tell");
+    assert_eq!(answer.message, None, "nothing to tell");
     // the session looks for the record by itself, and the guide moves to its page
     ui.guide(Guide::Interrupted);
     assert_eq!(ui.live_rules().len(), 0, "nothing was written");
@@ -1512,21 +1510,42 @@ fn the_presets_carry_the_connected_devices_an_editor_offers() {
 }
 
 #[test]
-fn only_what_the_user_can_put_right_is_a_warning() {
+fn an_answer_says_how_grave_what_it_tells_is() {
+    // what the user can put right is a warning, said in passing
     for problem in [
         Problem::NotFound,
         Problem::EmptyName,
         Problem::InvalidName,
         Problem::NameTaken,
     ] {
-        assert!(problem.warns(), "{problem:?}");
-        assert!(Answer::failed(problem, None).warns(), "{problem:?}");
+        assert_eq!(problem.tone(), Tone::Warning, "{problem:?}");
+        assert_eq!(
+            Answer::failed(problem, None).tone,
+            Tone::Warning,
+            "{problem:?}"
+        );
     }
+    // an error of the system stays until it is dismissed
     for problem in [Problem::Unwritable, Problem::Unparsed, Problem::Denied] {
-        assert!(!problem.warns(), "{problem:?}");
-        assert!(!Answer::failed(problem, None).warns(), "{problem:?}");
+        assert_eq!(
+            Answer::failed(problem, None).tone,
+            Tone::Error,
+            "{problem:?}"
+        );
+        assert!(Answer::failed(problem, None).tone.stays(), "{problem:?}");
     }
-    assert!(Answer::done(None).warns(), "news of what went through");
+    // a rule that cannot move further: nothing failed and nothing is to put right
+    assert_eq!(
+        Answer::failed(Problem::AtEdge, None).tone,
+        Tone::Information
+    );
+    assert_eq!(Answer::done(None).tone, Tone::Positive, "what went through");
+    // the session can say that a failure is put right on the page that follows
+    let settled_later = Answer::failed(Problem::Denied, None).warning();
+    assert_eq!(
+        (settled_later.problem, settled_later.tone),
+        (Some(Problem::Denied), Tone::Warning)
+    );
 }
 
 #[test]

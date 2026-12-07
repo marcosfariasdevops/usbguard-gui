@@ -107,7 +107,8 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function finished(handle, result, names, text) {
+    // What came of an action: its words and how they are shown (tone) are core's.
+    function finished(handle, result, tone, names, text) {
         const device = page.known[handle] === undefined ? "" : page.known[handle].label;
         switch (result) {
         case "done":
@@ -121,23 +122,18 @@ Kirigami.ScrollablePage {
             lockoutDialog.label = device;
             lockoutDialog.open();
             break;
-        case "gone":
-        case "shadowed":
-            page.show(Kirigami.MessageType.Warning, text);
-            break;
-        case "busy":
-            break;
         default:
-            // denied, notRunning and any other failure
-            page.show(Kirigami.MessageType.Error, text);
+            if (text.length > 0) {
+                message.tell(tone, text);
+            }
         }
     }
 
     Connections {
         target: page.connection
 
-        function onActionFinished(handle, result, detail, names, text) {
-            page.finished(handle, result, names, text);
+        function onActionFinished(handle, result, tone, names, text) {
+            page.finished(handle, result, tone, names, text);
         }
 
         function onRowsRemoved() {

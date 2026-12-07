@@ -204,14 +204,6 @@ impl Editor {
             .unwrap_or_default()
     }
 
-    /// Whether this preset is the active one, as the session says with its rules.
-    fn is_active(&self) -> bool {
-        self.page()
-            .and_then(|page| page.view())
-            .and_then(|view| view.rules(&self.id))
-            .is_some_and(|found| found.active)
-    }
-
     /// Leaves the editor and asks to apply the preset.
     fn apply(&self) {
         let name = self.name();
@@ -702,31 +694,15 @@ impl Editor {
             .page()
             .and_then(|page| page.root())
             .and_downcast::<Window>();
-        let said = answer.message.as_ref().map(text::plain);
-        match answer.problem {
-            None if action == Action::Text => {
-                self.load_text();
-                self.refresh_text();
-                if let Some(window) = window {
-                    window.toast(&words(if self.is_active() {
-                        Fixed::SavedActive
-                    } else {
-                        Fixed::SavedInactive
-                    }));
-                }
-            }
-            None => {}
-            Some(Problem::Lockout) => self.ask_lockout(names),
-            Some(Problem::AtEdge) => {
-                if let (Some(window), Some(said)) = (window, said) {
-                    window.toast(&said);
-                }
-            }
-            Some(_) => {
-                if let (Some(window), Some(said)) = (window, said) {
-                    window.alert(&said);
-                }
-            }
+        if answer.is_done() && action == Action::Text {
+            self.load_text();
+            self.refresh_text();
+        }
+        if answer.problem == Some(Problem::Lockout) {
+            self.ask_lockout(names);
+        } else if let (Some(window), Some(message)) = (window, answer.message.as_ref()) {
+            // what the edit ended with and how it is told are the session's
+            window.tell(&text::plain(message), answer.tone);
         }
     }
 

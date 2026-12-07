@@ -46,12 +46,6 @@ Kirigami.Page {
         page.rules.saveText(textArea.text, page.original, confirmed);
     }
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
     // Puts the cursor where the parser stopped.
     function goToProblem() {
         const lines = textArea.text.split("\n");
@@ -85,7 +79,8 @@ Kirigami.Page {
     Connections {
         target: page.rules
 
-        function onEdited(action, key, names, position, text) {
+        // what saving ended with and how it is shown (tone) are the session's
+        function onEdited(action, key, position, text, tone) {
             if (action !== "text" || !page.saving) {
                 return;
             }
@@ -93,13 +88,13 @@ Kirigami.Page {
             switch (key) {
             case "":
                 page.load();
-                page.show(Kirigami.MessageType.Positive, page.rules.presetActive ? Words.presetsSavedActive : Words.presetsSavedInactive);
+                message.tell(tone, text);
                 break;
             case "lockout":
                 lockoutDialog.open();
                 break;
             default:
-                page.show(Kirigami.MessageType.Error, text);
+                message.tell(tone, text);
             }
         }
     }

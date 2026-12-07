@@ -148,7 +148,7 @@ mod ffi {
         /// `nameDiffers`, `full`, `invalidRules` or `changed` (the saved copy changed while the password
         /// prompt was open); for `import` also `unreadable`, `notRegular`, `tooLarge`, `tooManyRules`,
         /// `notUtf8`, `nul`, `invalidRule` or `preset`. `text` says what happened, empty when a change
-        /// has nothing to say. `id` is the preset it made or changed.
+        /// has nothing to say. `id` is the preset it made or changed. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn finished(
             self: Pin<&mut PresetLibrary>,
@@ -156,6 +156,7 @@ mod ffi {
             id: &QString,
             key: &QString,
             text: &QString,
+            tone: &QString,
         );
 
         /// A preset made from the text of a rule file (empty: no rules).
@@ -225,11 +226,6 @@ mod ffi {
         /// Drops the unsaved changes of a saved preset, or a draft never saved.
         #[qinvokable]
         fn discard(self: Pin<&mut PresetLibrary>, id: &QString);
-
-        /// Whether an answer's `key` (from `finished` or the active preset's `saved`) is a warning the user can put right
-        /// and not an error.
-        #[qinvokable]
-        fn is_warning(self: &PresetLibrary, key: &QString) -> bool;
 
         /// Why a name cannot be used, as `emptyName`, `invalidName` or `nameTaken`, or empty when it
         /// can. `except` is the preset being renamed, which may keep its own name.
@@ -642,15 +638,6 @@ impl ffi::PresetLibrary {
         }))
     }
 
-    // why: a QML invokable has to take self, though the key is judged the same for every list
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self, though the key is judged the same for every list"
-    )]
-    fn is_warning(&self, key: &QString) -> bool {
-        keys::warns(&key.to_string())
-    }
-
     fn name_problem_text(&self, name: &QString, except: &QString) -> QString {
         let except = except.to_string();
         let except = (!except.is_empty()).then_some(except.as_str());
@@ -686,6 +673,7 @@ impl ffi::PresetLibrary {
                     &QString::from(id.as_str()),
                     &QString::from(keys::answer(&answer, "")),
                     &QString::from(text.as_str()),
+                    &QString::from(keys::tone(answer.tone)),
                 );
             }
             _ => {}

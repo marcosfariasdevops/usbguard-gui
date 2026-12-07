@@ -182,6 +182,18 @@ impl Message {
         })
     }
 
+    /// What saving a preset's rule text says once it went through; `active`: it is the active preset, whose
+    /// rules `USBGuard` takes when it is applied again.
+    #[must_use]
+    pub const fn text_saved(active: bool) -> Self {
+        use super::pages::{Fixed, presets};
+        Self::Fixed(Fixed::Presets(if active {
+            presets::Fixed::SavedActive
+        } else {
+            presets::Fixed::SavedInactive
+        }))
+    }
+
     /// What a row of the list of presets says under its name: what the preset holds and how it stands, or why
     /// its file is not used.
     #[must_use]
@@ -846,6 +858,23 @@ mod tests {
         assert_eq!(
             Message::edit_error(&EditError::Changed, false),
             Some(Message::PresetChanged)
+        );
+    }
+
+    #[test]
+    fn a_saved_text_says_whether_the_rules_in_use_follow_it() {
+        let said = |active| {
+            crate::text::Text::english()
+                .show(&Message::text_saved(active))
+                .text
+        };
+        assert_eq!(
+            said(true),
+            "Saved. USBGuard's rules change when the preset is applied."
+        );
+        assert_eq!(
+            said(false),
+            "Saved in the preset. USBGuard's rules do not change."
         );
     }
 
