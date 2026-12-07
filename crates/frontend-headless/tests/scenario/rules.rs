@@ -2,11 +2,12 @@
 //! sends, as a frontend keeps them.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::rules_view::Status;
 use usbguard_gui_session::fake::FakeStore;
-use usbguard_gui_session::{Event, Rules};
+use usbguard_gui_session::{Event, Guide, Rules, Section};
 
 use crate::common::{Frontend, Home, bus};
 
@@ -31,6 +32,27 @@ fn status(events: &[Event]) -> Option<Status> {
 /// How many events there are up to and including the last one `wanted` takes.
 fn up_to(events: &[Event], wanted: impl Fn(&Event) -> bool) -> usize {
     events.iter().rposition(wanted).map_or(0, |at| at + 1)
+}
+
+#[test]
+fn the_rules_are_listed_again_when_the_frontend_says_their_section_shows() {
+    let bus = bus(true, &["allow id 046d:c31c"]);
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    app.until("the Rules page itself", |event| {
+        (*event == Event::Guide(Guide::Checking)).then_some(())
+    });
+    app.ui.mark();
+    app.until("no guide page over it", |event| {
+        (*event == Event::Guide(Guide::None)).then_some(())
+    });
+    // every listing asked for so far has arrived
+    app.live_rules();
+    app.ui.run_for(Duration::from_millis(200));
+    // the daemon says nothing when its rules change, so the frontend says the section shows and the session lists
+    app.ui.mark();
+    app.ui.session().section_shown(Section::Rules);
+    listed(&mut app);
 }
 
 fn listed(app: &mut Frontend) {

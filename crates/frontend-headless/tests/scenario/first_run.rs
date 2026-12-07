@@ -38,8 +38,7 @@ fn the_policy_is_generated_from_the_connected_devices() {
         "the first run's page is its own, not one core lays out"
     );
 
-    app.ui.mark();
-    app.ui.session().list_candidates();
+    // the session lists the devices by itself as the page comes up
     let (answer, candidates) = app.until("the devices to choose from", |event| match event {
         Event::FirstRun(FirstRunEvent::Loaded { answer, candidates }) => {
             Some((answer.clone(), candidates.clone()))
@@ -139,8 +138,6 @@ fn a_first_policy_stopped_by_an_interrupted_change_is_settled_and_the_guide_move
         .unwrap();
 
     // writing a policy is stopped by it: the session looks for the record, and its page follows
-    app.ui.mark();
-    app.ui.session().list_candidates();
     let keyboard = app.until("the devices to choose from", |event| match event {
         Event::FirstRun(FirstRunEvent::Loaded { candidates, .. }) => candidates
             .first()
@@ -188,7 +185,78 @@ fn a_first_policy_stopped_by_an_interrupted_change_is_settled_and_the_guide_move
     app.until("the page to write a first policy again", |event| {
         (*event == Event::Guide(Guide::Generate)).then_some(())
     });
+    // and its devices are listed again, with no call from the frontend
+    app.until("the devices to choose from again", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })).then_some(())
+    });
     assert_eq!(app.live_rules().len(), 0, "nothing was written");
+}
+
+#[test]
+fn a_section_shown_under_the_first_run_s_page_lists_the_devices_again() {
+    let bus = bus(true, &[]);
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    app.until("the page to write a first policy", |event| {
+        (*event == Event::Guide(Guide::Generate)).then_some(())
+    });
+    let listed = |app: &mut Frontend| {
+        app.until("the devices to choose from", |event| match event {
+            Event::FirstRun(FirstRunEvent::Loaded { candidates, .. }) => Some(candidates.len()),
+            _ => None,
+        })
+    };
+    assert_eq!(listed(&mut app), 1);
+    reviewed(&mut app);
+    // a device is plugged in while the user looks at the presets, which the page does not cover; back on a
+    // section it covers, the frontend only says which section shows
+    let _stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5567, "Cruzer"));
+    app.ui.mark();
+    app.ui.session().section_shown(Section::Devices);
+    assert_eq!(listed(&mut app), 2);
+}
+
+#[test]
+fn a_way_out_of_an_interrupted_change_that_locks_out_is_asked_from_the_session_s_answer() {
+    // the keyboard is the only input device, allowed by the one rule a change was adding when it was cut off
+    let bus = bus(true, &["allow id 046d:c31c"]);
+    bus.bus().other_inputs = 0;
+    let home = Home::new();
+    Store::in_state_dir(&home.dirs())
+        .expect("a state directory")
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![parse_rule("allow id 046d:c31c").unwrap()],
+        })
+        .unwrap();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    app.until("the page of the interrupted change", |event| {
+        (*event == Event::Guide(Guide::Interrupted)).then_some(())
+    });
+
+    // the frontend sends the way the user chose, unconfirmed: putting the old rules back would leave nothing to
+    // type on, so the session refuses it and names the keyboard, and the question is asked from that answer
+    let settled = |app: &mut Frontend, confirmed| {
+        app.ui.mark();
+        app.ui
+            .session()
+            .settle_interrupted(true, confirmed, "the old rules".to_owned());
+        app.until("the answer", |event| match event {
+            Event::FirstRun(FirstRunEvent::Settled { answer, names }) => {
+                Some((answer.clone(), names.clone()))
+            }
+            _ => None,
+        })
+    };
+    let (answer, names) = settled(&mut app, false);
+    assert_eq!(answer.problem, Some(Problem::Lockout));
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert_eq!(app.live_rules().len(), 1, "nothing was written");
+
+    // confirmed, it goes through
+    let (answer, _) = settled(&mut app, true);
+    assert!(answer.is_done(), "{answer:?}");
+    assert_eq!(app.live_rules().len(), 0, "the old rules are back");
 }
 
 fn reviewed(app: &mut Frontend) -> usbguard_gui_core::first_run::Review {

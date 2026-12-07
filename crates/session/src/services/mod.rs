@@ -424,11 +424,6 @@ impl Session {
         self.preset_action(move |s| s.edit(request));
     }
 
-    /// Lists the connected devices to choose from, while the policy is empty.
-    pub fn list_candidates(&self) {
-        self.service(Services::load);
-    }
-
     /// Reviews what writing the rules for the `chosen` devices would do; only the latest choice
     /// is answered.
     pub fn review_choice(&self, chosen: Vec<DeviceHandle>) {
