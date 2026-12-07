@@ -14,9 +14,7 @@ use usbguard_gui_core::presets::{ListRow, export_file_name};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
-use usbguard_gui_session::{
-    Answer, PresetAction, PresetsEvent, PresetsView, Problem, Session, StoreState,
-};
+use usbguard_gui_session::{Answer, PresetAction, PresetsEvent, PresetsView, Session, StoreState};
 
 use crate::preset_editor::Editor;
 use crate::preset_review::{
@@ -204,7 +202,7 @@ impl PresetsPage {
             PresetsEvent::Reviewed { id, answer, review } => {
                 self.reviewed(id, answer, review.as_deref());
             }
-            PresetsEvent::Applied { id, answer, .. } => self.applied(id, answer),
+            PresetsEvent::Applied { answer, .. } => self.applied(answer),
             PresetsEvent::ActiveSaved { answer, .. } => self.said(answer),
             PresetsEvent::Edited {
                 tag,
@@ -600,12 +598,9 @@ impl PresetsPage {
         dialog.present(self.root().as_ref());
     }
 
-    fn applied(&self, id: &str, answer: &Answer) {
-        if answer.problem == Some(Problem::Lockout) {
-            let id = id.to_owned();
-            session::with(|session| session.review_preset(id));
-            return;
-        }
+    /// An apply ended: what it tells is said. One refused for a lock-out tells nothing: the session reviews the
+    /// preset again by itself, and the review that follows asks.
+    fn applied(&self, answer: &Answer) {
         let (Some(window), Some(message)) = (self.window(), answer.message.as_ref()) else {
             return;
         };
@@ -888,8 +883,8 @@ impl PresetsPage {
                 editor
             }
         };
-        // why: a preset file may have changed outside the app since it was read
-        session::with(Session::reload_presets);
+        // the session reads the preset files again, since one may have changed outside the app
+        session::with(Session::preset_editor_opened);
         if as_text {
             editor.show_text();
         } else {
