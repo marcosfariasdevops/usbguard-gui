@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::editor::{
     Action, Edit, EditError, Request, Surroundings, apply_edit, parse_one, parse_text,
-    rule_for_device, split_list,
+    rule_for_device,
 };
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::ports::templates::{self, Choice};
@@ -34,13 +34,6 @@ pub enum EditChange {
     Device {
         handle: DeviceHandle,
         only_port: bool,
-    },
-    /// A rule template for the port `port`, whose kernel names are `via`, at the top of the
-    /// preset in place of the port's old one (#21).
-    PortTemplate {
-        port: PortId,
-        via: Vec<String>,
-        choice: Choice,
     },
 }
 
@@ -71,19 +64,6 @@ impl EditRequest {
             change,
             expected,
             confirmed,
-        }
-    }
-}
-
-impl EditChange {
-    /// A template for the port `port`, whose kernel names `via` are a list between commas, as
-    /// [`usbguard_gui_core::ports::Entry::via_names`] gives them.
-    #[must_use]
-    pub fn port_template(port: &str, via: &str, choice: Choice) -> Self {
-        Self::PortTemplate {
-            port: PortId::from_string(port.to_owned()),
-            via: split_list(via),
-            choice,
         }
     }
 }
@@ -139,9 +119,6 @@ fn parsed(change: EditChange) -> Result<Pending, (Action, EditError)> {
             .map(|rule| Pending::Edit(Edit::Add(rule)))
             .map_err(|error| (Action::Add, error)),
         EditChange::Device { handle, only_port } => Ok(Pending::Device { handle, only_port }),
-        EditChange::PortTemplate { port, via, choice } => {
-            Ok(Pending::PortTemplate { port, via, choice })
-        }
     }
 }
 

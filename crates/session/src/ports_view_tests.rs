@@ -134,5 +134,5 @@ fn a_port_the_outline_does_not_have_says_nothing() {
     let view = view(Some(&desk()), &listed(&["block via-port \"1-1\""]));
     assert_eq!(view.detail(&port("gone")), None);
     assert_eq!(view.template(&port("gone")), None);
-    assert!(view.rules(&port("gone")).is_empty());
+    assert_eq!(view.rules(&port("gone")), []);
 }

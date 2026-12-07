@@ -320,7 +320,7 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
         ["Keyboard"]
     );
     assert_eq!(view.template(&entry.port.id), None);
-    assert!(view.rules(&entry.port.id).is_empty());
+    assert_eq!(view.rules(&entry.port.id), []);
 
     // the frontend names the port and what the user chose; the session names the preset and makes the edit
     let template = |app: &mut Frontend, choice: Choice| {

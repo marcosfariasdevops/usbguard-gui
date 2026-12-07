@@ -7,7 +7,6 @@ use std::sync::Arc;
 use usbguard_gui_core::active::Status;
 use usbguard_gui_core::devices::{Row as DeviceRow, UsbIds};
 use usbguard_gui_core::editor;
-use usbguard_gui_core::ports::{PortId, templates};
 use usbguard_gui_core::presets::{ApplyFacts, ListRow, Preset, Presets};
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::rules_view::Row;
@@ -238,18 +237,6 @@ impl PresetsView {
     #[must_use]
     pub fn text_of(&self, id: &str) -> String {
         self.presets.get(id).map_or_default(Preset::text)
-    }
-
-    /// The template of the port `port`, whose kernel names are `via`, in the preset `id`.
-    #[must_use]
-    pub fn port_template(
-        &self,
-        id: &str,
-        port: &PortId,
-        via: &[String],
-    ) -> Option<templates::Applied> {
-        let preset = self.presets.get(id)?;
-        templates::applied(preset.document(), port, via)
     }
 }
 
