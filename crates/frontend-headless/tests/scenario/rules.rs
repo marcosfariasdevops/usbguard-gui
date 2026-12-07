@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::rules_view::Status;
+use usbguard_gui_core::text::{Message, RowText, Text};
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{Event, Rules};
 
@@ -78,4 +79,21 @@ fn the_page_says_not_connected_then_loading_then_no_rules_or_the_list() {
     let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
     listed(&mut app);
     assert_eq!(status(app.ui.seen()), None);
+    // its row comes with what the rule does and its facts line, worded by core: a frontend shows the two
+    let row = app
+        .ui
+        .seen()
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            Event::Rules(Rules::Listed { rows, .. }) => rows.first().cloned(),
+            _ => None,
+        })
+        .expect("the rule's row");
+    let english = |message: &Message| Text::english().show(message).text;
+    assert_eq!(
+        RowText::rule_decision(&row).shown(english),
+        "Allow any device of this model"
+    );
+    assert_eq!(Message::rule_details(&row), None, "it names nothing else");
 }

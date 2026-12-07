@@ -37,7 +37,7 @@ use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::text::{self, Message};
 use usbguard_gui_session::desktop::{Action as DesktopAction, Heard};
 use usbguard_gui_session::fake::{FakeBus, FakeStore, Shown};
-use usbguard_gui_session::{DeviceHandle, Event, PresetsEvent, QuitReason, StateIcon};
+use usbguard_gui_session::{DeviceHandle, Event, PresetsEvent, QuitReason, RulesOffer, StateIcon};
 
 #[test]
 fn a_headless_frontend_runs_the_session_from_start_to_quit() {
@@ -78,6 +78,11 @@ fn connects_and_allows(app: &mut Frontend, bus: &FakeBus) -> DeviceHandle {
 
     app.ui.mark();
     app.ui.session().act(stick, Action::Allow, false);
+    // one prompt at a time: while the request waits the Rules page offers no Delete, and says of itself that
+    // nothing waits
+    app.until("Delete to be off", |event| {
+        (*event == Event::RulesBusy(RulesOffer::of(false, true))).then_some(())
+    });
     let outcome = app.until("Allow to end", |event| match event {
         Event::DeviceFinished {
             handle, outcome, ..
@@ -85,13 +90,23 @@ fn connects_and_allows(app: &mut Frontend, bus: &FakeBus) -> DeviceHandle {
         _ => None,
     });
     assert_eq!(outcome, Outcome::Done);
-    app.until("the device allowed", |event| match event {
+    app.until("Delete to be back", |event| {
+        (*event == Event::RulesBusy(RulesOffer::default())).then_some(())
+    });
+    let row = app.until("the device allowed", |event| match event {
         Event::Devices { rows, .. } => rows
             .iter()
-            .any(|row| row.handle == stick && row.state == DeviceTarget::Allow)
-            .then_some(()),
+            .find(|row| row.handle == stick && row.state == DeviceTarget::Allow)
+            .cloned(),
         _ => None,
     });
+    // what its row offers now is core's: no Allow for a device allowed already, and nothing while a request waits
+    let offer = row.offer(false);
+    assert!(
+        !offer.allow && offer.block && offer.allow_always,
+        "{offer:?}"
+    );
+    assert!(offer.always_offered && !row.offer(true).block);
     stick
 }
 
