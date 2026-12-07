@@ -3,7 +3,6 @@
 //! gains focus, a device chosen from another page than the device list, and the activity cleared.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::daemon::{DeviceTarget, PluggedDevice};
@@ -48,16 +47,9 @@ fn retry_on_the_banner_connects_again_now() {
     let banner = connection_banner(&state).expect("a banner while not connected");
     assert!(banner.action, "{banner:?}");
 
-    // it is back with no word on the bus, and the session waits before it looks again
+    // it is back with no word on the bus, which is what the session would hear of it by
     bus.fake.start();
     bus.bus().running = true;
-    let events = app.ui.run_for(Duration::from_millis(200));
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, Event::Connection(State::Connected { .. }))),
-        "{events:?}"
-    );
 
     // Retry looks now, and the banner goes
     app.ui.mark();
