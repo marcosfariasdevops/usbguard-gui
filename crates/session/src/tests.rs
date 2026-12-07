@@ -442,6 +442,11 @@ fn a_daemon_that_restarts_behind_its_bridge_is_found_again_at_the_next_listing()
     ui.until("not running", |event| {
         (*event == Event::Connection(State::NotRunning)).then_some(())
     });
+    // the loop, on its own thread, asks again by itself and waits between two goes: a wake before it waits
+    // would wake nobody
+    ui.settle("the loop's wait for the bridge", || {
+        !bus.bus().slept.is_empty()
+    });
     // it is back, on its configuration and with new handles, and the loop finds it by itself
     ui.mark();
     bus.fake.restart_behind_bridge();
