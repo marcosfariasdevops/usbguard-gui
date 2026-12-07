@@ -59,12 +59,8 @@ for manifest in crates/frontend-*/Cargo.toml; do
 done
 
 # The session's commands: each pub fn of an `impl Session` block in crates/session/src.
-commands=$(find crates/session/src -type f -name '*.rs' | LC_ALL=C sort | xargs awk '
-  FNR == 1 { inside = 0 }
-  /^impl Session \{/ { inside = 1 }
-  inside && /^\}/ { inside = 0 }
-  inside && match($0, /pub (const )?fn [a-z0-9_]+/) { name = substr($0, RSTART, RLENGTH); sub(/.* /, "", name); print name }
-' | sort -u)
+commands=$(find crates/session/src -type f -name '*.rs' | LC_ALL=C sort |
+  xargs sed -n '/^impl Session {/,/^}/s/.*pub \(const \)\{0,1\}fn \([a-z0-9_]*\).*/\2/p' | sort -u)
 # the Rust sources under the given directories as one line with no comment lines and no blanks, so that a call rustfmt broke over
 # lines reads as one
 flat() { find "$@" -type f -name '*.rs' | LC_ALL=C sort | xargs awk '!/^[ \t]*\/\//' | tr -d ' \t\n'; }
