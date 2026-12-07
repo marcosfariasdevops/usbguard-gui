@@ -13,7 +13,7 @@ use usbguard_gui_core::active::Failure;
 use usbguard_gui_core::daemon::Error as DaemonError;
 use usbguard_gui_core::devices::Row;
 use usbguard_gui_core::first_run;
-use usbguard_gui_core::presets::{ApplyFacts, Error, Preset, Presets, Saved};
+use usbguard_gui_core::presets::{ApplyFacts, ApplyHint, Error, Preset, Presets, Saved};
 use usbguard_gui_core::protection::Protection;
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::store::{File, State};
@@ -262,9 +262,16 @@ impl Services {
         self.library.imported.clear();
     }
 
-    /// Whether the saved presets are known, so a change can go into the store.
-    const fn store_known(&self) -> bool {
-        matches!(self.library.known, Known::NoStore | Known::Saved(_))
+    /// Why a change cannot go into the store now, when the saved presets are not known. A frontend offers
+    /// none until they are, but hears of them a moment after the session, so it may still ask: it is
+    /// answered, so that nobody waits for an answer that never comes.
+    fn store_refusal(&self) -> Option<Answer> {
+        let message = match self.library.known {
+            Known::NoStore | Known::Saved(_) => return None,
+            Known::Loading => Message::apply_hint(ApplyHint::StoreNotRead),
+            Known::Unreadable(_) => Message::store_unreadable(),
+        };
+        Some(Answer::failed(Problem::Error, Some(message)))
     }
 
     /// Reads the saved presets again. When a read is running another one follows it, so a change
@@ -563,7 +570,9 @@ impl Services {
     }
 
     pub(super) fn save(&mut self, id: String) {
-        if !self.store_known() {
+        if let Some(answer) = self.store_refusal() {
+            log::info!("presets: not saved: the saved presets are not known");
+            self.announce(PresetAction::Save, String::new(), answer);
             return;
         }
         let Some((sent, name, text)) = self.library.presets.save_request(&id) else {
@@ -585,7 +594,9 @@ impl Services {
     }
 
     pub(super) fn save_all(&mut self) {
-        if !self.store_known() {
+        if let Some(answer) = self.store_refusal() {
+            log::info!("presets: not saved: the saved presets are not known");
+            self.announce(PresetAction::SaveAll, String::new(), answer);
             return;
         }
         let presets = &self.library.presets;

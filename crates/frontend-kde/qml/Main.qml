@@ -99,6 +99,8 @@ Kirigami.ApplicationWindow {
         root.current = page;
         root.shown = component;
         root.place();
+        // the session does what the section's page needs: the rules or the first run's devices listed again
+        appSetup.sectionShown(page);
     }
 
     // Puts the page the session says the state calls for over the current page of the drawer, or else that page, on
@@ -149,7 +151,7 @@ Kirigami.ApplicationWindow {
     }
 
     // USBGuard says nothing when its rules change: the session lists them on connecting, when the
-    // window gets focus and every few minutes while connected.
+    // window gets focus, when the Rules section is shown and every few minutes while connected.
     onActiveChanged: appConnection.windowActive(root.active)
     // the session tells a failed change in a notification of its own while the window is hidden
     onVisibleChanged: appDesktop.windowShown(root.visible)

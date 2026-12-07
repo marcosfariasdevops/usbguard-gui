@@ -439,12 +439,18 @@ fn a_daemon_that_restarts_behind_its_bridge_is_found_again_at_the_next_listing()
     let mut ui = Frontend::start(&bus);
     ui.connected();
     bus.bus().sleep_parks = true;
+    let slept = bus.bus().slept.len();
     ui.mark();
     bus.fake.set_bridge_connected(false);
     // the window gains focus: the listing finds the daemon gone
     ui.session.window_active(true);
     ui.until("not running", |event| {
         (*event == Event::Connection(State::NotRunning)).then_some(())
+    });
+    // the loop, on its own thread, asks again by itself and waits between two goes: a wake before it waits
+    // would wake nobody
+    ui.settle("the loop's wait for the bridge", || {
+        bus.bus().slept.len() > slept
     });
     // it is back, on its configuration and with new handles, and the loop finds it by itself
     ui.mark();

@@ -65,7 +65,7 @@ Kirigami.Page {
     }
 
     Component.onCompleted: {
-        page.rules.reload();
+        page.rules.opened();
         page.load();
     }
 

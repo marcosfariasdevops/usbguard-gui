@@ -124,7 +124,7 @@ Kirigami.ScrollablePage {
         }
     }
 
-    Component.onCompleted: page.rules.reload()
+    Component.onCompleted: page.rules.opened()
 
     Connections {
         target: page.rules

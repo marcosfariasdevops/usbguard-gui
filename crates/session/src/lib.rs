@@ -685,7 +685,8 @@ impl Session {
         self.send(Input::WindowShown(shown));
     }
 
-    /// Lists the rules again now.
+    /// The user's Refresh or Retry on the Rules page: lists the rules again now. A frontend whose
+    /// page only comes up says so instead ([`Session::section_shown`]).
     pub fn refresh_rules(&self) {
         self.send(Input::RefreshRules);
     }

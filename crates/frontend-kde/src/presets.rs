@@ -195,10 +195,6 @@ mod ffi {
         #[qinvokable]
         fn row_of(self: &PresetLibrary, id: &QString) -> i32;
 
-        /// Reads the presets again, after a preset file may have changed outside the app.
-        #[qinvokable]
-        fn reload(self: Pin<&mut PresetLibrary>);
-
         /// Deletes a preset: a draft here, a saved one through the helper (one password prompt).
         #[qinvokable]
         fn remove_preset(self: Pin<&mut PresetLibrary>, id: &QString);
@@ -574,15 +570,6 @@ impl ffi::PresetLibrary {
     fn discard(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
         session::with(|session| session.discard_preset(id));
-    }
-
-    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
-    #[expect(
-        clippy::unused_self,
-        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn reload(self: Pin<&mut Self>) {
-        session::with(Session::reload_presets);
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
