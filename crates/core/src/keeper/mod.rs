@@ -38,11 +38,13 @@ use futures_channel::mpsc::UnboundedSender;
 
 use crate::connection::{Command, State as Connection, Update};
 use crate::daemon::{Device, DeviceHandle, DeviceTarget, Error};
+use crate::devices;
 use crate::guard::after_blocking;
 use crate::protect::{HelperState, Tightener};
 use crate::protection::{
     self, HelperCall, Hold, PAUSE_CHOICES, PAUSE_DEFAULT, Protection, Request, Values, Wanted,
 };
+use crate::rules_view::RemoveOutcome;
 
 /// The ticket of the requests the keeper makes on its own to end Paused.
 pub const TICKET: u64 = u64::MAX;
@@ -143,12 +145,23 @@ enum Switch {
     Idle,
     /// A request for Locked (`true`) or back (`false`) is with the loop.
     Asking(bool),
-    /// One failed or met another change, and is asked again once `retry_after` has passed.
+    /// One failed or met another change, and is asked again once `retry_after` has passed; one
+    /// that met another change also as soon as that change ends.
     Retry,
     /// One for Locked (`true`) or back is done, and the Helper's state that shows it has not been
     /// read yet: the hold is not judged until it is. `read`: a state that did not show it came,
     /// which may have been read before the change; the next one is taken as it is.
     Confirming { lock: bool, read: bool },
+}
+
+/// What a request of the keeper's own that is asked again waits for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    /// The clock alone: `retry_after`.
+    Clock,
+    /// It met another change (`Busy`): the loop saying that a change ended, or `retry_after`,
+    /// whichever comes first.
+    Change,
 }
 
 /// Devices to block when the grace period is over.
@@ -173,6 +186,8 @@ pub struct Keeper {
     ending: bool,
     /// Not before this second.
     retry_after: u64,
+    /// What ends the wait for `retry_after`.
+    wait: Wait,
     /// The `ended` of the hold whose let-in devices this run has dealt with, or is dealing with.
     handled: Option<u64>,
     /// The `ended` of the hold a [`Command::FindLetIn`] with the loop is for.
@@ -196,6 +211,7 @@ impl Keeper {
             chosen: None,
             ending: false,
             retry_after: 0,
+            wait: Wait::Clock,
             handled: None,
             finding: None,
             saw_paused: false,
@@ -337,8 +353,22 @@ impl Keeper {
         notices
     }
 
-    /// Takes in what the loop reported at `now`.
+    /// Takes in what the loop reported at `now`. The loop does one change at a time, so the end of
+    /// any change is when a request of the keeper's that met it is asked again.
     pub fn hear(&mut self, update: &Update, now: u64) -> Vec<Notice> {
+        let free = self.wait == Wait::Change && ended_a_change(update);
+        if free {
+            self.wait = Wait::Clock;
+            self.retry_after = now;
+        }
+        let mut notices = self.heard(update, now);
+        if free {
+            notices.extend(self.check(now));
+        }
+        notices
+    }
+
+    fn heard(&mut self, update: &Update, now: u64) -> Vec<Notice> {
         match update {
             Update::State(Connection::Connected { .. }) => Vec::new(),
             Update::State(_) => {
@@ -346,6 +376,7 @@ impl Keeper {
                 self.protection = None;
                 self.chosen = None;
                 self.ending = false;
+                self.wait = Wait::Clock;
                 self.finding = None;
                 if self.pending.take().is_some() {
                     // the devices are found again from the hold once the daemon is back
@@ -488,6 +519,14 @@ impl Keeper {
         outcome: &protection::Outcome,
         now: u64,
     ) -> Vec<Notice> {
+        if matches!(request.ticket, TICKET | LOCK_TICKET | UNLOCK_TICKET) {
+            // only a request that met another change waits for that one's end
+            self.wait = if matches!(outcome, protection::Outcome::Busy) {
+                Wait::Change
+            } else {
+                Wait::Clock
+            };
+        }
         if request.ticket == LOCK_TICKET || request.ticket == UNLOCK_TICKET {
             return self.screen_finished(request.ticket == LOCK_TICKET, outcome, now);
         }
@@ -496,7 +535,8 @@ impl Keeper {
             return match outcome {
                 protection::Outcome::Done => vec![Notice::ReadState],
                 protection::Outcome::Busy => {
-                    // another change is running: try again soon, nobody needs to hear of it
+                    // another change is running: try again when it ends, or soon; nobody needs to
+                    // hear of it
                     self.retry_after = now + 2;
                     Vec::new()
                 }
@@ -695,6 +735,18 @@ impl Keeper {
             // the loop has ended; nothing is left to ask
             self.retry_after = now + RETRY_SECONDS;
         }
+    }
+}
+
+/// Whether `update` says a change the loop was doing is over: its answer, unless that is `Busy`,
+/// which is the answer to a change that never began.
+const fn ended_a_change(update: &Update) -> bool {
+    match update {
+        Update::Finished { outcome, .. } => !matches!(outcome, devices::Outcome::Busy),
+        Update::Removed { outcome, .. } => !matches!(outcome, RemoveOutcome::Busy),
+        Update::Protected { outcome, .. } => !matches!(outcome, protection::Outcome::Busy),
+        Update::LetInBlocked(outcome) => !matches!(outcome, BlockOutcome::Busy),
+        _ => false,
     }
 }
 

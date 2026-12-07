@@ -832,14 +832,74 @@ fn a_lock_answered_busy_is_tried_again() {
     let mut rig = Rig::start(&bus(Some(true)));
     let stick = rig.bus.fake.plug(stick());
     rig.settle();
+    rig.bus
+        .fake
+        .hold_next(crate::daemon::Call::ApplyDevicePolicy);
     rig.occupy(stick);
     rig.screen(true, true);
     assert_eq!(rig.values(), Values::DEFAULT, "busy: nothing changed yet");
     assert_eq!(rig.keeper.borrow().retry_at(), Some(START + 2));
     rig.wait(2);
+    assert_eq!(rig.values(), Values::DEFAULT, "busy again: still nothing");
+    assert_eq!(rig.keeper.borrow().retry_at(), Some(START + 4));
+    rig.bus.fake.release();
+    rig.wait(2);
     assert_eq!(rig.values(), locked_values());
     assert!(rig.hold().is_some_and(|h| h.screen_lock));
     assert_eq!(rig.keeper.borrow().retry_at(), None);
+}
+
+#[test]
+fn a_lock_answered_busy_is_asked_again_as_the_other_change_ends() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.bus
+        .fake
+        .hold_next(crate::daemon::Call::ApplyDevicePolicy);
+    rig.occupy(stick);
+    rig.screen(true, true);
+    assert_eq!(rig.values(), Values::DEFAULT, "busy: nothing changed yet");
+    rig.bus.fake.release();
+    rig.settle();
+    // the clock has not moved and no timer fired: the end of the other change brought it
+    assert_eq!(rig.values(), locked_values());
+    assert!(rig.hold().is_some_and(|h| h.screen_lock));
+    assert_eq!(rig.keeper.borrow().retry_at(), None);
+}
+
+#[test]
+fn an_end_of_paused_answered_busy_is_asked_again_as_the_other_change_ends() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    let stick = rig.bus.fake.plug(stick());
+    assert!(rig.pause(60));
+    rig.bus
+        .fake
+        .hold_next(crate::daemon::Call::ApplyDevicePolicy);
+    rig.occupy(stick);
+    rig.screen(true, false);
+    assert_eq!(rig.values(), paused_values(), "busy: nothing changed yet");
+    rig.bus.fake.release();
+    rig.settle();
+    assert_eq!(rig.values(), Values::DEFAULT);
+}
+
+#[test]
+fn the_end_of_another_change_does_not_shorten_the_wait_after_a_failed_switch() {
+    let mut rig = Rig::start(&bus(Some(false)));
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.notices();
+    rig.screen(true, true);
+    assert_eq!(rig.notices().len(), 1, "the switch failed");
+    rig.occupy(stick);
+    rig.settle();
+    assert_eq!(
+        rig.notices(),
+        NONE,
+        "not tried again as the device change ended"
+    );
+    assert_eq!(rig.keeper.borrow().retry_at(), Some(START + RETRY_SECONDS));
 }
 
 #[test]
@@ -850,10 +910,14 @@ fn an_unlock_answered_busy_is_tried_again() {
     rig.screen(true, true);
     assert_eq!(rig.values(), locked_values());
     rig.notices();
+    rig.bus
+        .fake
+        .hold_next(crate::daemon::Call::ApplyDevicePolicy);
     rig.occupy(stick);
     rig.screen(false, true);
     assert_eq!(rig.values(), locked_values(), "busy: nothing changed yet");
-    rig.wait(2);
+    rig.bus.fake.release();
+    rig.settle();
     assert_eq!(rig.values(), Values::DEFAULT);
     assert!(
         rig.notices()
