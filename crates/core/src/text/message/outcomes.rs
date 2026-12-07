@@ -701,13 +701,30 @@ mod tests {
             error: Error::NotAuthorized,
             policy_changed: false,
         };
-        assert_eq!(failed.tone(), Tone::Error);
+        // a refused prompt changed nothing and can be tried again, unless Allow always's rule was written by then
+        assert_eq!(failed.tone(), Tone::Warning);
+        let half = Outcome::Failed {
+            error: Error::NotAuthorized,
+            policy_changed: true,
+        };
+        assert_eq!(half.tone(), Tone::Error);
+        let stopped = Outcome::Failed {
+            error: Error::NotRunning,
+            policy_changed: false,
+        };
+        assert_eq!(stopped.tone(), Tone::Error);
+        assert_eq!(Outcome::Busy.tone(), Tone::Warning);
+        assert_eq!(
+            RemoveOutcome::Failed(Error::NotAuthorized).tone(),
+            Tone::Warning
+        );
         assert_eq!(Outcome::Gone.tone(), Tone::Warning);
         assert_eq!(Outcome::Shadowed.tone(), Tone::Warning);
         assert_eq!(Outcome::Done.tone(), Tone::Information);
         assert_eq!(RemoveOutcome::Failed(Error::NotRunning).tone(), Tone::Error);
         assert_eq!(RemoveOutcome::Changed.tone(), Tone::Warning);
-        assert_eq!(RemoveOutcome::Busy.tone(), Tone::Information);
+        assert_eq!(RemoveOutcome::Busy.tone(), Tone::Warning);
+        assert_eq!(RemoveOutcome::Done.tone(), Tone::Information);
     }
 
     #[test]
@@ -798,15 +815,14 @@ mod tests {
             };
             let shown = Message::device_outcome("Keyboard", &outcome).expect("a message");
             clean(&crate::text::show(&shown).text);
-            assert_eq!(outcome.detail(), fragment);
 
             let removal = RemoveOutcome::Failed(error.clone());
             let shown = Message::removal_outcome("a rule", &removal).expect("a message");
             clean(&crate::text::show(&shown).text);
-            assert_eq!(removal.detail(), fragment);
 
             let protect = protection::Outcome::Failed(error.clone());
-            assert_eq!(protect.detail(), fragment);
+            let shown = Message::protect_outcome(&protect).expect("a message");
+            clean(&crate::text::show(&shown).text);
 
             let failure = Failure::Daemon {
                 error: error.clone(),

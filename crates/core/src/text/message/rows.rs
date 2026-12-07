@@ -245,10 +245,11 @@ impl Message {
         Self::Facts(parts)
     }
 
-    /// What a rule's row in a preset's list says the rule does: what it does with which devices.
+    /// What a rule's row in a preset's list says the rule does: what it does with which devices, in the words the
+    /// Rules page says it with.
     #[must_use]
     pub const fn preset_rule_decision(row: &Rule) -> Self {
-        Self::Page(Page::Presets(presets::Page::Decision {
+        Self::Page(Page::Devices(devices::Page::RuleDecision {
             target: row.target,
             reach: row.reach,
         }))
@@ -591,7 +592,7 @@ mod tests {
         let mut unreadable = rule("", "", "", "", Reach::Unknown);
         unreadable.target = None;
         assert_eq!(
-            english(&Message::preset_rule_decision(&unreadable)).trim_end(),
+            english(&Message::preset_rule_decision(&unreadable)),
             english(&Message::rule_target(None))
         );
     }

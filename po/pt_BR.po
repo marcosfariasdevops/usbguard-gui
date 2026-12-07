@@ -2040,7 +2040,6 @@ msgid "Port {port}"
 msgstr "Porta {port}"
 
 #: crates/core/src/text/message/pages/devices.rs
-#: crates/core/src/text/message/pages/presets.rs
 #, rust-format
 msgctxt "@info {target} is Allow, Block or Reject, {reach} which devices"
 msgid "{target} {reach}"

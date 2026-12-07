@@ -82,13 +82,18 @@ pub enum Problem {
 
 impl Problem {
     /// How grave it is, unless the answer says otherwise ([`Answer::tone`]): what the user can put right (a
-    /// name, a preset that went away) is a warning, a rule that is already where the move would take it is news,
-    /// and anything else an error of the system.
+    /// name, a preset that went away) or try again (a password prompt refused or cancelled, as [`Tone`] rules) is
+    /// a warning, a rule that is already where the move would take it is news, and anything else an error of the
+    /// system.
     #[must_use]
     pub const fn tone(self) -> Tone {
         match self {
             Self::AtEdge => Tone::Information,
-            Self::NotFound | Self::EmptyName | Self::InvalidName | Self::NameTaken => Tone::Warning,
+            Self::NotFound
+            | Self::EmptyName
+            | Self::InvalidName
+            | Self::NameTaken
+            | Self::Denied => Tone::Warning,
             _ => Tone::Error,
         }
     }

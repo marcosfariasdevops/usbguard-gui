@@ -1066,17 +1066,11 @@ impl PortsPage {
             return;
         };
         match answer.problem {
+            // what was written and where, or why not, is the answer's; the page adds the way to the presets
             None => {
-                let preset = imp
-                    .view
-                    .borrow()
-                    .as_ref()
-                    .and_then(|view| view.preset.clone())
-                    .unwrap_or_default();
+                let said = answer.message.as_ref().map_or_default(text::plain);
                 let toast = adw::Toast::builder()
-                    .title(glib::markup_escape_text(&page_words(
-                        ps::Page::TemplateWritten { preset },
-                    )))
+                    .title(glib::markup_escape_text(&said))
                     .button_label(show_words(ps::Fixed::GoToPresets))
                     .action_name("win.show-presets")
                     .build();
@@ -1084,9 +1078,7 @@ impl PortsPage {
             }
             Some(Problem::Lockout) => self.ask_lockout(names),
             Some(_) => window.tell(
-                &page_words(ps::Page::TemplateNotWritten {
-                    reason: answer.message.as_ref().map_or_default(text::plain),
-                }),
+                &answer.message.as_ref().map_or_default(text::plain),
                 answer.tone,
             ),
         }

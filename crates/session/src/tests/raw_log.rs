@@ -8,6 +8,7 @@ use crate::{Event, Rules};
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::daemon::{Call, Failure, PluggedDevice};
 use usbguard_gui_core::devices::{Action, Outcome};
+use usbguard_gui_core::text::Message;
 
 static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -61,7 +62,13 @@ fn a_failed_device_action_logs_its_raw_text_once() {
     assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
     assert_eq!(count(&["device action", "failed: the call failed"]), 1);
     // the words the user reads hold none of it
-    assert_eq!(outcome.detail(), "the system reported an error");
+    let said = Message::device_outcome("Cruzer", &outcome).expect("a message");
+    assert!(
+        !usbguard_gui_core::text::show(&said)
+            .text
+            .contains("the call failed"),
+        "{said:?}"
+    );
 }
 
 #[test]

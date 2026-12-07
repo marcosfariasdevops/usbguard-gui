@@ -194,6 +194,26 @@ impl Message {
         }))
     }
 
+    /// What writing a port's template into the active preset says once it went through; `preset` is the preset's
+    /// name.
+    #[must_use]
+    pub const fn template_written(preset: String) -> Self {
+        use super::pages::{Page, ports_settings};
+        Self::Page(Page::PortsSettings(ports_settings::Page::TemplateWritten {
+            preset,
+        }))
+    }
+
+    /// Why a port's template was not written into the active preset; `None` for a lock-out, which is asked about.
+    #[must_use]
+    pub fn template_error(error: &EditError) -> Option<Self> {
+        use super::pages::{Page, ports_settings};
+        let reason = Box::new(Self::edit_error(error, false)?);
+        Some(Self::Page(Page::PortsSettings(
+            ports_settings::Page::TemplateNotWritten { reason },
+        )))
+    }
+
     /// What a row of the list of presets says under its name: what the preset holds and how it stands, or why
     /// its file is not used.
     #[must_use]

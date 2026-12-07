@@ -57,13 +57,11 @@ Kirigami.ScrollablePage {
         target: page.connection
 
         function onPortTemplateWritten(key, names, text, tone) {
-            if (key === "") {
-                page.showTemplateMessage(Kirigami.MessageType.Positive, PortsSettingsText.templateWritten(page.connection.templatePreset));
-            } else if (key === "lockout") {
+            // what was written and where, or why not, is the session's, with its tone
+            if (key === "lockout")
                 templateLockoutDialog.open();
-            } else {
-                templateMessage.tell(tone, PortsSettingsText.templateNotWritten(text));
-            }
+            else
+                templateMessage.tell(tone, text);
         }
     }
 
@@ -155,12 +153,6 @@ Kirigami.ScrollablePage {
         page.templateHandles = handles;
         templateMessage.visible = false;
         page.connection.writePortTemplate(page.chosenId, choice, handles, confirmed);
-    }
-
-    function showTemplateMessage(type, text) {
-        templateMessage.type = type;
-        templateMessage.plainText = text;
-        templateMessage.visible = true;
     }
 
     function chosenName() {

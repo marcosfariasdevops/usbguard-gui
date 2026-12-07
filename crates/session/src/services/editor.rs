@@ -273,11 +273,17 @@ impl Services {
         } else {
             request.edit.action()
         };
-        // a saved text says what it means for the rules in use; an edit of the list shows in the list
-        let saved = (action == Action::Text).then(|| {
-            let presets = &self.library.presets;
-            Message::text_saved(self.active.tracker.shown(presets) == Some(request.preset.as_str()))
-        });
+        // a saved text says what it means for the rules in use and a template where it went; an edit of the list
+        // shows in the list
+        let saved = match action {
+            Action::Text => {
+                let presets = &self.library.presets;
+                let active = self.active.tracker.shown(presets) == Some(request.preset.as_str());
+                Some(Message::text_saved(active))
+            }
+            Action::PortTemplate => Some(Message::template_written(self.name_of(&request.preset))),
+            _ => None,
+        };
         self.edited(
             tag,
             action,
@@ -316,7 +322,11 @@ impl Services {
                     EditError::Lockout { names, .. } => names.clone(),
                     _ => Vec::new(),
                 };
-                let message = Message::edit_error(error, action == Action::Text);
+                let message = if action == Action::PortTemplate {
+                    Message::template_error(error)
+                } else {
+                    Message::edit_error(error, action == Action::Text)
+                };
                 (Answer::failed(error, message), names, None)
             }
         };

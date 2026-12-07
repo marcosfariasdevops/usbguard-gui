@@ -1,8 +1,6 @@
 //! The Presets page and the pages of a preset's rules and text (`PresetsPage.qml`, `PresetRulesPage.qml`, `PresetTextPage.qml`), with
 //! their dialogs. See [`super`] for how a group declares its words.
 
-use crate::rule::Target;
-use crate::rules_view::Reach;
 use crate::text::{Entry, Message, Value, tr, trn};
 
 fixed! {
@@ -276,11 +274,6 @@ pub enum Page {
     Unreadable { count: u64 },
     /// What deleting a rule from the preset does; `device` is what the rule is for.
     DeleteRuleText { device: String },
-    /// What a rule does: its `target` (Allow, Block or Reject) and its `reach`, which devices.
-    Decision {
-        target: Option<Target>,
-        reach: Reach,
-    },
     /// The port a rule names, in its details.
     Port { port: String },
     /// The accessible name of a rule: its place in the order (from 1), its title, what it does, and whether it is
@@ -431,7 +424,6 @@ impl Page {
             Self::ChangedActive { preset } => changed_active(preset),
             Self::Unreadable { count } => unreadable(*count),
             Self::DeleteRuleText { device } => delete_rule_text(device),
-            Self::Decision { target, reach } => decision(*target, *reach),
             Self::Port { port } => {
                 tr("@info {port} is a port name", "Port {port}").with("port", port.as_str())
             }
@@ -750,22 +742,6 @@ fn delete_rule_text(device: &str) -> Entry {
     .with("device", device)
 }
 
-fn decision(target: Option<Target>, reach: Reach) -> Entry {
-    tr(
-        "@info {target} is Allow, Block or Reject, {reach} which devices",
-        "{target} {reach}",
-    )
-    .with("target", Message::rule_target(target))
-    .with(
-        "reach",
-        match reach {
-            // nothing is known of the devices of a rule that could not be read
-            Reach::Unknown => Value::from(""),
-            reach => Message::RuleReach(reach).into(),
-        },
-    )
-}
-
 fn rule_accessible(position: u64, title: &str, decision: &str, disabled: bool) -> Entry {
     let decision: Value = if disabled {
         page(Page::DisabledDecision {
@@ -861,10 +837,6 @@ pub(super) fn samples() -> Vec<Message> {
         Page::PresetAccessible {
             preset: "Home dock".into(),
             summary: "3 rules".into(),
-        },
-        Page::Decision {
-            target: Some(Target::Allow),
-            reach: Reach::ThisUnit,
         },
         Page::Position { position: 3 },
         Page::Maker {

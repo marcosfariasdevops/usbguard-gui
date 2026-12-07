@@ -13,7 +13,7 @@ use crate::daemon::{
 use crate::guard::{self, Certainty, Lockout, Subject, Verdict};
 use crate::policy::{Options, ViaPort, rule_for};
 use crate::rule::{AttributeKind, Target};
-use crate::text::{Message, Tone};
+use crate::text::Tone;
 
 /// What the user chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,15 +88,6 @@ impl Outcome {
         }
     }
 
-    /// The system's own words for what went wrong, for the outcomes that have any.
-    #[must_use]
-    pub fn detail(&self) -> String {
-        match self {
-            Self::Failed { error, .. } => Message::explain(error),
-            _ => String::new(),
-        }
-    }
-
     /// The devices Block would leave no working input for, for the outcome that asks first; none for
     /// the others.
     #[must_use]
@@ -107,13 +98,21 @@ impl Outcome {
         }
     }
 
-    /// How grave what [`Message::device_outcome`] says of it is: a call that failed is an error, a device that is gone
-    /// or still blocked by an earlier rule a warning. The outcomes that say nothing are news.
+    /// How grave what [`crate::text::Message::device_outcome`] says of it is ([`Tone`] has the rule): a device that is gone or
+    /// still blocked by an earlier rule, a change not started while another one runs and a refused password prompt
+    /// that changed nothing are a warning; a refusal after Allow always's rule was written, and any other call
+    /// that failed, an error. The outcomes that say nothing are news.
     #[must_use]
     pub const fn tone(&self) -> Tone {
         match self {
-            Self::Done | Self::NeedsConfirmation { .. } | Self::Busy => Tone::Information,
-            Self::Gone | Self::Shadowed => Tone::Warning,
+            Self::Done | Self::NeedsConfirmation { .. } => Tone::Information,
+            Self::Gone
+            | Self::Shadowed
+            | Self::Busy
+            | Self::Failed {
+                error: Error::NotAuthorized,
+                policy_changed: false,
+            } => Tone::Warning,
             Self::Failed { .. } => Tone::Error,
         }
     }

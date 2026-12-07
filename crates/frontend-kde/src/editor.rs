@@ -58,11 +58,10 @@ mod ffi {
     unsafe extern "RustQt" {
         /// The rules of the preset `presetId` (`presetName`), in order: the first that matches a
         /// device decides it. `found` is false when no preset has that id. `unreadableLines` counts
-        /// the lines the parser does not understand, which are kept and not listed. `presetActive`: it is
-        /// the active preset; `modified`: and the rules `USBGuard` has moved away from it, which the editor
-        /// says; `canApply`: Apply can be asked for from the editor now; `canEdit`: a rule can be added, changed,
+        /// the lines the parser does not understand, which are kept and not listed. `modified`: it is the active preset
+        /// and the rules `USBGuard` has moved away from it, which the editor says; `canApply`: Apply can be asked for from the editor now; `canEdit`: a rule can be added, changed,
         /// moved or deleted and the text saved now; `busy` is true while an edit reads the connected devices.
-        /// All five are the session's. `textProblem` and `textProblemText` are
+        /// All four are the session's. `textProblem` and `textProblemText` are
         /// what `checkText` found, as `edited`'s keys and the words for them; empty when the text can be
         /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
         /// 1, the column in characters), else 0. `lockoutTitle`, `lockoutText` and `lockoutConfirm` are the
@@ -76,7 +75,6 @@ mod ffi {
         #[qproperty(bool, found)]
         #[qproperty(i32, count)]
         #[qproperty(i32, unreadable_lines)]
-        #[qproperty(bool, preset_active)]
         #[qproperty(bool, modified)]
         #[qproperty(bool, can_apply)]
         #[qproperty(bool, can_edit)]
@@ -231,7 +229,6 @@ pub struct PresetRulesRust {
     found: bool,
     count: i32,
     unreadable_lines: i32,
-    preset_active: bool,
     modified: bool,
     can_apply: bool,
     can_edit: bool,
@@ -313,9 +310,7 @@ impl ffi::PresetRules {
         let id = self.preset_id().to_string();
         let rules = self.rust().view.as_ref().and_then(|view| view.rules(&id));
         let found = rules.is_some();
-        let (active, modified, can_apply) = rules
-            .as_ref()
-            .map_or_default(|r| (r.active, r.modified, r.can_apply));
+        let (modified, can_apply) = rules.as_ref().map_or_default(|r| (r.modified, r.can_apply));
         let (can_edit, checking) = rules.as_ref().map_or_default(|r| (r.can_edit, r.checking));
         let (rows, name, unreadable) =
             rules.map_or_else(Default::default, |r| (r.rows, r.name, r.unreadable));
@@ -332,7 +327,6 @@ impl ffi::PresetRules {
         self.as_mut().set_preset_name(QString::from(name.as_str()));
         self.as_mut().set_found(found);
         self.as_mut().set_count(count);
-        self.as_mut().set_preset_active(active);
         self.as_mut().set_modified(modified);
         self.as_mut().set_can_apply(can_apply);
         self.as_mut().set_can_edit(can_edit);

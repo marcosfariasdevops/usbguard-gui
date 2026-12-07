@@ -2,6 +2,11 @@
 //! every frontend tells the same thing the same way; a frontend maps it to its widgets and decides nothing by the words.
 
 /// How grave what is told is, and with it whether it is said in passing or stays ([`Tone::stays`]).
+///
+/// One event has one tone wherever it is told, of a device, a rule, the protection state or a preset: a password
+/// prompt refused or cancelled, and a change not started because another one runs, are a [`Tone::Warning`], since
+/// nothing was changed and the user can try again; a call that failed in any other way, or a refusal that left the
+/// policy changed, is a [`Tone::Error`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     /// News that asks nothing of the user.

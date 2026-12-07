@@ -191,12 +191,16 @@ Kirigami.ApplicationWindow {
 
         // the session shows the window first: the question may come from the tray with the window hidden
         // why nothing changed, and whether it stays or is said in passing, are core's
-        function onProtectFinished(wanted, result, text, names, stays) {
+        function onProtectFinished(result, text, names, tone, stays) {
+            windowMessage.visible = false;
             if (result === "confirm") {
                 root.lockedNames = names;
                 lockedDialog.open();
             } else if (text.length > 0) {
-                root.showPassiveNotification(text, stays ? "long" : "short");
+                if (stays)
+                    windowMessage.tell(tone, text);
+                else
+                    root.showPassiveNotification(text);
             }
         }
     }
@@ -295,6 +299,16 @@ Kirigami.ApplicationWindow {
         ProtectionBanner {
             Layout.fillWidth: true
             connection: appConnection
+        }
+
+        // what the session tells of the whole window and says stays: until the user closes it
+        PlainMessage {
+            id: windowMessage
+
+            Layout.fillWidth: true
+            visible: false
+            showCloseButton: true
+            position: Kirigami.InlineMessage.Position.Header
         }
     }
 
