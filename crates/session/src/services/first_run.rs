@@ -10,8 +10,7 @@ use usbguard_gui_core::apply::{Outcome, Resolution};
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::daemon::{DeviceHandle, Error};
 use usbguard_gui_core::first_run::{Candidate, Explained, Failure, Interrupted, Review};
-use usbguard_gui_core::text::pages::{self, guide};
-use usbguard_gui_core::text::{self, Message};
+use usbguard_gui_core::text::Message;
 
 use super::{Answer, Problem, Services, Turn, no_journal};
 use crate::{Event, run};
@@ -28,11 +27,10 @@ pub(super) enum Next {
     CheckAndReconnect,
 }
 
-/// What the Helper's password prompt calls a change of the first run's pages: the words as the
-/// catalog finishes them, since the prompt is polkit's and not a widget of the frontend's.
-fn prompt_label(change: guide::Fixed) -> String {
-    text::show(&Message::Fixed(pages::Fixed::Guide(change))).text
-}
+/// The label `ApplyRules` takes with a change of the first run's pages. Not shown: the Helper's
+/// password prompt says "rules that are not a saved preset" whatever the caller calls them
+/// (ADR 0020), so it is one fixed word of the app's, in no catalog.
+const LABEL: &str = "usbguard-gui";
 
 /// What follows a failure to list the devices or to review the choice.
 pub(super) const fn after_listing(failure: &Failure) -> Next {
@@ -399,7 +397,6 @@ impl Services {
         if self.first.busy {
             return;
         }
-        let label = prompt_label(guide::Fixed::GenerateChange);
         let Some(journal) = self.journal.clone() else {
             self.generated(Err(Failure::Journal(no_journal())));
             return;
@@ -408,7 +405,7 @@ impl Services {
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
         let started = self.job(
             "usbguard-setup-generate",
-            move || jobs.generate(&ids, &journal, &label, &chosen),
+            move || jobs.generate(&ids, &journal, LABEL, &chosen),
             || Err(stopped(true)),
             Self::generated,
         );
@@ -512,16 +509,10 @@ impl Services {
         if self.first.busy {
             return;
         }
-        let (resolution, label) = if restore {
-            (
-                Resolution::RestoreOld,
-                prompt_label(guide::Fixed::RestoreChange),
-            )
+        let resolution = if restore {
+            Resolution::RestoreOld
         } else {
-            (
-                Resolution::FinishTarget,
-                prompt_label(guide::Fixed::FinishChange),
-            )
+            Resolution::FinishTarget
         };
         let Some(journal) = self.journal.clone() else {
             self.settled(resolution, false, Err(Failure::Journal(no_journal())));
@@ -546,7 +537,7 @@ impl Services {
                 jobs.settle(
                     &ids,
                     &journal,
-                    (&label, preset.as_deref(), resolution, confirmed),
+                    (LABEL, preset.as_deref(), resolution, confirmed),
                 )
             },
             || Err(stopped(true)),

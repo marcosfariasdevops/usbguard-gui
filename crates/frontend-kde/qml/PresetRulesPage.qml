@@ -30,7 +30,6 @@ Kirigami.ScrollablePage {
     property string pendingText: ""
     property string pendingTarget: ""
     property string pendingLabel: ""
-    property string lockoutNames: ""
 
     // Whether a rule can be added, changed, moved or deleted now is the session's.
     readonly property bool canEdit: page.rules.canEdit
@@ -122,7 +121,6 @@ Kirigami.ScrollablePage {
                 }
                 break;
             case "lockout":
-                page.lockoutNames = names;
                 lockoutDialog.open();
                 break;
             default:
@@ -223,9 +221,9 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        // the title and the button's word are the session's, by the edit it answered with the lock-out
+        // the question is the session's, by the edit it answered with the lock-out
         title: page.rules.lockoutTitle
-        plainSubtitle: LockoutText.changeText(page.pendingLabel, page.lockoutNames)
+        plainSubtitle: page.rules.lockoutText
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [

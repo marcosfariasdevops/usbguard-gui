@@ -436,8 +436,7 @@ impl Session {
         self.service(move |s| s.review_choice(chosen));
     }
 
-    /// Writes the rules for the `chosen` devices and allows them now. What the Helper's password
-    /// prompt calls the change is the session's.
+    /// Writes the rules for the `chosen` devices and allows them now.
     pub fn generate_policy(&self, chosen: Vec<DeviceHandle>) {
         self.service(move |s| s.generate_policy(chosen));
     }
@@ -448,7 +447,7 @@ impl Session {
     }
 
     /// Settles an interrupted change: `restore` the old rules, or finish it. `confirmed`: the user
-    /// saw the lock-out. What the Helper's password prompt calls the change is the session's.
+    /// saw the lock-out.
     pub fn settle_interrupted(&self, restore: bool, confirmed: bool) {
         self.service(move |s| s.settle(restore, confirmed));
     }

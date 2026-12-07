@@ -48,7 +48,6 @@ Kirigami.ScrollablePage {
     // The last template asked for, to send again once a lock-out warning is confirmed.
     property string templateChoice: ""
     property string templateHandles: ""
-    property string lockoutNames: ""
     // The port's template in the active preset, as the session says it; null for none.
     readonly property var template: page.detail === null ? null : (page.detail.template ?? null)
     // The rules of the policy that name the chosen port, each a line in words.
@@ -61,7 +60,6 @@ Kirigami.ScrollablePage {
             if (key === "") {
                 page.showTemplateMessage(Kirigami.MessageType.Positive, PortsSettingsText.templateWritten(page.connection.templatePreset));
             } else if (key === "lockout") {
-                page.lockoutNames = names;
                 templateLockoutDialog.open();
             } else {
                 page.showTemplateMessage(Kirigami.MessageType.Error, PortsSettingsText.templateNotWritten(text));
@@ -633,13 +631,14 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: templateLockoutDialog
 
-        title: LockoutText.templateTitle()
+        // the question is the session's, of the template it answered with the lock-out
+        title: page.connection.templateLockoutTitle
         dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: LockoutText.templateText(page.lockoutNames)
+        plainSubtitle: page.connection.templateLockoutText
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: Words.portsSettingsWriteAnyway
+                text: page.connection.templateLockoutConfirm
                 icon.name: "dialog-warning"
                 onTriggered: {
                     templateLockoutDialog.close();

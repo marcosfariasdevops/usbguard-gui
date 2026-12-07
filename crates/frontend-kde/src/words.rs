@@ -217,7 +217,6 @@ mod ffi {
         #[qproperty(QString, presets_save_text_hint, cxx_name = "presetsSaveTextHint", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_changes_now, cxx_name = "presetsDiscardChangesNow", READ, CONSTANT)]
         #[qproperty(QString, presets_save_or_discard_first, cxx_name = "presetsSaveOrDiscardFirst", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_anyway, cxx_name = "presetsSaveAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_yours_title, cxx_name = "presetsDiscardYoursTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_text, cxx_name = "presetsDiscardText", READ, CONSTANT)]
         #[qproperty(QString, presets_text_explained, cxx_name = "presetsTextExplained", READ, CONSTANT)]
@@ -258,7 +257,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_only_kind_title, cxx_name = "portsSettingsOnlyKindTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_only_kind_explained, cxx_name = "portsSettingsOnlyKindExplained", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_kind_of_device, cxx_name = "portsSettingsKindOfDevice", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_write_anyway, cxx_name = "portsSettingsWriteAnyway", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_rename_layout_title, cxx_name = "portsSettingsRenameLayoutTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_duplicate_layout_title, cxx_name = "portsSettingsDuplicateLayoutTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_new_layout_title, cxx_name = "portsSettingsNewLayoutTitle", READ, CONSTANT)]
@@ -533,7 +531,6 @@ pub struct WordsRust {
     presets_save_text_hint: QString,
     presets_discard_changes_now: QString,
     presets_save_or_discard_first: QString,
-    presets_save_anyway: QString,
     presets_discard_yours_title: QString,
     presets_discard_text: QString,
     presets_text_explained: QString,
@@ -574,7 +571,6 @@ pub struct WordsRust {
     ports_settings_only_kind_title: QString,
     ports_settings_only_kind_explained: QString,
     ports_settings_kind_of_device: QString,
-    ports_settings_write_anyway: QString,
     ports_settings_rename_layout_title: QString,
     ports_settings_duplicate_layout_title: QString,
     ports_settings_new_layout_title: QString,
@@ -853,7 +849,6 @@ impl Default for WordsRust {
             presets_save_text_hint: say(Fixed::Presets(pages::presets::Fixed::SaveTextHint)),
             presets_discard_changes_now: say(Fixed::Presets(pages::presets::Fixed::DiscardChangesNow)),
             presets_save_or_discard_first: say(Fixed::Presets(pages::presets::Fixed::SaveOrDiscardFirst)),
-            presets_save_anyway: say(Fixed::Presets(pages::presets::Fixed::SaveAnyway)),
             presets_discard_yours_title: say(Fixed::Presets(pages::presets::Fixed::DiscardYoursTitle)),
             presets_discard_text: say(Fixed::Presets(pages::presets::Fixed::DiscardText)),
             presets_text_explained: say(Fixed::Presets(pages::presets::Fixed::TextExplained)),
@@ -894,7 +889,6 @@ impl Default for WordsRust {
             ports_settings_only_kind_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindTitle)),
             ports_settings_only_kind_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindExplained)),
             ports_settings_kind_of_device: say(Fixed::PortsSettings(pages::ports_settings::Fixed::KindOfDevice)),
-            ports_settings_write_anyway: say(Fixed::PortsSettings(pages::ports_settings::Fixed::WriteAnyway)),
             ports_settings_rename_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RenameLayoutTitle)),
             ports_settings_duplicate_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DuplicateLayoutTitle)),
             ports_settings_new_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutTitle)),

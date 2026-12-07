@@ -56,26 +56,6 @@ mod ffi {
             names: &QString,
         ) -> QString;
 
-        /// The question before a change to the rule of a device in a preset.
-        #[qinvokable]
-        fn change_text(self: &LockoutText, device: &QString, names: &QString) -> QString;
-
-        /// The title of the question before saving the text of a preset.
-        #[qinvokable]
-        fn preset_text_title(self: &LockoutText) -> QString;
-
-        /// The question before saving the text of a preset.
-        #[qinvokable]
-        fn preset_text_text(self: &LockoutText, names: &QString) -> QString;
-
-        /// The title of the question before writing a port template.
-        #[qinvokable]
-        fn template_title(self: &LockoutText) -> QString;
-
-        /// The question before writing a port template.
-        #[qinvokable]
-        fn template_text(self: &LockoutText, names: &QString) -> QString;
-
         /// The title of the question before settling an interrupted change, by restoring the old rules or finishing it.
         #[qinvokable]
         fn settle_title(self: &LockoutText, restore: bool) -> QString;
@@ -134,33 +114,6 @@ impl ffi::LockoutText {
         say(&Message::LockoutDelete {
             certainty: certainty(certain),
             device: device.to_string(),
-            names: names_of(names),
-        })
-    }
-
-    fn change_text(&self, device: &QString, names: &QString) -> QString {
-        say(&Message::LockoutChange {
-            device: device.to_string(),
-            names: names_of(names),
-        })
-    }
-
-    fn preset_text_title(&self) -> QString {
-        say(&Message::LockoutPresetTextTitle)
-    }
-
-    fn preset_text_text(&self, names: &QString) -> QString {
-        say(&Message::LockoutPresetText {
-            names: names_of(names),
-        })
-    }
-
-    fn template_title(&self) -> QString {
-        say(&Message::LockoutTemplateTitle)
-    }
-
-    fn template_text(&self, names: &QString) -> QString {
-        say(&Message::LockoutTemplate {
             names: names_of(names),
         })
     }

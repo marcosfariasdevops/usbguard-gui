@@ -2,7 +2,7 @@
 //! of its role, by the role alone. The words, their translation and their values are core's.
 
 use cxx_qt_lib::QString;
-use usbguard_gui_core::text::{self, Message, Role, RowText, Shown, pages::Page};
+use usbguard_gui_core::text::{self, EditQuestion, Message, Role, RowText, Shown, pages::Page};
 
 /// The message, finished and in KDE's form.
 pub fn show(message: &Message) -> String {
@@ -33,6 +33,16 @@ pub fn say_page(page: Page) -> QString {
 /// A line of a row: the device's or the rule's own text as it is, its words in KDE's form.
 pub fn row(line: &RowText) -> String {
     line.shown(show)
+}
+
+/// The question a lock-out asks before an edit is made anyway, in KDE's form: its title, what it says and the word of
+/// its button, as a bridge hands them to its page.
+pub fn question(question: &EditQuestion) -> [String; 3] {
+    [
+        show(&question.title),
+        show(&question.text),
+        show(&question.confirm),
+    ]
 }
 
 /// A count from QML, where a negative one is none.
