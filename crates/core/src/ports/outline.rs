@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
 use crate::daemon::DeviceTarget;
-use crate::devices::Row;
+use crate::devices::{Offer, Row};
 
 /// A side of the computer the outline draws ports on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +103,14 @@ impl Plugged {
             Some(DeviceTarget::Block | DeviceTarget::Reject) => "emblem-locked",
             None => "dialog-question",
         }
+    }
+
+    /// What its row in a port's dialog offers, while a device request waits for its password prompt (`busy`) or
+    /// not; `None` for a device the daemon does not list, which nothing can be asked for.
+    #[must_use]
+    pub fn offer(&self, busy: bool) -> Option<Offer> {
+        self.handle
+            .map(|_| Offer::of(self.state, true, false, busy))
     }
 }
 

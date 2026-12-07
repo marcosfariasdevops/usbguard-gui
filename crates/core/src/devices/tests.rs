@@ -290,6 +290,34 @@ fn the_diff_inserts_removes_and_updates_in_place() {
 }
 
 #[test]
+fn a_row_offers_allow_unless_allowed_and_nothing_while_a_request_waits() {
+    let offer = |state, busy| Offer::of(Some(state), true, false, busy);
+    let blocked = offer(DeviceTarget::Block, false);
+    assert!(blocked.allow && blocked.block && blocked.always_offered && blocked.allow_always);
+    let allowed = offer(DeviceTarget::Allow, false);
+    assert!(!allowed.allow, "it is allowed already");
+    assert!(allowed.block && allowed.allow_always);
+    assert!(offer(DeviceTarget::Reject, false).allow);
+    let waiting = offer(DeviceTarget::Block, true);
+    assert!(!waiting.allow && !waiting.block && !waiting.allow_always);
+    assert!(waiting.always_offered, "the button stays on the row");
+    assert!(
+        Offer::of(None, true, false, false).allow,
+        "a device the daemon says nothing of can be allowed"
+    );
+}
+
+#[test]
+fn a_device_that_cannot_be_read_is_not_offered_allow_always_or_its_badge() {
+    let unreadable = Offer::of(Some(DeviceTarget::Block), false, true, false);
+    assert!(unreadable.allow && unreadable.block);
+    assert!(!unreadable.always_offered && !unreadable.allow_always);
+    assert!(!unreadable.any_of_model, "no rule, so nothing to say of it");
+    assert!(Offer::of(Some(DeviceTarget::Block), true, true, false).any_of_model);
+    assert!(!Offer::of(Some(DeviceTarget::Block), true, false, false).any_of_model);
+}
+
+#[test]
 fn allow_authorizes_now_and_writes_no_rule() {
     let daemon = FakeDaemon::new();
     let handle = daemon.plug(stick("stick"));

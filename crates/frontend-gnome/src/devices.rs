@@ -9,8 +9,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
-use usbguard_gui_core::devices::{Action, Change, Kind, Outcome, Row};
-use usbguard_gui_core::policy::Scope;
+use usbguard_gui_core::devices::{Action, Change, Kind, Offer, Outcome, Row};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::{Device, Fixed, Page as Devices};
 use usbguard_gui_core::text::{Message, RowText};
@@ -103,7 +102,6 @@ mod imp {
         #[template_child]
         pub always: TemplateChild<gtk::Button>,
         pub handle: Cell<u32>,
-        pub allowed: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -192,11 +190,10 @@ impl DeviceRow {
         this
     }
 
-    /// Shows `row`.
-    fn show(&self, row: &Row) {
+    /// Shows `row`, with what it offers while a device request waits for its password prompt (`busy`) or not.
+    fn show(&self, row: &Row, busy: bool) {
         let imp = self.imp();
         imp.handle.set(row.handle.0);
-        imp.allowed.set(row.state == DeviceTarget::Allow);
         let kind = row.kinds.first().copied().unwrap_or(Kind::Other);
         imp.icon.set_icon_name(Some(&kind_icon(kind)));
         let title = text::row(&RowText::device_title(row));
@@ -222,10 +219,7 @@ impl DeviceRow {
         imp.state.set_label(&state);
         imp.any_of_model
             .set_label(&text::devices(Fixed::AnyOfModel));
-        imp.any_of_model
-            .set_visible(!row.unreadable && row.scope == Scope::AnyOfModel);
-        // a rule cannot be written from a description that cannot be read
-        imp.always.set_visible(!row.unreadable);
+        self.offer(row.offer(busy));
         self.update_property(&[
             gtk::accessible::Property::Label(&text::devices_page(Devices::DeviceAccessible(
                 Box::new(Device {
@@ -240,12 +234,14 @@ impl DeviceRow {
         ]);
     }
 
-    /// Whether the buttons take a click: not while a request waits for its password prompt.
-    fn set_waiting(&self, waiting: bool) {
+    /// Shows what the row offers, as core says of its device.
+    fn offer(&self, offer: Offer) {
         let imp = self.imp();
-        imp.allow.set_sensitive(!waiting && !imp.allowed.get());
-        imp.block.set_sensitive(!waiting);
-        imp.always.set_sensitive(!waiting);
+        imp.allow.set_sensitive(offer.allow);
+        imp.block.set_sensitive(offer.block);
+        imp.always.set_visible(offer.always_offered);
+        imp.always.set_sensitive(offer.allow_always);
+        imp.any_of_model.set_visible(offer.any_of_model);
     }
 }
 
@@ -270,8 +266,7 @@ impl DevicesPage {
                 Change::Insert(at) => {
                     if let Some(row) = rows.get(at) {
                         let widget = DeviceRow::new(self);
-                        widget.show(row);
-                        widget.set_waiting(imp.waiting.get());
+                        widget.show(row, imp.waiting.get());
                         imp.list.insert(&widget, index(at));
                     }
                 }
@@ -280,8 +275,7 @@ impl DevicesPage {
                         rows.get(at),
                         imp.list.row_at_index(index(at)).and_downcast::<DeviceRow>(),
                     ) {
-                        widget.show(row);
-                        widget.set_waiting(imp.waiting.get());
+                        widget.show(row, imp.waiting.get());
                     }
                 }
             }
@@ -306,12 +300,10 @@ impl DevicesPage {
         let imp = self.imp();
         imp.waiting.set(busy);
         imp.busy.set_revealed(busy);
-        let mut child = imp.list.first_child();
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<DeviceRow>() {
-                row.set_waiting(busy);
+        for (at, row) in imp.rows.borrow().iter().enumerate() {
+            if let Some(widget) = imp.list.row_at_index(index(at)).and_downcast::<DeviceRow>() {
+                widget.offer(row.offer(busy));
             }
-            child = widget.next_sibling();
         }
     }
 
@@ -363,32 +355,12 @@ impl DevicesPage {
         let imp = self.imp();
         close(&imp.always);
         let device = text::row(&RowText::device_in_sentence(row.label()));
-        let any_of_model = row.scope == Scope::AnyOfModel;
         let body = gtk::Label::builder().wrap(true).xalign(0.0).build();
         let only_port = gtk::CheckButton::builder()
             .label(text::show_devices(Fixed::OnlyThisPort))
             .use_underline(true)
             .build();
-        let words = {
-            let device = device.clone();
-            let port = row.port.clone();
-            move |only: bool| {
-                text::devices_page(if only {
-                    Devices::AlwaysOnlyPort {
-                        device: device.clone(),
-                        port: port.clone(),
-                    }
-                } else if any_of_model {
-                    Devices::AlwaysAnyOfModel {
-                        device: device.clone(),
-                    }
-                } else {
-                    Devices::AlwaysAnyPort {
-                        device: device.clone(),
-                    }
-                })
-            }
-        };
+        let words = move |only: bool| text::plain(&Message::always_question(&row, &device, only));
         body.set_label(&words(false));
         only_port.connect_toggled(glib::clone!(
             #[weak]
@@ -576,6 +548,37 @@ impl DevicesPage {
             child = widget.next_sibling();
         }
         titles
+    }
+
+    /// What each row offers, in order: whether Allow, Block and Allow always take a click, and whether Allow always
+    /// and the "any of model" badge show.
+    pub fn offers(&self) -> Vec<[bool; 5]> {
+        let mut offers = Vec::new();
+        let mut child = self.imp().list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<DeviceRow>() {
+                let imp = row.imp();
+                offers.push([
+                    imp.allow.is_sensitive(),
+                    imp.block.is_sensitive(),
+                    imp.always.is_sensitive(),
+                    imp.always.get_visible(),
+                    imp.any_of_model.get_visible(),
+                ]);
+            }
+            child = widget.next_sibling();
+        }
+        offers
+    }
+
+    /// What Allow always's question says, when it is open.
+    pub fn always_says(&self) -> Option<String> {
+        let open = self.imp().always.borrow();
+        let extra = open.as_ref()?.dialog.extra_child()?;
+        extra
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .map(|label| label.label().to_string())
     }
 
     /// Whether the busy banner shows, and whether a dialog is open: Allow always's question, the lock-out warning.

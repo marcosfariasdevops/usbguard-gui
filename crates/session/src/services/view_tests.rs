@@ -63,6 +63,23 @@ fn with_nothing_known_of_the_window_nothing_is_offered() {
 }
 
 #[test]
+fn the_view_says_the_one_thing_the_page_waits_for() {
+    use usbguard_gui_core::presets::Busy;
+    assert_eq!(PresetsView::new(saved(), StoreState::Known).busy, None);
+    assert_eq!(
+        PresetsView::new(saved(), StoreState::Loading).busy,
+        Some(Busy::ReadingSaved)
+    );
+    // a review or an apply under way is said before the saved presets being read
+    let mut applying = modified();
+    applying.facts.busy = true;
+    assert_eq!(
+        PresetsView::against(saved(), StoreState::Loading, &applying).busy,
+        Some(Busy::Working)
+    );
+}
+
+#[test]
 fn the_rows_say_which_preset_is_active_modified_and_not_reviewed() {
     let standing = PresetsStanding {
         unreviewed: vec!["travel".into()],

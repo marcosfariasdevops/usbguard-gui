@@ -37,6 +37,12 @@ pub trait ToVariant {
     fn to_variant(&self) -> QVariant;
 }
 
+/// A value of the ports whose rows say what can be asked of a device now, which a device request that waits for its
+/// password prompt (`busy`) changes; its [`ToVariant`] is the one with nothing waiting.
+pub trait OfferVariant {
+    fn variant(&self, busy: bool) -> QVariant;
+}
+
 /// A string.
 pub fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
@@ -112,15 +118,30 @@ pub fn choices(view: &ProtectionView) -> QVariant {
 }
 
 impl ToVariant for Plugged {
-    /// `{handle, label, name, state, stateText, icon, accessibleName}`; `handle` is -1 when the daemon does not list it
-    /// and `name` is the label, or the word for none.
     fn to_variant(&self) -> QVariant {
+        self.variant(false)
+    }
+}
+
+impl OfferVariant for Plugged {
+    /// `{handle, label, name, stateText, icon, accessibleName, offered, canAllow, canBlock, canAllowAlways}`; `handle`
+    /// is -1 when the daemon does not list it and `name` is the label, or the word for none. `offered` says whether
+    /// anything can be asked for it, and the three after it whether each action takes a click now, as core says
+    /// (`Plugged::offer`).
+    fn variant(&self, busy: bool) -> QVariant {
         let state_text = words::show(&Message::plugged_state(self.state));
+        let offer = self.offer(busy);
         map([
+            ("offered", flag(offer.is_some())),
+            ("canAllow", flag(offer.is_some_and(|offer| offer.allow))),
+            ("canBlock", flag(offer.is_some_and(|offer| offer.block))),
+            (
+                "canAllowAlways",
+                flag(offer.is_some_and(|offer| offer.allow_always)),
+            ),
             ("handle", QVariant::from(&self.handle.map_or(-1, i64::from))),
             ("label", text(&self.label)),
             ("name", text(&port_text::device_name(&self.label))),
-            ("state", text(keys::plugged(self))),
             ("stateText", text(&state_text)),
             ("icon", text(self.icon())),
             (
@@ -132,17 +153,22 @@ impl ToVariant for Plugged {
 }
 
 impl ToVariant for Entry {
-    /// `{id, viaNames, usb3, external, dock, lid, status, statusText, icon, name, title, contents,
-    /// buttonText, accessibleName, tooltip, hidden, side, firmwareSide, firmwareSideText, drawnSide, corrected,
-    /// devices: [Plugged]}`. `name` is the user's, `title` the name the page shows; `side` is the corrected side or ""
-    /// and `firmwareSide` the firmware's; `drawnSide` the side it is drawn on, or "".
     fn to_variant(&self) -> QVariant {
+        self.variant(false)
+    }
+}
+
+impl OfferVariant for Entry {
+    /// `{id, viaNames, lid, status, statusText, icon, name, title, contents, facts,
+    /// buttonText, accessibleName, tooltip, hidden, side, firmwareSide, firmwareSideText, drawnSide, corrected,
+    /// devices: [Plugged]}`. `name` is the user's, `title` the name the page shows and `facts` the line a list shows
+    /// under what is in the port (`Message::port_facts`); `side` is the corrected side or "" and `firmwareSide` the
+    /// firmware's; `drawnSide` the side it is drawn on, or "".
+    fn variant(&self, busy: bool) -> QVariant {
         map([
+            ("facts", say(&Message::port_facts(self))),
             ("id", text(self.port.id.as_str())),
             ("viaNames", text(&self.via_names())),
-            ("usb3", flag(self.usb3())),
-            ("external", flag(self.port.is_external())),
-            ("dock", flag(self.port.behind_removable_hub)),
             ("lid", flag(self.port.location.is_some_and(|l| l.lid))),
             ("status", text(keys::status(self.status))),
             ("statusText", say(&Message::PortStatus(self.status))),
@@ -167,15 +193,24 @@ impl ToVariant for Entry {
             ("drawnSide", text(self.drawn_side().map_or("", keys::side))),
             ("across", flag(self.drawn_side().is_some_and(Side::across))),
             ("corrected", flag(self.corrected())),
-            ("devices", list_of(&self.devices)),
+            (
+                "devices",
+                list(self.devices.iter().map(|device| device.variant(busy))),
+            ),
         ])
     }
 }
 
 impl ToVariant for Outline {
+    fn to_variant(&self) -> QVariant {
+        self.variant(false)
+    }
+}
+
+impl OfferVariant for Outline {
     /// `{placed, hidden, corrected, sideNames: {left, ..}, sides: {left: [port], ..}, ports, dock, tree, byId: {id: port}}`;
     /// a tree line is `{depth: 0, controller, controllerName}` for a controller and `{depth, port}` for a port.
-    fn to_variant(&self) -> QVariant {
+    fn variant(&self, busy: bool) -> QVariant {
         let side_names: QMap<QMapPair_QString_QVariant> = Side::ALL
             .into_iter()
             .map(|side| {
@@ -188,7 +223,7 @@ impl ToVariant for Outline {
         // every port is in the tree: its variant is made once and shared by the lists
         let built: HashMap<&str, QVariant> = self
             .entries()
-            .map(|entry| (entry.port.id.as_str(), entry.to_variant()))
+            .map(|entry| (entry.port.id.as_str(), entry.variant(busy)))
             .collect();
         let of = |entry: &Entry| {
             built
@@ -228,10 +263,13 @@ impl ToVariant for Outline {
 }
 
 impl ToVariant for Layouts {
-    /// `{active, names: [..], displayNames: [..], activeName}`, `active` -1 while there is none; a display name is
-    /// the word for a layout the user did not name when it has no name, and `activeName` is the active one's.
+    /// `{active, hasLayout, names: [..], choices: [..], activeName}`, `active` -1 while there is none. `hasLayout`
+    /// says whether there is a layout to switch from, duplicate, rename or delete, and `choices` is what the list of
+    /// layouts shows, each layout by the name the page shows for it, as core says (`Layouts::has_layout`,
+    /// `port_text::layout_choices`); `activeName` is the active one's.
     fn to_variant(&self) -> QVariant {
         map([
+            ("hasLayout", flag(self.has_layout())),
             (
                 "active",
                 QVariant::from(
@@ -242,8 +280,12 @@ impl ToVariant for Layouts {
             ),
             ("names", list(self.names().map(text))),
             (
-                "displayNames",
-                list(self.names().map(|name| text(&port_text::layout_name(name)))),
+                "choices",
+                list(
+                    port_text::layout_choices(self)
+                        .iter()
+                        .map(|name| text(name)),
+                ),
             ),
             (
                 "activeName",
@@ -286,7 +328,7 @@ impl ToVariant for activity::Entry {
 }
 
 impl ToVariant for DeviceSummary {
-    /// `{label, sentenceName, vendor, port, kind, kindName, scope, input}`; `sentenceName` is how a sentence names it.
+    /// `{label, sentenceName, vendor, port, kind, kindName, input}`; `sentenceName` is how a sentence names it.
     fn to_variant(&self) -> QVariant {
         map([
             ("label", text(&self.label)),
@@ -298,7 +340,6 @@ impl ToVariant for DeviceSummary {
             ("port", text(&self.port)),
             ("kind", text(keys::device_kind(self.kind))),
             ("kindName", say(&Message::DeviceKind(self.kind))),
-            ("scope", text(keys::scope(self.scope))),
             ("input", flag(self.input)),
         ])
     }
@@ -535,9 +576,15 @@ mod tests {
         let variant = Layouts::default().to_variant();
         assert_eq!(
             keys(&variant),
-            ["active", "activeName", "displayNames", "names"]
+            ["active", "activeName", "choices", "hasLayout", "names"]
         );
         assert_eq!(member(&variant, "active").value::<i32>(), Some(-1));
+        assert_eq!(member(&variant, "hasLayout").value::<bool>(), Some(false));
+        // the list still has its one line, which says where the ports are
+        let choices = member(&variant, "choices")
+            .value::<QList<QVariant>>()
+            .expect("a list");
+        assert_eq!(choices.len(), 1);
     }
 
     fn entry() -> Entry {
@@ -591,9 +638,8 @@ mod tests {
                 "contents",
                 "corrected",
                 "devices",
-                "dock",
                 "drawnSide",
-                "external",
+                "facts",
                 "firmwareSide",
                 "firmwareSideText",
                 "hidden",
@@ -606,7 +652,6 @@ mod tests {
                 "statusText",
                 "title",
                 "tooltip",
-                "usb3",
                 "viaNames"
             ]
         );
@@ -617,6 +662,7 @@ mod tests {
         // the words are the catalog's, in the language of the test's environment
         for key in [
             "title",
+            "facts",
             "contents",
             "buttonText",
             "accessibleName",
@@ -691,16 +737,35 @@ mod tests {
             keys(&variant),
             [
                 "accessibleName",
+                "canAllow",
+                "canAllowAlways",
+                "canBlock",
                 "handle",
                 "icon",
                 "label",
                 "name",
-                "state",
+                "offered",
                 "stateText"
             ]
         );
         assert_ne!(string(&variant, "name"), "");
         assert_eq!(string(&variant, "icon"), "emblem-success");
         assert!(string(&variant, "accessibleName").contains(&string(&variant, "name")));
+        // nothing can be asked for a device the daemon does not list
+        let flag = |variant: &QVariant, key: &str| member(variant, key).value::<bool>();
+        assert_eq!(flag(&variant, "offered"), Some(false));
+        assert_eq!(flag(&variant, "canBlock"), Some(false));
+        // what a listed one offers is core's: no Allow for one allowed already, nothing while a request waits
+        let mut listed = entry().devices[0].clone();
+        listed.handle = Some(7);
+        let idle = listed.variant(false);
+        assert_eq!(flag(&idle, "offered"), Some(true));
+        assert_eq!(flag(&idle, "canAllow"), Some(false));
+        assert_eq!(flag(&idle, "canBlock"), Some(true));
+        assert_eq!(flag(&idle, "canAllowAlways"), Some(true));
+        let waiting = listed.variant(true);
+        assert_eq!(flag(&waiting, "offered"), Some(true));
+        assert_eq!(flag(&waiting, "canBlock"), Some(false));
+        assert_eq!(flag(&waiting, "canAllowAlways"), Some(false));
     }
 }

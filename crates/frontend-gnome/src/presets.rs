@@ -268,16 +268,10 @@ impl PresetsPage {
 
     fn show_banners(&self, view: Option<&PresetsView>) {
         let imp = self.imp();
-        let busy = if view.is_some_and(|view| view.generating) {
-            Some(Fixed::ReadingDevices)
-        } else if view.is_some_and(|view| view.waiting || view.applying) {
-            Some(Fixed::Working)
-        } else if view.is_some_and(|view| view.store == StoreState::Loading) {
-            Some(Fixed::ReadingSaved)
-        } else {
-            None
-        };
-        imp.busy.set_title(&busy.map_or_default(words));
+        let busy = view
+            .and_then(|view| view.busy)
+            .map(|busy| text::plain(&Message::presets_busy(busy)));
+        imp.busy.set_title(busy.as_deref().unwrap_or_default());
         imp.busy.set_revealed(busy.is_some());
         let unreadable = view.is_some_and(|view| matches!(view.store, StoreState::Unreadable(_)));
         if unreadable {
@@ -474,7 +468,7 @@ impl PresetsPage {
             group.add_action(&entry);
             menu.append(Some(&show_words(fixed)), Some(&format!("row.{action}")));
         };
-        if row.unsaved && row.saved && !damaged {
+        if row.can_discard {
             add("discard", Fixed::DiscardChanges, true, Self::ask_discard);
         }
         if !damaged {

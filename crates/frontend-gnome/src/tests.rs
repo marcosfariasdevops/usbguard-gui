@@ -17,7 +17,7 @@ use usbguard_gui_core::rules_view::{self, Reach, Removal, RemoveOutcome};
 use usbguard_gui_core::store;
 use usbguard_gui_session::{
     ActivityView, Answer, DeviceAsk, DeviceHandle, DeviceTarget, Error, Event, FirstRunEvent,
-    Guide, Order, Problem, ProtectionView, RuleId, Rules,
+    Guide, Order, Problem, ProtectionView, RuleId, Rules, RulesOffer,
 };
 
 use crate::window::Window;
@@ -97,7 +97,8 @@ fn the_window_its_pages_and_dialogs_build() {
     window.handle(&Event::Guide(Guide::None));
     assert_eq!(window.page().0, "rules");
 
-    devices_and_activity(&window);
+    devices(&window);
+    activity(&window);
     protection(&window);
     rules(&window);
     interrupted(&window);
@@ -134,9 +135,9 @@ fn row(handle: u32, name: &str, state: DeviceTarget) -> Row {
     }
 }
 
-/// The Devices page plays the session's changes in order and asks what it should; the Activity page lists the newest
-/// first.
-fn devices_and_activity(window: &Window) {
+/// The Devices page plays the session's changes in order, shows what core says each row offers and asks what it
+/// should.
+fn devices(window: &Window) {
     let pages = window.pages();
     let keyboard = row(1, "Receiver", DeviceTarget::Allow);
     let stick = row(2, "", DeviceTarget::Block);
@@ -145,6 +146,14 @@ fn devices_and_activity(window: &Window) {
         changes: vec![Change::Insert(0), Change::Insert(1)],
     });
     assert_eq!(pages.devices.titles(), ["Receiver", "046d:c52b"]);
+    // what a row offers is core's: Allow is off for a device allowed already
+    assert_eq!(
+        pages.devices.offers(),
+        [
+            [false, true, true, true, true],
+            [true, true, true, true, true]
+        ]
+    );
     let mut renamed = keyboard.clone();
     renamed.name = "Unifying receiver".into();
     window.handle(&Event::Devices {
@@ -161,6 +170,11 @@ fn devices_and_activity(window: &Window) {
         rows: vec![renamed.clone(), bare, odd],
         changes: vec![Change::Update(1), Change::Insert(2)],
     });
+    assert_eq!(
+        pages.devices.offers()[2],
+        [true, true, false, false, false],
+        "no Allow always and no badge for a device this app cannot read"
+    );
     let titles = pages.devices.titles();
     assert!(!titles[1].is_empty() && titles[1] != "046d:c52b");
     assert!(!titles[2].is_empty() && titles[2] != "block id 1 odd");
@@ -173,7 +187,13 @@ fn devices_and_activity(window: &Window) {
 
     window.handle(&Event::Busy(true));
     assert_eq!(pages.devices.open_state(), (true, false, false));
+    assert_eq!(
+        pages.devices.offers(),
+        [[false, false, false, true, true]; 2],
+        "one prompt at a time"
+    );
     window.handle(&Event::Busy(false));
+    assert_eq!(pages.devices.offers()[1], [true, true, true, true, true]);
 
     window.handle(&Event::Window(Order::ShowDevice {
         handle: DeviceHandle(2),
@@ -181,6 +201,16 @@ fn devices_and_activity(window: &Window) {
     }));
     assert_eq!(window.page().0, "devices");
     assert_eq!(pages.devices.open_state(), (false, true, false));
+    // which sentence the question shows is core's
+    let device = crate::text::row(&usbguard_gui_core::text::RowText::device_in_sentence(
+        stick.label(),
+    ));
+    assert_eq!(
+        pages.devices.always_says(),
+        Some(crate::text::plain(
+            &usbguard_gui_core::text::Message::always_question(&stick, &device, false)
+        ))
+    );
     window.handle(&Event::DeviceFinished {
         handle: DeviceHandle(1),
         action: Action::Block,
@@ -208,7 +238,11 @@ fn devices_and_activity(window: &Window) {
         changes: vec![Change::Remove(0)],
     });
     assert_eq!(pages.devices.titles(), Vec::<String>::new());
+}
 
+/// The Activity page lists the newest first.
+fn activity(window: &Window) {
+    let pages = window.pages();
     let entry = |device: &str, event| Entry {
         time: 1_700_000_000,
         device: device.into(),
@@ -348,6 +382,18 @@ fn rules(window: &Window) {
     let titles = page.titles();
     assert_eq!(titles[0], "Keyboard");
     assert_ne!(titles[1], "");
+    // the decision and the facts line come finished from core
+    let lines = page.lines();
+    assert_eq!(
+        lines[0].0,
+        crate::text::row(&usbguard_gui_core::text::RowText::rule_decision(&keyboard))
+    );
+    assert_eq!(
+        Some(lines[0].1.clone()),
+        usbguard_gui_core::text::Message::rule_details(&keyboard)
+            .map(|details| crate::text::plain(&details))
+    );
+    assert!(lines[0].1.contains("1-2"), "{lines:?}");
     let mouse = rule(3, "Mouse", Reach::AnyOfModel);
     window.handle(&Event::Rules(Rules::Listed {
         lines: vec![],
@@ -362,9 +408,17 @@ fn rules(window: &Window) {
         "a failed listing says so, over the rows before"
     );
     assert_eq!(page.titles().len(), 2);
-    window.handle(&Event::RulesBusy(true));
+    // the session says what the page offers while requests wait: the page binds it
+    let deletes = || -> Vec<bool> { page.lines().iter().map(|line| line.2).collect() };
+    assert_eq!(deletes(), [true, true]);
+    window.handle(&Event::RulesBusy(RulesOffer::of(true, false)));
     assert!(page.open_state().1);
-    window.handle(&Event::RulesBusy(false));
+    assert_eq!(deletes(), [false, false]);
+    window.handle(&Event::RulesBusy(RulesOffer::of(false, true)));
+    assert!(!page.open_state().1, "a device's prompt is not the page's");
+    assert_eq!(deletes(), [false, false]);
+    window.handle(&Event::RulesBusy(RulesOffer::default()));
+    assert_eq!(deletes(), [true, true]);
 
     window.handle(&Event::RuleRemoved {
         removal: Removal {

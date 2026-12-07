@@ -1170,6 +1170,15 @@ mod listing {
     }
 
     #[test]
+    fn the_page_says_one_thing_it_waits_for_the_devices_first() {
+        use crate::presets::Busy;
+        assert_eq!(Busy::of(false, false, false), None);
+        assert_eq!(Busy::of(true, true, true), Some(Busy::ReadingDevices));
+        assert_eq!(Busy::of(false, true, true), Some(Busy::Working));
+        assert_eq!(Busy::of(false, false, true), Some(Busy::ReadingSaved));
+    }
+
+    #[test]
     fn a_row_says_how_its_preset_stands_in_the_window() {
         use crate::active::Status;
         use crate::presets::{ApplyHint, ApplyOffer};

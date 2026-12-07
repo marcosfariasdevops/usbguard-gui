@@ -33,18 +33,6 @@ mod ffi {
         #[qinvokable]
         fn not_blocked(self: &DevicesText, device: &QString) -> QString;
 
-        /// Allow always for a device without a serial number: its rule allows any device of the model.
-        #[qinvokable]
-        fn always_any_of_model(self: &DevicesText, device: &QString) -> QString;
-
-        /// Allow always only in the port `port`.
-        #[qinvokable]
-        fn always_only_port(self: &DevicesText, device: &QString, port: &QString) -> QString;
-
-        /// Allow always in any port.
-        #[qinvokable]
-        fn always_any_port(self: &DevicesText, device: &QString) -> QString;
-
         /// The accessible name of a device in the list; `link` is empty when the daemon does not say how it is connected.
         #[qinvokable]
         fn device_accessible(
@@ -68,10 +56,6 @@ mod ffi {
         /// A port, by its name.
         #[qinvokable]
         fn port(self: &DevicesText, port: &QString) -> QString;
-
-        /// What a rule does: `target` Allow, Block or Reject, `reach` which devices.
-        #[qinvokable]
-        fn rule_decision(self: &DevicesText, target: &QString, reach: &QString) -> QString;
 
         /// The accessible name of a rule: its `position` from 1, the devices it is about and what it does.
         #[qinvokable]
@@ -111,25 +95,6 @@ impl ffi::DevicesText {
         })
     }
 
-    fn always_any_of_model(&self, device: &QString) -> QString {
-        devices(Devices::AlwaysAnyOfModel {
-            device: device.to_string(),
-        })
-    }
-
-    fn always_only_port(&self, device: &QString, port: &QString) -> QString {
-        devices(Devices::AlwaysOnlyPort {
-            device: device.to_string(),
-            port: port.to_string(),
-        })
-    }
-
-    fn always_any_port(&self, device: &QString) -> QString {
-        devices(Devices::AlwaysAnyPort {
-            device: device.to_string(),
-        })
-    }
-
     fn device_accessible(
         &self,
         name: &QString,
@@ -158,13 +123,6 @@ impl ffi::DevicesText {
     fn port(&self, port: &QString) -> QString {
         devices(Devices::Port {
             port: port.to_string(),
-        })
-    }
-
-    fn rule_decision(&self, target: &QString, reach: &QString) -> QString {
-        devices(Devices::RuleDecision {
-            target: target.to_string(),
-            reach: reach.to_string(),
         })
     }
 

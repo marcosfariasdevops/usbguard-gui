@@ -283,25 +283,9 @@ fn port_button(entry: &Entry) -> gtk::Button {
 
 /// A port as a row of a list, `depth` steps in below its controller.
 fn port_row(entry: &Entry, depth: usize) -> adw::ActionRow {
-    let mut parts = vec![
-        port_text::port_title(entry),
-        text::plain(&Message::PortStatus(entry.status)),
-    ];
-    if !entry.port.is_external() {
-        parts.push(words(ps::Fixed::Internal));
-    }
-    if entry.port.behind_removable_hub {
-        parts.push(words(ps::Fixed::OnHub));
-    }
-    if entry.correction.hidden {
-        parts.push(words(ps::Fixed::Hidden));
-    }
-    if entry.usb3() {
-        parts.push(words(ps::Fixed::Usb3));
-    }
     let row = adw::ActionRow::builder()
         .title(port_text::port_contents(entry))
-        .subtitle(parts.join(" · "))
+        .subtitle(text::plain(&Message::port_facts(entry)))
         .use_markup(false)
         .activatable(true)
         .build();
@@ -423,8 +407,11 @@ impl PortsPage {
             self,
             move |list| {
                 let has = page
-                    .layouts_now()
-                    .is_some_and(|(_, active, _)| active.is_some());
+                    .imp()
+                    .view
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|view| view.layouts.has_layout());
                 if !page.imp().showing.get() && has {
                     let index = usize::try_from(list.selected()).unwrap_or_default();
                     correct(PortCorrection::SwitchLayout(index));
@@ -584,18 +571,21 @@ impl PortsPage {
 
     fn show_layouts(&self) {
         let imp = self.imp();
-        let (names, active, _) = self.layouts_now().unwrap_or_default();
+        let layouts = imp
+            .view
+            .borrow()
+            .as_ref()
+            .map_or_default(|view| view.layouts.clone());
+        // whether there is a layout to switch from, duplicate, rename or delete is core's
+        let has_layout = layouts.has_layout();
         imp.showing.set(true);
-        let shown: Vec<String> = if active.is_some() {
-            names
-        } else {
-            vec![words(ps::Fixed::AsTheFirmwareSays)]
-        };
+        let shown = port_text::layout_choices(&layouts);
         let strings: Vec<&str> = shown.iter().map(String::as_str).collect();
         imp.layouts.set_model(Some(&gtk::StringList::new(&strings)));
-        imp.layouts
-            .set_selected(u32::try_from(active.unwrap_or_default()).unwrap_or_default());
-        imp.layouts.set_sensitive(active.is_some());
+        imp.layouts.set_selected(
+            u32::try_from(layouts.active_index().unwrap_or_default()).unwrap_or_default(),
+        );
+        imp.layouts.set_sensitive(has_layout);
         imp.showing.set(false);
         let group = imp.actions.borrow().clone();
         let corrected = imp
@@ -605,9 +595,9 @@ impl PortsPage {
             .is_some_and(|view| view.outline.corrected());
         if let Some(group) = group {
             for (name, enabled) in [
-                ("duplicate-layout", active.is_some()),
-                ("rename-layout", active.is_some()),
-                ("delete-layout", active.is_some()),
+                ("duplicate-layout", has_layout),
+                ("rename-layout", has_layout),
+                ("delete-layout", has_layout),
                 ("reset-all", corrected),
             ] {
                 if let Some(action) = group
@@ -965,24 +955,25 @@ impl PortsPage {
             .update_property(&[gtk::accessible::Property::Label(&text::plain(
                 &Message::port_device_accessible(&device.label, &state),
             ))]);
-        let Some(handle) = device.handle else {
+        // what can be asked for it, and whether anything can, is core's
+        let (Some(handle), Some(offer)) = (device.handle, device.offer(self.imp().busy.get()))
+        else {
             return row;
         };
-        let busy = self.imp().busy.get();
-        for (fixed, action) in [
-            (ps::Fixed::Allow, PortDeviceAction::Allow),
-            (ps::Fixed::Block, PortDeviceAction::Block),
-            (ps::Fixed::AllowAlways, PortDeviceAction::AllowAlways),
+        for (fixed, action, enabled) in [
+            (ps::Fixed::Allow, PortDeviceAction::Allow, offer.allow),
+            (ps::Fixed::Block, PortDeviceAction::Block, offer.block),
+            (
+                ps::Fixed::AllowAlways,
+                PortDeviceAction::AllowAlways,
+                offer.allow_always,
+            ),
         ] {
             let button = gtk::Button::builder()
                 .label(show_words(fixed))
                 .use_underline(true)
                 .valign(gtk::Align::Center)
-                .sensitive(
-                    !(busy
-                        || action == PortDeviceAction::Allow
-                            && device.state == Some(DeviceTarget::Allow)),
-                )
+                .sensitive(enabled)
                 .build();
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
@@ -1317,11 +1308,16 @@ impl PortsPage {
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
-        dialog.set_response_enabled("save", !field.text().trim().is_empty());
+        dialog.set_response_enabled("save", PortCorrection::layout_name_usable(&field.text()));
         field.connect_changed(glib::clone!(
             #[weak]
             dialog,
-            move |field| dialog.set_response_enabled("save", !field.text().trim().is_empty())
+            move |field| {
+                dialog.set_response_enabled(
+                    "save",
+                    PortCorrection::layout_name_usable(&field.text()),
+                );
+            }
         ));
         dialog.connect_response(
             Some("save"),

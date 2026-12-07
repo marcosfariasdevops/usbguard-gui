@@ -7,7 +7,9 @@ use super::pages::{Fixed, Page, devices, guide, presets};
 use crate::activity::Entry;
 use crate::devices::Row as Device;
 use crate::first_run::Candidate;
+use crate::policy::Scope;
 use crate::rules_view::{Reach, Row as Rule};
+use crate::text::Value;
 
 /// A line of a row: text of the device's or the rule's own, shown as it is, or words of the catalog, which a frontend
 /// shows in its form.
@@ -110,6 +112,20 @@ impl RowText {
         }))
     }
 
+    /// What a rule's row on the Rules page says the rule does: what it does with which devices, and for a rule this
+    /// app cannot read why not, in the parser's words.
+    #[must_use]
+    pub fn rule_decision(row: &Rule) -> Self {
+        if row.readable() {
+            Self::Words(Message::Page(Page::Devices(devices::Page::RuleDecision {
+                target: row.target,
+                reach: row.reach,
+            })))
+        } else {
+            Self::Own(row.problem.clone())
+        }
+    }
+
     /// What heads a device of the first run's list: its name, else its ID, else that it has no name.
     #[must_use]
     pub fn candidate_title(candidate: &Candidate) -> Self {
@@ -182,13 +198,60 @@ impl RowText {
     }
 }
 
+impl Message {
+    /// What a rule's row on the Rules page says besides its decision, in one line: the port it names, the kinds of
+    /// device it is for, that a condition decides it, and its comment. `None` when it has none of them.
+    #[must_use]
+    pub fn rule_details(row: &Rule) -> Option<Self> {
+        let mut parts: Vec<Value> = Vec::new();
+        if !row.port.is_empty() {
+            parts.push(
+                Self::Page(Page::Devices(devices::Page::Port {
+                    port: row.port.clone(),
+                }))
+                .into(),
+            );
+        }
+        if !row.kinds.is_empty() {
+            parts.push(Value::List(
+                row.kinds.iter().copied().map(Self::DeviceKind).collect(),
+            ));
+        }
+        if row.conditional {
+            parts.push(Self::Fixed(Fixed::Devices(devices::Fixed::UnderCondition)).into());
+        }
+        if !row.comment.is_empty() {
+            parts.push(row.comment.as_str().into());
+        }
+        (!parts.is_empty()).then_some(Self::Facts(parts))
+    }
+
+    /// What Allow always's question says of the rule it writes for the device of `row`, which a sentence names
+    /// `device` ([`RowText::device_in_sentence`]): only in the device's port when the user ticked that (`only_port`),
+    /// else any device of the model when the device has no serial number, else the device in any port.
+    #[must_use]
+    pub fn always_question(row: &Device, device: &str, only_port: bool) -> Self {
+        let device = device.to_owned();
+        Self::Page(Page::Devices(if only_port {
+            devices::Page::AlwaysOnlyPort {
+                device,
+                port: row.port.clone(),
+            }
+        } else if row.scope == Scope::AnyOfModel {
+            devices::Page::AlwaysAnyOfModel { device }
+        } else {
+            devices::Page::AlwaysAnyPort { device }
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::daemon::{DeviceHandle, DeviceTarget, RuleId};
     use crate::devices::{Kind, Link};
-    use crate::policy::Scope;
     use crate::rule::Target;
+    use crate::text::Text;
 
     fn device(name: &str, vendor: &str, product: &str, id: &str) -> Device {
         Device {
@@ -377,6 +440,97 @@ mod tests {
         );
         let nothing = rule("", "", "", "", Reach::EveryDevice);
         assert_eq!(RowText::rule_maker(&nothing, RulePage::Preset), own(""));
+    }
+
+    fn english(message: &Message) -> String {
+        Text::english().show(message).text
+    }
+
+    #[test]
+    fn a_rules_row_says_what_it_does_or_why_it_cannot_be_read() {
+        let model = rule("", "", "", "046d:c31c", Reach::AnyOfModel);
+        assert_eq!(
+            RowText::rule_decision(&model).shown(english),
+            "Allow any device of this model"
+        );
+        let mut every = rule("", "", "", "", Reach::EveryDevice);
+        every.target = Some(Target::Block);
+        assert_eq!(
+            RowText::rule_decision(&every).shown(english),
+            "Block every device"
+        );
+        let mut unreadable = rule("", "", "", "", Reach::Unknown);
+        unreadable.target = None;
+        unreadable.problem = "unknown attribute".into();
+        assert_eq!(
+            RowText::rule_decision(&unreadable),
+            own("unknown attribute"),
+            "the parser's words, as they are"
+        );
+    }
+
+    #[test]
+    fn a_rules_row_lists_its_facts_in_one_line_or_none() {
+        let mut row = rule("Keyboard", "", "", "046d:c31c", Reach::ThisUnit);
+        assert_eq!(Message::rule_details(&row), None, "nothing to say");
+        row.port = "1-2".into();
+        assert_eq!(
+            Message::rule_details(&row).as_ref().map(english).as_deref(),
+            Some("Port 1-2")
+        );
+        row.kinds = vec![Kind::Keyboard, Kind::Storage];
+        row.conditional = true;
+        row.comment = "the dock".into();
+        assert_eq!(
+            Message::rule_details(&row).as_ref().map(english).as_deref(),
+            Some("Port 1-2 · Keyboard, Storage · Only under a condition · the dock")
+        );
+        let mut comment = rule("", "", "", "", Reach::EveryDevice);
+        comment.comment = "mine".into();
+        assert_eq!(
+            Message::rule_details(&comment)
+                .as_ref()
+                .map(english)
+                .as_deref(),
+            Some("mine")
+        );
+    }
+
+    #[test]
+    fn allow_always_asks_of_the_port_else_the_model_else_any_port() {
+        let mut row = device("Mouse", "", "", "046d:c52b");
+        assert_eq!(
+            english(&Message::always_question(&row, "Mouse", false)),
+            "“Mouse” has no serial number, so the rule allows any device of this model, in any port."
+        );
+        assert_eq!(
+            english(&Message::always_question(&row, "Mouse", true)),
+            "The rule allows “Mouse” only in port 1-2.",
+            "the port narrows it whatever the device is"
+        );
+        row.scope = Scope::ThisUnit;
+        assert_eq!(
+            english(&Message::always_question(&row, "Mouse", false)),
+            "The rule allows “Mouse” in any port."
+        );
+        assert_eq!(
+            english(&Message::always_question(&row, "Mouse", true)),
+            "The rule allows “Mouse” only in port 1-2."
+        );
+    }
+
+    #[test]
+    fn a_devices_row_offers_what_its_state_and_its_description_allow() {
+        let mut row = device("Mouse", "", "", "046d:c52b");
+        let offer = row.offer(false);
+        assert!(offer.allow && offer.block && offer.allow_always && offer.any_of_model);
+        row.state = DeviceTarget::Allow;
+        assert!(!row.offer(false).allow);
+        row.scope = Scope::ThisUnit;
+        assert!(!row.offer(false).any_of_model);
+        row.unreadable = true;
+        assert!(!row.offer(false).always_offered);
+        assert!(!row.offer(true).block);
     }
 
     #[test]

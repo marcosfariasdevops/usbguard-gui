@@ -800,6 +800,7 @@ mod tests {
             not_reviewed: true,
             apply: ApplyOffer::default(),
             can_export: true,
+            can_discard: true,
         };
         let said = |row: &ListRow| Text::english().show(&Message::preset_row(row)).text;
         assert_eq!(

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::desktop::Desktop;
 use crate::fake::{FakeClock, FakeLink};
-use crate::{Event, Job, Launch, Parts, ProtectionView, Rules, Session};
+use crate::{Event, Job, Launch, Parts, ProtectionView, Rules, RulesOffer, Session};
 use futures_channel::mpsc::UnboundedSender;
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::connection::fake::FakeBus;
@@ -292,6 +292,10 @@ fn blocked_then_allowed(ui: &mut Frontend, bus: &FakeBus) -> DeviceHandle {
     ui.mark();
     ui.session.act(stick, Action::Allow, false);
     ui.until("busy", |event| (*event == Event::Busy(true)).then_some(()));
+    // one prompt at a time: no rule is deleted while the device request waits, and the Rules page says nothing waits
+    ui.until("Delete to be off", |event| {
+        (*event == Event::RulesBusy(RulesOffer::of(false, true))).then_some(())
+    });
     let outcome = ui.until("Allow to end", |event| match event {
         Event::DeviceFinished {
             handle, outcome, ..
@@ -543,7 +547,7 @@ fn the_rules_are_listed_on_focus_and_a_removal_is_answered() {
     ui.mark();
     ui.session.remove_rule(id, false);
     ui.until("the removal busy", |event| {
-        (*event == Event::RulesBusy(true)).then_some(())
+        (*event == Event::RulesBusy(RulesOffer::of(true, false))).then_some(())
     });
     let (key, label) = ui.until("the removal to end", |event| match event {
         Event::RuleRemoved { outcome, label, .. } => Some((outcome.key(), label.clone())),
@@ -634,4 +638,21 @@ fn the_layout_dialog_makes_a_correction_from_its_form() {
         PortCorrection::from_layout_form(LayoutForm::Rename(0), ""),
         None
     );
+    // what the dialog's Save follows as the name is typed
+    assert!(PortCorrection::layout_name_usable(" Dock "));
+    assert!(!PortCorrection::layout_name_usable(""));
+    assert!(!PortCorrection::layout_name_usable("  \t"));
+}
+
+/// Delete on the Rules page takes a click only while no prompt is waited for, whoever asked for it.
+#[test]
+fn delete_is_off_while_a_rule_or_a_device_waits_for_its_prompt() {
+    let idle = RulesOffer::default();
+    assert!(idle.delete && !idle.waiting);
+    let removing = RulesOffer::of(true, false);
+    assert!(!removing.delete && removing.waiting);
+    let device = RulesOffer::of(false, true);
+    assert!(!device.delete);
+    assert!(!device.waiting, "the page's own banner is for a delete");
+    assert!(!RulesOffer::of(true, true).delete);
 }

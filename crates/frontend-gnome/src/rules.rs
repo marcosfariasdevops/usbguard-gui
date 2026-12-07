@@ -16,7 +16,7 @@ use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::{Fixed, Page as Devices};
 use usbguard_gui_core::text::{Message, RowText, RulePage};
-use usbguard_gui_session::{RuleId, Rules, Session};
+use usbguard_gui_session::{RuleId, Rules, RulesOffer, Session};
 
 use crate::session;
 use crate::text;
@@ -55,8 +55,8 @@ mod imp {
         /// A listing has arrived since the daemon was reached.
         pub loaded: Cell<bool>,
         /// A delete, or a device request, waits for its password prompt.
-        pub waiting: Cell<bool>,
-        pub devices_waiting: Cell<bool>,
+        /// Delete takes no click now, as the session said last.
+        pub delete_off: Cell<bool>,
         pub lockout: RefCell<Option<Open>>,
     }
 
@@ -196,42 +196,15 @@ impl RuleRow {
         imp.icon.set_icon_name(Some(target_icon(row.target)));
         let title = text::row(&RowText::rule_title(row, RulePage::Rules));
         imp.title.set_label(&title);
-        let decision = if row.readable() {
-            text::devices_page(Devices::RuleDecision {
-                target: text::plain(&Message::rule_target(row.target)),
-                reach: Message::reach_text(row.reach),
-            })
-        } else {
-            row.problem.clone()
-        };
+        let decision = text::row(&RowText::rule_decision(row));
         imp.decision.set_label(&decision);
         let second = text::row(&RowText::rule_maker(row, RulePage::Rules));
         imp.maker.set_label(&second);
         imp.maker.set_visible(!second.is_empty());
-        let mut details = Vec::new();
-        if !row.port.is_empty() {
-            details.push(text::devices_page(Devices::Port {
-                port: row.port.clone(),
-            }));
-        }
-        if !row.kinds.is_empty() {
-            details.push(text::list(
-                &row.kinds
-                    .iter()
-                    .copied()
-                    .map(Message::DeviceKind)
-                    .collect::<Vec<_>>(),
-            ));
-        }
-        if row.conditional {
-            details.push(text::devices(Fixed::UnderCondition));
-        }
-        if !row.comment.is_empty() {
-            details.push(row.comment.clone());
-        }
-        let details = details.join(" · ");
-        imp.details.set_label(&details);
-        imp.details.set_visible(!details.is_empty());
+        let details = Message::rule_details(row).map(|details| text::plain(&details));
+        imp.details
+            .set_label(details.as_deref().unwrap_or_default());
+        imp.details.set_visible(details.is_some());
         imp.rule_text.set_label(&row.text);
         // a rule that cannot be read shows its text: there is nothing else to show of it
         imp.show_text.set_visible(row.readable());
@@ -247,9 +220,9 @@ impl RuleRow {
         ]);
     }
 
-    /// Whether Delete takes a click: not while a request waits for its password prompt.
-    fn set_waiting(&self, waiting: bool) {
-        self.imp().delete.set_sensitive(!waiting);
+    /// Whether Delete takes a click, as the session says.
+    fn set_delete(&self, delete: bool) {
+        self.imp().delete.set_sensitive(delete);
     }
 }
 
@@ -309,7 +282,7 @@ impl RulesPage {
             imp.list.remove_all();
             for _ in rows {
                 let widget = RuleRow::new();
-                widget.set_waiting(self.waiting());
+                widget.set_delete(!self.imp().delete_off.get());
                 imp.list.append(&widget);
             }
         }
@@ -342,7 +315,7 @@ impl RulesPage {
             }
             Change::Insert(at) => {
                 let widget = RuleRow::new();
-                widget.set_waiting(self.waiting());
+                widget.set_delete(!self.imp().delete_off.get());
                 list.insert(&widget, index(at));
             }
             Change::Update(_) => {}
@@ -372,31 +345,16 @@ impl RulesPage {
         }
     }
 
-    fn waiting(&self) -> bool {
+    /// What the page offers while requests wait for their password prompt, as the session says: its banner while a
+    /// delete waits, and whether Delete takes a click.
+    pub fn set_offer(&self, offer: RulesOffer) {
         let imp = self.imp();
-        imp.waiting.get() || imp.devices_waiting.get()
-    }
-
-    /// A delete waits for its password prompt, or no longer does.
-    pub fn set_busy(&self, busy: bool) {
-        let imp = self.imp();
-        imp.waiting.set(busy);
-        imp.busy.set_revealed(busy);
-        self.update_waiting();
-    }
-
-    /// A device request waits for its password prompt, or no longer does: one prompt at a time.
-    pub fn set_devices_busy(&self, busy: bool) {
-        self.imp().devices_waiting.set(busy);
-        self.update_waiting();
-    }
-
-    fn update_waiting(&self) {
-        let waiting = self.waiting();
-        let mut child = self.imp().list.first_child();
+        imp.delete_off.set(!offer.delete);
+        imp.busy.set_revealed(offer.waiting);
+        let mut child = imp.list.first_child();
         while let Some(widget) = child {
             if let Some(row) = widget.downcast_ref::<RuleRow>() {
-                row.set_waiting(waiting);
+                row.set_delete(offer.delete);
             }
             child = widget.next_sibling();
         }
@@ -514,6 +472,30 @@ impl RulesPage {
             child = widget.next_sibling();
         }
         titles
+    }
+
+    /// What each row says under its title, the decision and the facts line (empty when hidden), and whether its
+    /// Delete takes a click, in order.
+    pub fn lines(&self) -> Vec<(String, String, bool)> {
+        let mut lines = Vec::new();
+        let mut child = self.imp().list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<RuleRow>() {
+                let imp = row.imp();
+                let details = if imp.details.get_visible() {
+                    imp.details.label().to_string()
+                } else {
+                    String::new()
+                };
+                lines.push((
+                    imp.decision.label().to_string(),
+                    details,
+                    imp.delete.is_sensitive(),
+                ));
+            }
+            child = widget.next_sibling();
+        }
+        lines
     }
 
     /// The page on screen (`list` or `status`), whether the busy and problem banners show, and whether the warning

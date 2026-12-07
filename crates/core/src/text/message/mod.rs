@@ -35,6 +35,8 @@ pub enum Message {
     /// An action that asks for more before it acts, with the ellipsis after it, which an adapter adds where its
     /// guidelines put one.
     Ellipsis { label: String },
+    /// Facts about one thing, in the order given, in one summary line; empty when there is none.
+    Facts(Vec<Value>),
     /// The words of a page without values, by page group ([`pages`]).
     Fixed(pages::Fixed),
     /// The words of a page made from values, by page group ([`pages`]).
@@ -438,6 +440,7 @@ impl Message {
                 "{label}…",
             )
             .with("label", label.as_str()),
+            Self::Facts(parts) => facts(parts),
             Self::Fixed(fixed) => fixed.entry(),
             Self::Page(page) => page.entry(),
             Self::DeviceKind(kind) => kind_name(*kind),
@@ -709,6 +712,8 @@ pub fn samples() -> Vec<Message> {
             kind: Kind::Keyboard,
             also: vec![Kind::Storage, Kind::Audio],
         },
+        Message::Facts(Vec::new()),
+        Message::Facts(vec!["Port 1-2".into(), "USB 3".into()]),
     ])
     .collect();
     all.extend(names::samples());
@@ -718,6 +723,20 @@ pub fn samples() -> Vec<Message> {
     all.extend(desktop::samples());
     all.extend(pages::samples());
     all
+}
+
+/// Facts in one line, one after the other: the first, then the rest joined the same way.
+fn facts(parts: &[Value]) -> Entry {
+    match parts {
+        [] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", ""),
+        [only] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", only.clone()),
+        [first, rest @ ..] => tr(
+            "@info {first} is a fact about one thing and {rest} the facts that follow it, in one summary line",
+            "{first} · {rest}",
+        )
+        .with("first", first.clone())
+        .with("rest", Message::Facts(rest.to_vec())),
+    }
 }
 
 fn kind_name(kind: Kind) -> Entry {

@@ -33,7 +33,7 @@ Kirigami.ScrollablePage {
     readonly property bool chosenAcross: page.chosen !== null && page.chosen.across
     // The layouts, see the Layouts conversion in the bridge's variant.rs; active is -1 while there is none.
     readonly property var layouts: page.connection.portLayouts
-    readonly property bool hasLayout: page.layouts.active >= 0
+    readonly property bool hasLayout: page.layouts.hasLayout
     // What the layout dialog does: "new", "duplicate" or "rename".
     property string layoutMode: "new"
 
@@ -231,22 +231,7 @@ Kirigami.ScrollablePage {
 
                 QQC2.Label {
                     Layout.fillWidth: true
-                    text: {
-                        const parts = [row.port.title, row.port.statusText];
-                        if (!row.port.external) {
-                            parts.push(Words.portsSettingsInternal);
-                        }
-                        if (row.port.dock) {
-                            parts.push(Words.portsSettingsOnHub);
-                        }
-                        if (row.port.hidden) {
-                            parts.push(Words.portsSettingsHidden);
-                        }
-                        if (row.port.usb3) {
-                            parts.push(Words.portsSettingsUsb3);
-                        }
-                        return parts.join(" · ");
-                    }
+                    text: row.port.facts
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: Kirigami.Theme.disabledTextColor
@@ -303,7 +288,7 @@ Kirigami.ScrollablePage {
 
                 Layout.minimumWidth: Kirigami.Units.gridUnit * 10
                 enabled: page.hasLayout
-                model: page.hasLayout ? page.layouts.displayNames : [Words.portsSettingsAsTheFirmwareSays]
+                model: page.layouts.choices
                 currentIndex: Math.max(0, page.layouts.active)
                 onActivated: index => page.connection.switchLayout(index)
                 Accessible.name: Words.portsSettingsPortLayout
@@ -669,7 +654,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: page.layoutSaveText()
                 icon.name: "dialog-ok-apply"
-                enabled: layoutNameField.text.trim().length > 0
+                enabled: page.connection.layoutNameUsable(layoutNameField.text)
                 onTriggered: page.saveLayoutName()
             }
         ]
@@ -934,12 +919,12 @@ Kirigami.ScrollablePage {
                     Kirigami.ActionToolBar {
                         Layout.alignment: Qt.AlignVCenter
                         alignment: Qt.AlignRight
-                        visible: device.modelData.handle >= 0
+                        visible: device.modelData.offered
                         actions: [
                             Kirigami.Action {
                                 text: Words.portsSettingsAllow
                                 icon.name: "dialog-ok-apply"
-                                enabled: device.modelData.state !== "allowed" && !page.connection.busy
+                                enabled: device.modelData.canAllow
                                 onTriggered: {
                                     portDialog.close();
                                     page.deviceAction(device.modelData.handle, "allow");
@@ -948,7 +933,7 @@ Kirigami.ScrollablePage {
                             Kirigami.Action {
                                 text: Words.portsSettingsBlock
                                 icon.name: "dialog-cancel"
-                                enabled: !page.connection.busy
+                                enabled: device.modelData.canBlock
                                 onTriggered: {
                                     portDialog.close();
                                     page.deviceAction(device.modelData.handle, "block");
@@ -957,7 +942,7 @@ Kirigami.ScrollablePage {
                             Kirigami.Action {
                                 text: Words.portsSettingsAllowAlways
                                 icon.name: "list-add"
-                                enabled: !page.connection.busy
+                                enabled: device.modelData.canAllowAlways
                                 onTriggered: {
                                     portDialog.close();
                                     page.deviceAction(device.modelData.handle, "always");

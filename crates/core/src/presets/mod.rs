@@ -28,7 +28,7 @@ mod stored;
 mod tests;
 mod transfer;
 
-pub use listing::{ListRow, SaveReview};
+pub use listing::{Busy, ListRow, SaveReview};
 pub use offer::{ApplyContext, ApplyFacts, ApplyHint, ApplyOffer};
 pub use stored::{
     Entry, MAX_PRESETS, PresetStore, STATE_DIRECTORY, Saving, StoreError, parse_rules, plan_rename,

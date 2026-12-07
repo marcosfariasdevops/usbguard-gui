@@ -15,9 +15,11 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 
 /// The words the shared code hands the QML finished, so no page names them and they have no property: a banner's text
 /// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), what the Rules
-/// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`) and the note of the
-/// screen lock's option (`AppSettings.lockNote`).
-const SAID_FINISHED: [Fixed; 37] = [
+/// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
+/// screen lock's option (`AppSettings.lockNote`), the facts in the line of a rule (`RulesModel`'s `details`) and of a
+/// port (`facts` of a port in `variant.rs`), the line of the list of layouts while there is none (`choices`) and what
+/// the Presets page waits for (`PresetLibrary.busyText`).
+const SAID_FINISHED: [Fixed; 46] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
@@ -32,6 +34,15 @@ const SAID_FINISHED: [Fixed; 37] = [
     Fixed::Devices(devices::Fixed::LoadingRules),
     Fixed::Devices(devices::Fixed::NoRules),
     Fixed::Devices(devices::Fixed::NoRulesExplained),
+    Fixed::Devices(devices::Fixed::UnderCondition),
+    Fixed::Presets(presets::Fixed::ReadingDevices),
+    Fixed::Presets(presets::Fixed::Working),
+    Fixed::Presets(presets::Fixed::ReadingSaved),
+    Fixed::PortsSettings(ports_settings::Fixed::Internal),
+    Fixed::PortsSettings(ports_settings::Fixed::OnHub),
+    Fixed::PortsSettings(ports_settings::Fixed::Hidden),
+    Fixed::PortsSettings(ports_settings::Fixed::Usb3),
+    Fixed::PortsSettings(ports_settings::Fixed::AsTheFirmwareSays),
     Fixed::PortsSettings(ports_settings::Fixed::KeyboardWarning),
     Fixed::PortsSettings(ports_settings::Fixed::LockUnavailable),
     Fixed::PortsSettings(ports_settings::Fixed::LockHelperOld),

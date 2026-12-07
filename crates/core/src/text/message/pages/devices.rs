@@ -1,8 +1,8 @@
 //! The Devices, Rules and Activity pages. See [`super`] for how a group declares its words.
 
-#[cfg(all(test, feature = "catalog"))]
-use crate::text::Message;
-use crate::text::{Entry, tr};
+use crate::rule::Target;
+use crate::rules_view::Reach;
+use crate::text::{Entry, Message, Value, tr};
 
 fixed! {
     // the Devices page
@@ -104,8 +104,11 @@ pub enum Page {
     },
     /// A port, by its name.
     Port { port: String },
-    /// What a rule does: `target` Allow, Block or Reject, `reach` which devices.
-    RuleDecision { target: String, reach: String },
+    /// What a rule does: its `target` (Allow, Block or Reject) and its `reach`, which devices.
+    RuleDecision {
+        target: Option<Target>,
+        reach: Reach,
+    },
     /// The accessible name of a rule: its `position` in the policy from 1, the devices it is about (`rule`) and what it
     /// does (`decision`).
     RuleAccessible {
@@ -174,8 +177,15 @@ impl Page {
                 "@info {target} is Allow, Block or Reject, {reach} which devices",
                 "{target} {reach}",
             )
-            .with("target", target.as_str())
-            .with("reach", reach.as_str()),
+            .with("target", Message::rule_target(*target))
+            .with(
+                "reach",
+                match reach {
+                    // nothing is known of the devices of a rule that could not be read
+                    Reach::Unknown => Value::from(""),
+                    reach => Message::RuleReach(*reach).into(),
+                },
+            ),
             Self::RuleAccessible {
                 position,
                 rule,
@@ -264,8 +274,8 @@ pub(super) fn samples() -> Vec<Message> {
         line("Behind a hub"),
         Page::Port { port: "1-2".into() },
         Page::RuleDecision {
-            target: "Allow".into(),
-            reach: "this device".into(),
+            target: Some(Target::Allow),
+            reach: Reach::ThisUnit,
         },
         Page::RuleAccessible {
             position: 3,

@@ -8,8 +8,9 @@
 
 use super::Message;
 use crate::ports::templates::{Applied, Kind, Shape};
-use crate::ports::{Contents, Entry, Title};
-use crate::presets::{ApplyHint, ListRow};
+use crate::ports::{Contents, Entry, Layouts, Title};
+use crate::presets::{ApplyHint, Busy, ListRow};
+use crate::text::Value;
 use crate::text::pages::{self, Page, ports_settings, presets as presets_text};
 use crate::text::{Text, current};
 
@@ -85,6 +86,29 @@ pub fn port_button_in(text: &Text, entry: &Entry) -> String {
     }
 }
 
+/// What the list of layouts shows, in `text`: each layout by its name, or the one line that says the ports are
+/// where the firmware puts them while there is no layout.
+#[must_use]
+pub fn layout_choices_in(text: &Text, layouts: &Layouts) -> Vec<String> {
+    if layouts.has_layout() {
+        layouts
+            .names()
+            .map(|name| layout_name_in(text, name))
+            .collect()
+    } else {
+        vec![
+            text.show(&fixed(ports_settings::Fixed::AsTheFirmwareSays))
+                .text,
+        ]
+    }
+}
+
+/// What the list of layouts shows.
+#[must_use]
+pub fn layout_choices(layouts: &Layouts) -> Vec<String> {
+    layout_choices_in(current(), layouts)
+}
+
 /// A device's name, or the word for one that has none.
 #[must_use]
 pub fn device_name(label: &str) -> String {
@@ -145,6 +169,37 @@ impl Message {
             name: port_title_in(text, entry),
             state: text.show(&Self::PortStatus(entry.status)).text,
         })
+    }
+
+    /// What a port's row in a list says under what is in it, in one line: its title, its state, and that it is
+    /// internal, on a hub, hidden or USB 3, each when it is.
+    #[must_use]
+    pub fn port_facts(entry: &Entry) -> Self {
+        Self::port_facts_in(current(), entry)
+    }
+
+    /// [`Message::port_facts`] with the words in `text`.
+    #[must_use]
+    pub fn port_facts_in(text: &Text, entry: &Entry) -> Self {
+        let mut parts: Vec<Value> = vec![
+            port_title_in(text, entry).into(),
+            Self::PortStatus(entry.status).into(),
+        ];
+        let said = [
+            (!entry.port.is_external(), ports_settings::Fixed::Internal),
+            (
+                entry.port.behind_removable_hub,
+                ports_settings::Fixed::OnHub,
+            ),
+            (entry.correction.hidden, ports_settings::Fixed::Hidden),
+            (entry.usb3(), ports_settings::Fixed::Usb3),
+        ];
+        parts.extend(
+            said.into_iter()
+                .filter(|(is, _)| *is)
+                .map(|(_, word)| fixed(word).into()),
+        );
+        Self::Facts(parts)
     }
 
     /// A device in a port, for a screen reader: its name and its state (`state` is the state's own words).
@@ -215,6 +270,16 @@ impl Message {
             ApplyHint::AppliesSaved => presets_text::Fixed::AppliesSaved,
         };
         Self::Fixed(pages::Fixed::Presets(fixed))
+    }
+
+    /// What the Presets page says it waits for.
+    #[must_use]
+    pub const fn presets_busy(busy: Busy) -> Self {
+        Self::Fixed(pages::Fixed::Presets(match busy {
+            Busy::ReadingDevices => presets_text::Fixed::ReadingDevices,
+            Busy::Working => presets_text::Fixed::Working,
+            Busy::ReadingSaved => presets_text::Fixed::ReadingSaved,
+        }))
     }
 
     /// What Export of a row of the presets does, or why it is off.
@@ -309,6 +374,51 @@ mod tests {
         assert!(accessible.contains("Empty"), "{accessible}");
         let tooltip = said(&Message::port_tooltip_in(&english(), &entry));
         assert!(tooltip.starts_with("Port 1-1, 2-1 · "), "{tooltip}");
+    }
+
+    #[test]
+    fn a_ports_row_says_its_title_its_state_and_what_it_is() {
+        let mut entry = entry();
+        assert_eq!(
+            said(&Message::port_facts_in(&english(), &entry)),
+            "Port 1-1, 2-1 · Empty"
+        );
+        entry.correction.name = "Left".to_owned();
+        entry.correction.hidden = true;
+        entry.port.behind_removable_hub = true;
+        entry.port.connect_type = ConnectType::Hardwired;
+        entry.port.halves[1].super_speed = true;
+        assert_eq!(
+            said(&Message::port_facts_in(&english(), &entry)),
+            "Left · Empty · Internal · On a hub · Hidden · USB 3"
+        );
+    }
+
+    #[test]
+    fn the_layouts_are_listed_by_name_or_as_the_firmware_says() {
+        let mut layouts = Layouts::default();
+        assert_eq!(
+            layout_choices_in(&english(), &layouts),
+            ["As the firmware says"]
+        );
+        layouts.current_mut();
+        layouts.add("Dock", false);
+        assert_eq!(layout_choices_in(&english(), &layouts).len(), 2);
+        assert_eq!(layout_choices_in(&english(), &layouts)[1], "Dock");
+    }
+
+    #[test]
+    fn the_presets_page_says_what_it_waits_for() {
+        assert_eq!(
+            said(&Message::presets_busy(Busy::ReadingDevices)),
+            said(&Message::Fixed(pages::Fixed::Presets(
+                presets_text::Fixed::ReadingDevices
+            )))
+        );
+        assert_ne!(
+            said(&Message::presets_busy(Busy::Working)),
+            said(&Message::presets_busy(Busy::ReadingSaved))
+        );
     }
 
     #[test]
