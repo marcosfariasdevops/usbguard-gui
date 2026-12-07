@@ -10,8 +10,7 @@ use usbguard_gui_core::text::{Message, RowText, RulePage};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::editor::{Action, Edit, rule_problem, split_list, text_problem};
-use usbguard_gui_core::ports::PortId;
+use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
     Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
@@ -19,7 +18,7 @@ use usbguard_gui_session::{
 
 use crate::keys;
 use crate::session;
-use crate::variant::{ToVariant, port_kinds, text};
+use crate::variant::text;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -103,8 +102,8 @@ mod ffi {
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
-        /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`,
-        /// `text` or `portTemplate`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
+        /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`
+        /// or `text`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
         /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule`, `nul`, `notDeciding`,
         /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`text` says why,
@@ -160,32 +159,6 @@ mod ffi {
         /// Adds a typed rule after the last one.
         #[qinvokable]
         fn add_rule(self: Pin<&mut PresetRules>, text: &QString, confirmed: bool);
-
-        /// Writes a rule template for the port `portId`, whose kernel names are `viaPorts`
-        /// (comma-separated), at the top of the preset, in place of the port's old one (#21).
-        /// `choice` is `block`, `devices` (the connected devices `handles`, comma-separated),
-        /// `kind:<key>` (`keys::port_kind`), `regenerate` (the
-        /// port's template with its names now) or `remove`, read by `keys::template_choice`. Ends
-        /// with `edited("portTemplate", …)`.
-        #[qinvokable]
-        fn port_template(
-            self: Pin<&mut PresetRules>,
-            port_id: &QString,
-            via_ports: &QString,
-            choice: &QString,
-            handles: &QString,
-            confirmed: bool,
-        );
-
-        /// The template the port has in the preset, as a JS object `{template, kind, kindName, devices, stale}`
-        /// (`Applied` in `variant.rs`, with the kind's name in words), or null for none.
-        #[qinvokable]
-        fn port_template_of(self: &PresetRules, port_id: &QString, via_ports: &QString)
-        -> QVariant;
-
-        /// The kinds a port template can keep a port for, as a JS array of `{key, name}` in the order to offer them.
-        #[qinvokable]
-        fn port_kinds(self: &PresetRules) -> QVariant;
 
         /// Adds the rule Allow always writes for a connected device, in any port unless `only_port`.
         #[qinvokable]
@@ -434,52 +407,6 @@ impl ffi::PresetRules {
 
     fn add_rule(self: Pin<&mut Self>, text: &QString, confirmed: bool) {
         self.start(EditChange::Add(text.to_string()), String::new(), confirmed);
-    }
-
-    fn port_template(
-        self: Pin<&mut Self>,
-        port_id: &QString,
-        via_ports: &QString,
-        choice: &QString,
-        handles: &QString,
-        confirmed: bool,
-    ) {
-        let Some(choice) = keys::template_choice(&choice.to_string(), &handles.to_string()) else {
-            // why: the QML only sends block, devices, regenerate, remove and kind:<key>, so this is a mismatch
-            // between the page and the bridge, not something to tell the user; the bridge makes no answer of its own
-            log::error!("the Ports page chose a template there is none of: {choice}");
-            return;
-        };
-        let expected = self.text().to_string();
-        self.start(
-            EditChange::port_template(&port_id.to_string(), &via_ports.to_string(), choice),
-            expected,
-            confirmed,
-        );
-    }
-
-    // why: the kinds are a fixed list of core, the same for every preset
-    #[expect(
-        clippy::unused_self,
-        reason = "the kinds are a fixed list of core, the same for every preset"
-    )]
-    fn port_kinds(&self) -> QVariant {
-        port_kinds()
-    }
-
-    fn port_template_of(&self, port_id: &QString, via_ports: &QString) -> QVariant {
-        let id = PortId::from_string(port_id.to_string());
-        self.rust()
-            .view
-            .as_ref()
-            .and_then(|view| {
-                view.port_template(
-                    &self.preset_id().to_string(),
-                    &id,
-                    &split_list(&via_ports.to_string()),
-                )
-            })
-            .map_or_else(QVariant::default, |applied| applied.to_variant())
     }
 
     fn add_device(self: Pin<&mut Self>, handle: i32, only_port: bool, confirmed: bool) {

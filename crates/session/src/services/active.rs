@@ -16,6 +16,7 @@ use usbguard_gui_core::store::File;
 use usbguard_gui_core::text::Message;
 
 use super::{Answer, PresetsEvent, Problem, Services, no_journal};
+use crate::ports_view::TemplatePreset;
 use crate::{Event, Rules, run};
 
 /// The active preset as the frontend shows it.
@@ -35,6 +36,8 @@ pub(super) struct Active {
     pub(super) tracker: Tracker,
     pub(super) busy: bool,
     shown: Option<ActiveView>,
+    /// The active preset as the session thread was last told of it, for the ports' templates.
+    told: Option<TemplatePreset>,
     /// The Helper's first `ReadState` was answered, by a state or by none: until then it is not known
     /// whether there is a Helper to keep an active preset.
     heard: bool,
@@ -52,6 +55,7 @@ impl Active {
             tracker,
             busy: false,
             shown: None,
+            told: None,
             heard: false,
             save_as_waiting: None,
         }
@@ -77,6 +81,7 @@ impl Services {
     /// view says of them.
     pub(super) fn show_active(&mut self) {
         self.refresh_library();
+        self.tell_ports();
         let view = {
             let presets = &self.library.presets;
             let tracker = &self.active.tracker;
@@ -97,6 +102,25 @@ impl Services {
         }
         self.active.shown = Some(view.clone());
         self.emit(Event::Presets(PresetsEvent::Active(view)));
+    }
+
+    /// Tells the session thread of the active preset when its name or its rules changed: the ports show the
+    /// template each has in it (#344).
+    fn tell_ports(&mut self) {
+        let presets = &self.library.presets;
+        let now = self
+            .active
+            .tracker
+            .shown(presets)
+            .and_then(|id| presets.get(id))
+            .map(|preset| TemplatePreset {
+                name: preset.name().to_owned(),
+                document: preset.document().clone(),
+            });
+        if self.active.told != now {
+            self.active.told.clone_from(&now);
+            self.ask(run::Input::TemplatePreset(now));
+        }
     }
 
     /// Reads the presets' marks again, as an import or a delete changes them, and drops those of presets

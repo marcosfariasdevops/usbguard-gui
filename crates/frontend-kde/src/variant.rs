@@ -15,7 +15,8 @@ use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::text::{Message, RowText, port_text};
 
-use usbguard_gui_session::{Banner, ProtectionView, Tone};
+use usbguard_gui_core::text::pages::{Page, ports_settings};
+use usbguard_gui_session::{Banner, PortsView, ProtectionView, Tone};
 
 use crate::keys;
 use crate::text as words;
@@ -320,6 +321,38 @@ impl ToVariant for Applied {
     }
 }
 
+/// What each port's dialog says beside what is plugged into it, by the port's id: `{id: {template, rules}}`. `template`
+/// is the template the port has in the active preset (`Applied`), null for none; `rules` is the rules of the policy
+/// that name the port, each a line that says what it does and the device or its text.
+pub fn port_details(view: &PortsView) -> QVariant {
+    let by_id: QMap<QMapPair_QString_QVariant> = view
+        .details
+        .iter()
+        .map(|detail| {
+            let rules = detail.rules.iter().map(|row| {
+                say(&Message::Page(Page::PortsSettings(
+                    ports_settings::Page::RuleLine {
+                        target: words::show(&Message::rule_target(row.target)),
+                        rule: row.line_label().to_owned(),
+                    },
+                )))
+            });
+            let said = map([
+                (
+                    "template",
+                    detail
+                        .template
+                        .as_ref()
+                        .map_or_else(QVariant::default, ToVariant::to_variant),
+                ),
+                ("rules", list(rules)),
+            ]);
+            (QString::from(detail.port.as_str()), said)
+        })
+        .collect();
+    QVariant::from(&by_id)
+}
+
 /// The kinds a template can allow: `[{key, name, warning}]`, `warning` what core warns of before a port is kept to the
 /// kind, empty for none.
 pub fn port_kinds() -> QVariant {
@@ -443,6 +476,58 @@ mod tests {
             keys(&member(&variant, "sideNames")),
             ["back", "front", "left", "right"]
         );
+    }
+
+    #[test]
+    fn a_ports_dialog_has_its_template_and_the_rules_that_name_it() {
+        use usbguard_gui_core::devices::UsbIds;
+        use usbguard_gui_core::ports::PortId;
+        use usbguard_gui_core::ports::templates::Shape;
+        use usbguard_gui_session::PortDetail;
+        use usbguard_gui_session::{RuleId, RuleLine};
+
+        let rule = "block via-port \"1-1\"";
+        let rules = usbguard_gui_core::rules_view::rows(
+            &[RuleLine {
+                id: RuleId(1),
+                text: rule.to_owned(),
+                rule: usbguard_gui_core::rule::parse_rule(rule),
+            }],
+            &UsbIds::default(),
+        );
+        let detail = |id: &str, template, rules| PortDetail {
+            port: PortId::from_string(id.to_owned()),
+            template,
+            rules,
+        };
+        let applied = Applied {
+            template: Shape::Block,
+            kind: None,
+            devices: 0,
+            stale: false,
+        };
+        let view = PortsView {
+            details: vec![
+                detail("a", Some(applied), rules),
+                detail("b", None, Vec::new()),
+            ],
+            ..PortsView::default()
+        };
+        let variant = port_details(&view);
+        assert_eq!(keys(&variant), ["a", "b"]);
+        let a = member(&variant, "a");
+        assert_eq!(keys(&a), ["rules", "template"]);
+        assert!(member(&a, "template").is_valid());
+        let lines = member(&a, "rules")
+            .value::<QList<QVariant>>()
+            .expect("a list");
+        assert_eq!(lines.len(), 1);
+        let b = member(&variant, "b");
+        assert!(!member(&b, "template").is_valid(), "null for no template");
+        let none = member(&b, "rules")
+            .value::<QList<QVariant>>()
+            .expect("a list");
+        assert_eq!(none.len(), 0);
     }
 
     #[test]
