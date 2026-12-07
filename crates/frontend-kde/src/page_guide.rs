@@ -43,10 +43,6 @@ mod ffi {
             call_out: &QString,
         ) -> QString;
 
-        /// A device's vendor and product and its USB ID.
-        #[qinvokable]
-        fn maker(self: &GuideText, maker: &QString, id: &QString) -> QString;
-
         /// A device's kind and port.
         #[qinvokable]
         fn kind_port(self: &GuideText, kind: &QString, port: &QString) -> QString;
@@ -99,13 +95,6 @@ impl ffi::GuideText {
             kind: kind.to_string(),
             port: port.to_string(),
             call_out: call_out.to_string(),
-        })
-    }
-
-    fn maker(&self, maker: &QString, id: &QString) -> QString {
-        guide(Guide::Maker {
-            maker: maker.to_string(),
-            id: id.to_string(),
         })
     }
 

@@ -6,7 +6,7 @@
 
 use crate::text as words;
 use core::pin::Pin;
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, RowText, RulePage};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
@@ -25,20 +25,18 @@ use crate::variant::{ToVariant, port_kinds, text};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 16] = [
+const ROLES: [&str; 14] = [
     "ruleText",
     "rawText",
     "target",
-    "deviceName",
-    "vendor",
-    "product",
-    "deviceId",
-    "reach",
+    "title",
+    "maker",
+    "makerLine",
     "port",
     "kindsText",
     "conditional",
     "comment",
-    "label",
+    "sentenceName",
     "disabled",
     "targetText",
     "reachText",
@@ -284,25 +282,26 @@ impl ffi::PresetRules {
             0 => text(&row.text),
             1 => text(&row.raw),
             2 => text(row.target_key()),
-            3 => text(&row.name),
-            4 => text(&row.vendor),
-            5 => text(&row.product),
-            6 => text(&row.device_id),
-            7 => text(row.reach.key()),
-            8 => text(&row.port),
-            9 => text(&words::list(
+            3 => text(&words::row(&RowText::rule_title(row, RulePage::Preset))),
+            4 => text(&row.maker()),
+            5 => text(&words::row(&RowText::rule_maker(row, RulePage::Preset))),
+            6 => text(&row.port),
+            7 => text(&words::list(
                 &row.kinds
                     .iter()
                     .copied()
                     .map(Message::DeviceKind)
                     .collect::<Vec<_>>(),
             )),
-            10 => QVariant::from(&row.conditional),
-            11 => text(&row.comment),
-            12 => text(row.label()),
-            13 => QVariant::from(disabled),
-            14 => text(&words::show(&Message::rule_target(row.target))),
-            15 => text(&Message::reach_text(row.reach)),
+            8 => QVariant::from(&row.conditional),
+            9 => text(&row.comment),
+            10 => text(&words::row(&RowText::rule_in_sentence(
+                row.label(),
+                RulePage::Preset,
+            ))),
+            11 => QVariant::from(disabled),
+            12 => text(&words::show(&Message::rule_target(row.target))),
+            13 => text(&Message::reach_text(row.reach)),
             _ => QVariant::default(),
         }
     }

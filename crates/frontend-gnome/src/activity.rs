@@ -6,9 +6,9 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::activity::{Entry, Event};
-use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::{Fixed, Page as Devices};
+use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{ActivityView, Session};
 
 use crate::session;
@@ -87,11 +87,7 @@ fn time_label(seconds: u64) -> String {
 
 /// The row of one entry.
 fn entry_row(entry: &Entry) -> adw::ActionRow {
-    let name = if entry.device.is_empty() {
-        text::devices(Fixed::UnnamedDevice)
-    } else {
-        entry.device.clone()
-    };
+    let name = text::row(&RowText::activity_title(entry));
     let outcome = text::plain(&Message::ActivityEvent(entry.event));
     let mut details = Vec::new();
     if !entry.port.is_empty() {
