@@ -6,8 +6,8 @@
 //! editor, the presets with and without the Helper, the first run, the Rules page's status and the Settings. A gap a new
 //! frontend finds in the session's contract is added here.
 //!
-//! The scenario takes every step a frontend with a toolkit takes: `scripts/check/boundary.sh` fails on a command of
-//! the session's that one of them calls and no step here does. Beside the areas above: the library of presets
+//! The scenario calls every command of the session's that a frontend with a toolkit calls:
+//! `scripts/check/boundary.sh` fails on one that no step here does. Beside the areas above: the library of presets
 //! (`library`), the active preset against the live rules (`active`), the window's own controls (`window`) and the
 //! page of an interrupted change whose record cannot be read (`interrupted`).
 

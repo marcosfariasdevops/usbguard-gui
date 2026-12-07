@@ -8,7 +8,7 @@
 #   sources (src/, Rust and C++) make no D-Bus call, use no daemon client, start no thread, run no executor and read no file of
 #   the user's directories: that is the session's;
 # - every command of the session's that a frontend with a toolkit calls is called by the headless frontend or its scenario too
-#   (crates/frontend-headless/src and tests/scenario), so each step a real frontend takes is taken there without a toolkit.
+#   (crates/frontend-headless/src and tests), so each command a real frontend calls is called there without a toolkit.
 # Prints one line per miss and exits 1 if there is any. Run it in the dev box: sh scripts/dev/box sh scripts/check/boundary.sh
 # [workspace root] (default: this repository; scripts/check/scripts.sh runs it on copies with a breach injected).
 set -eu
@@ -61,6 +61,7 @@ done
 # The session's commands: each pub fn of an `impl Session` block in crates/session/src.
 commands=$(find crates/session/src -type f -name '*.rs' | LC_ALL=C sort |
   xargs sed -n '/^impl Session {/,/^}/s/.*pub \(const \)\{0,1\}fn \([a-z0-9_]*\).*/\2/p' | sort -u)
+[ -n "$commands" ] || miss "no command of the session's found in crates/session/src (impl Session)"
 # the Rust sources under the given directories as one line with no comment lines and no blanks, so that a call rustfmt broke over
 # lines reads as one
 flat() { find "$@" -type f -name '*.rs' | LC_ALL=C sort | xargs awk '!/^[ \t]*\/\//' | tr -d ' \t\n'; }

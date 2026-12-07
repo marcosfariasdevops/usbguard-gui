@@ -393,6 +393,8 @@ if command -v cargo >/dev/null; then
   mkdir -p "$ws/crates/frontend-headless/tests/scenario"
   printf 'fn hears(app: &Frontend) {\n    app.ui\n        .session()\n        .unheard();\n}\n' >> "$ws/crates/frontend-headless/tests/scenario/main.rs"
   expect 'boundary: the scenario takes the step' ok '' sh scripts/check/boundary.sh "$ws"
+  find "$ws/crates/session/src" -type f -name '*.rs' -exec sed -i 's/^impl Session {/impl  Session {/' {} +
+  expect 'boundary: no command of the session found' fail "no command of the session's found" sh scripts/check/boundary.sh "$ws"
 fi
 
 [ "$fails" = 0 ] || { echo "$fails script checks failed" >&2; exit 1; }
