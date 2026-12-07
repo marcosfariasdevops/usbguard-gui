@@ -13,7 +13,8 @@ use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QStri
 use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
-    Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
+    Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Problem,
+    Session,
 };
 
 use crate::keys;
@@ -67,7 +68,8 @@ mod ffi {
         /// All five are the session's. `textProblem` and `textProblemText` are
         /// what `checkText` found, as `edited`'s keys and the words for them; empty when the text can be
         /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
-        /// 1, the column in characters), else 0.
+        /// 1, the column in characters), else 0. `lockoutTitle` and `lockoutConfirm` are the title of the question
+        /// and the word of its button for the edit `edited` last answered with `lockout`.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -85,6 +87,8 @@ mod ffi {
         #[qproperty(QString, text_problem_text)]
         #[qproperty(i32, text_problem_line)]
         #[qproperty(i32, text_problem_column)]
+        #[qproperty(QString, lockout_title)]
+        #[qproperty(QString, lockout_confirm)]
         type PresetRules = super::PresetRulesRust;
 
         #[cxx_override]
@@ -231,10 +235,12 @@ pub struct PresetRulesRust {
     text_problem_text: QString,
     text_problem_line: i32,
     text_problem_column: i32,
+    lockout_title: QString,
+    lockout_confirm: QString,
     /// The presets as the session last gave them.
     view: Option<PresetsView>,
-    /// The edit this list waits for.
-    waiting: Option<u64>,
+    /// The edit this list waits for, and what it changes.
+    waiting: Option<(u64, EditChange)>,
     /// Each rule with whether it is disabled.
     rows: Vec<(Row, bool)>,
 }
@@ -392,8 +398,13 @@ impl ffi::PresetRules {
         if self.rust().waiting.is_some() {
             return;
         }
-        let request = EditRequest::new(self.preset_id().to_string(), change, expected, confirmed);
-        self.as_mut().rust_mut().waiting = Some(request.tag);
+        let request = EditRequest::new(
+            self.preset_id().to_string(),
+            change.clone(),
+            expected,
+            confirmed,
+        );
+        self.as_mut().rust_mut().waiting = Some((request.tag, change));
         session::with(|session| session.edit_preset(request));
     }
 
@@ -483,7 +494,15 @@ impl ffi::PresetRules {
         names: &[String],
         position: Option<usize>,
     ) {
-        self.as_mut().rust_mut().waiting = None;
+        let sent = self.as_mut().rust_mut().waiting.take();
+        if let (Some(Problem::Lockout), Some((_, change))) = (answer.problem, sent) {
+            // what the question says of the rule is the page's, which knows how a sentence names it
+            let question = change.lockout_question("", names);
+            self.as_mut()
+                .set_lockout_title(QString::from(words::show(&question.title).as_str()));
+            self.as_mut()
+                .set_lockout_confirm(QString::from(words::show(&question.confirm).as_str()));
+        }
         let text = answer
             .message
             .as_ref()
@@ -510,7 +529,12 @@ impl ffi::PresetRules {
                 answer,
                 names,
                 position,
-            } if self.rust().waiting == Some(tag) => {
+            } if self
+                .rust()
+                .waiting
+                .as_ref()
+                .is_some_and(|(waiting, _)| *waiting == tag) =>
+            {
                 self.finish(action, &answer, &names, position);
             }
             _ => {}

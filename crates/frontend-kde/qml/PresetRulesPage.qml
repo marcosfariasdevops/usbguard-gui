@@ -31,8 +31,6 @@ Kirigami.ScrollablePage {
     property string pendingTarget: ""
     property string pendingLabel: ""
     property string lockoutNames: ""
-    // The pending change turns a rule on, rather than off.
-    readonly property bool enabling: page.pendingTarget === "on"
 
     // Whether a rule can be added, changed, moved or deleted now is the session's.
     readonly property bool canEdit: page.rules.canEdit
@@ -107,20 +105,6 @@ Kirigami.ScrollablePage {
             page.begin("addRule", -1, ruleField.text, "", PresetsText.ruleName(""));
         } else {
             page.begin("addDevice", deviceBox.currentValue, "", onlyPort.checked ? "port" : "", PresetsText.ruleName(deviceBox.currentText));
-        }
-    }
-
-    function confirmText() {
-        switch (page.pendingAction) {
-        case "delete":
-            return Words.presetsDeleteAnyway;
-        case "enabled":
-            return page.pendingTarget === "on" ? Words.presetsEnableAnyway : Words.presetsDisableAnyway;
-        case "moveUp":
-        case "moveDown":
-            return Words.presetsMoveAnyway;
-        default:
-            return Words.presetsChangeAnyway;
         }
     }
 
@@ -239,13 +223,14 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: LockoutText.changeTitle(page.pendingAction, page.enabling)
+        // the title and the button's word are the session's, by the edit it answered with the lock-out
+        title: page.rules.lockoutTitle
         plainSubtitle: LockoutText.changeText(page.pendingLabel, page.lockoutNames)
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: page.confirmText()
+                text: page.rules.lockoutConfirm
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();

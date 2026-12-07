@@ -12,7 +12,6 @@ use cxx_qt_lib::QString;
 use usbguard_gui_core::guard::Certainty;
 use usbguard_gui_core::text::Message;
 
-use crate::keys;
 use crate::text as words;
 
 #[cxx_qt::bridge]
@@ -56,11 +55,6 @@ mod ffi {
             device: &QString,
             names: &QString,
         ) -> QString;
-
-        /// The title of the question before a change to a rule of a preset: `action` is the rule editor's (`delete`,
-        /// `enabled`, `target`, `moveUp`, `moveDown`), `enabling` whether an `enabled` turns the rule on.
-        #[qinvokable]
-        fn change_title(self: &LockoutText, action: &QString, enabling: bool) -> QString;
 
         /// The question before a change to the rule of a device in a preset.
         #[qinvokable]
@@ -142,13 +136,6 @@ impl ffi::LockoutText {
             device: device.to_string(),
             names: names_of(names),
         })
-    }
-
-    fn change_title(&self, action: &QString, enabling: bool) -> QString {
-        say(&Message::lockout_change_title(
-            keys::pending_action(&action.to_string()),
-            enabling,
-        ))
     }
 
     fn change_text(&self, device: &QString, names: &QString) -> QString {

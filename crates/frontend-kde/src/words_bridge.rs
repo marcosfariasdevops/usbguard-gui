@@ -15,9 +15,11 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 
 /// The words the shared code hands the QML finished, so no page names them and they have no property: a banner's text
 /// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), what the Rules
-/// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`) and the note of the
-/// screen lock's option (`AppSettings.lockNote`).
-const SAID_FINISHED: [Fixed; 37] = [
+/// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
+/// screen lock's option (`AppSettings.lockNote`), the word of the button that makes an edit of a preset anyway
+/// (`PresetRules.lockoutConfirm`), and what the session calls a change in the Helper's password prompt, which no page
+/// shows.
+const SAID_FINISHED: [Fixed; 45] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
@@ -55,6 +57,14 @@ const SAID_FINISHED: [Fixed; 37] = [
     Fixed::Guide(guide::Fixed::ReadsDenied),
     Fixed::Guide(guide::Fixed::ReadsDeniedText),
     Fixed::Guide(guide::Fixed::AllowReading),
+    Fixed::Presets(presets::Fixed::DeleteAnyway),
+    Fixed::Presets(presets::Fixed::EnableAnyway),
+    Fixed::Presets(presets::Fixed::DisableAnyway),
+    Fixed::Presets(presets::Fixed::MoveAnyway),
+    Fixed::Presets(presets::Fixed::ChangeAnyway),
+    Fixed::Guide(guide::Fixed::GenerateChange),
+    Fixed::Guide(guide::Fixed::RestoreChange),
+    Fixed::Guide(guide::Fixed::FinishChange),
 ];
 
 /// The words core says as what heads a row and as how a sentence names a device or a rule (`RowText`), which a model

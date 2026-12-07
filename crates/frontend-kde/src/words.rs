@@ -177,11 +177,6 @@ mod ffi {
         #[qproperty(QString, presets_delete_asks, cxx_name = "presetsDeleteAsks", READ, CONSTANT)]
         #[qproperty(QString, presets_more_actions, cxx_name = "presetsMoreActions", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_title, cxx_name = "presetsRulesTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_delete_anyway, cxx_name = "presetsDeleteAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_enable_anyway, cxx_name = "presetsEnableAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_disable_anyway, cxx_name = "presetsDisableAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_move_anyway, cxx_name = "presetsMoveAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_change_anyway, cxx_name = "presetsChangeAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_add_rule, cxx_name = "presetsAddRule", READ, CONSTANT)]
         #[qproperty(QString, presets_edit_as_text_hint, cxx_name = "presetsEditAsTextHint", READ, CONSTANT)]
         #[qproperty(QString, presets_apply_hint, cxx_name = "presetsApplyHint", READ, CONSTANT)]
@@ -498,11 +493,6 @@ pub struct WordsRust {
     presets_delete_asks: QString,
     presets_more_actions: QString,
     presets_rules_title: QString,
-    presets_delete_anyway: QString,
-    presets_enable_anyway: QString,
-    presets_disable_anyway: QString,
-    presets_move_anyway: QString,
-    presets_change_anyway: QString,
     presets_add_rule: QString,
     presets_edit_as_text_hint: QString,
     presets_apply_hint: QString,
@@ -823,11 +813,6 @@ impl Default for WordsRust {
             presets_delete_asks: say(Fixed::Presets(pages::presets::Fixed::DeleteAsks)),
             presets_more_actions: say(Fixed::Presets(pages::presets::Fixed::MoreActions)),
             presets_rules_title: say(Fixed::Presets(pages::presets::Fixed::RulesTitle)),
-            presets_delete_anyway: say(Fixed::Presets(pages::presets::Fixed::DeleteAnyway)),
-            presets_enable_anyway: say(Fixed::Presets(pages::presets::Fixed::EnableAnyway)),
-            presets_disable_anyway: say(Fixed::Presets(pages::presets::Fixed::DisableAnyway)),
-            presets_move_anyway: say(Fixed::Presets(pages::presets::Fixed::MoveAnyway)),
-            presets_change_anyway: say(Fixed::Presets(pages::presets::Fixed::ChangeAnyway)),
             presets_add_rule: say(Fixed::Presets(pages::presets::Fixed::AddRule)),
             presets_edit_as_text_hint: say(Fixed::Presets(pages::presets::Fixed::EditAsTextHint)),
             presets_apply_hint: say(Fixed::Presets(pages::presets::Fixed::ApplyHint)),
