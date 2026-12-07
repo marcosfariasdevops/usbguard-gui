@@ -5,16 +5,25 @@
 //! while a status icon is shown, and Quit. One module for each area beside it: the ports, the rule
 //! editor, the presets with and without the Helper, the first run and the Settings. A gap a new
 //! frontend finds in the session's contract is added here.
+//!
+//! The scenario takes every step a frontend with a toolkit takes: `scripts/check/boundary.sh` fails on a command of
+//! the session's that one of them calls and no step here does. Beside the areas above: the library of presets
+//! (`library`), the active preset against the live rules (`active`), the window's own controls (`window`) and the
+//! page of an interrupted change whose record cannot be read (`interrupted`).
 
 // why: the helpers below fail the test the way a #[test] does (clippy holds unwrap and panic to that)
 #![cfg(test)]
 
+mod active;
 mod common;
 mod editor;
 mod first_run;
+mod interrupted;
+mod library;
 mod ports;
 mod presets;
 mod settings;
+mod window;
 
 use std::sync::Arc;
 
