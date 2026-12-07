@@ -1032,6 +1032,37 @@ fn the_live_rules_saved_before_the_helper_answered_become_the_active_preset() {
 }
 
 #[test]
+fn a_save_asked_for_while_the_saved_presets_are_not_known_is_answered() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[]));
+    store.set_readable(false);
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the store unreadable", |view| {
+        matches!(view.store, StoreState::Unreadable(_))
+    });
+    ui.session
+        .create_preset("Desk".to_owned(), "allow id 046d:c31c\n".to_owned());
+    let (draft, answer) = ui.done(PresetAction::Create);
+    assert!(answer.is_done(), "{answer:?}");
+
+    // Save is not offered, but a frontend that asks all the same is told why not
+    ui.mark();
+    ui.session.save_preset(draft);
+    let (_, answer) = ui.done(PresetAction::Save);
+    assert_eq!(
+        answer,
+        Answer::failed(Problem::Error, Some(Message::store_unreadable()))
+    );
+    ui.mark();
+    ui.session.save_all_presets();
+    let (_, answer) = ui.done(PresetAction::SaveAll);
+    assert_eq!(
+        answer,
+        Answer::failed(Problem::Error, Some(Message::store_unreadable()))
+    );
+}
+
+#[test]
 fn a_panic_on_the_services_thread_leaves_the_services_running() {
     let bus = bus_with_keyboard(false);
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
