@@ -38,6 +38,11 @@ pub(super) struct Active {
     shown: Option<ActiveView>,
     /// The active preset as the session thread was last told of it, for the ports' templates.
     told: Option<TemplatePreset>,
+    /// The Helper's first `ReadState` was answered, by a state or by none: until then it is not known
+    /// whether there is a Helper to keep an active preset.
+    heard: bool,
+    /// The name the live rules are saved under once the Helper has answered.
+    save_as_waiting: Option<String>,
 }
 
 impl Active {
@@ -51,6 +56,8 @@ impl Active {
             busy: false,
             shown: None,
             told: None,
+            heard: false,
+            save_as_waiting: None,
         }
     }
 }
@@ -168,6 +175,10 @@ impl Services {
         let helper = state.is_some();
         let active = state.and_then(|state| state.active_preset);
         self.active.tracker.set_active(active, helper);
+        self.active.heard = true;
+        if let Some(name) = self.active.save_as_waiting.take() {
+            self.save_live_as(&name);
+        }
         self.show_active();
     }
 
@@ -371,17 +382,25 @@ impl Services {
             .tracker
             .save_into(&mut self.library.presets)
             .map(|()| name);
-        self.finish_save(true, result);
+        self.finish_save(true, false, result);
     }
 
+    /// The live rules as a preset. Whether it becomes the active one hangs on the Helper, so a save asked
+    /// for before the Helper's first answer waits for it ([`Services::helper_state`]).
     pub(super) fn save_live_as(&mut self, name: &str) {
+        if !self.active.heard {
+            self.active.save_as_waiting = Some(name.to_owned());
+            return;
+        }
         let Some(text) = self.active.tracker.live_text() else {
-            self.finish_save(false, Err(presets::Error::NotFound));
+            self.finish_save(false, false, Err(presets::Error::NotFound));
             return;
         };
+        let mut adopted = false;
         let result = match self.library.presets.create(name, &text) {
             Ok(id) => {
                 if self.active.tracker.adopt(&self.library.presets, &id) {
+                    adopted = true;
                     // with the Helper's store the new preset is a draft until it is saved
                     self.adopt_when_saved(id.clone());
                     self.ask(run::Input::SetActivePreset(id.clone()));
@@ -390,17 +409,18 @@ impl Services {
             }
             Err(error) => Err(error),
         };
-        self.finish_save(false, result);
+        self.finish_save(false, adopted, result);
     }
 
-    /// Tells how a save ended; `result` holds the name of the preset that now holds the rules.
-    fn finish_save(&mut self, into: bool, result: Result<String, presets::Error>) {
+    /// Tells how a save ended; `result` holds the name of the preset that now holds the rules, and
+    /// `adopted` says whether a preset made of the live rules is the active one.
+    fn finish_save(&mut self, into: bool, adopted: bool, result: Result<String, presets::Error>) {
         let answer = match result {
             Ok(preset) => {
-                let message = if into {
-                    Message::PresetSavedInto { preset }
-                } else {
+                let message = if adopted {
                     Message::PresetSavedAsActive { preset }
+                } else {
+                    Message::PresetSavedInto { preset }
                 };
                 self.presets_changed();
                 Answer::done(Some(message))
