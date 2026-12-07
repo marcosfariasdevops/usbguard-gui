@@ -103,7 +103,6 @@ impl ffi::AppSettings {
         }
     }
 
-    // why: a QML invokable has to take self; the session it forwards to is the frontend's one
     #[expect(
         clippy::unused_self,
         reason = "a QML invokable has to take self; the session it forwards to is the frontend's one"

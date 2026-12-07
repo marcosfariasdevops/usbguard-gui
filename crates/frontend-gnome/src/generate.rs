@@ -235,7 +235,8 @@ impl GeneratePage {
         let check = gtk::CheckButton::builder()
             .active(chosen)
             .valign(gtk::Align::Center)
-            .sensitive(self.offer().may_tick(candidate))
+            // a device that is always allowed is not a choice; the list follows what runs
+            .sensitive(!candidate.required)
             .build();
         check.update_property(&[gtk::accessible::Property::Label(&text::page(Page::Guide(
             guide::Page::Device {
@@ -289,17 +290,8 @@ impl GeneratePage {
         imp.lockout.set_revealed(offer.lockout.is_some());
         imp.apply.set_sensitive(offer.apply);
         imp.not_now.set_sensitive(offer.skip);
+        // the list as a whole follows what runs; a row's own box only whether its device is a choice
         imp.list.set_sensitive(offer.choose);
-        for (at, (candidate, _)) in imp.choice.borrow().entries().iter().enumerate() {
-            if let Some(check) = i32::try_from(at)
-                .ok()
-                .and_then(|at| imp.list.row_at_index(at))
-                .and_downcast::<adw::ActionRow>()
-                .and_then(|row| row.activatable_widget())
-            {
-                check.set_sensitive(offer.may_tick(candidate));
-            }
-        }
     }
 
     /// What core says the page offers now, from the latest review and what runs.

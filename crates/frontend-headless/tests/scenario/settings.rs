@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 
+use usbguard_gui_core::connection::State;
+use usbguard_gui_core::connection::fake::FakeBus;
 use usbguard_gui_session::desktop::Heard;
 use usbguard_gui_session::fake::{FakeStore, Shown};
-use usbguard_gui_session::{Event, Setting};
+use usbguard_gui_session::{Event, Setting, SettingsView};
 
 use crate::common::{Frontend, Home, bus};
 
@@ -29,7 +31,9 @@ fn each_setting_is_saved_and_read_back() {
     assert!(first.start_minimized_usable() && first.lock_usable());
     assert_eq!(first.problem, None);
     assert!(first.path.is_some(), "the settings are kept in a file");
-    assert_eq!(app.ui.session().settings(), first);
+    // the session's own copy is the latest one: the Helper is known by then
+    let offered = app.until("the option offered", settings(|view| view.lock_offered));
+    assert_eq!(app.ui.session().settings(), offered);
 
     for (setting, on) in [
         (Setting::StartMinimized, false),
@@ -81,12 +85,6 @@ fn the_screen_lock_option_is_offered_with_the_helper_and_warns_of_a_lock_out() {
     bus.bus().other_inputs = 0;
     let home = Home::new();
     let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
-    let settings = |wanted: fn(&usbguard_gui_session::SettingsView) -> bool| {
-        move |event: &Event| match event {
-            Event::Settings(view) if wanted(view) => Some(view.clone()),
-            _ => None,
-        }
-    };
     let view = app.until("the option offered", settings(|view| view.lock_offered));
     assert_eq!(view.lock_out_warning(), None, "the option is off");
 
@@ -109,6 +107,13 @@ fn the_screen_lock_option_is_offered_with_the_helper_and_warns_of_a_lock_out() {
         settings(|view| view.lock_out.is_empty()),
     );
     assert_eq!(view.lock_out_warning(), None);
+    // and stays gone once the look has answered, which it has when the daemon has gone and come back
+    let reopened = app.ui.seen().len();
+    restarted(&mut app, &bus);
+    let warned = app.ui.seen()[reopened..]
+        .iter()
+        .any(|event| matches!(event, Event::Settings(view) if view.lock_out_warning().is_some()));
+    assert!(!warned, "another keyboard works, and the option warned");
 
     // back to one keyboard, then the option off: nothing to warn of
     bus.bus().other_inputs = 0;
@@ -146,7 +151,131 @@ fn the_screen_lock_option_is_offered_with_the_helper_and_warns_of_a_lock_out() {
     assert_eq!(view.lock_out_warning(), None);
 }
 
-const fn read(view: &usbguard_gui_session::SettingsView, setting: Setting) -> bool {
+/// The settings since the last mark that `wanted` takes.
+fn settings(wanted: fn(&SettingsView) -> bool) -> impl Fn(&Event) -> Option<SettingsView> {
+    move |event| match event {
+        Event::Settings(view) if wanted(view) => Some(view.clone()),
+        _ => None,
+    }
+}
+
+/// The daemon goes and comes back, which is when the session hears whether the Helper is installed.
+fn restarted(app: &mut Frontend, bus: &FakeBus) {
+    app.ui.mark();
+    bus.stop();
+    app.until("the daemon gone", |event| {
+        matches!(event, Event::Connection(state) if !state.is_connected()).then_some(())
+    });
+    app.ui.mark();
+    bus.start();
+    app.until("the daemon back", |event| {
+        matches!(event, Event::Connection(State::Connected { .. })).then_some(())
+    });
+}
+
+/// An app whose only keyboard is on USB, with the screen lock's option on and its warning shown.
+fn warned(home: &Home, bus: &FakeBus) -> Frontend {
+    bus.bus().other_inputs = 0;
+    let mut app = Frontend::start(home, bus, Arc::new(FakeStore::default()));
+    app.until("the option offered", settings(|view| view.lock_offered));
+    app.ui.mark();
+    app.ui.session().set(Setting::LockOnScreenLock, true);
+    app.until(
+        "the warning",
+        settings(|view| view.lock_out_warning().is_some()),
+    );
+    app
+}
+
+#[test]
+fn an_answer_that_comes_after_the_option_was_turned_off_is_dropped() {
+    let bus = bus(true, &["allow id 046d:c31c"]);
+    bus.bus().other_inputs = 0;
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    app.until("the option offered", settings(|view| view.lock_offered));
+
+    // on and off again before the look at what Locked would stop has answered
+    app.ui.mark();
+    app.ui.session().set(Setting::LockOnScreenLock, true);
+    app.ui.session().set(Setting::LockOnScreenLock, false);
+    app.until(
+        "the option off",
+        settings(|view| !view.settings.lock_on_screen_lock),
+    );
+    // by the time the daemon has gone and come back, the look has answered
+    restarted(&mut app, &bus);
+    let stale = app.ui.seen().iter().any(|event| {
+        matches!(event, Event::Settings(view) if !view.settings.lock_on_screen_lock && !view.lock_out.is_empty())
+    });
+    assert!(!stale, "an option that is off was given what it would stop");
+    assert_eq!(app.ui.session().settings().lock_out, Vec::<String>::new());
+}
+
+#[test]
+fn the_helper_going_or_coming_during_a_look_leaves_what_the_option_needs() {
+    let bus = bus(true, &["allow id 046d:c31c"]);
+    let home = Home::new();
+    let mut app = warned(&home, &bus);
+
+    // the Helper goes while a look runs: the option is not offered, and its answer is not kept
+    app.ui.session().settings_opened();
+    bus.bus().helper = None;
+    restarted(&mut app, &bus);
+    let view = app.until("the option gone", settings(|view| !view.lock_offered));
+    assert_eq!(view.lock_out, Vec::<String>::new());
+    assert_eq!(view.lock_out_warning(), None);
+    let kept = app.ui.seen().iter().any(|event| {
+        matches!(event, Event::Settings(view) if !view.lock_offered && !view.lock_out.is_empty())
+    });
+    assert!(
+        !kept,
+        "an option that is not offered was given what it would stop"
+    );
+
+    // it comes back while the Settings look again: the session looks by itself and warns
+    bus.bus().helper = Some(true);
+    app.ui.session().settings_opened();
+    restarted(&mut app, &bus);
+    let view = app.until(
+        "the warning again",
+        settings(|view| view.lock_out_warning().is_some()),
+    );
+    assert!(view.lock_offered && view.settings.lock_on_screen_lock);
+}
+
+#[test]
+fn the_settings_opened_without_the_daemon_warn_of_nothing_and_look_again_later() {
+    let bus = bus(true, &["allow id 046d:c31c"]);
+    let home = Home::new();
+    let mut app = warned(&home, &bus);
+
+    // the daemon is gone: the look fails, nothing is warned of and nothing waits
+    app.ui.mark();
+    bus.stop();
+    app.until("the daemon gone", |event| {
+        matches!(event, Event::Connection(state) if !state.is_connected()).then_some(())
+    });
+    app.ui.mark();
+    app.ui.session().settings_opened();
+    let view = app.until("no warning", settings(|view| view.lock_out.is_empty()));
+    assert_eq!(view.lock_out_warning(), None);
+
+    // it is back: the Settings opened again look again
+    app.ui.mark();
+    bus.start();
+    app.until("the daemon back", |event| {
+        matches!(event, Event::Connection(State::Connected { .. })).then_some(())
+    });
+    app.ui.mark();
+    app.ui.session().settings_opened();
+    app.until(
+        "the warning again",
+        settings(|view| view.lock_out_warning().is_some()),
+    );
+}
+
+const fn read(view: &SettingsView, setting: Setting) -> bool {
     match setting {
         Setting::Autostart => view.settings.autostart,
         Setting::StartMinimized => view.settings.start_minimized,

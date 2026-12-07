@@ -207,22 +207,29 @@ impl Inner {
         self.show_settings_facts();
     }
 
-    /// Takes in what Locked would stop, as the look the settings asked for answered.
-    pub(super) fn lock_out_checked(&mut self, names: Vec<String>) {
+    /// Takes in what Locked would stop, as the look the settings asked for answered. An answer for an option that
+    /// is off or gone since is dropped, and one that another look was asked for since is looked at again.
+    pub(super) fn lock_out_checked(&mut self, names: Vec<String>, again: bool) {
+        if !self.settings_view().asks_lock_out() {
+            return;
+        }
+        if again {
+            self.check_lock_out();
+            return;
+        }
         self.outside.lock_out = names;
         self.show_settings_facts();
     }
 
-    /// The settings were opened in a frontend, or the Helper came or went: looks at what Locked would stop, for an
-    /// option that is offered and on, and forgets the last answer for any other.
+    /// The settings were opened in a frontend, the option changed, or the Helper came or went: looks at what Locked
+    /// would stop, for an option that is offered and on, and forgets the last answer either way.
     pub(super) fn look_at_lock_out(&mut self) {
+        // what the last look said is not shown while a new one runs
+        self.outside.lock_out.clear();
         self.show_settings_facts();
+        // an answer still on its way for an option that is off or gone is dropped when it comes
         if self.settings_view().asks_lock_out() {
             self.check_lock_out();
-        } else {
-            // an answer still on its way is for an option that is off or gone
-            self.forget_lock_out_check();
-            self.lock_out_checked(Vec::new());
         }
     }
 
@@ -285,7 +292,8 @@ impl Inner {
         }
         self.show_settings(saved.err());
         self.screen();
-        if setting == Setting::LockOnScreenLock && on {
+        if setting == Setting::LockOnScreenLock {
+            // turned on, it looks; turned off, an answer still on its way is forgotten
             self.look_at_lock_out();
         }
     }

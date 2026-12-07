@@ -40,7 +40,8 @@ pub struct SettingsView {
     pub lock_offered: bool,
     /// The only keyboards or mice that work now, which Locked would stop as they are next plugged in; none when
     /// another one would keep working. The session asks when the option is turned on and when a frontend opens
-    /// its Settings ([`crate::Session::settings_opened`]), and forgets the answer when the option changes.
+    /// its Settings ([`crate::Session::settings_opened`]), shows none while it looks, and forgets the answer when the
+    /// option changes: an answer that comes after the option was turned off is dropped.
     pub lock_out: Vec<String>,
 }
 

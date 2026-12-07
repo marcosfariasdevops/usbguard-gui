@@ -212,7 +212,6 @@ mod ffi {
     impl cxx_qt::Initialize for PolicySetup {}
 }
 
-// why: one flag per property of the QObject the page binds to
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag is a property of the QObject the page binds to"

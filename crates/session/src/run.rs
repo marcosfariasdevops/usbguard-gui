@@ -122,6 +122,18 @@ struct Reported {
     guarded: bool,
 }
 
+/// The look at what Locked would stop, which the screen lock's option asks for.
+#[derive(Clone, Copy)]
+enum LockLook {
+    /// None is on its way.
+    None,
+    /// One is on its way, with its ticket.
+    Asked(u64),
+    /// One is on its way and another was asked for since: its answer is for what was there before, so the
+    /// session looks once more when it comes.
+    AskedAgain(u64),
+}
+
 /// What the session thread keeps.
 pub struct Inner {
     out: Out,
@@ -148,8 +160,8 @@ pub struct Inner {
     rules_busy: bool,
     /// How the rule being removed is named, from the listing it was asked from.
     removing: String,
-    /// The ticket of the lock-out check in flight, if one is.
-    lock_check: Option<u64>,
+    /// The lock-out check in flight, if one is.
+    lock_look: LockLook,
     /// What the loop last said beside the state.
     reported: Reported,
     /// The protection state last sent.
@@ -219,7 +231,7 @@ impl Inner {
             busy: false,
             rules_busy: false,
             removing: String::new(),
-            lock_check: None,
+            lock_look: LockLook::None,
             reported: Reported {
                 helper: false,
                 guarded: true,
@@ -608,14 +620,15 @@ impl Inner {
         self.reported.helper
     }
 
-    /// Drops the look at what Locked would stop that has not answered yet.
-    const fn forget_lock_out_check(&mut self) {
-        self.lock_check = None;
-    }
-
+    /// Looks at what Locked would stop, once at a time: a look asked for while one is on its way waits for its
+    /// answer (the daemon takes one request at a time and would answer the second that it is busy).
     fn check_lock_out(&mut self) {
+        if let LockLook::Asked(ticket) | LockLook::AskedAgain(ticket) = self.lock_look {
+            self.lock_look = LockLook::AskedAgain(ticket);
+            return;
+        }
         let ticket = self.ticket();
-        self.lock_check = Some(ticket);
+        self.lock_look = LockLook::Asked(ticket);
         self.send(Command::Protect(protection::Request {
             ticket,
             wanted: Wanted::Locked,
@@ -627,14 +640,17 @@ impl Inner {
 
     fn protected(&mut self, request: &protection::Request, outcome: protection::Outcome) {
         if request.check_only {
-            if self.lock_check == Some(request.ticket) {
-                self.lock_check = None;
-                let names = match outcome {
-                    protection::Outcome::NeedsConfirmation { names, .. } => names,
-                    _ => Vec::new(),
-                };
-                self.lock_out_checked(names);
-            }
+            let again = match self.lock_look {
+                LockLook::Asked(ticket) if ticket == request.ticket => false,
+                LockLook::AskedAgain(ticket) if ticket == request.ticket => true,
+                LockLook::None | LockLook::Asked(_) | LockLook::AskedAgain(_) => return,
+            };
+            self.lock_look = LockLook::None;
+            let names = match outcome {
+                protection::Outcome::NeedsConfirmation { names, .. } => names,
+                _ => Vec::new(),
+            };
+            self.lock_out_checked(names, again);
             return;
         }
         log::info!("protection {:?}: {}", request.wanted, outcome.key());
