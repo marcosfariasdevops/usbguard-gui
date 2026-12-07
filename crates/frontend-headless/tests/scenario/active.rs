@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use usbguard_gui_core::active::Status;
+use usbguard_gui_core::rules_view::RemoveOutcome;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
@@ -94,10 +95,10 @@ fn the_live_rules_are_saved_as_a_preset_and_a_change_of_them_into_it() {
     app.ui.mark();
     app.ui.session().remove_rule(rule, false);
     let outcome = app.until("the removal to end", |event| match event {
-        Event::RuleRemoved { outcome, .. } => Some(outcome.key()),
+        Event::RuleRemoved { outcome, .. } => Some(outcome.clone()),
         _ => None,
     });
-    assert_eq!(outcome, "done");
+    assert_eq!(outcome, RemoveOutcome::Done);
     let view = app.library("the Modified notice", |view| view.modified.is_some());
     assert_eq!(
         view.modified,
