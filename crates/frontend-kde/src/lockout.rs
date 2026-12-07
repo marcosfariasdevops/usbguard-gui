@@ -97,10 +97,6 @@ mod ffi {
         /// The warning in the review before applying a preset.
         #[qinvokable]
         fn apply_text(self: &LockoutText, names: &QString) -> QString;
-
-        /// The warning in the review of the rules the first run writes.
-        #[qinvokable]
-        fn generate_text(self: &LockoutText, names: &QString) -> QString;
     }
 }
 
@@ -198,12 +194,6 @@ impl ffi::LockoutText {
 
     fn apply_text(&self, names: &QString) -> QString {
         say(&Message::LockoutApply {
-            names: names_of(names),
-        })
-    }
-
-    fn generate_text(&self, names: &QString) -> QString {
-        say(&Message::LockoutGenerate {
             names: names_of(names),
         })
     }

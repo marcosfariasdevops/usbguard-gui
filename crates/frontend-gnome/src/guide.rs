@@ -1,12 +1,13 @@
 //! The pages that explain a state of the connection (`ui/guide_page.blp`): an icon, a heading, a few lines, then what
-//! the user can do about it (commands to copy, `ui/command_box.blp`), with Retry always at hand. The app never runs a
-//! command (ADR 0004).
+//! the user can do about it (commands to copy, `ui/command_box.blp`), with Retry always at hand. What each page says
+//! and which commands and lines it shows are core's (`first_run::Explained::content`); this file lays them out. The
+//! app never runs a command (ADR 0004).
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gdk, glib};
-use usbguard_gui_core::first_run::commands;
-use usbguard_gui_core::text::pages::{app, guide};
+use usbguard_gui_core::first_run::{Emblem, Explained, Piece};
+use usbguard_gui_core::text::pages::app;
 
 use crate::text;
 use crate::window::Window;
@@ -86,99 +87,38 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-/// One piece of a guide page below its explanation.
-enum Piece {
-    /// A command to copy, with what it is for, if it says.
-    Command(Option<guide::Fixed>, &'static str),
-    /// A line of text.
-    Line(guide::Fixed),
-}
-
-/// What a guide page says: the window's title, the icon, the heading, the explanation and the pieces.
-struct Content {
-    title: guide::Fixed,
-    icon: &'static str,
-    heading: guide::Fixed,
-    explanation: guide::Fixed,
-    pieces: Vec<Piece>,
-}
-
-/// A state of the connection that has a page here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Explained {
-    NotInstalled,
-    NotRunning,
-    Incompatible,
-    ReadsDenied,
-}
-
-/// The page for `explained`.
-fn content(explained: Explained) -> Content {
-    use guide::Fixed as G;
-    let install = |key| commands::by_key(key).unwrap_or_default();
-    match explained {
-        Explained::NotInstalled => Content {
-            title: G::InstallTitle,
-            icon: "system-software-install-symbolic",
-            heading: G::NotInstalled,
-            explanation: G::NotInstalledText,
-            pieces: vec![
-                Piece::Command(Some(G::Fedora), install("install-fedora")),
-                Piece::Command(Some(G::DebianUbuntu), install("install-debian")),
-                Piece::Command(Some(G::Arch), install("install-arch")),
-            ],
-        },
-        Explained::NotRunning => Content {
-            title: G::StartTitle,
-            icon: "system-run-symbolic",
-            heading: G::NotRunning,
-            explanation: G::NotRunningText,
-            pieces: vec![
-                Piece::Command(Some(G::CreateThenStart), commands::SETUP),
-                Piece::Line(G::WhenDone),
-                Piece::Command(None, commands::DIAGNOSE),
-            ],
-        },
-        Explained::Incompatible => Content {
-            title: G::UpdateTitle,
-            icon: "dialog-warning-symbolic",
-            heading: G::Incompatible,
-            explanation: G::IncompatibleText,
-            pieces: vec![Piece::Command(Some(G::ShowVersion), commands::VERSION)],
-        },
-        Explained::ReadsDenied => Content {
-            title: G::AllowReadingTitle,
-            icon: "dialog-warning-symbolic",
-            heading: G::ReadsDenied,
-            explanation: G::ReadsDeniedText,
-            pieces: vec![Piece::Command(Some(G::AllowReading), commands::ALLOW_READS)],
-        },
+/// The name of the icon theme's icon for what a page's emblem stands for.
+const fn icon(emblem: Emblem) -> &'static str {
+    match emblem {
+        Emblem::Install => "system-software-install-symbolic",
+        Emblem::Start => "system-run-symbolic",
+        Emblem::Warning => "dialog-warning-symbolic",
     }
 }
 
 impl GuidePage {
-    /// Shows the page for `explained` and answers the window's title for it.
+    /// Shows the page core has for `explained` and answers the window's title for it.
     pub fn show(&self, explained: Explained) -> String {
-        let content = content(explained);
+        let content = explained.content();
         let imp = self.imp();
-        imp.status.set_icon_name(Some(content.icon));
-        imp.status.set_title(&text::guide(content.heading));
+        imp.status.set_icon_name(Some(icon(content.emblem)));
+        imp.status.set_title(&text::plain(&content.heading));
         imp.status
-            .set_description(Some(&glib::markup_escape_text(&text::guide(
-                content.explanation,
+            .set_description(Some(&glib::markup_escape_text(&text::plain(
+                &content.explanation,
             ))));
         imp.retry.set_label(&text::app(app::Fixed::Retry));
         while let Some(child) = imp.commands.first_child() {
             imp.commands.remove(&child);
         }
-        for piece in content.pieces {
+        for piece in &content.pieces {
             match piece {
-                Piece::Command(label, command) => imp
+                Piece::Command { label, command } => imp
                     .commands
-                    .append(&CommandBox::new(label.map(text::guide), command)),
+                    .append(&CommandBox::new(label.as_ref().map(text::plain), command)),
                 Piece::Line(line) => {
                     let label = gtk::Label::builder()
-                        .label(text::guide(line))
+                        .label(text::plain(line))
                         .wrap(true)
                         .xalign(0.0)
                         .build();
@@ -186,7 +126,27 @@ impl GuidePage {
                 }
             }
         }
-        text::guide(content.title)
+        text::plain(&content.title)
+    }
+}
+
+#[cfg(test)]
+impl GuidePage {
+    /// The heading, then each piece below the explanation: a command (true) with its text, or a line (false) with
+    /// its words.
+    pub fn state(&self) -> (String, Vec<(bool, String)>) {
+        let imp = self.imp();
+        let mut pieces = Vec::new();
+        let mut child = imp.commands.first_child();
+        while let Some(widget) = child {
+            if let Some(command) = widget.downcast_ref::<CommandBox>() {
+                pieces.push((true, command.imp().row.title().to_string()));
+            } else if let Some(line) = widget.downcast_ref::<gtk::Label>() {
+                pieces.push((false, line.label().to_string()));
+            }
+            child = widget.next_sibling();
+        }
+        (imp.status.title().to_string(), pieces)
     }
 }
 

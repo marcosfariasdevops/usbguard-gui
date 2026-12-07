@@ -3,7 +3,8 @@
 //! The connection loop ([`crate::connection`]) tells the states apart from the bus alone; this
 //! module is what the pages for them need:
 //!
-//! - [`commands`]: the commands the user copies. The app never runs them.
+//! - [`commands`]: the commands the user copies. The app never runs them. [`Explained::content`] is the page
+//!   of each state that has one, with the commands and lines it shows.
 //! - an empty policy, with the daemon running: [`load`] lists the connected devices as
 //!   [`Candidate`]s, [`review`] shows the rules a choice would write and what it costs, and
 //!   [`generate`] writes them with [`crate::apply`] (D-Bus, never `rules.conf`), which then allows
@@ -32,7 +33,9 @@
 //! lock-out guard stops the change until a keyboard or mouse is checked ([`Review::lockout`]).
 
 pub mod commands;
+mod explained;
 mod selection;
+pub use explained::{Content, Emblem, Explained, Piece};
 pub use selection::Selection;
 #[cfg(test)]
 mod tests;
@@ -404,6 +407,54 @@ pub struct Review {
     /// The input devices that would stop working after the next boot or re-plug, when that leaves
     /// none; the change is refused then.
     pub lockout: Option<Vec<String>>,
+}
+
+impl Review {
+    /// Whether the choice can be written: it writes a rule, and leaves a keyboard or mouse working.
+    #[must_use]
+    pub fn writable(&self) -> bool {
+        !self.rules.is_empty() && self.lockout.as_ref().is_none_or(Vec::is_empty)
+    }
+}
+
+/// What the first run's page offers at a moment, from the latest review and what runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// Apply can be used: the latest choice was reviewed and can be written ([`Review::writable`]), and no
+    /// job of the first run runs.
+    pub apply: bool,
+    /// Not now can be used: no job of the first run runs.
+    pub skip: bool,
+    /// The devices can be ticked and unticked: no job of the first run runs.
+    pub choose: bool,
+    /// The warning that the choice would leave no keyboard or mouse working; `None` when it leaves one, and
+    /// while the rules are being written, when the answer says what happened.
+    pub lockout: Option<Message>,
+}
+
+impl Offer {
+    /// The offer for the latest `review`, if there is one; `busy`: a job of the first run runs; `applying`:
+    /// the user confirmed writing the rules and the answer has not come.
+    #[must_use]
+    pub fn of(review: Option<&Review>, busy: bool, applying: bool) -> Self {
+        let names = review
+            .and_then(|review| review.lockout.as_ref())
+            .filter(|names| !names.is_empty() && !applying);
+        Self {
+            apply: !busy && review.is_some_and(Review::writable),
+            skip: !busy,
+            choose: !busy,
+            lockout: names.map(|names| Message::LockoutGenerate {
+                names: names.clone(),
+            }),
+        }
+    }
+
+    /// Whether `candidate`'s box can be ticked or unticked: a device that is always allowed is not a choice.
+    #[must_use]
+    pub const fn may_tick(&self, candidate: &Candidate) -> bool {
+        self.choose && !candidate.required
+    }
 }
 
 /// The dry run of [`generate`]; `helper`: the helper is installed, so writing is one prompt.

@@ -1183,7 +1183,6 @@ impl PortsPage {
             .root()
             .and_downcast::<Window>()
             .map_or_default(|window| window.device_rows());
-        let via: Vec<&str> = entry.port.via_ports().collect();
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
         extra.append(&wrapped(&words(ps::Fixed::OnlyDevicesExplained)));
         let mut checks = Vec::new();
@@ -1193,7 +1192,7 @@ impl PortsPage {
                     device: port_text::device_name(device.label()),
                     port: device.port.clone(),
                 }))
-                .active(via.contains(&device.port.as_str()))
+                .active(entry.holds(&device.port))
                 .build();
             extra.append(&check);
             checks.push((device.handle.0, check));
@@ -1238,7 +1237,7 @@ impl PortsPage {
         self.present_over(&dialog);
     }
 
-    /// Only a kind of device: which kind, with the warning for the kind a stick that types belongs to.
+    /// Only a kind of device: which kind, with what core warns of for it (the kind a stick that types belongs to).
     fn ask_kind(&self) {
         let names: Vec<String> = Kind::ALL
             .iter()
@@ -1249,7 +1248,15 @@ impl PortsPage {
         kinds.update_property(&[gtk::accessible::Property::Label(&words(
             ps::Fixed::KindOfDevice,
         ))]);
-        let warning = wrapped(&words(ps::Fixed::KeyboardWarning));
+        // what core warns of for the kind chosen, if anything
+        let warn = |warning: &gtk::Label, chosen: u32| {
+            let said = Kind::ALL
+                .get(usize::try_from(chosen).unwrap_or_default())
+                .and_then(|kind| Message::kind_warning(*kind));
+            warning.set_label(&said.as_ref().map_or_default(text::plain));
+            warning.set_visible(said.is_some());
+        };
+        let warning = wrapped("");
         warning.add_css_class("warning");
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
         extra.append(&wrapped(&words(ps::Fixed::OnlyKindExplained)));
@@ -1258,12 +1265,9 @@ impl PortsPage {
         kinds.connect_selected_notify(glib::clone!(
             #[weak]
             warning,
-            move |kinds| warning.set_visible(
-                Kind::ALL.get(usize::try_from(kinds.selected()).unwrap_or_default())
-                    == Some(&Kind::Input)
-            )
+            move |kinds| warn(&warning, kinds.selected())
         ));
-        warning.set_visible(Kind::ALL.first() == Some(&Kind::Input));
+        warn(&warning, kinds.selected());
         let dialog = adw::AlertDialog::new(Some(&words(ps::Fixed::OnlyKindTitle)), None);
         dialog.set_extra_child(Some(&extra));
         dialog.add_responses(&[

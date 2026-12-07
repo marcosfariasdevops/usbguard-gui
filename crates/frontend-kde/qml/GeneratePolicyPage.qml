@@ -18,23 +18,19 @@ Kirigami.ScrollablePage {
     // The user chose to carry on without making a policy.
     signal skipped
 
-    // True from the confirmation until the answer: the password prompts are open.
-    property bool applying: false
-    readonly property bool canApply: setup.ruleCount > 0 && setup.lockout.length === 0 && !setup.busy
-
     title: Words.guideSetUpTitle
 
     actions: [
         Kirigami.Action {
             text: Words.guideApplyRules
             icon.name: "dialog-ok-apply"
-            enabled: page.canApply
+            enabled: page.setup.canApply
             onTriggered: confirm.open()
         },
         Kirigami.Action {
             text: Words.guideNotNow
             icon.name: "dialog-cancel"
-            enabled: !page.setup.busy
+            enabled: page.setup.canSkip
             onTriggered: page.skipped()
         }
     ]
@@ -69,7 +65,6 @@ Kirigami.ScrollablePage {
         }
 
         function onGenerateDone(result, text, warning, unfinished, prompts) {
-            page.applying = false;
             page.told(text, warning);
         }
     }
@@ -79,7 +74,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.applying
+            visible: page.setup.applying
             type: Kirigami.MessageType.Information
             text: Words.guideWaitingForPrompt
             Accessible.role: Accessible.AlertMessage
@@ -96,9 +91,9 @@ Kirigami.ScrollablePage {
 
         PlainMessage {
             Layout.fillWidth: true
-            visible: page.setup.lockout.length > 0 && !page.applying
+            visible: page.setup.lockoutWarning.length > 0
             type: Kirigami.MessageType.Warning
-            plainText: LockoutText.generateText(page.setup.lockout)
+            plainText: page.setup.lockoutWarning
         }
     }
 
@@ -114,7 +109,6 @@ Kirigami.ScrollablePage {
                 icon.name: "dialog-ok-apply"
                 onTriggered: {
                     confirm.close();
-                    page.applying = true;
                     page.setup.generate(Words.guideGenerateChange);
                 }
             }
@@ -162,13 +156,13 @@ Kirigami.ScrollablePage {
             required property string port
             required property string callOut
             required property bool callOutWarns
-            required property bool always
+            required property bool tickable
             required property bool chosen
             required property string rule
 
             width: ListView.view.width
             hoverEnabled: false
-            enabled: !row.always && !page.setup.busy
+            enabled: row.tickable
             onClicked: page.setup.setChecked(row.index, !row.chosen)
 
             Accessible.role: Accessible.CheckBox

@@ -66,10 +66,6 @@ mod ffi {
         /// A rule that names the port: what it does and the device or its text.
         #[qinvokable]
         fn rule_line(self: &PortsSettingsText, target: &QString, rule: &QString) -> QString;
-
-        /// The only keyboard or mouse that work, `names` one per line.
-        #[qinvokable]
-        fn lock_out(self: &PortsSettingsText, names: &QString) -> QString;
     }
 }
 
@@ -142,12 +138,6 @@ impl ffi::PortsSettingsText {
         page(Group::RuleLine {
             target: target.to_string(),
             rule: rule.to_string(),
-        })
-    }
-
-    fn lock_out(&self, names: &QString) -> QString {
-        page(Group::LockOut {
-            names: names.to_string(),
         })
     }
 }

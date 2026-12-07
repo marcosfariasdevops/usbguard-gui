@@ -96,6 +96,14 @@ mod tests {
     ];
 
     #[test]
+    fn the_pages_that_explain_the_connection_have_core_s_content() {
+        use usbguard_gui_core::first_run::Explained;
+        let explained: Vec<Explained> = GUIDES.into_iter().filter_map(Guide::explained).collect();
+        assert_eq!(explained, Explained::ALL);
+        assert_eq!(Guide::None.explained(), None);
+    }
+
+    #[test]
     fn a_guide_page_covers_the_sections_that_read_the_daemon() {
         for guide in GUIDES {
             for section in [Section::Devices, Section::Rules, Section::Ports] {
