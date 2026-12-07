@@ -1,6 +1,7 @@
 //! The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
 
 use super::super::{Entry, Value, tr};
+use super::pages::{Fixed, ports_settings, presets};
 use crate::editor::Action;
 use crate::guard::Certainty;
 
@@ -33,7 +34,62 @@ impl RuleChange {
     }
 }
 
+/// The question before an edit of a preset's rules that would leave no keyboard or mouse: its title, what it says,
+/// and the word of the button that makes the edit anyway.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditQuestion {
+    pub title: super::Message,
+    pub text: super::Message,
+    pub confirm: super::Message,
+}
+
+/// The word of the button that makes a change to a preset's rule anyway.
+const fn change_anyway(action: Action, enabling: bool) -> presets::Fixed {
+    match (action, enabling) {
+        (Action::Delete, _) => presets::Fixed::DeleteAnyway,
+        (Action::Enabled, true) => presets::Fixed::EnableAnyway,
+        (Action::Enabled, false) => presets::Fixed::DisableAnyway,
+        (Action::MoveUp | Action::MoveDown, _) => presets::Fixed::MoveAnyway,
+        _ => presets::Fixed::ChangeAnyway,
+    }
+}
+
 impl super::Message {
+    /// The question before the edit `action` of a preset's rules, made although it would leave no keyboard or mouse:
+    /// `enabling` is whether an [`Action::Enabled`] turns the rule on, `rule` how a sentence names the rule, and
+    /// `names` the input devices that would stop working. The preset's whole text and a port's template are asked
+    /// about as themselves, a rule by what is done to it.
+    #[must_use]
+    pub fn edit_lockout(
+        action: Action,
+        enabling: bool,
+        rule: &str,
+        names: &[String],
+    ) -> EditQuestion {
+        let names = names.to_vec();
+        let word = |fixed| Self::Fixed(Fixed::Presets(fixed));
+        match action {
+            Action::Text => EditQuestion {
+                title: Self::LockoutPresetTextTitle,
+                text: Self::LockoutPresetText { names },
+                confirm: word(presets::Fixed::SaveAnyway),
+            },
+            Action::PortTemplate => EditQuestion {
+                title: Self::LockoutTemplateTitle,
+                text: Self::LockoutTemplate { names },
+                confirm: Self::Fixed(Fixed::PortsSettings(ports_settings::Fixed::WriteAnyway)),
+            },
+            _ => EditQuestion {
+                title: Self::lockout_change_title(action, enabling),
+                text: Self::LockoutChange {
+                    device: rule.to_owned(),
+                    names,
+                },
+                confirm: word(change_anyway(action, enabling)),
+            },
+        }
+    }
+
     /// The title for a change to a preset's rule: by the rule editor's action and, for [`Action::Enabled`], whether it
     /// turns the rule on.
     #[must_use]
@@ -296,4 +352,100 @@ pub fn samples() -> Vec<Message> {
     all.push(Message::LockoutApply { names: names() });
     all.push(Message::LockoutGenerate { names: names() });
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Message as Said;
+    use super::*;
+
+    fn question(action: Action, enabling: bool) -> EditQuestion {
+        Said::edit_lockout(action, enabling, "the rule", &["USB Keyboard".to_owned()])
+    }
+
+    fn word(fixed: presets::Fixed) -> Said {
+        Said::Fixed(Fixed::Presets(fixed))
+    }
+
+    #[test]
+    fn a_change_to_a_rule_is_asked_about_by_what_is_done_to_it() {
+        for (action, enabling, change, anyway) in [
+            (
+                Action::Delete,
+                false,
+                RuleChange::Delete,
+                presets::Fixed::DeleteAnyway,
+            ),
+            (
+                Action::Enabled,
+                true,
+                RuleChange::Enable,
+                presets::Fixed::EnableAnyway,
+            ),
+            (
+                Action::Enabled,
+                false,
+                RuleChange::Disable,
+                presets::Fixed::DisableAnyway,
+            ),
+            (
+                Action::Target,
+                false,
+                RuleChange::Target,
+                presets::Fixed::ChangeAnyway,
+            ),
+            (
+                Action::MoveUp,
+                false,
+                RuleChange::Move,
+                presets::Fixed::MoveAnyway,
+            ),
+            (
+                Action::MoveDown,
+                false,
+                RuleChange::Move,
+                presets::Fixed::MoveAnyway,
+            ),
+            (
+                Action::Add,
+                false,
+                RuleChange::Move,
+                presets::Fixed::ChangeAnyway,
+            ),
+        ] {
+            assert_eq!(
+                question(action, enabling),
+                EditQuestion {
+                    title: Said::LockoutChangeTitle(change),
+                    text: Said::LockoutChange {
+                        device: "the rule".to_owned(),
+                        names: vec!["USB Keyboard".to_owned()],
+                    },
+                    confirm: word(anyway),
+                },
+                "{action:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_whole_text_and_a_ports_template_are_asked_about_as_themselves() {
+        let names = || vec!["USB Keyboard".to_owned()];
+        assert_eq!(
+            question(Action::Text, false),
+            EditQuestion {
+                title: Said::LockoutPresetTextTitle,
+                text: Said::LockoutPresetText { names: names() },
+                confirm: word(presets::Fixed::SaveAnyway),
+            }
+        );
+        assert_eq!(
+            question(Action::PortTemplate, false),
+            EditQuestion {
+                title: Said::LockoutTemplateTitle,
+                text: Said::LockoutTemplate { names: names() },
+                confirm: Said::Fixed(Fixed::PortsSettings(ports_settings::Fixed::WriteAnyway)),
+            }
+        );
+    }
 }

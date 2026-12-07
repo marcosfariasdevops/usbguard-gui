@@ -667,6 +667,40 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
 }
 
 #[test]
+fn an_edit_knows_what_it_is_and_the_question_its_lock_out_asks() {
+    let handle = usbguard_gui_core::daemon::DeviceHandle(7);
+    for (change, action) in [
+        (EditChange::Rule(Edit::Delete { at: 0 }), Action::Delete),
+        (EditChange::Rule(Edit::moved(1, true)), Action::MoveUp),
+        (EditChange::Text("allow\n".to_owned()), Action::Text),
+        (EditChange::Add("allow".to_owned()), Action::Add),
+        (
+            EditChange::Device {
+                handle,
+                only_port: false,
+            },
+            Action::Add,
+        ),
+    ] {
+        assert_eq!(change.action(), action, "{change:?}");
+    }
+    let names = ["Keyboard".to_owned()];
+    // the question is core's, by the action; whether a rule is turned on is read from the edit
+    for enabled in [true, false] {
+        let change = EditChange::Rule(Edit::SetEnabled { at: 0, enabled });
+        assert_eq!(
+            change.lockout_question("the rule", &names),
+            Message::edit_lockout(Action::Enabled, enabled, "the rule", &names)
+        );
+    }
+    let text = EditChange::Text(String::new());
+    assert_eq!(
+        text.lockout_question("", &names),
+        Message::edit_lockout(Action::Text, false, "", &names)
+    );
+}
+
+#[test]
 fn an_interrupted_change_is_found_on_connecting_and_settled() {
     let bus = FakeBus::new(true, true);
     bus.bus().helper = Some(true);

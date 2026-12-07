@@ -16,7 +16,7 @@ use usbguard_gui_core::editor::{
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::ports::templates::{self, Choice};
 use usbguard_gui_core::presets::Preset;
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{EditQuestion, Message};
 
 use super::{Answer, PresetsEvent, Services};
 use crate::Event;
@@ -35,6 +35,26 @@ pub enum EditChange {
         handle: DeviceHandle,
         only_port: bool,
     },
+}
+
+impl EditChange {
+    /// What the edit is, as its answer names it.
+    #[must_use]
+    pub const fn action(&self) -> Action {
+        match self {
+            Self::Rule(edit) => edit.action(),
+            Self::Text(_) => Action::Text,
+            Self::Add(_) | Self::Device { .. } => Action::Add,
+        }
+    }
+
+    /// The question to ask before sending the edit again confirmed, after it was answered with a lock-out:
+    /// `rule` is how a sentence names the rule it changes, `names` the input devices the answer named.
+    #[must_use]
+    pub fn lockout_question(&self, rule: &str, names: &[String]) -> EditQuestion {
+        let enabling = matches!(self, Self::Rule(Edit::SetEnabled { enabled: true, .. }));
+        Message::edit_lockout(self.action(), enabling, rule, names)
+    }
 }
 
 /// An edit of the preset `preset`'s rules.
@@ -110,14 +130,15 @@ const fn pending_action(pending: &Pending) -> Action {
 
 /// The edit `change` makes, its typed text parsed; the action and why when the text is no rule.
 fn parsed(change: EditChange) -> Result<Pending, (Action, EditError)> {
+    let action = change.action();
     match change {
         EditChange::Rule(edit) => Ok(Pending::Edit(edit)),
         EditChange::Text(text) => parse_text(&text)
             .map(|document| Pending::Edit(Edit::Text(document)))
-            .map_err(|error| (Action::Text, error)),
+            .map_err(|error| (action, error)),
         EditChange::Add(text) => parse_one(&text)
             .map(|rule| Pending::Edit(Edit::Add(rule)))
-            .map_err(|error| (Action::Add, error)),
+            .map_err(|error| (action, error)),
         EditChange::Device { handle, only_port } => Ok(Pending::Device { handle, only_port }),
     }
 }
