@@ -344,9 +344,11 @@ impl Services {
                 )
             }
         };
+        // a lock-out the user did not confirm: the review that follows carries the question
+        let review_again = answer.problem == Some(Problem::Lockout);
         self.show_active();
         self.emit(Event::Presets(PresetsEvent::Applied {
-            id,
+            id: id.clone(),
             answer,
             names,
             unfinished,
@@ -356,6 +358,9 @@ impl Services {
         }
         // the daemon says nothing when its rules change
         self.ask(run::Input::RefreshRules);
+        if review_again {
+            self.review(id);
+        }
     }
 
     /// An unfinished change was settled the way `resolution` says: finishing an apply makes its

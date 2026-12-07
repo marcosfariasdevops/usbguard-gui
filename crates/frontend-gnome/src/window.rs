@@ -382,7 +382,6 @@ impl Window {
         use usbguard_gui_core::text::pages::guide;
         let imp = self.imp();
         let entry = SECTIONS.get(imp.section.get()).unwrap_or(&SECTIONS[0]);
-        let before = imp.stack.visible_child_name();
         let over = imp.guide_state.get().over(entry.section);
         let (page, title) = match (over, over.explained()) {
             // a page that explains a state of the connection, laid out from what core says it holds
@@ -407,10 +406,6 @@ impl Window {
         let now = imp.stack.visible_child_name();
         imp.clear
             .set_visible(now.as_deref() == Some(page_name(Section::Activity)));
-        // the devices to choose from are listed each time the first run's page comes up
-        if now.as_deref() == Some("generate") && before != now {
-            session::with(Session::list_candidates);
-        }
     }
 
     /// Shows the section at `index`, as a click on its row does.
@@ -423,10 +418,9 @@ impl Window {
                 .as_ref(),
         );
         self.show_page();
-        // why: USBGuard says nothing when its rules change, so they are listed again as their page is shown
-        if imp.stack.visible_child_name().as_deref() == Some(page_name(Section::Rules)) {
-            session::with(Session::refresh_rules);
-        }
+        // the session does what the section's page needs: the rules or the first run's devices listed again
+        let section = SECTIONS.get(index).unwrap_or(&SECTIONS[0]).section;
+        session::with(|session| session.section_shown(section));
         imp.split.set_show_content(true);
     }
 

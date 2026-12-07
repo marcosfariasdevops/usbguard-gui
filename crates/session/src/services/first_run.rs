@@ -13,7 +13,7 @@ use usbguard_gui_core::first_run::{Candidate, Explained, Failure, Interrupted, R
 use usbguard_gui_core::text::Message;
 
 use super::{Answer, Problem, Services, Turn, no_journal};
-use crate::{Event, run};
+use crate::{Event, Section, run};
 
 /// What the session does by itself once a first-run job has answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,13 +58,57 @@ pub(super) const fn after_settling(problem: Option<Problem>) -> Next {
     }
 }
 
+/// What the session does by itself when a frontend says its window shows a section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shown {
+    Nothing,
+    /// The first run's page covers the section: the devices to choose from are listed again.
+    ListCandidates,
+    /// The Rules page itself shows: the daemon says nothing when its rules change.
+    ListRules,
+}
+
+/// What follows `section` being shown while the state calls for `guide`; `last` is the section
+/// shown before it, if a frontend said one. The first run's devices are listed again only when its
+/// page comes up, not when the section shown before was under it too: a listing unticks what the
+/// user ticked.
+pub(super) const fn after_showing(guide: Guide, last: Option<Section>, section: Section) -> Shown {
+    match (guide.over(section), section) {
+        (Guide::Generate, _) => match last {
+            Some(last) if matches!(guide.over(last), Guide::Generate) => Shown::Nothing,
+            _ => Shown::ListCandidates,
+        },
+        (Guide::None, Section::Rules) => Shown::ListRules,
+        _ => Shown::Nothing,
+    }
+}
+
+/// The first-run job that runs, as far as a listing asked for meanwhile goes by it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Running {
+    Listing,
+    Generating,
+    /// A look for an interrupted change, or settling one.
+    #[default]
+    Other,
+}
+
+/// Whether a listing asked for while `running` runs is made once that ends. Not behind a listing,
+/// whose answer is as fresh, nor behind writing the policy: the page then leaves, or says why not
+/// with the ticks as the user left them.
+pub(super) const fn listed_after(running: Running) -> bool {
+    matches!(running, Running::Other)
+}
+
 /// What the first run tells the frontend.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FirstRunEvent {
     /// A job runs, other than the review of the choice.
     Busy(bool),
     /// The devices to choose from, each with whether it is chosen at first; none when they could
-    /// not be listed. When the daemon has rules by now ([`Problem::NotEmpty`]) the session
+    /// not be listed. The session lists them by itself when the guide comes to
+    /// [`Guide::Generate`], and again when a frontend says a section that page covers is shown
+    /// ([`crate::Session::section_shown`]). When the daemon has rules by now ([`Problem::NotEmpty`]) the session
     /// connects again by itself, which lists them and takes the guide off the page.
     Loaded {
         answer: Answer,
@@ -171,6 +215,12 @@ pub(super) struct FirstRun {
     chosen: Vec<DeviceHandle>,
     /// A look for a journal was asked for while a job ran.
     check_wanted: bool,
+    /// The devices to choose from were asked for while a job ran.
+    load_wanted: bool,
+    /// What the job that runs is, while `busy`.
+    running: Running,
+    /// The section a frontend last said its window shows.
+    shown: Option<Section>,
     link: Option<Link>,
     policy_empty: bool,
     /// The look for an interrupted change answered since the connection last changed.
@@ -212,6 +262,9 @@ impl Services {
     }
 
     fn set_first_busy(&mut self, busy: bool) {
+        if !busy {
+            self.first.running = Running::Other;
+        }
         if self.first.busy != busy {
             self.first.busy = busy;
             self.first_run(FirstRunEvent::Busy(busy));
@@ -232,12 +285,26 @@ impl Services {
         }
     }
 
-    /// Sends the page the state calls for when it changed.
+    /// Sends the page the state calls for when it changed; the page to write a first policy
+    /// comes with the devices to choose from, which are listed now.
     pub(super) fn show_guide(&mut self) {
         let guide = self.guide();
         if self.first.guide != Some(guide) {
             self.first.guide = Some(guide);
             self.emit(Event::Guide(guide));
+            if guide == Guide::Generate {
+                self.load();
+            }
+        }
+    }
+
+    /// A frontend's window shows `section`: what its page needs is done ([`after_showing`]).
+    pub(super) fn section_shown(&mut self, section: Section) {
+        let last = self.first.shown.replace(section);
+        match after_showing(self.guide(), last, section) {
+            Shown::Nothing => {}
+            Shown::ListCandidates => self.load(),
+            Shown::ListRules => self.ask(run::Input::RefreshRules),
         }
     }
 
@@ -273,6 +340,7 @@ impl Services {
     pub(super) fn first_run_recover(&mut self) {
         self.first.review = Turn::Idle;
         self.first.check_wanted = false;
+        self.first.load_wanted = false;
         self.set_first_busy(false);
     }
 
@@ -281,13 +349,24 @@ impl Services {
         if self.first.check_wanted {
             self.first.check_wanted = false;
             self.check_interrupted();
+        } else if self.first.load_wanted {
+            self.first.load_wanted = false;
+            // the page may have left meanwhile
+            if self.guide() == Guide::Generate {
+                self.load();
+            }
         }
     }
 
+    /// Lists the connected devices to choose from, while the policy is empty; after the job that
+    /// runs, if one does and a listing still has a point after it ([`listed_after`]).
     pub(super) fn load(&mut self) {
         if self.first.busy {
+            self.first.load_wanted |= listed_after(self.first.running);
             return;
         }
+        self.first.load_wanted = false;
+        self.first.running = Running::Listing;
         self.set_first_busy(true);
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
         let started = self.job(
@@ -396,6 +475,7 @@ impl Services {
             self.generated(Err(Failure::Journal(no_journal())));
             return;
         };
+        self.first.running = Running::Generating;
         self.set_first_busy(true);
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
         let started = self.job(

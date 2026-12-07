@@ -402,7 +402,8 @@ fn rules(window: &Window) {
     assert_eq!(page.open_state().0, "status");
 }
 
-/// An unfinished change shows over every section, with both ways out, and asks before one that may lock out.
+/// An unfinished change shows over every section, with both ways out, and asks about a lock-out only once the
+/// session's answer names one.
 fn interrupted(window: &Window) {
     let page = window.pages().interrupted;
     window.choose(4);
@@ -428,6 +429,9 @@ fn interrupted(window: &Window) {
     assert_ne!(heading, "");
     assert!(ways);
     assert!(!open);
+    // the way that may lock out is sent as chosen: the page asks nothing by itself
+    page.choose(false);
+    assert!(!page.open_state().2);
     window.handle(&Event::FirstRun(FirstRunEvent::Settled {
         answer: Answer::failed(Problem::Lockout, None),
         names: vec!["Keyboard".into()],

@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use usbguard_gui_core::editor::Edit;
-use usbguard_gui_core::presets::{ApplyHint, ApplyOffer};
+use usbguard_gui_core::presets::{ApplyHint, ApplyOffer, presets_dir};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    EditChange, EditRequest, Event, PresetAction, PresetsEvent, StoreState,
+    EditChange, EditRequest, Event, PresetAction, PresetsEvent, Problem, StoreState,
 };
 
 use crate::common::{Frontend, Home, bus};
@@ -24,6 +24,78 @@ fn saved_desk() -> Arc<FakeStore> {
         "Desk",
         &format!("{KEYBOARD}\n{STICK}\n"),
     )]))
+}
+
+#[test]
+fn an_apply_refused_for_a_lock_out_is_reviewed_again_by_the_session() {
+    // the keyboard is the only input device, and the preset allows only a flash drive
+    let bus = bus(true, &[KEYBOARD]);
+    bus.bus().other_inputs = 0;
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-stick",
+        "Stick only",
+        &format!("{STICK}\n"),
+    )]));
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, store);
+    app.library("the saved preset, with Apply", |view| {
+        view.row("saved-stick").is_some_and(|row| row.apply.enabled)
+    });
+
+    // the frontend sends the apply the user chose, and no review after its answer
+    app.ui.mark();
+    app.ui
+        .session()
+        .apply_preset("saved-stick".to_owned(), false);
+    let names = app.until("the apply refused", |event| match event {
+        Event::Presets(PresetsEvent::Applied { answer, names, .. }) => {
+            assert_eq!(answer.problem, Some(Problem::Lockout));
+            Some(names.clone())
+        }
+        _ => None,
+    });
+    let review = app.until("the review that follows by itself", |event| match event {
+        Event::Presets(PresetsEvent::Reviewed {
+            id,
+            review: Some(review),
+            ..
+        }) if id == "saved-stick" => Some(review.clone()),
+        _ => None,
+    });
+    assert_eq!(review.lockout, Some(names));
+    assert_eq!(app.live_rules(), [KEYBOARD], "nothing was written");
+}
+
+#[test]
+fn opening_an_editor_has_the_preset_files_read_again() {
+    let bus = bus(false, &[KEYBOARD]);
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    app.library("the presets", |view| view.store == StoreState::Known);
+    app.ui.mark();
+    app.ui
+        .session()
+        .create_preset("Desk".to_owned(), format!("{KEYBOARD}\n"));
+    let (id, _) = app.done(PresetAction::Create);
+    let view = app.library("the preset", |view| view.presets.get(&id).is_some());
+    assert_eq!(view.rules(&id).map(|rules| rules.rows.len()), Some(1));
+
+    // its file changes outside the app; the frontend only says an editor opened
+    let dir = presets_dir(&home.dirs()).expect("a directory for the presets");
+    let file = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.is_file())
+        .expect("the preset's file");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("046d:c31c", "0781:5567")).unwrap();
+    app.ui.mark();
+    app.ui.session().preset_editor_opened();
+    app.library("the preset read again", |view| {
+        view.rules(&id)
+            .is_some_and(|rules| rules.rows.iter().any(|row| row.0.raw == STICK))
+    });
 }
 
 #[test]
