@@ -633,6 +633,20 @@ msgid "{kind}, also {also}"
 msgstr "{kind}, também {also}"
 
 #: crates/core/src/text/message/mod.rs
+#, rust-format
+msgctxt "@info {fact} is a fact about one thing, or nothing"
+msgid "{fact}"
+msgstr "{fact}"
+
+#: crates/core/src/text/message/mod.rs
+#, rust-format
+msgctxt ""
+"@info {first} is a fact about one thing and {rest} the facts that follow it, "
+"in one summary line"
+msgid "{first} · {rest}"
+msgstr "{first} · {rest}"
+
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Keyboard"
 msgstr "Teclado"
@@ -3760,20 +3774,6 @@ msgstr ""
 msgctxt "@action:button"
 msgid "Go to error"
 msgstr "Ir para o erro"
-
-#: crates/core/src/text/message/pages/presets.rs
-#, rust-format
-msgctxt "@info {fact} is a fact about one thing, or nothing"
-msgid "{fact}"
-msgstr "{fact}"
-
-#: crates/core/src/text/message/pages/presets.rs
-#, rust-format
-msgctxt ""
-"@info {first} is a fact about one thing and {rest} the facts that follow it, "
-"in one summary line"
-msgid "{first} · {rest}"
-msgstr "{first} · {rest}"
 
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format

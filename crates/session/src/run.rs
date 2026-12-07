@@ -36,7 +36,8 @@ use crate::services;
 use crate::settings::Setting;
 use crate::window::{Order, Window};
 use crate::{
-    ActivityView, Clock, DeviceChoice, Event, Job, PortCorrection, PortsView, ProtectionView, Rules,
+    ActivityView, Clock, DeviceChoice, Event, Job, PortCorrection, PortsView, ProtectionView,
+    Rules, RulesOffer,
 };
 
 /// What reaches the session thread.
@@ -416,7 +417,7 @@ impl Inner {
                     log::warn!("rule removal failed: {}", error.for_log());
                 }
                 self.rules_busy = false;
-                self.emit(Event::RulesBusy(false));
+                self.emit_rules_offer();
                 let label = std::mem::take(&mut self.removing);
                 self.emit(Event::RuleRemoved {
                     removal,
@@ -538,7 +539,14 @@ impl Inner {
         if self.busy != busy {
             self.busy = busy;
             self.emit(Event::Busy(busy));
+            // Delete of a rule is off meanwhile: one prompt at a time
+            self.emit_rules_offer();
         }
+    }
+
+    /// Says what the Rules page offers now that a request began or ended.
+    fn emit_rules_offer(&mut self) {
+        self.emit(Event::RulesBusy(RulesOffer::of(self.rules_busy, self.busy)));
     }
 
     fn act(&mut self, handle: DeviceHandle, action: Action, confirmed: bool) {
@@ -821,7 +829,7 @@ impl Inner {
         if self.send(Command::Remove(removal)) {
             self.removing = label;
             self.rules_busy = true;
-            self.emit(Event::RulesBusy(true));
+            self.emit_rules_offer();
         }
     }
 

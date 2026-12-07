@@ -25,7 +25,7 @@ use crate::variant::{changed_span, flag, int, list, list_of, map};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 13] = [
+const ROLES: [&str; 14] = [
     "presetId",
     "name",
     "canExport",
@@ -39,6 +39,7 @@ const ROLES: [&str; 13] = [
     "summary",
     "applyEnabled",
     "applyTooltip",
+    "canDiscard",
 ];
 
 #[cxx_qt::bridge]
@@ -66,12 +67,13 @@ mod ffi {
         /// (`damaged`, with `reason` saying why in words).
         /// `count` is the number of presets that are used. `problem` is empty, or `unreadable` or
         /// `unwritable` when the directory as a whole is not usable (`problemText` says why).
-        /// `path` is the directory. `busy` is true while the connected devices are read.
+        /// `path` is the directory. `busyText` says the one thing the page waits for (the connected devices being
+        /// read, a change, a review or an apply under way, the saved presets being read), as the session picks it
+        /// (`PresetsView::busy`); empty when it waits for nothing.
         ///
         /// `store`: the helper keeps the saved presets (ADR 0020), so a file here is a draft; each
         /// row says whether the store has it (`saved`, for a damaged row: a file of the store) and
         /// whether it has a draft (`unsaved`). `unsavedCount` counts the rows with a draft.
-        /// `waiting` is true while a change waits for the helper and its password prompt.
         /// `storeProblem` is `loading` while the saved presets are read, `unreadable` when they
         /// could not be (`storeText` says why), else empty; until it is empty nothing is saved or
         /// applied.
@@ -79,13 +81,14 @@ mod ffi {
         /// What the page offers and says now is the session's, and comes with the presets: `canGenerate`
         /// (a preset from the connected devices), `canRename`, `canDelete`, `canSave` (Save and Save All), `canApply` (the window
         /// lets a preset be applied; each row's `applyEnabled` and `applyTooltip` say what Apply of it
-        /// does), `applying` (a review or an apply runs), `unprotected` (the notice that no store keeps
+        /// does), `unprotected` (the notice that no store keeps
         /// the presets), `modified` (the notice that the rules moved away from the active preset
         /// `modifiedId`, `modifiedName`, with `canSaveInto`), `offerSave` (the notice that offers to save
         /// the rules as a preset) and `importedBroad`, the broad rules of the preset just imported as a JS
         /// array of `{rule, kinds, live}` (`BroadRule` in `variant.rs`), `[]` after the next action. Each
-        /// row says whether it `isActive`, is `notReviewed` and `warns`, its `summary`, and whether it
-        /// `canExport`, with what to tell beside Export (`exportTooltip`).
+        /// row says whether it `isActive`, is `notReviewed` and `warns`, its `summary`, whether its unsaved changes
+        /// can be discarded (`canDiscard`) and whether it `canExport`, with what to tell beside Export
+        /// (`exportTooltip`).
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -93,16 +96,14 @@ mod ffi {
         #[qproperty(QString, problem)]
         #[qproperty(QString, problem_text)]
         #[qproperty(QString, path)]
-        #[qproperty(bool, busy)]
+        #[qproperty(QString, busy_text)]
         #[qproperty(bool, store)]
         #[qproperty(i32, unsaved_count)]
-        #[qproperty(bool, waiting)]
         #[qproperty(bool, can_generate)]
         #[qproperty(bool, can_rename)]
         #[qproperty(bool, can_delete)]
         #[qproperty(bool, can_save)]
         #[qproperty(bool, can_apply)]
-        #[qproperty(bool, applying)]
         #[qproperty(bool, unprotected)]
         #[qproperty(bool, modified)]
         #[qproperty(QString, modified_id)]
@@ -254,16 +255,14 @@ pub struct PresetLibraryRust {
     problem: QString,
     problem_text: QString,
     path: QString,
-    busy: bool,
+    busy_text: QString,
     store: bool,
     unsaved_count: i32,
-    waiting: bool,
     can_generate: bool,
     can_rename: bool,
     can_delete: bool,
     can_save: bool,
     can_apply: bool,
-    applying: bool,
     unprotected: bool,
     modified: bool,
     modified_id: QString,
@@ -285,16 +284,14 @@ impl Default for PresetLibraryRust {
             problem: QString::default(),
             problem_text: QString::default(),
             path: QString::default(),
-            busy: false,
+            busy_text: QString::default(),
             store: false,
             unsaved_count: 0,
-            waiting: false,
             can_generate: false,
             can_rename: false,
             can_delete: false,
             can_save: false,
             can_apply: false,
-            applying: false,
             unprotected: false,
             modified: false,
             modified_id: QString::default(),
@@ -353,6 +350,7 @@ impl ffi::PresetLibrary {
                     .hint
                     .map_or_else(String::new, |hint| words::show(&Message::apply_hint(hint))),
             ),
+            13 => QVariant::from(&row.can_discard),
             _ => QVariant::default(),
         }
     }
@@ -402,7 +400,9 @@ impl ffi::PresetLibrary {
         };
         let unsaved = view.presets.unsaved_count();
         let (store_key, has_store) = (keys::store_state(&view.store), view.presets.has_store());
-        let (generating, waiting) = (view.generating, view.waiting);
+        let busy = view.busy.map_or_else(String::new, |busy| {
+            words::show(&Message::presets_busy(busy))
+        });
         // the rows first, so a binding that reads a flag of the page finds the rows it goes with
         self.as_mut().show_rows(new);
         self.as_mut().show_offers(&view);
@@ -415,8 +415,7 @@ impl ffi::PresetLibrary {
         self.as_mut().set_problem(key);
         self.as_mut().set_store(has_store);
         self.as_mut().set_unsaved_count(index_of(unsaved));
-        self.as_mut().set_busy(generating);
-        self.as_mut().set_waiting(waiting);
+        self.as_mut().set_busy_text(QString::from(busy.as_str()));
         self.set_problem_text(problem);
     }
 
@@ -427,7 +426,6 @@ impl ffi::PresetLibrary {
         self.as_mut().set_can_delete(view.can_delete);
         self.as_mut().set_can_save(view.can_save);
         self.as_mut().set_can_apply(view.can_apply);
-        self.as_mut().set_applying(view.applying);
         self.as_mut().set_unprotected(view.unprotected);
         let (id, name, can_save_into) = view.modified.as_ref().map_or_default(|notice| {
             (

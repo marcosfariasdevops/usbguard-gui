@@ -199,6 +199,7 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     assert_eq!(corrected(&view, &upper), Some(&Correction::default()));
 
     // layouts: a copy, a name for it, back to the first, and gone
+    layouts_are_offered(&view);
     let view = correct(
         &mut app,
         PortCorrection::from_layout_form(LayoutForm::Duplicate, " Desk ")
@@ -224,6 +225,20 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
         view.layouts.layouts.len() == 1
     });
     assert_eq!(view.layouts.active, 0);
+}
+
+/// What the page offers of the layouts once there is one, and what the layout dialog takes for a name: the answers
+/// are core's and the session's, and a frontend binds them.
+fn layouts_are_offered(view: &PortsView) {
+    assert!(
+        view.layouts.has_layout(),
+        "the first correction made a layout, so there is one to copy, rename and delete"
+    );
+    assert!(PortCorrection::layout_name_usable(" Desk "));
+    assert!(
+        !PortCorrection::layout_name_usable("  "),
+        "the dialog's Save stays off for a blank name"
+    );
 }
 
 #[test]

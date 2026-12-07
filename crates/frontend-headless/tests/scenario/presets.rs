@@ -131,6 +131,8 @@ fn a_draft_is_reviewed_and_saved_through_the_helper() {
     assert!(answer.is_done(), "{answer:?}");
     let view = app.library("the draft", |view| view.presets.get(&office).is_some());
     assert!(view.presets.unsaved(&office) && !view.presets.is_saved(&office));
+    // a draft never saved has nothing to go back to: its row offers no Discard
+    assert!(view.row(&office).is_some_and(|row| !row.can_discard));
     let diff = view.presets.save_diff(&office).expect("a draft has a diff");
     assert_eq!(
         (diff.added.len(), diff.removed.len(), diff.moved.len()),
@@ -192,6 +194,8 @@ fn an_edit_of_a_saved_preset_is_a_draft_that_is_saved_or_discarded() {
     assert_eq!(add(&mut app, "block id 1234:5678"), None);
     let view = app.latest_library();
     assert!(view.presets.is_saved("saved-desk") && view.presets.unsaved("saved-desk"));
+    // its row offers Discard: there is a saved copy to go back to
+    assert!(view.row("saved-desk").is_some_and(|row| row.can_discard));
     let diff = view
         .presets
         .save_diff("saved-desk")
@@ -207,6 +211,7 @@ fn an_edit_of_a_saved_preset_is_a_draft_that_is_saved_or_discarded() {
     let view = app.library("the draft dropped", |view| {
         !view.presets.unsaved("saved-desk")
     });
+    assert!(view.row("saved-desk").is_some_and(|row| !row.can_discard));
     assert_eq!(view.rules("saved-desk").unwrap().rows.len(), 2);
 
     // an edit saved goes into the store with the Helper

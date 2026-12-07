@@ -84,7 +84,6 @@ mod ffi {
         #[qproperty(QString, devices_allow_always, cxx_name = "devicesAllowAlways", READ, CONSTANT)]
         #[qproperty(QString, devices_rules_title, cxx_name = "devicesRulesTitle", READ, CONSTANT)]
         #[qproperty(QString, devices_delete_anyway, cxx_name = "devicesDeleteAnyway", READ, CONSTANT)]
-        #[qproperty(QString, devices_under_condition, cxx_name = "devicesUnderCondition", READ, CONSTANT)]
         #[qproperty(QString, devices_rule_text, cxx_name = "devicesRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_show_rule_text, cxx_name = "devicesShowRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_hide_rule_text, cxx_name = "devicesHideRuleText", READ, CONSTANT)]
@@ -107,10 +106,7 @@ mod ffi {
         #[qproperty(QString, presets_from_devices, cxx_name = "presetsFromDevices", READ, CONSTANT)]
         #[qproperty(QString, presets_save_all, cxx_name = "presetsSaveAll", READ, CONSTANT)]
         #[qproperty(QString, presets_save_all_hint, cxx_name = "presetsSaveAllHint", READ, CONSTANT)]
-        #[qproperty(QString, presets_reading_devices, cxx_name = "presetsReadingDevices", READ, CONSTANT)]
-        #[qproperty(QString, presets_working, cxx_name = "presetsWorking", READ, CONSTANT)]
         #[qproperty(QString, presets_unprotected, cxx_name = "presetsUnprotected", READ, CONSTANT)]
-        #[qproperty(QString, presets_reading_saved, cxx_name = "presetsReadingSaved", READ, CONSTANT)]
         #[qproperty(QString, presets_save_into, cxx_name = "presetsSaveInto", READ, CONSTANT)]
         #[qproperty(QString, presets_save_into_hint, cxx_name = "presetsSaveIntoHint", READ, CONSTANT)]
         #[qproperty(QString, presets_reapply_preset, cxx_name = "presetsReapplyPreset", READ, CONSTANT)]
@@ -237,13 +233,8 @@ mod ffi {
         #[qproperty(QString, ports_settings_no_template, cxx_name = "portsSettingsNoTemplate", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_template_block, cxx_name = "portsSettingsTemplateBlock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_template_changed, cxx_name = "portsSettingsTemplateChanged", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_internal, cxx_name = "portsSettingsInternal", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_on_hub, cxx_name = "portsSettingsOnHub", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_hidden, cxx_name = "portsSettingsHidden", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_usb3, cxx_name = "portsSettingsUsb3", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_go_to_presets, cxx_name = "portsSettingsGoToPresets", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_layout, cxx_name = "portsSettingsLayout", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_as_the_firmware_says, cxx_name = "portsSettingsAsTheFirmwareSays", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_port_layout, cxx_name = "portsSettingsPortLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_no_ports, cxx_name = "portsSettingsNoPorts", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_no_ports_explained, cxx_name = "portsSettingsNoPortsExplained", READ, CONSTANT)]
@@ -398,7 +389,6 @@ pub struct WordsRust {
     devices_allow_always: QString,
     devices_rules_title: QString,
     devices_delete_anyway: QString,
-    devices_under_condition: QString,
     devices_rule_text: QString,
     devices_show_rule_text: QString,
     devices_hide_rule_text: QString,
@@ -421,10 +411,7 @@ pub struct WordsRust {
     presets_from_devices: QString,
     presets_save_all: QString,
     presets_save_all_hint: QString,
-    presets_reading_devices: QString,
-    presets_working: QString,
     presets_unprotected: QString,
-    presets_reading_saved: QString,
     presets_save_into: QString,
     presets_save_into_hint: QString,
     presets_reapply_preset: QString,
@@ -551,13 +538,8 @@ pub struct WordsRust {
     ports_settings_no_template: QString,
     ports_settings_template_block: QString,
     ports_settings_template_changed: QString,
-    ports_settings_internal: QString,
-    ports_settings_on_hub: QString,
-    ports_settings_hidden: QString,
-    ports_settings_usb3: QString,
     ports_settings_go_to_presets: QString,
     ports_settings_layout: QString,
-    ports_settings_as_the_firmware_says: QString,
     ports_settings_port_layout: QString,
     ports_settings_no_ports: QString,
     ports_settings_no_ports_explained: QString,
@@ -716,7 +698,6 @@ impl Default for WordsRust {
             devices_allow_always: say(Fixed::Devices(pages::devices::Fixed::AllowAlways)),
             devices_rules_title: say(Fixed::Devices(pages::devices::Fixed::RulesTitle)),
             devices_delete_anyway: say(Fixed::Devices(pages::devices::Fixed::DeleteAnyway)),
-            devices_under_condition: say(Fixed::Devices(pages::devices::Fixed::UnderCondition)),
             devices_rule_text: say(Fixed::Devices(pages::devices::Fixed::RuleText)),
             devices_show_rule_text: say(Fixed::Devices(pages::devices::Fixed::ShowRuleText)),
             devices_hide_rule_text: say(Fixed::Devices(pages::devices::Fixed::HideRuleText)),
@@ -739,10 +720,7 @@ impl Default for WordsRust {
             presets_from_devices: say(Fixed::Presets(pages::presets::Fixed::FromDevices)),
             presets_save_all: say(Fixed::Presets(pages::presets::Fixed::SaveAll)),
             presets_save_all_hint: say(Fixed::Presets(pages::presets::Fixed::SaveAllHint)),
-            presets_reading_devices: say(Fixed::Presets(pages::presets::Fixed::ReadingDevices)),
-            presets_working: say(Fixed::Presets(pages::presets::Fixed::Working)),
             presets_unprotected: say(Fixed::Presets(pages::presets::Fixed::Unprotected)),
-            presets_reading_saved: say(Fixed::Presets(pages::presets::Fixed::ReadingSaved)),
             presets_save_into: say(Fixed::Presets(pages::presets::Fixed::SaveInto)),
             presets_save_into_hint: say(Fixed::Presets(pages::presets::Fixed::SaveIntoHint)),
             presets_reapply_preset: say(Fixed::Presets(pages::presets::Fixed::ReapplyPreset)),
@@ -869,13 +847,8 @@ impl Default for WordsRust {
             ports_settings_no_template: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoTemplate)),
             ports_settings_template_block: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateBlock)),
             ports_settings_template_changed: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateChanged)),
-            ports_settings_internal: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Internal)),
-            ports_settings_on_hub: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnHub)),
-            ports_settings_hidden: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Hidden)),
-            ports_settings_usb3: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Usb3)),
             ports_settings_go_to_presets: say(Fixed::PortsSettings(pages::ports_settings::Fixed::GoToPresets)),
             ports_settings_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Layout)),
-            ports_settings_as_the_firmware_says: say(Fixed::PortsSettings(pages::ports_settings::Fixed::AsTheFirmwareSays)),
             ports_settings_port_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::PortLayout)),
             ports_settings_no_ports: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoPorts)),
             ports_settings_no_ports_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoPortsExplained)),

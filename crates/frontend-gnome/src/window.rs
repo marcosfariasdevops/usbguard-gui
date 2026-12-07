@@ -276,7 +276,6 @@ impl Window {
             Event::Devices { rows, changes } => self.imp().devices.show_rows(rows, changes),
             Event::Busy(busy) => {
                 self.imp().devices.set_busy(*busy);
-                self.imp().rules.set_devices_busy(*busy);
                 self.imp().ports.set_busy(*busy);
             }
             Event::FirstRun(event) => {
@@ -284,7 +283,7 @@ impl Window {
                 self.imp().generate.hear(event);
             }
             Event::Rules(rules) => self.imp().rules.show_rules(rules),
-            Event::RulesBusy(busy) => self.imp().rules.set_busy(*busy),
+            Event::RulesBusy(offer) => self.imp().rules.set_offer(*offer),
             Event::RuleRemoved {
                 removal,
                 outcome,

@@ -166,42 +166,21 @@ Kirigami.ScrollablePage {
             required property int ruleId
             required property string ruleText
             required property string target
-            required property string targetText
             // what heads the row: the name or ID the rule names, or the words for a rule that names none
             required property string title
             // the vendor and product from the USB ID database, the ones that are known
             required property string maker
             // the maker with the USB ID, or the ID alone
             required property string makerLine
-            required property string reachText
-            required property string port
-            required property string kindsText
-            required property bool conditional
-            required property string comment
-            required property string reason
+            // what the rule does with which devices, or why this app cannot read it
+            required property string decision
+            // its facts in one line: the port, the kinds, a condition, its comment; empty for none
+            required property string details
             // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
             required property string sentenceName
             required property bool readable
 
             property bool expanded: false
-
-            readonly property string decision: readable ? DevicesText.ruleDecision(targetText, reachText) : reason
-            readonly property string details: {
-                const parts = [];
-                if (port.length > 0) {
-                    parts.push(DevicesText.port(port));
-                }
-                if (kindsText.length > 0) {
-                    parts.push(kindsText);
-                }
-                if (conditional) {
-                    parts.push(Words.devicesUnderCondition);
-                }
-                if (comment.length > 0) {
-                    parts.push(comment);
-                }
-                return parts.join(" · ");
-            }
 
             width: ListView.view.width
             hoverEnabled: false
@@ -287,7 +266,7 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: Words.devicesDelete
                             icon.name: "edit-delete"
-                            enabled: !page.rules.busy && !page.connection.busy
+                            enabled: page.rules.canDelete
                             onTriggered: {
                                 page.begin(row.ruleId, row.sentenceName);
                                 page.rules.removeRule(row.ruleId, false);
