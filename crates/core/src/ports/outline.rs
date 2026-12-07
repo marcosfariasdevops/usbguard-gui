@@ -92,6 +92,9 @@ pub struct Plugged {
     pub label: String,
     /// What the daemon does with it; `None` when the daemon does not list it.
     pub state: Option<DeviceTarget>,
+    /// This app cannot read the daemon's description of it ([`Row::unreadable`]), so no rule can be written for
+    /// it; false when the daemon does not list it.
+    pub unreadable: bool,
 }
 
 impl Plugged {
@@ -110,7 +113,7 @@ impl Plugged {
     #[must_use]
     pub fn offer(&self, busy: bool) -> Option<Offer> {
         self.handle
-            .map(|_| Offer::of(self.state, true, false, busy))
+            .map(|_| Offer::of(self.state, !self.unreadable, false, busy))
     }
 }
 
@@ -274,6 +277,7 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
             handle: Some(row.handle.0),
             label: row.label().to_owned(),
             state: Some(row.state),
+            unreadable: row.unreadable,
         })
         .collect();
     if devices.is_empty() {
@@ -286,6 +290,7 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
                 device.name.clone()
             },
             state: None,
+            unreadable: false,
         }));
     }
     let status = if devices.is_empty() {

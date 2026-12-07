@@ -329,6 +329,7 @@ mod tests {
             handle: None,
             label: label.to_owned(),
             state: Some(crate::daemon::DeviceTarget::Allow),
+            unreadable: false,
         }
     }
 

@@ -75,7 +75,23 @@ const ROLES: [&str; 19] = [
 
 /// The roles that say what a row offers (`usbguard_gui_core::devices::Offer`), which a device request that waits
 /// for its password prompt changes for every row.
-const OFFER_ROLES: [i32; 5] = [10, 13, 16, 17, 18];
+const OFFER_ROLES: [&str; 5] = [
+    "anyOfModel",
+    "offersAllowAlways",
+    "canAllow",
+    "canBlock",
+    "canAllowAlways",
+];
+
+/// [`OFFER_ROLES`] as the numbers a `dataChanged` takes: each by its place in [`ROLES`].
+fn offer_roles() -> Vec<i32> {
+    OFFER_ROLES
+        .iter()
+        .filter_map(|name| ROLES.iter().position(|role| role == name))
+        .filter_map(|place| i32::try_from(place).ok())
+        .map(|place| USER_ROLE + place)
+        .collect()
+}
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -758,7 +774,7 @@ impl ffi::DaemonConnection {
     /// of a port offers follows it.
     fn show_busy(mut self: Pin<&mut Self>, busy: bool) {
         self.as_mut().set_busy(busy);
-        let roles: Vec<i32> = OFFER_ROLES.iter().map(|role| USER_ROLE + role).collect();
+        let roles = offer_roles();
         if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &roles) {
             let no_parent = QModelIndex::default();
             let (first, last) = (

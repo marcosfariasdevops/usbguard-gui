@@ -912,7 +912,8 @@ mod drafts {
         }
     }
 
-    fn store() -> Saved {
+    /// A store with two presets and a file that is not used, `broken`.
+    pub(super) fn store() -> Saved {
         saved(&[("home", "Home", KEYBOARD), ("travel", "Travel", STICK)])
     }
 
@@ -1167,6 +1168,36 @@ mod listing {
         assert_eq!(presets.row_of("broken"), None);
         assert_eq!(presets.row_of("none"), None);
         assert_eq!(presets.unsaved_count(), 0);
+    }
+
+    #[test]
+    fn discard_is_offered_for_a_saved_preset_with_a_draft_only() {
+        let dir = Dir::new("listing-discard");
+        let fresh = dir.open().create("Office", KEYBOARD).unwrap();
+        let mut presets = Presets::open_with(
+            Some(dir.presets()),
+            Some(drafts::store()),
+            Some(dir.state()),
+        );
+        let offers = |presets: &Presets, id: &str| {
+            listed(presets)
+                .into_iter()
+                .find(|row| row.id == id)
+                .map(|row| row.can_discard)
+        };
+        // a preset never saved is only its draft: there is nothing to go back to
+        assert_eq!(offers(&presets, &fresh), Some(false));
+        // a saved preset with no changes has nothing to discard
+        assert_eq!(offers(&presets, "home"), Some(false));
+        presets
+            .set_document(
+                "home",
+                rule::Document::parse(&format!("{KEYBOARD}\n{STICK}\n")),
+            )
+            .unwrap();
+        assert_eq!(offers(&presets, "home"), Some(true));
+        // a file that is not used is no preset
+        assert_eq!(offers(&presets, "broken"), Some(false));
     }
 
     #[test]

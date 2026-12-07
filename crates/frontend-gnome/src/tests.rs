@@ -104,6 +104,7 @@ fn the_window_its_pages_and_dialogs_build() {
     interrupted(&window);
     generate(&window);
     ports(&window);
+    port_devices(&window);
     presets(&window);
     preset_editor(&window);
     settings();
@@ -603,6 +604,7 @@ fn port_entry(port: ports::Port, side: Option<ports::Side>) -> ports::Entry {
             handle: Some(7),
             label: device.name.clone(),
             state: Some(DeviceTarget::Block),
+            unreadable: false,
         })
         .collect::<Vec<_>>();
     ports::Entry {
@@ -727,6 +729,35 @@ fn ports(window: &Window) {
         ..PortsView::default()
     }));
     assert_eq!(page.state().0, "none");
+}
+
+/// A device in a port's dialog has Allow, Block and Allow always, and no Allow always when this app cannot read it:
+/// what its row offers is core's.
+fn port_devices(window: &Window) {
+    use usbguard_gui_session::PortsView;
+    let page = window.pages().ports;
+    let shown = |unreadable: bool| {
+        let mut entry = port_entry(port("a-1", "1-1", Some("Stick")), None);
+        for device in &mut entry.devices {
+            device.unreadable = unreadable;
+        }
+        Event::Ports(PortsView {
+            outline: ports::Outline {
+                sides: vec![],
+                unplaced: vec![entry.clone()],
+                docked: vec![],
+                tree: vec![ports::Line::Port { depth: 1, entry }],
+                hidden: 0,
+            },
+            ..PortsView::default()
+        })
+    };
+    window.handle(&shown(false));
+    assert!(page.open_for_test("a-1"));
+    assert_eq!(page.dialog_offers(), Some(vec![3]));
+    window.handle(&shown(true));
+    assert_eq!(page.dialog_offers(), Some(vec![2]), "no Allow always");
+    window.handle(&Event::Ports(PortsView::default()));
 }
 
 /// The Presets page lists the presets with what each holds, says when they are not protected, offers Apply as core

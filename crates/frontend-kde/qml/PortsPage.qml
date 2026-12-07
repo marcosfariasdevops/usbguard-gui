@@ -942,6 +942,7 @@ Kirigami.ScrollablePage {
                             Kirigami.Action {
                                 text: Words.portsSettingsAllowAlways
                                 icon.name: "list-add"
+                                visible: device.modelData.offersAllowAlways
                                 enabled: device.modelData.canAllowAlways
                                 onTriggered: {
                                     portDialog.close();

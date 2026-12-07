@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use usbguard_gui_core::presets::Busy;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{Answer, Event, PresetAction, PresetsEvent, Problem, StoreState};
@@ -55,7 +56,7 @@ fn a_preset_is_made_from_the_connected_devices_copied_renamed_exported_and_delet
         }))
     );
     let view = app.library("the preset made", |view| {
-        view.row(&made).is_some() && !view.generating
+        view.row(&made).is_some() && view.busy != Some(Busy::ReadingDevices)
     });
     assert!(view.can_generate, "the devices are no longer being read");
     let rules = view.rules(&made).expect("the preset made");
@@ -119,7 +120,7 @@ fn a_preset_is_made_from_the_connected_devices_copied_renamed_exported_and_delet
         view.row("saved-desk")
             .is_some_and(|row| row.name == "Office")
     });
-    assert!(view.presets.is_saved("saved-desk") && !view.waiting);
+    assert!(view.presets.is_saved("saved-desk") && view.busy != Some(Busy::Working));
     let (_, answer) = change(&mut app, PresetAction::Remove, |session| {
         session.remove_preset("saved-desk".to_owned());
     });
@@ -187,7 +188,7 @@ fn an_imported_preset_is_not_reviewed_until_it_is_applied() {
     );
     // the review was the user's next action: the page no longer lists the broad rules
     let view = app.library("the broad rules gone", |view| {
-        view.imported_broad.is_empty() && !view.applying
+        view.imported_broad.is_empty() && view.busy != Some(Busy::Working)
     });
     assert!(view.row(&id).is_some_and(|row| row.not_reviewed));
     assert_eq!(app.live_rules().len(), 1, "nothing was written");

@@ -960,15 +960,19 @@ impl PortsPage {
         else {
             return row;
         };
-        for (fixed, action, enabled) in [
-            (ps::Fixed::Allow, PortDeviceAction::Allow, offer.allow),
-            (ps::Fixed::Block, PortDeviceAction::Block, offer.block),
+        for (fixed, action, offered, enabled) in [
+            (ps::Fixed::Allow, PortDeviceAction::Allow, true, offer.allow),
+            (ps::Fixed::Block, PortDeviceAction::Block, true, offer.block),
             (
                 ps::Fixed::AllowAlways,
                 PortDeviceAction::AllowAlways,
+                offer.always_offered,
                 offer.allow_always,
             ),
         ] {
+            if !offered {
+                continue;
+            }
             let button = gtk::Button::builder()
                 .label(show_words(fixed))
                 .use_underline(true)
@@ -1437,6 +1441,29 @@ impl PortsPage {
         let open = self.imp().open.borrow();
         let open = open.as_ref()?;
         Some((labels(&open.template), labels(&open.rules)))
+    }
+
+    /// How many buttons the row of each device in the open port dialog has. `None` while no dialog is open.
+    pub fn dialog_offers(&self) -> Option<Vec<usize>> {
+        fn buttons(widget: &gtk::Widget) -> usize {
+            let mut n = usize::from(widget.is::<gtk::Button>());
+            let mut child = widget.first_child();
+            while let Some(inner) = child {
+                n += buttons(&inner);
+                child = inner.next_sibling();
+            }
+            n
+        }
+        let open = self.imp().open.borrow();
+        let list = open.as_ref()?.devices.first_child()?;
+        let list = list.downcast_ref::<gtk::ListBox>()?;
+        let mut offers = Vec::new();
+        let mut index = 0;
+        while let Some(row) = list.row_at_index(index) {
+            offers.push(buttons(row.upcast_ref()));
+            index += 1;
+        }
+        Some(offers)
     }
 
     /// Shows every port as a tree, or the outline again.

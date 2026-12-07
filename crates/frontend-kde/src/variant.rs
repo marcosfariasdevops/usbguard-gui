@@ -124,15 +124,19 @@ impl ToVariant for Plugged {
 }
 
 impl OfferVariant for Plugged {
-    /// `{handle, label, name, stateText, icon, accessibleName, offered, canAllow, canBlock, canAllowAlways}`; `handle`
-    /// is -1 when the daemon does not list it and `name` is the label, or the word for none. `offered` says whether
-    /// anything can be asked for it, and the three after it whether each action takes a click now, as core says
-    /// (`Plugged::offer`).
+    /// `{handle, label, name, stateText, icon, accessibleName, offered, offersAllowAlways, canAllow, canBlock,
+    /// canAllowAlways}`; `handle` is -1 when the daemon does not list it and `name` is the label, or the word for
+    /// none. `offered` says whether anything can be asked for it, `offersAllowAlways` whether Allow always is among
+    /// it, and the three after them whether each action takes a click now, as core says (`Plugged::offer`).
     fn variant(&self, busy: bool) -> QVariant {
         let state_text = words::show(&Message::plugged_state(self.state));
         let offer = self.offer(busy);
         map([
             ("offered", flag(offer.is_some())),
+            (
+                "offersAllowAlways",
+                flag(offer.is_some_and(|offer| offer.always_offered)),
+            ),
             ("canAllow", flag(offer.is_some_and(|offer| offer.allow))),
             ("canBlock", flag(offer.is_some_and(|offer| offer.block))),
             (
@@ -610,6 +614,7 @@ mod tests {
                 handle: None,
                 label: String::new(),
                 state: Some(usbguard_gui_session::DeviceTarget::Allow),
+                unreadable: false,
             }],
             correction: Correction {
                 side: Some(Side::Back),
@@ -745,6 +750,7 @@ mod tests {
                 "label",
                 "name",
                 "offered",
+                "offersAllowAlways",
                 "stateText"
             ]
         );
@@ -763,6 +769,14 @@ mod tests {
         assert_eq!(flag(&idle, "canAllow"), Some(false));
         assert_eq!(flag(&idle, "canBlock"), Some(true));
         assert_eq!(flag(&idle, "canAllowAlways"), Some(true));
+        assert_eq!(flag(&idle, "offersAllowAlways"), Some(true));
+        // Allow always is not offered for one this app cannot read
+        let mut unreadable = listed.clone();
+        unreadable.unreadable = true;
+        let unreadable = unreadable.variant(false);
+        assert_eq!(flag(&unreadable, "offersAllowAlways"), Some(false));
+        assert_eq!(flag(&unreadable, "canAllowAlways"), Some(false));
+        assert_eq!(flag(&unreadable, "canBlock"), Some(true));
         let waiting = listed.variant(true);
         assert_eq!(flag(&waiting, "offered"), Some(true));
         assert_eq!(flag(&waiting, "canBlock"), Some(false));

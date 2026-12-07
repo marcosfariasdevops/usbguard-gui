@@ -33,6 +33,7 @@ use usbguard_gui_core::active::Status;
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::daemon::{DeviceTarget, PluggedDevice};
 use usbguard_gui_core::devices::{Action, Outcome};
+use usbguard_gui_core::presets::Busy;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::text::{self, Message};
 use usbguard_gui_session::desktop::{Action as DesktopAction, Heard};
@@ -143,7 +144,7 @@ fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
     });
     // its row says it is the active one, in effect, so there is nothing to apply
     let view = app.library("the active preset in its row", |view| {
-        view.row("saved-desk").is_some_and(|row| row.active) && !view.applying
+        view.row("saved-desk").is_some_and(|row| row.active) && view.busy != Some(Busy::Working)
     });
     let row = view.row("saved-desk").expect("the saved preset");
     assert!(!row.modified && !row.apply.enabled, "{row:?}");
