@@ -5,7 +5,7 @@
 //! and with the `fake` feature, which no release build enables.
 
 use std::future::{Future, ready};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -93,6 +93,8 @@ pub struct FakeStore {
     /// Each saved preset's id, name and text.
     saved: Mutex<Option<Vec<(String, String, String)>>>,
     next: AtomicU32,
+    /// A read fails, as when the Helper does not answer.
+    unreadable: AtomicBool,
 }
 
 impl FakeStore {
@@ -106,7 +108,14 @@ impl FakeStore {
         Self {
             saved: Mutex::new(Some(saved)),
             next: AtomicU32::new(0),
+            unreadable: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the store can be read from now on: while it cannot, a read fails the way one does when the
+    /// Helper does not answer.
+    pub fn set_readable(&self, readable: bool) {
+        self.unreadable.store(!readable, Ordering::Relaxed);
     }
 
     /// The names of the saved presets, in the order they were saved.
@@ -124,6 +133,9 @@ impl FakeStore {
 
 impl SavedStore for FakeStore {
     fn read(&self) -> Result<Option<Saved>, Error> {
+        if self.unreadable.load(Ordering::Relaxed) {
+            return Err(Error::Other("the store does not answer".to_owned()));
+        }
         let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(saved.as_ref().map(|list| {
             let mut presets: Vec<Preset> = list
