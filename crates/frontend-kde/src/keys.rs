@@ -460,95 +460,103 @@ mod tests {
         );
     }
 
-    /// The logs name a failure as the QML does: core's name for an error is the key of its problem.
+    /// Each error of core reaches the QML under the name of its problem.
     #[test]
-    fn a_problem_has_the_name_core_gives_its_error() {
+    fn an_error_is_named_by_its_problem() {
         use usbguard_gui_core::active::Failure as ApplyFailure;
         use usbguard_gui_core::editor::EditError;
         use usbguard_gui_core::first_run::Failure;
-        use usbguard_gui_core::guard::{Certainty, Lockout, When};
+        use usbguard_gui_core::guard::{Lockout, When};
         use usbguard_gui_core::presets::{Error, ImportError, NameProblem};
         use usbguard_gui_core::rule::parse_rule;
         use usbguard_gui_session::Error as DaemonError;
 
         let unparsed = || parse_rule("no rule").expect_err("not a rule");
-        for error in [
-            EditError::NotFound,
-            EditError::Changed,
-            EditError::AtEdge,
-            EditError::Empty,
-            EditError::NotOneRule,
-            EditError::Invalid(unparsed()),
-            EditError::Nul,
-            EditError::NotDeciding,
-            EditError::Gone,
-            EditError::TooLarge,
-            EditError::TooManyRules,
-            EditError::Lockout {
-                lockout: Lockout {
-                    certainty: Certainty::Certain,
-                    when: When::Now,
-                    devices: Vec::new(),
+        for (error, name) in [
+            (EditError::NotFound, "notFound"),
+            (EditError::Changed, "changed"),
+            (EditError::AtEdge, "atEdge"),
+            (EditError::Empty, "empty"),
+            (EditError::NotOneRule, "notOneRule"),
+            (EditError::Invalid(unparsed()), "invalidRule"),
+            (EditError::Nul, "nul"),
+            (EditError::NotDeciding, "notDeciding"),
+            (EditError::Gone, "gone"),
+            (EditError::TooLarge, "tooLarge"),
+            (EditError::TooManyRules, "tooManyRules"),
+            (
+                EditError::Lockout {
+                    lockout: Lockout {
+                        certainty: Certainty::Certain,
+                        when: When::Now,
+                        devices: Vec::new(),
+                    },
+                    names: Vec::new(),
                 },
-                names: Vec::new(),
-            },
-            EditError::Unwritable(String::new()),
+                "lockout",
+            ),
+            (EditError::Unwritable(String::new()), "unwritable"),
         ] {
-            assert_eq!(problem((&error).into()), error.key(), "{error:?}");
+            assert_eq!(problem((&error).into()), name, "{error:?}");
         }
-        let library = [
-            Error::Name(NameProblem::Empty),
-            Error::Name(NameProblem::Invalid),
-            Error::Name(NameProblem::Taken),
-            Error::NotFound,
-            Error::Unwritable(String::new()),
-            Error::Unparsed(1),
-        ];
-        for error in &library {
-            assert_eq!(problem(error.into()), error.key(), "{error:?}");
-        }
-        for error in [
-            ImportError::Unreadable(String::new()),
-            ImportError::NotRegular,
-            ImportError::TooLarge,
-            ImportError::TooManyRules,
-            ImportError::NotUtf8,
-            ImportError::Nul,
-            ImportError::Invalid(unparsed()),
-            ImportError::Preset(Error::NotFound),
+        for (error, name) in [
+            (Error::Name(NameProblem::Empty), "emptyName"),
+            (Error::Name(NameProblem::Invalid), "invalidName"),
+            (Error::Name(NameProblem::Taken), "nameTaken"),
+            (Error::NotFound, "notFound"),
+            (Error::Unwritable(String::new()), "unwritable"),
+            (Error::Unparsed(1), "unparsed"),
         ] {
-            assert_eq!(problem((&error).into()), error.key(), "{error:?}");
+            assert_eq!(problem((&error).into()), name, "{error:?}");
+        }
+        for (error, name) in [
+            (ImportError::Unreadable(String::new()), "unreadable"),
+            (ImportError::NotRegular, "notRegular"),
+            (ImportError::TooLarge, "tooLarge"),
+            (ImportError::TooManyRules, "tooManyRules"),
+            (ImportError::NotUtf8, "notUtf8"),
+            (ImportError::Nul, "nul"),
+            (ImportError::Invalid(unparsed()), "invalidRule"),
+            (ImportError::Preset(Error::NotFound), "preset"),
+        ] {
+            assert_eq!(problem((&error).into()), name, "{error:?}");
         }
         let daemon = |error| Failure::Daemon {
             error,
             unfinished: false,
         };
-        for failure in [
-            Failure::NotEmpty,
-            Failure::NothingChosen,
-            Failure::Lockout(Vec::new()),
-            Failure::Pending,
-            Failure::Journal(String::new()),
-            daemon(DaemonError::NotAuthorized),
-            daemon(DaemonError::NotRunning),
-            daemon(DaemonError::NotReady),
-            daemon(DaemonError::Other(String::new())),
-            Failure::Rejected {
-                rule: String::new(),
-                reason: String::new(),
-                unfinished: false,
-            },
+        for (failure, name) in [
+            (Failure::NotEmpty, "notEmpty"),
+            (Failure::NothingChosen, "nothingChosen"),
+            (Failure::Lockout(Vec::new()), "lockout"),
+            (Failure::Pending, "pending"),
+            (Failure::Journal(String::new()), "journal"),
+            (daemon(DaemonError::NotAuthorized), "denied"),
+            (daemon(DaemonError::NotRunning), "notRunning"),
+            (daemon(DaemonError::NotReady), "notRunning"),
+            (daemon(DaemonError::Other(String::new())), "error"),
+            (
+                Failure::Rejected {
+                    rule: String::new(),
+                    reason: String::new(),
+                    unfinished: false,
+                },
+                "rejected",
+            ),
         ] {
-            assert_eq!(problem((&failure).into()), failure.key(), "{failure:?}");
+            assert_eq!(problem((&failure).into()), name, "{failure:?}");
         }
-        for failure in [
-            ApplyFailure::NotFound,
-            ApplyFailure::Unparsed(1),
-            ApplyFailure::Paused,
-            ApplyFailure::Change(Failure::Pending),
-            ApplyFailure::Change(daemon(DaemonError::NotAuthorized)),
+        for (failure, name) in [
+            (ApplyFailure::NotFound, "notFound"),
+            (ApplyFailure::Unparsed(1), "unparsed"),
+            (ApplyFailure::Paused, "paused"),
+            (ApplyFailure::Change(Failure::Pending), "pending"),
+            (
+                ApplyFailure::Change(daemon(DaemonError::NotAuthorized)),
+                "denied",
+            ),
         ] {
-            assert_eq!(problem((&failure).into()), failure.key(), "{failure:?}");
+            assert_eq!(problem((&failure).into()), name, "{failure:?}");
         }
     }
 
@@ -636,9 +644,9 @@ mod tests {
         assert_eq!(rule_target(None), "unreadable");
     }
 
-    /// The logs name an outcome as the QML does.
+    /// The names of the outcomes, which the pages switch on.
     #[test]
-    fn an_outcome_has_the_name_core_logs() {
+    fn an_outcome_has_the_name_the_page_matches() {
         use usbguard_gui_core::guard::{Lockout, When};
 
         let lockout = |certainty| Lockout {
@@ -646,67 +654,221 @@ mod tests {
             when: When::Now,
             devices: Vec::new(),
         };
-        let errors = || {
-            [
-                Error::NotAuthorized,
-                Error::NotRunning,
-                Error::NotReady,
-                Error::Other(String::new()),
-            ]
+        let asks = |certainty| Outcome::NeedsConfirmation {
+            lockout: lockout(certainty),
+            names: Vec::new(),
         };
-        let mut device = vec![
-            Outcome::Done,
-            Outcome::Gone,
-            Outcome::Busy,
-            Outcome::Shadowed,
-        ];
-        let mut removal = vec![
-            RemoveOutcome::Done,
-            RemoveOutcome::Changed,
-            RemoveOutcome::Busy,
-        ];
-        let mut protect = vec![
-            protection::Outcome::Done,
-            protection::Outcome::NoHelper,
-            protection::Outcome::Busy,
-            protection::Outcome::NeedsConfirmation {
-                lockout: lockout(Certainty::Certain),
-                names: Vec::new(),
-            },
-        ];
-        for certainty in [Certainty::Certain, Certainty::Possible] {
-            device.push(Outcome::NeedsConfirmation {
-                lockout: lockout(certainty),
-                names: Vec::new(),
-            });
-            removal.push(RemoveOutcome::NeedsConfirmation {
-                lockout: lockout(certainty),
-                names: Vec::new(),
-            });
-        }
-        for error in errors() {
-            device.push(Outcome::Failed {
-                error: error.clone(),
-                policy_changed: false,
-            });
-            removal.push(RemoveOutcome::Failed(error.clone()));
-            protect.push(protection::Outcome::Failed(error));
-        }
-        for outcome in &device {
-            assert_eq!(device_outcome(outcome), outcome.key(), "{outcome:?}");
-        }
-        for outcome in &removal {
-            assert_eq!(remove_outcome(outcome), outcome.key(), "{outcome:?}");
-        }
-        for outcome in &protect {
-            assert_eq!(protect_outcome(outcome), outcome.key(), "{outcome:?}");
-        }
-        for problem in [
-            store::Problem::Unreadable(String::new()),
-            store::Problem::Newer(2),
-            store::Problem::Unwritable(String::new()),
+        let failed = |error| Outcome::Failed {
+            error,
+            policy_changed: false,
+        };
+        for (outcome, name) in [
+            (Outcome::Done, "done"),
+            (asks(Certainty::Certain), "confirmCertain"),
+            (asks(Certainty::Possible), "confirmPossible"),
+            (Outcome::Gone, "gone"),
+            (Outcome::Busy, "busy"),
+            (Outcome::Shadowed, "shadowed"),
+            (failed(Error::NotAuthorized), "denied"),
+            (failed(Error::NotRunning), "notRunning"),
+            (failed(Error::NotReady), "notRunning"),
+            (failed(Error::Other(String::new())), "error"),
         ] {
-            assert_eq!(store_problem(&problem), problem.key(), "{problem:?}");
+            assert_eq!(device_outcome(&outcome), name, "{outcome:?}");
+        }
+        let asks = |certainty| RemoveOutcome::NeedsConfirmation {
+            lockout: lockout(certainty),
+            names: Vec::new(),
+        };
+        for (outcome, name) in [
+            (RemoveOutcome::Done, "done"),
+            (asks(Certainty::Certain), "confirmCertain"),
+            (asks(Certainty::Possible), "confirmPossible"),
+            (RemoveOutcome::Changed, "changed"),
+            (RemoveOutcome::Busy, "busy"),
+            (RemoveOutcome::Failed(Error::NotAuthorized), "denied"),
+            (RemoveOutcome::Failed(Error::NotRunning), "notRunning"),
+            (RemoveOutcome::Failed(Error::NotReady), "notRunning"),
+            (RemoveOutcome::Failed(Error::Other(String::new())), "error"),
+        ] {
+            assert_eq!(remove_outcome(&outcome), name, "{outcome:?}");
+        }
+        let asks = |certainty| protection::Outcome::NeedsConfirmation {
+            lockout: lockout(certainty),
+            names: Vec::new(),
+        };
+        for (outcome, name) in [
+            (protection::Outcome::Done, "done"),
+            (asks(Certainty::Certain), "confirm"),
+            (asks(Certainty::Possible), "confirm"),
+            (protection::Outcome::NoHelper, "noHelper"),
+            (protection::Outcome::Busy, "busy"),
+            (protection::Outcome::Failed(Error::NotAuthorized), "denied"),
+            (protection::Outcome::Failed(Error::NotRunning), "notRunning"),
+            (protection::Outcome::Failed(Error::NotReady), "notRunning"),
+            (
+                protection::Outcome::Failed(Error::Other(String::new())),
+                "error",
+            ),
+        ] {
+            assert_eq!(protect_outcome(&outcome), name, "{outcome:?}");
+        }
+        for (problem, name) in [
+            (store::Problem::Unreadable(String::new()), "unreadable"),
+            (store::Problem::Newer(2), "newer"),
+            (store::Problem::Unwritable(String::new()), "unwritable"),
+        ] {
+            assert_eq!(store_problem(&problem), name, "{problem:?}");
+        }
+    }
+
+    /// The names the QML matches, each as the pages write it: nothing else ties the two.
+    #[test]
+    fn every_name_is_the_one_the_qml_matches() {
+        for (kind, name) in [
+            (devices::Kind::Keyboard, "keyboard"),
+            (devices::Kind::Mouse, "mouse"),
+            (devices::Kind::Input, "input"),
+            (devices::Kind::Storage, "storage"),
+            (devices::Kind::Hub, "hub"),
+            (devices::Kind::Bluetooth, "bluetooth"),
+            (devices::Kind::Audio, "audio"),
+            (devices::Kind::Camera, "camera"),
+            (devices::Kind::Printer, "printer"),
+            (devices::Kind::Network, "network"),
+            (devices::Kind::SmartCard, "smartCard"),
+            (devices::Kind::Other, "other"),
+        ] {
+            assert_eq!(device_kind(kind), name);
+        }
+        for (kind, name) in [
+            (Kind::Input, "input"),
+            (Kind::Storage, "storage"),
+            (Kind::Audio, "audio"),
+            (Kind::Camera, "camera"),
+            (Kind::Printer, "printer"),
+            (Kind::Network, "network"),
+            (Kind::SmartCard, "smartCard"),
+            (Kind::Hub, "hub"),
+            (Kind::Bluetooth, "bluetooth"),
+        ] {
+            assert_eq!(port_kind(kind), name);
+        }
+        for (s, name) in [
+            (Side::Left, "left"),
+            (Side::Right, "right"),
+            (Side::Back, "back"),
+            (Side::Front, "front"),
+        ] {
+            assert_eq!(side(s), name);
+        }
+        for (icon, name) in [
+            (StateIcon::Protected, "protected"),
+            (StateIcon::Locked, "locked"),
+            (StateIcon::Paused, "paused"),
+            (StateIcon::Custom, "custom"),
+            (StateIcon::Failed, "failed"),
+            (StateIcon::NotConnected, "notConnected"),
+        ] {
+            assert_eq!(state_icon(icon), name);
+        }
+        for (state, name) in [
+            (Protection::Protected, "protected"),
+            (Protection::Locked, "locked"),
+            (Protection::Paused, "paused"),
+            (Protection::Custom, "custom"),
+        ] {
+            assert_eq!(protection(state), name);
+        }
+        for (state, name) in [
+            (Wanted::Protected, "protected"),
+            (Wanted::Locked, "locked"),
+            (Wanted::Paused, "paused"),
+        ] {
+            assert_eq!(wanted(state), name);
+        }
+        for (look, name) in [
+            (Tone::Information, "information"),
+            (Tone::Warning, "warning"),
+            (Tone::Error, "error"),
+        ] {
+            assert_eq!(tone(look), name);
+        }
+        for (kind, name) in [
+            (Broad::Bare, "bare"),
+            (Broad::InterfaceOnly, "interfaceOnly"),
+            (Broad::NoId, "noId"),
+            (Broad::Condition, "condition"),
+            (Broad::Unappliable, "unappliable"),
+        ] {
+            assert_eq!(broad(kind), name);
+        }
+        for (event, name) in [
+            (activity::Event::PluggedAllowed, "pluggedAllowed"),
+            (activity::Event::PluggedBlocked, "pluggedBlocked"),
+            (activity::Event::PluggedRejected, "pluggedRejected"),
+            (activity::Event::Allow, "allow"),
+            (activity::Event::AllowAlways, "allowAlways"),
+            (activity::Event::Block, "block"),
+        ] {
+            assert_eq!(activity_event(event), name);
+        }
+        for (state, name) in [
+            (Live::Old, "old"),
+            (Live::Target, "target"),
+            (Live::Mixed, "mixed"),
+        ] {
+            assert_eq!(live(state), name);
+        }
+        for (state, name) in [
+            (StoreState::Loading, "loading"),
+            (StoreState::Known, ""),
+            (StoreState::Unreadable(String::new()), "unreadable"),
+        ] {
+            assert_eq!(store_state(&state), name);
+        }
+        for (action, name) in [
+            (PresetAction::Create, "create"),
+            (PresetAction::Generate, "generate"),
+            (PresetAction::Rename, "rename"),
+            (PresetAction::Duplicate, "duplicate"),
+            (PresetAction::Remove, "remove"),
+            (PresetAction::Import, "import"),
+            (PresetAction::Export, "export"),
+            (PresetAction::Save, "save"),
+            (PresetAction::SaveAll, "saveAll"),
+            (PresetAction::Discard, "discard"),
+        ] {
+            assert_eq!(preset_action(action), name);
+        }
+        for (page, name) in [
+            (Guide::None, ""),
+            (Guide::NotInstalled, "notInstalled"),
+            (Guide::NotRunning, "notRunning"),
+            (Guide::Incompatible, "incompatible"),
+            (Guide::ReadsDenied, "readsDenied"),
+            (Guide::Checking, "checking"),
+            (Guide::Interrupted, "interrupted"),
+            (Guide::Generate, "generate"),
+        ] {
+            assert_eq!(guide(page), name);
+        }
+        for (ask, name) in [
+            (DeviceAsk::Nothing, "nothing"),
+            (DeviceAsk::Look, "look"),
+            (DeviceAsk::AllowAlways, "allowAlways"),
+        ] {
+            assert_eq!(device_ask(ask), name);
+        }
+        for (target, name) in [
+            (Some(Target::Allow), "allow"),
+            (Some(Target::Block), "block"),
+            (Some(Target::Reject), "reject"),
+            (Some(Target::Match), "match"),
+            (Some(Target::Device), "device"),
+            (None, "unreadable"),
+        ] {
+            assert_eq!(rule_target(target), name);
         }
     }
 }
