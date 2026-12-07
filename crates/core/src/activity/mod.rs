@@ -81,19 +81,6 @@ impl Event {
             _ => None,
         }
     }
-
-    /// A stable name for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::PluggedAllowed => "pluggedAllowed",
-            Self::PluggedBlocked => "pluggedBlocked",
-            Self::PluggedRejected => "pluggedRejected",
-            Self::Allow => "allow",
-            Self::AllowAlways => "allowAlways",
-            Self::Block => "block",
-        }
-    }
 }
 
 /// One line of the activity.

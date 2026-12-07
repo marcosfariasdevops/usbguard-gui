@@ -213,8 +213,8 @@ fn a_row_says_whether_a_device_is_built_in_in_a_port_of_the_computer_or_behind_a
     assert_eq!(link(lost), Link::Hub(String::new()));
     assert_eq!(link(odd), Link::Unknown);
     assert_eq!(
-        (link(behind).key(), link(behind).hub(), link(hub).hub()),
-        ("hub", "Genesys Logic, Inc. Hub", "")
+        (link(behind).hub(), link(hub).hub()),
+        ("Genesys Logic, Inc. Hub", "")
     );
 }
 

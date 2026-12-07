@@ -17,7 +17,7 @@ use cxx_qt_lib::{
 };
 use usbguard_gui_core::first_run::{CallOut, Candidate, Interrupted, Offer, Review, Selection};
 use usbguard_gui_core::text::{Message, RowText};
-use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Section, Session};
+use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Session};
 
 use crate::keys;
 use crate::session;
@@ -311,7 +311,7 @@ impl ffi::PolicySetup {
     }
 
     fn explained(&self, section: &QString) -> QVariant {
-        let section = Section::from_key(&section.to_string());
+        let section = keys::section_named(&section.to_string());
         self.rust()
             .shown
             .over(section)
@@ -322,8 +322,8 @@ impl ffi::PolicySetup {
     }
 
     fn page_over(&self, section: &QString) -> QString {
-        let section = Section::from_key(&section.to_string());
-        QString::from(self.rust().shown.over(section).key())
+        let section = keys::section_named(&section.to_string());
+        QString::from(keys::guide(self.rust().shown.over(section)))
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -445,7 +445,7 @@ impl ffi::PolicySetup {
             .set_restore_lockout(lines(left.restore.lockout.as_ref().unwrap_or(&none)));
         self.as_mut()
             .set_finish_lockout(lines(left.finish.lockout.as_ref().unwrap_or(&none)));
-        self.set_pending(QString::from(left.live_key()));
+        self.set_pending(QString::from(keys::live(left.live)));
     }
 
     /// Runs on the GUI thread: takes in one event of the session's.
@@ -514,7 +514,7 @@ impl cxx_qt::Initialize for ffi::PolicySetup {
                     .queue(move |mut object| {
                         // the page first: a handler of `guideChanged` asks `pageOver`
                         object.as_mut().rust_mut().shown = guide;
-                        object.set_guide(QString::from(guide.key()));
+                        object.set_guide(QString::from(keys::guide(guide)));
                     })
                     .ok();
             }

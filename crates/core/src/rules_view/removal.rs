@@ -5,7 +5,6 @@
 //! daemon still lists that rule under that number. The lock-out guard looks at the rule set without
 //! the rule before anything is removed.
 
-use super::row::error_key;
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleId};
 use crate::devices::actions::lockout_names;
 use crate::guard::{self, Certainty, Lockout};
@@ -42,8 +41,17 @@ pub enum RemoveOutcome {
     Failed(Error),
 }
 
+/// A stable name for a failed call, for the logs: no UI text.
+pub(super) const fn error_key(error: &Error) -> &'static str {
+    match error {
+        Error::NotAuthorized => "denied",
+        Error::NotRunning | Error::NotReady => "notRunning",
+        _ => "error",
+    }
+}
+
 impl RemoveOutcome {
-    /// A stable name for the QML to switch on: no UI text.
+    /// A stable name for the logs: no UI text. A frontend matches the enum, not this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {

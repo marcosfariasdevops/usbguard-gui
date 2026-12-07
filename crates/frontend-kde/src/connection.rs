@@ -25,11 +25,10 @@ use cxx_qt_lib::{
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
-use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
+use usbguard_gui_core::ports::{Layouts, Outline, PortId};
 use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
-    DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
-    connection_banner,
+    DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView, connection_banner,
 };
 
 use crate::keys;
@@ -320,7 +319,7 @@ impl Default for DaemonConnectionRust {
             busy: false,
             protection: QString::default(),
             helper: false,
-            protection_icon: QString::from(protection.headline(words::show).icon.key()),
+            protection_icon: QString::from(keys::state_icon(protection.headline(words::show).icon)),
             protection_choices: choices(&protection),
             protection_banner: banner(protection.banner(words::show).as_ref()),
             connection_banner: banner(connection_banner(&State::Connecting).as_ref()),
@@ -462,7 +461,7 @@ impl ffi::DaemonConnection {
     fn place_port(&self, id: &QString, side: &QString) {
         self.correct(PortCorrection::Place {
             id: PortId::from_string(id.to_string()),
-            side: Side::from_key(&side.to_string()),
+            side: keys::side_named(&side.to_string()),
         });
     }
 
@@ -529,7 +528,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn protect(&self, wanted: &QString, confirmed: bool, unattended: bool) {
-        let Some(wanted) = Wanted::from_key(&wanted.to_string()) else {
+        let Some(wanted) = keys::wanted_named(&wanted.to_string()) else {
             log::warn!("unknown protection state asked for: {wanted}");
             return;
         };
@@ -561,7 +560,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn choose(&self, handle: i32, action: &QString) {
-        let choice = DeviceChoice::from_key(&action.to_string());
+        let choice = keys::device_choice(&action.to_string());
         if let Ok(handle) = u32::try_from(handle) {
             session::with(|session| session.choose_device(DeviceHandle(handle), choice));
         }
@@ -601,11 +600,12 @@ impl ffi::DaemonConnection {
     }
 
     fn show_protection(mut self: Pin<&mut Self>, view: &ProtectionView) {
-        let shown = view.shown.map_or("", |shown| shown.key());
+        let shown = view.shown.map_or("", keys::protection);
         self.as_mut().set_protection(QString::from(shown));
         self.as_mut().set_helper(view.helper);
         let icon = view.headline(words::show).icon;
-        self.as_mut().set_protection_icon(QString::from(icon.key()));
+        self.as_mut()
+            .set_protection_icon(QString::from(keys::state_icon(icon)));
         self.as_mut().set_protection_choices(choices(view));
         self.as_mut()
             .set_protection_banner(banner(view.banner(words::show).as_ref()));
@@ -622,8 +622,8 @@ impl ffi::DaemonConnection {
 
     fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
         self.protect_finished(
-            &QString::from(wanted.key()),
-            &QString::from(outcome.key()),
+            &QString::from(keys::wanted(wanted)),
+            &QString::from(keys::protect_outcome(outcome)),
             &QString::from(outcome.detail().as_str()),
             &QString::from(outcome.names().join("\n").as_str()),
         );
@@ -634,7 +634,7 @@ impl ffi::DaemonConnection {
         let text = outcome_text(row, outcome);
         self.action_finished(
             handle_of(handle),
-            &QString::from(outcome.key()),
+            &QString::from(keys::device_outcome(outcome)),
             &QString::from(outcome.detail().as_str()),
             &QString::from(names.as_str()),
             &QString::from(text.as_str()),

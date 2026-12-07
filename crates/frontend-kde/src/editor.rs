@@ -164,7 +164,7 @@ mod ffi {
         /// Writes a rule template for the port `portId`, whose kernel names are `viaPorts`
         /// (comma-separated), at the top of the preset, in place of the port's old one (#21).
         /// `choice` is `block`, `devices` (the connected devices `handles`, comma-separated),
-        /// `kind:<key>` (`usbguard_gui_core::ports::templates::Kind::key`), `regenerate` (the
+        /// `kind:<key>` (`keys::port_kind`), `regenerate` (the
         /// port's template with its names now) or `remove`, read by `keys::template_choice`. Ends
         /// with `edited("portTemplate", …)`.
         #[qinvokable]
@@ -281,7 +281,7 @@ impl ffi::PresetRules {
         match role - USER_ROLE {
             0 => text(&row.text),
             1 => text(&row.raw),
-            2 => text(row.target_key()),
+            2 => text(keys::rule_target(row.target)),
             3 => text(&words::row(&RowText::rule_title(row, RulePage::Preset))),
             4 => text(&row.maker()),
             5 => text(&words::row(&RowText::rule_maker(row, RulePage::Preset))),
@@ -500,7 +500,10 @@ impl ffi::PresetRules {
     ) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         self.start(
-            EditChange::Rule(Edit::target_by_keyword(at, &target.to_string())),
+            EditChange::Rule(Edit::SetTarget {
+                at,
+                target: keys::target_named(&target.to_string()),
+            }),
             expected.to_string(),
             confirmed,
         );

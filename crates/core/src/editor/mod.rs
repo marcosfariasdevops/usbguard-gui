@@ -368,16 +368,6 @@ pub fn split_list(list: &str) -> Vec<String> {
 }
 
 impl Edit {
-    /// Gives the rule at `at` the target a keyword names (`allow`, `block`, `reject`, `match`, ...);
-    /// a word that names none gives `match`, which the editor then refuses as deciding nothing.
-    #[must_use]
-    pub fn target_by_keyword(at: usize, keyword: &str) -> Self {
-        Self::SetTarget {
-            at,
-            target: Target::from_keyword(keyword).unwrap_or(Target::Match),
-        }
-    }
-
     /// Moves the rule at `at` up or down one place.
     #[must_use]
     pub const fn moved(at: usize, up: bool) -> Self {

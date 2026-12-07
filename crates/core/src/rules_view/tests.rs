@@ -6,7 +6,7 @@ use crate::daemon::{
 };
 use crate::devices::{Change, Kind, UsbIds};
 use crate::guard::Certainty;
-use crate::rule::{Rule, parse_rule};
+use crate::rule::{Rule, Target, parse_rule};
 use crate::rules_view::row::TEXT_LIMIT;
 
 const IDS: &str = "046d  Logitech, Inc.\n\tc31c  Keyboard K120\n";
@@ -54,7 +54,7 @@ mod describing {
         let r = row(
             "allow id 046d:c31c serial \"A1\" name \"Keyboard\" hash \"h\" via-port \"1-2\" with-interface 03:01:01",
         );
-        assert_eq!(r.target_key(), "allow");
+        assert_eq!(r.target, Some(Target::Allow));
         assert_eq!(r.reach, Reach::ThisUnit);
         assert_eq!(
             (r.name.as_str(), r.device_id.as_str()),
@@ -126,7 +126,10 @@ mod describing {
     #[test]
     fn a_rule_nothing_narrows_matches_every_device() {
         let r = row("block");
-        assert_eq!((r.reach, r.target_key()), (Reach::EveryDevice, "block"));
+        assert_eq!(
+            (r.reach, r.target),
+            (Reach::EveryDevice, Some(Target::Block))
+        );
         let r = row("reject if true");
         assert_eq!(r.reach, Reach::EveryDevice);
         assert!(r.conditional);
@@ -174,14 +177,14 @@ mod describing {
             row("allow id 046d:c31c # my keyboard").comment,
             "my keyboard"
         );
-        for (text, key) in [
-            ("allow", "allow"),
-            ("block", "block"),
-            ("reject", "reject"),
-            ("match", "match"),
-            ("device", "device"),
+        for (text, target) in [
+            ("allow", Target::Allow),
+            ("block", Target::Block),
+            ("reject", Target::Reject),
+            ("match", Target::Match),
+            ("device", Target::Device),
         ] {
-            assert_eq!(row(text).target_key(), key);
+            assert_eq!(row(text).target, Some(target));
         }
     }
 
@@ -210,10 +213,7 @@ mod describing {
     #[test]
     fn a_rule_that_cannot_be_read_is_shown_as_written_with_the_reason() {
         let r = row("allow frobnicate \"\\u{202e}x\" 3");
-        assert_eq!(
-            (r.target, r.target_key(), r.reach),
-            (None, "unreadable", Reach::Unknown)
-        );
+        assert_eq!((r.target, r.reach), (None, Reach::Unknown));
         assert!(!r.readable());
         assert_ne!(r.problem, "");
         assert!(r.text.starts_with("allow frobnicate"));
@@ -232,9 +232,9 @@ mod describing {
 
     #[test]
     fn failed_calls_have_stable_keys() {
-        assert_eq!(error_key(&Error::NotAuthorized), "denied");
-        assert_eq!(error_key(&Error::NotRunning), "notRunning");
-        assert_eq!(error_key(&Error::Other("x".into())), "error");
+        assert_eq!(removal::error_key(&Error::NotAuthorized), "denied");
+        assert_eq!(removal::error_key(&Error::NotRunning), "notRunning");
+        assert_eq!(removal::error_key(&Error::Other("x".into())), "error");
     }
 }
 

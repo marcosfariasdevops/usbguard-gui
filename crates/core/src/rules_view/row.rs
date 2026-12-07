@@ -1,6 +1,6 @@
 //! A listed rule as a row of the rules page, and the changes between two listings.
 
-use crate::daemon::{Error, RuleId, RuleLine};
+use crate::daemon::{RuleId, RuleLine};
 use crate::devices::text::{LIMIT, maker, sanitize};
 use crate::devices::{Change, Kind, UsbIds};
 use crate::rule::{Attribute, DeviceId, Rule, Target};
@@ -153,22 +153,6 @@ impl Row {
         };
     }
 
-    /// A stable name for the target, for the QML to switch on: `unreadable` for a rule that could not
-    /// be read.
-    #[must_use]
-    pub const fn target_key(&self) -> &'static str {
-        match self.target {
-            Some(target) => match target {
-                Target::Allow => "allow",
-                Target::Block => "block",
-                Target::Reject => "reject",
-                Target::Match => "match",
-                Target::Device => "device",
-            },
-            None => "unreadable",
-        }
-    }
-
     /// Whether the rule could be read.
     #[must_use]
     pub const fn readable(&self) -> bool {
@@ -257,14 +241,4 @@ pub fn diff(old: &[Row], new: &[Row]) -> Option<Vec<Change>> {
         }
     }
     Some(changes)
-}
-
-/// A stable name for a failed call, for the QML to switch on: no UI text.
-#[must_use]
-pub const fn error_key(error: &Error) -> &'static str {
-    match error {
-        Error::NotAuthorized => "denied",
-        Error::NotRunning | Error::NotReady => "notRunning",
-        _ => "error",
-    }
 }

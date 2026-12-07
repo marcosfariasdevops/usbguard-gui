@@ -7,6 +7,7 @@ use super::*;
 use crate::active::{self, Status, Tracker};
 use crate::apply::{self, ApplyError, Outcome, Store};
 use crate::daemon::{FakeDaemon, PluggedDevice};
+use crate::devices::Kind;
 use crate::guard::Certainty;
 use crate::rule::{SET_MAX_BYTES, SET_MAX_RULES};
 use crate::store::{File, State};
@@ -244,11 +245,11 @@ mod editing {
             .collect();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].id, RuleId(0));
-        assert_eq!(rows[0].target_key(), "block");
+        assert_eq!(rows[0].target, Some(Target::Block));
         assert_eq!(rows[0].device_id, "0781:5581");
         assert_eq!(rows[0].port, "1-3");
-        assert_eq!(rows[1].target_key(), "allow");
-        assert_eq!(rows[1].kinds.first().map(|k| k.key()), Some("keyboard"));
+        assert_eq!(rows[1].target, Some(Target::Allow));
+        assert_eq!(rows[1].kinds.first(), Some(&Kind::Keyboard));
     }
 
     #[test]
@@ -1060,21 +1061,7 @@ fn a_list_is_split_at_commas_without_empty_items() {
 }
 
 #[test]
-fn an_edit_is_made_from_a_keyword_and_a_direction() {
-    assert_eq!(
-        Edit::target_by_keyword(3, "block"),
-        Edit::SetTarget {
-            at: 3,
-            target: Target::Block
-        }
-    );
-    assert_eq!(
-        Edit::target_by_keyword(3, "nonsense"),
-        Edit::SetTarget {
-            at: 3,
-            target: Target::Match
-        }
-    );
+fn a_move_is_made_from_a_direction() {
     assert_eq!(Edit::moved(1, true), Edit::MoveUp { at: 1 });
     assert_eq!(Edit::moved(1, false), Edit::MoveDown { at: 1 });
 }

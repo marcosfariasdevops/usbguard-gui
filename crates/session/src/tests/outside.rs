@@ -120,7 +120,7 @@ fn handle_of(ui: &mut Frontend, name: &str) -> DeviceHandle {
 }
 
 fn protection(ui: &mut Frontend, shown: Protection) {
-    ui.protection(shown.key(), |view| view.shown == Some(shown));
+    ui.protection(&format!("{shown:?}"), |view| view.shown == Some(shown));
 }
 
 fn pause_menu(enabled: bool) -> MenuItem {

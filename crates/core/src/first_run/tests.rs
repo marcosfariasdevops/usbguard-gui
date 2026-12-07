@@ -429,7 +429,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         .unwrap()
         .expect("a journal");
     assert_eq!((left.old, left.target), (0, 3));
-    assert_eq!(left.live_key(), "target");
+    assert_eq!(left.live, Live::Target);
     // finishing allows the devices, no new rule; restoring the empty policy would block the keyboard
     assert_eq!(left.finish.prompts, 2);
     assert_eq!(left.finish.lockout, None);

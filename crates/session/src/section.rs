@@ -26,29 +26,6 @@ impl Section {
         Self::About,
     ];
 
-    /// A stable name a frontend names its page by.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Devices => "devices",
-            Self::Rules => "rules",
-            Self::Presets => "presets",
-            Self::Ports => "ports",
-            Self::Activity => "activity",
-            Self::Settings => "settings",
-            Self::About => "about",
-        }
-    }
-
-    /// The section a frontend's word names; any other is Devices, the first one.
-    #[must_use]
-    pub fn from_key(key: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|section| section.key() == key)
-            .unwrap_or(Self::Devices)
-    }
-
     /// The section shows the daemon's devices or policy, so it has nothing to show until the daemon is reached and
     /// set up. The others read no state of the daemon and stay open beside a guide page.
     const fn reads_daemon(self) -> bool {
@@ -136,13 +113,5 @@ mod tests {
         for section in Section::ALL {
             assert_eq!(Guide::None.over(section), Guide::None, "{section:?}");
         }
-    }
-
-    #[test]
-    fn a_section_is_named_by_its_key() {
-        for section in Section::ALL {
-            assert_eq!(Section::from_key(section.key()), section);
-        }
-        assert_eq!(Section::from_key("nonsense"), Section::Devices);
     }
 }
