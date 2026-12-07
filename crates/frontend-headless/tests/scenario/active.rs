@@ -37,8 +37,6 @@ fn the_live_rules_are_saved_as_a_preset_and_a_change_of_them_into_it() {
     )]));
     let home = Home::new();
     let mut app = Frontend::start(&home, &bus, Arc::clone(&store));
-    // only the Helper keeps an active preset
-    app.helper_known();
     // there are presets and the live rules are none of them: the page offers to save them as one
     let view = app.library("the offer to save the live rules", |view| {
         view.store == StoreState::Known && view.offer_save
