@@ -512,14 +512,14 @@ impl Inner {
                 let new = rules_view::rows(&lines, &self.ids);
                 let changes = rules_view::diff(&self.rule_rows, &new);
                 // `None` is a listing with too many changes to play one by one
-                let changed = changes.as_ref().is_none_or(|changes| !changes.is_empty());
+                let differs = changes.as_ref().is_none_or(|played| !played.is_empty());
                 self.rule_rows.clone_from(&new);
                 self.emit(Event::Rules(Rules::Listed {
                     lines,
                     rows: new,
                     changes,
                 }));
-                if changed {
+                if differs {
                     // the rules that name a port may be others now
                     self.show_ports(false);
                 }
