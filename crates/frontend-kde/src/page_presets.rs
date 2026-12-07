@@ -8,7 +8,7 @@
 
 use cxx_qt_lib::QString;
 use usbguard_gui_core::text::pages::Page;
-use usbguard_gui_core::text::pages::presets::{Page as Presets, RuleFacts};
+use usbguard_gui_core::text::pages::presets::Page as Presets;
 
 use usbguard_gui_core::text::{RowText, RulePage};
 
@@ -130,21 +130,6 @@ mod ffi {
         /// What deleting the rule for `device` from the preset does.
         #[qinvokable]
         fn delete_rule_text(self: &PresetsText, device: &QString) -> QString;
-
-        /// What a rule does: `target` and `reach` in words.
-        #[qinvokable]
-        fn decision(self: &PresetsText, target: &QString, reach: &QString) -> QString;
-
-        /// What a rule says besides its decision.
-        #[qinvokable]
-        fn details(
-            self: &PresetsText,
-            disabled: bool,
-            port: &QString,
-            kinds: &QString,
-            conditional: bool,
-            comment: &QString,
-        ) -> QString;
 
         /// The accessible name of the rule at `position` (from 1).
         #[qinvokable]
@@ -323,30 +308,6 @@ impl ffi::PresetsText {
         presets(Presets::DeleteRuleText {
             device: device.to_string(),
         })
-    }
-
-    fn decision(&self, target: &QString, reach: &QString) -> QString {
-        presets(Presets::Decision {
-            target: target.to_string(),
-            reach: reach.to_string(),
-        })
-    }
-
-    fn details(
-        &self,
-        disabled: bool,
-        port: &QString,
-        kinds: &QString,
-        conditional: bool,
-        comment: &QString,
-    ) -> QString {
-        presets(Presets::Details(RuleFacts {
-            disabled,
-            port: port.to_string(),
-            kinds: kinds.to_string(),
-            conditional,
-            comment: comment.to_string(),
-        }))
     }
 
     fn rule_accessible(

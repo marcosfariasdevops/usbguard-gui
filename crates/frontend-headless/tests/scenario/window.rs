@@ -145,10 +145,16 @@ fn a_device_is_chosen_from_another_page_and_the_activity_is_cleared() {
         Event::DeviceBlocked { handle, .. } if *handle == stick => Some(()),
         _ => None,
     });
-    app.until("its entry in the activity", |event| match event {
-        Event::Activity(view) if !view.entries.is_empty() => Some(()),
+    let entry = app.until("its entry in the activity", |event| match event {
+        Event::Activity(view) => view.entries.first().cloned(),
         _ => None,
     });
+    // the line under what happened is core's: the port, then the time as the frontend writes it
+    let line = said(&Message::activity_details(&entry.port, "10:00"));
+    assert!(
+        line.ends_with("10:00") && line.contains(&entry.port),
+        "{line}"
+    );
 
     // Allow always from another page: the session asks the window to put
     // the question for the device, and changes nothing yet

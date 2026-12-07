@@ -1,6 +1,8 @@
 //! The Presets page and the pages of a preset's rules and text (`PresetsPage.qml`, `PresetRulesPage.qml`, `PresetTextPage.qml`), with
 //! their dialogs. See [`super`] for how a group declares its words.
 
+use crate::rule::Target;
+use crate::rules_view::Reach;
 use crate::text::{Entry, Message, Value, tr, trn};
 
 fixed! {
@@ -274,10 +276,11 @@ pub enum Page {
     Unreadable { count: u64 },
     /// What deleting a rule from the preset does; `device` is what the rule is for.
     DeleteRuleText { device: String },
-    /// What a rule does: `target` Allow, Block or Reject, `reach` which devices, both in words.
-    Decision { target: String, reach: String },
-    /// What a rule says besides its decision.
-    Details(RuleFacts),
+    /// What a rule does: its `target` (Allow, Block or Reject) and its `reach`, which devices.
+    Decision {
+        target: Option<Target>,
+        reach: Reach,
+    },
     /// The port a rule names, in its details.
     Port { port: String },
     /// The accessible name of a rule: its place in the order (from 1), its title, what it does, and whether it is
@@ -321,20 +324,6 @@ pub struct PresetFacts {
     pub disabled: u64,
     /// Lines not understood.
     pub unreadable: u64,
-}
-
-/// What a rule's row says besides its decision.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RuleFacts {
-    pub disabled: bool,
-    /// The port it names, or empty.
-    pub port: String,
-    /// The kinds of device it is for, in words, or empty.
-    pub kinds: String,
-    /// A condition decides it.
-    pub conditional: bool,
-    /// Its comment, or empty.
-    pub comment: String,
 }
 
 const fn fixed(fixed: Fixed) -> Message {
@@ -402,33 +391,6 @@ impl PresetFacts {
     }
 }
 
-impl RuleFacts {
-    fn entry(&self) -> Entry {
-        let mut parts: Vec<Value> = Vec::new();
-        if self.disabled {
-            parts.push(fixed(Fixed::Disabled).into());
-        }
-        if !self.port.is_empty() {
-            parts.push(
-                page(Page::Port {
-                    port: self.port.clone(),
-                })
-                .into(),
-            );
-        }
-        if !self.kinds.is_empty() {
-            parts.push(self.kinds.as_str().into());
-        }
-        if self.conditional {
-            parts.push(fixed(Fixed::Conditional).into());
-        }
-        if !self.comment.is_empty() {
-            parts.push(self.comment.as_str().into());
-        }
-        Message::Facts(parts).entry()
-    }
-}
-
 impl Page {
     /// The words before translation, with their values.
     #[must_use]
@@ -469,8 +431,7 @@ impl Page {
             Self::ChangedActive { preset } => changed_active(preset),
             Self::Unreadable { count } => unreadable(*count),
             Self::DeleteRuleText { device } => delete_rule_text(device),
-            Self::Decision { target, reach } => decision(target, reach),
-            Self::Details(facts) => facts.entry(),
+            Self::Decision { target, reach } => decision(*target, *reach),
             Self::Port { port } => {
                 tr("@info {port} is a port name", "Port {port}").with("port", port.as_str())
             }
@@ -789,13 +750,20 @@ fn delete_rule_text(device: &str) -> Entry {
     .with("device", device)
 }
 
-fn decision(target: &str, reach: &str) -> Entry {
+fn decision(target: Option<Target>, reach: Reach) -> Entry {
     tr(
         "@info {target} is Allow, Block or Reject, {reach} which devices",
         "{target} {reach}",
     )
-    .with("target", target)
-    .with("reach", reach)
+    .with("target", Message::rule_target(target))
+    .with(
+        "reach",
+        match reach {
+            // nothing is known of the devices of a rule that could not be read
+            Reach::Unknown => Value::from(""),
+            reach => Message::RuleReach(reach).into(),
+        },
+    )
 }
 
 fn rule_accessible(position: u64, title: &str, decision: &str, disabled: bool) -> Entry {
@@ -871,13 +839,6 @@ pub(super) fn samples() -> Vec<Message> {
         disabled: 1,
         unreadable: u64::from(!all),
     };
-    let rule = |all: bool| RuleFacts {
-        disabled: all,
-        port: if all { "1-2".into() } else { String::new() },
-        kinds: "Keyboard".into(),
-        conditional: all,
-        comment: if all { "desk".into() } else { String::new() },
-    };
     let mut all: Vec<Page> = named.iter().map(|make| make("Home dock".into())).collect();
     all.extend(counted.iter().flat_map(|make| [make(0), make(1), make(3)]));
     all.extend(held.iter().map(|make| make(2, "Keyboard\nMouse".into())));
@@ -902,11 +863,9 @@ pub(super) fn samples() -> Vec<Message> {
             summary: "3 rules".into(),
         },
         Page::Decision {
-            target: "Allow".into(),
-            reach: "this device".into(),
+            target: Some(Target::Allow),
+            reach: Reach::ThisUnit,
         },
-        Page::Details(rule(true)),
-        Page::Details(rule(false)),
         Page::Position { position: 3 },
         Page::Maker {
             maker: "Acme Stick".into(),
@@ -927,7 +886,7 @@ pub(super) fn samples() -> Vec<Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::Page as Group, Page, PresetFacts, RuleFacts};
+    use super::{super::Page as Group, Page, PresetFacts};
     use crate::text::{Message, Text};
 
     fn english(page: Page) -> String {
@@ -970,26 +929,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_s_details_and_name_read_as_before() {
-        let details = |port: &str, comment: &str| {
-            Page::Details(RuleFacts {
-                port: port.into(),
-                comment: comment.into(),
-                ..RuleFacts::default()
-            })
-        };
-        assert_eq!(english(details("", "")), "");
-        assert_eq!(english(details("", "desk")), "desk");
-        assert_eq!(
-            english(Page::Details(RuleFacts {
-                disabled: true,
-                port: "1-2".into(),
-                kinds: "Keyboard".into(),
-                conditional: true,
-                comment: "desk".into(),
-            })),
-            "Disabled, not applied · Port 1-2 · Keyboard · Only under a condition · desk"
-        );
+    fn a_rule_s_name_reads_as_before() {
         let accessible = |disabled| Page::RuleAccessible {
             position: 2,
             title: "Stick".into(),

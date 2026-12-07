@@ -226,6 +226,65 @@ impl Message {
         (!parts.is_empty()).then_some(Self::Facts(parts))
     }
 
+    /// What an entry of the activity says under what happened, in one line: the `port` the device was in, when one
+    /// was recorded, and `time`, when it was, as the frontend writes a date and a clock time (empty when it cannot).
+    #[must_use]
+    pub fn activity_details(port: &str, time: &str) -> Self {
+        let mut parts: Vec<Value> = Vec::new();
+        if !port.is_empty() {
+            parts.push(
+                Self::Page(Page::Devices(devices::Page::Port {
+                    port: port.to_owned(),
+                }))
+                .into(),
+            );
+        }
+        if !time.is_empty() {
+            parts.push(time.into());
+        }
+        Self::Facts(parts)
+    }
+
+    /// What a rule's row in a preset's list says the rule does: what it does with which devices.
+    #[must_use]
+    pub const fn preset_rule_decision(row: &Rule) -> Self {
+        Self::Page(Page::Presets(presets::Page::Decision {
+            target: row.target,
+            reach: row.reach,
+        }))
+    }
+
+    /// What a rule's row in a preset's list says besides its decision, in one line: that it is `disabled`, the port
+    /// it names, the kinds of device it is for, that a condition decides it, and its comment. `None` when it has
+    /// none of them.
+    #[must_use]
+    pub fn preset_rule_details(row: &Rule, disabled: bool) -> Option<Self> {
+        let mut parts: Vec<Value> = Vec::new();
+        if disabled {
+            parts.push(Self::Fixed(Fixed::Presets(presets::Fixed::Disabled)).into());
+        }
+        if !row.port.is_empty() {
+            parts.push(
+                Self::Page(Page::Presets(presets::Page::Port {
+                    port: row.port.clone(),
+                }))
+                .into(),
+            );
+        }
+        if !row.kinds.is_empty() {
+            parts.push(Value::List(
+                row.kinds.iter().copied().map(Self::DeviceKind).collect(),
+            ));
+        }
+        if row.conditional {
+            parts.push(Self::Fixed(Fixed::Presets(presets::Fixed::Conditional)).into());
+        }
+        if !row.comment.is_empty() {
+            parts.push(row.comment.as_str().into());
+        }
+        (!parts.is_empty()).then_some(Self::Facts(parts))
+    }
+
     /// What Allow always's question says of the rule it writes for the device of `row`, which a sentence names
     /// `device` ([`RowText::device_in_sentence`]): only in the device's port when the user ticked that (`only_port`),
     /// else any device of the model when the device has no serial number, else the device in any port.
@@ -494,6 +553,61 @@ mod tests {
                 .as_deref(),
             Some("mine")
         );
+    }
+
+    #[test]
+    fn a_presets_rule_says_what_it_does_and_its_facts_in_one_line_or_none() {
+        let mut row = rule("Keyboard", "", "", "046d:c31c", Reach::ThisUnit);
+        assert_eq!(
+            english(&Message::preset_rule_decision(&row)),
+            english(&Message::Page(Page::Devices(devices::Page::RuleDecision {
+                target: row.target,
+                reach: row.reach,
+            }))),
+            "as the Rules page says it"
+        );
+        assert_eq!(
+            Message::preset_rule_details(&row, false),
+            None,
+            "nothing to say"
+        );
+        let details = |row: &Rule, disabled| {
+            Message::preset_rule_details(row, disabled)
+                .as_ref()
+                .map(english)
+        };
+        row.comment = "desk".into();
+        assert_eq!(details(&row, false).as_deref(), Some("desk"));
+        row.port = "1-2".into();
+        row.kinds = vec![Kind::Keyboard, Kind::Storage];
+        row.conditional = true;
+        assert_eq!(
+            details(&row, true).as_deref(),
+            Some(
+                "Disabled, not applied · Port 1-2 · Keyboard, Storage · Only under a condition · desk"
+            )
+        );
+        // a rule that could not be read says so, and nothing of its devices
+        let mut unreadable = rule("", "", "", "", Reach::Unknown);
+        unreadable.target = None;
+        assert_eq!(
+            english(&Message::preset_rule_decision(&unreadable)).trim_end(),
+            english(&Message::rule_target(None))
+        );
+    }
+
+    #[test]
+    fn an_activity_entry_says_its_port_and_its_time_in_one_line() {
+        assert_eq!(
+            english(&Message::activity_details("1-2", "today 10:00")),
+            "Port 1-2 · today 10:00"
+        );
+        assert_eq!(
+            english(&Message::activity_details("", "today 10:00")),
+            "today 10:00"
+        );
+        assert_eq!(english(&Message::activity_details("1-2", "")), "Port 1-2");
+        assert_eq!(english(&Message::activity_details("", "")), "");
     }
 
     #[test]

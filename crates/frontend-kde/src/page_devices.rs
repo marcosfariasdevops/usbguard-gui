@@ -12,7 +12,9 @@ use usbguard_gui_core::text::pages::{
     devices::{Device, Page as Devices},
 };
 
-use crate::text::{count, say_page as say};
+use usbguard_gui_core::text::Message;
+
+use crate::text::{count, say_page as say, show};
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -53,9 +55,10 @@ mod ffi {
             port: &QString,
         ) -> QString;
 
-        /// A port, by its name.
+        /// What an entry of the activity says under what happened, in one line: its `port`, when it has one, and
+        /// `time`, when it was, as the page writes it.
         #[qinvokable]
-        fn port(self: &DevicesText, port: &QString) -> QString;
+        fn activity_details(self: &DevicesText, port: &QString, time: &QString) -> QString;
 
         /// The accessible name of a rule: its `position` from 1, the devices it is about and what it does.
         #[qinvokable]
@@ -120,10 +123,14 @@ impl ffi::DevicesText {
         })
     }
 
-    fn port(&self, port: &QString) -> QString {
-        devices(Devices::Port {
-            port: port.to_string(),
-        })
+    fn activity_details(&self, port: &QString, time: &QString) -> QString {
+        QString::from(
+            show(&Message::activity_details(
+                &port.to_string(),
+                &time.to_string(),
+            ))
+            .as_str(),
+        )
     }
 
     fn rule_accessible(&self, position: i32, rule: &QString, decision: &QString) -> QString {

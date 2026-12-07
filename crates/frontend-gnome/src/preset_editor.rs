@@ -13,7 +13,7 @@ use gtk::{gio, glib};
 use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
-use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets, RuleFacts};
+use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{Answer, DeviceHandle, EditChange, EditRequest, Problem};
 
@@ -462,24 +462,12 @@ impl Editor {
         can_edit: bool,
     ) -> adw::ExpanderRow {
         let title = text::row(&RowText::rule_title(row, RulePage::Preset));
-        let decision = page_words(Presets::Decision {
-            target: text::plain(&Message::rule_target(row.target)),
-            reach: Message::reach_text(row.reach),
-        });
+        // what the rule does and the facts in its line are core's
+        let decision = text::plain(&Message::preset_rule_decision(row));
         let second = text::row(&RowText::rule_maker(row, RulePage::Preset));
-        let details = page_words(Presets::Details(RuleFacts {
-            disabled,
-            port: row.port.clone(),
-            kinds: text::list(
-                &row.kinds
-                    .iter()
-                    .copied()
-                    .map(Message::DeviceKind)
-                    .collect::<Vec<_>>(),
-            ),
-            conditional: row.conditional,
-            comment: row.comment.clone(),
-        }));
+        let details = Message::preset_rule_details(row, disabled)
+            .as_ref()
+            .map_or_default(text::plain);
         let subtitle = [decision.as_str(), second.as_str(), details.as_str()]
             .into_iter()
             .filter(|part| !part.is_empty())

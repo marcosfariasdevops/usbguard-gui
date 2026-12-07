@@ -16,6 +16,10 @@ use crate::common::{Frontend, Home, bus};
 const KEYBOARD: &str = "allow id 046d:c31c";
 const STICK: &str = "allow id 0781:5567";
 
+fn said(message: &Message) -> String {
+    usbguard_gui_core::text::Text::english().show(message).text
+}
+
 /// The editor's view of the preset `id`.
 struct Editor {
     app: Frontend,
@@ -102,6 +106,17 @@ fn a_rule_is_added_changed_enabled_moved_and_deleted() {
     let home = Home::new();
     let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n{STICK}\n"), 1);
     assert_eq!(editor.texts(), [KEYBOARD, STICK]);
+    // what a row of the list says is core's, from the row the session sends: what the rule does, and its facts
+    let (row, disabled) = editor.rules().rows[0].clone();
+    assert_eq!(
+        said(&Message::preset_rule_decision(&row)),
+        "Allow any device of this model"
+    );
+    assert_eq!(Message::preset_rule_details(&row, disabled), None);
+    assert_eq!(
+        Message::preset_rule_details(&row, true).as_ref().map(said),
+        Some("Disabled, not applied".to_owned())
+    );
 
     // add: after the last rule, which is where it is shown
     let edited = editor.ok(EditChange::Add("block id 1234:5678".to_owned()), None);
