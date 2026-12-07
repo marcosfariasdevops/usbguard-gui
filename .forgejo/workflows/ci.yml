@@ -238,8 +238,9 @@ jobs:
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}
         # why: the GNOME frontend's tests create and draw its windows (ADR 0030), so they run under a virtual X display, with GTK's
-        # software renderer: the image has no GL for its default one
-        run: flock -o "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target GSK_RENDERER=cairo xvfb-run -a sh scripts/check/rust.sh gnome'
+        # software renderer: the image has no GL for its default one; no abstract socket, since the jobs share the host's network
+        # namespace, where another job's server on the same display would clash
+        run: flock -o "$TARGET_DIR.lock" sh -c 'git ls-files -z | xargs -0 touch -- && CARGO_TARGET_DIR=/ci-target GSK_RENDERER=cairo xvfb-run -a -s "-nolisten tcp -nolisten local" sh scripts/check/rust.sh gnome'
       # why: the counterpart of qmllint for the GNOME frontend's UI: blueprint-compiler over every .blp file (ADR 0030)
       - name: blueprint
         if: ${{ steps.changes.outputs.run == 'true' && !startsWith(github.event.pull_request.title, 'WIP:') }}

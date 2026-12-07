@@ -29,7 +29,7 @@ while [ ! -S "$work/system" ]; do sleep 0.1; done
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/system"
 python3 scripts/package/fake-usbguard.py &
 # why: -displayfd lets the server pick a free display and report it
-Xvfb -displayfd 3 -screen 0 1100x740x24 3>"$work/display" >/dev/null 2>&1 &
+Xvfb -displayfd 3 -nolisten tcp -nolisten local -screen 0 1100x740x24 3>"$work/display" >/dev/null 2>&1 &
 while [ ! -s "$work/display" ]; do sleep 0.1; done
 DISPLAY=:$(cat "$work/display")
 export DISPLAY
