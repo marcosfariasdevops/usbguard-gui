@@ -11,8 +11,8 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::Kind;
 use usbguard_gui_core::first_run::{Candidate, Offer, Selection};
-use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{self, Page, app, guide};
+use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{Answer, FirstRunEvent, Session};
 
 use crate::session;
@@ -198,25 +198,11 @@ impl GeneratePage {
         let device = &candidate.row;
         let kind = device.kinds.first().copied().unwrap_or(Kind::Other);
         let kind_name = text::plain(&Message::DeviceKind(kind));
-        let title = if device.label().is_empty() {
-            words(guide::Fixed::UnnamedDevice)
-        } else {
-            device.label().to_owned()
-        };
-        let maker = [device.vendor.as_str(), device.product.as_str()]
-            .iter()
-            .filter(|part| !part.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let title = text::row(&RowText::candidate_title(candidate));
         let mut lines = Vec::new();
+        let maker = text::row(&RowText::candidate_maker(candidate));
         if !maker.is_empty() {
-            lines.push(text::page(Page::Guide(guide::Page::Maker {
-                maker: maker.clone(),
-                id: device.id.clone(),
-            })));
-        } else if !device.id.is_empty() {
-            lines.push(device.id.clone());
+            lines.push(maker);
         }
         lines.push(text::page(Page::Guide(guide::Page::KindPort {
             kind: kind_name.clone(),
@@ -259,7 +245,7 @@ impl GeneratePage {
                 call_out: call_out(candidate).map_or_default(|(words, _)| words),
             },
         )))]);
-        check.update_property(&[gtk::accessible::Property::Description(&maker)]);
+        check.update_property(&[gtk::accessible::Property::Description(&candidate.maker())]);
         check.connect_toggled(glib::clone!(
             #[weak(rename_to = page)]
             self,

@@ -46,14 +46,10 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.devicesThisRule;
-    }
-
     function begin(ruleId, label) {
         message.visible = false;
         page.actingId = ruleId;
-        page.actingLabel = page.nameOf(label);
+        page.actingLabel = label;
     }
 
     function show(type, text) {
@@ -194,32 +190,24 @@ Kirigami.ScrollablePage {
             required property string ruleText
             required property string target
             required property string targetText
-            required property string deviceName
-            required property string vendor
-            required property string product
-            required property string deviceId
-            required property string reach
+            // what heads the row: the name or ID the rule names, or the words for a rule that names none
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the maker with the USB ID, or the ID alone
+            required property string makerLine
             required property string reachText
             required property string port
             required property string kindsText
             required property bool conditional
             required property string comment
             required property string reason
-            required property string label
+            // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
+            required property string sentenceName
             required property bool readable
 
             property bool expanded: false
 
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
-            readonly property string title: {
-                if (!readable) {
-                    return Words.devicesRuleNotUnderstood;
-                }
-                if (reach === "everyDevice") {
-                    return Words.devicesEveryDevice;
-                }
-                return label.length > 0 ? label : Words.devicesMatchingDevices;
-            }
             readonly property string decision: readable ? DevicesText.ruleDecision(targetText, reachText) : reason
             readonly property string details: {
                 const parts = [];
@@ -279,8 +267,8 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        visible: row.maker.length > 0 || row.deviceId.length > 0
-                        text: row.maker.length > 0 ? DevicesText.makerAndId(row.maker, row.deviceId) : row.deviceId
+                        visible: text.length > 0
+                        text: row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -324,7 +312,7 @@ Kirigami.ScrollablePage {
                             icon.name: "edit-delete"
                             enabled: !page.rules.busy && !page.connection.busy
                             onTriggered: {
-                                page.begin(row.ruleId, row.label);
+                                page.begin(row.ruleId, row.sentenceName);
                                 page.rules.removeRule(row.ruleId, false);
                             }
                         }

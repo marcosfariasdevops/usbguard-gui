@@ -1,7 +1,7 @@
 //! A connected device as a list row, and keeping the list current.
 
 use super::kind::Kind;
-use super::text::{LIMIT, sanitize};
+use super::text::{LIMIT, maker, sanitize};
 use super::usb_ids::UsbIds;
 use crate::daemon::{Device, DeviceHandle, DeviceTarget, Event, Presence};
 use crate::policy::{Options, Scope, ViaPort, rule_for};
@@ -176,16 +176,19 @@ impl Row {
         if !self.name.is_empty() {
             return self.name.clone();
         }
-        let maker = [self.vendor.as_str(), self.product.as_str()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let maker = self.maker();
         if maker.is_empty() {
             self.id.clone()
         } else {
             maker
         }
+    }
+
+    /// Who made it and what it is, from the USB ID database: the vendor and the product, the ones that are known;
+    /// empty when neither is.
+    #[must_use]
+    pub fn maker(&self) -> String {
+        maker(&self.vendor, &self.product)
     }
 
     /// The device's name, or its ID, or the empty string: how to name it in a sentence.

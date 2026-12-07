@@ -14,7 +14,7 @@ use cxx_qt_lib::{
 };
 use usbguard_gui_core::devices::Change;
 use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status, error_key};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
 
 use crate::session;
@@ -24,21 +24,19 @@ use crate::variant::changed_span;
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 19] = [
+const ROLES: [&str; 17] = [
     "ruleId",
     "ruleText",
     "target",
-    "deviceName",
-    "vendor",
-    "product",
-    "deviceId",
-    "reach",
+    "title",
+    "maker",
+    "makerLine",
     "port",
     "kindsText",
     "conditional",
     "comment",
     "reason",
-    "label",
+    "sentenceName",
     "readable",
     "targetText",
     "reachText",
@@ -47,7 +45,7 @@ const ROLES: [&str; 19] = [
 ];
 
 /// The role that depends on the port the page asked about, see `set_port`.
-const PORT_ROLE: i32 = USER_ROLE + 18;
+const PORT_ROLE: i32 = USER_ROLE + 16;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -204,28 +202,29 @@ impl ffi::RulesModel {
             0 => QVariant::from(&i32::try_from(row.id.0).unwrap_or(i32::MAX)),
             1 => text(&row.text),
             2 => text(row.target_key()),
-            3 => text(&row.name),
-            4 => text(&row.vendor),
-            5 => text(&row.product),
-            6 => text(&row.device_id),
-            7 => text(row.reach.key()),
-            8 => text(&row.port),
-            9 => text(&words::list(
+            3 => text(&words::row(&RowText::rule_title(row, RulePage::Rules))),
+            4 => text(&row.maker()),
+            5 => text(&words::row(&RowText::rule_maker(row, RulePage::Rules))),
+            6 => text(&row.port),
+            7 => text(&words::list(
                 &row.kinds
                     .iter()
                     .copied()
                     .map(Message::DeviceKind)
                     .collect::<Vec<_>>(),
             )),
-            10 => QVariant::from(&row.conditional),
-            11 => text(&row.comment),
-            12 => text(&row.problem),
-            13 => text(row.label()),
-            14 => QVariant::from(&row.readable()),
-            15 => text(&words::show(&Message::rule_target(row.target))),
-            16 => text(&Message::reach_text(row.reach)),
-            17 => text(row.line_label()),
-            18 => QVariant::from(&row.names_port(&self.rust().port)),
+            8 => QVariant::from(&row.conditional),
+            9 => text(&row.comment),
+            10 => text(&row.problem),
+            11 => text(&words::row(&RowText::rule_in_sentence(
+                row.label(),
+                RulePage::Rules,
+            ))),
+            12 => QVariant::from(&row.readable()),
+            13 => text(&words::show(&Message::rule_target(row.target))),
+            14 => text(&Message::reach_text(row.reach)),
+            15 => text(row.line_label()),
+            16 => QVariant::from(&row.names_port(&self.rust().port)),
             _ => QVariant::default(),
         }
     }
@@ -396,11 +395,7 @@ impl ffi::RulesModel {
             RemoveOutcome::NeedsConfirmation { names, .. } => names.join("\n"),
             _ => String::new(),
         };
-        let rule = if label.is_empty() {
-            words::show(&Message::RuleWithoutName)
-        } else {
-            label.to_owned()
-        };
+        let rule = words::row(&RowText::rule_in_outcome(label));
         let text = Message::removal_outcome(&rule, outcome)
             .map_or_else(String::new, |message| words::show(&message));
         self.removal_finished(

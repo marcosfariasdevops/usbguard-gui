@@ -56,7 +56,6 @@ mod describing {
         );
         assert_eq!(r.target_key(), "allow");
         assert_eq!(r.reach, Reach::ThisUnit);
-        assert_eq!(r.reach.key(), "thisUnit");
         assert_eq!(
             (r.name.as_str(), r.device_id.as_str()),
             ("Keyboard", "046d:c31c")
@@ -111,7 +110,7 @@ mod describing {
     fn an_empty_serial_or_a_hash_alone_does_not_make_a_unit() {
         // as the daemon writes the rule of a device with no serial
         let r = row("allow id 046d:c077 serial \"\" hash \"x\"");
-        assert_eq!((r.reach, r.reach.key()), (Reach::AnyOfModel, "anyOfModel"));
+        assert_eq!(r.reach, Reach::AnyOfModel);
         assert_eq!(
             row("allow id 046d:c077 hash \"x\"").reach,
             Reach::AnyOfModel
@@ -151,7 +150,7 @@ mod describing {
     #[test]
     fn an_id_with_an_upper_case_digit_matches_no_device_and_is_shown_as_written() {
         let r = row("allow id 046D:C31C serial \"A1\"");
-        assert_eq!((r.reach, r.reach.key()), (Reach::NoDevice, "noDevice"));
+        assert_eq!(r.reach, Reach::NoDevice);
         assert_eq!(r.device_id, "046D:C31C");
         assert_eq!(r.vendor, "Logitech, Inc.", "the maker is still named");
         let r = row("block id 046D:*");

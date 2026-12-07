@@ -35,10 +35,6 @@ Kirigami.ScrollablePage {
         }
     ]
 
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.guideUnnamedDevice;
-    }
-
     function show(type, text) {
         message.type = type;
         message.plainText = text;
@@ -149,10 +145,12 @@ Kirigami.ScrollablePage {
 
             required property int index
             required property int handle
-            required property string label
-            required property string vendor
-            required property string product
-            required property string deviceId
+            // what heads the row: the device's name or ID, or the words for a device without one
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the maker with the USB ID, or the ID alone
+            required property string makerLine
             required property string kindName
             required property string kindIcon
             required property string port
@@ -161,9 +159,6 @@ Kirigami.ScrollablePage {
             required property bool tickable
             required property bool chosen
             required property string rule
-
-            readonly property string title: page.nameOf(label)
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
 
             width: ListView.view.width
             hoverEnabled: false
@@ -210,7 +205,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        text: row.maker.length > 0 ? GuideText.maker(row.maker, row.deviceId) : row.deviceId
+                        text: row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor

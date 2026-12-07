@@ -60,3 +60,14 @@ pub fn sanitize(text: &str, limit: usize) -> String {
     cut.push('…');
     cut
 }
+
+/// A device's maker, as a list names it: its vendor and its product from the USB ID database, the ones that are
+/// known, with a space between them; empty when neither is.
+#[must_use]
+pub fn maker(vendor: &str, product: &str) -> String {
+    [vendor, product]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}

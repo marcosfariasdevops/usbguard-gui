@@ -13,7 +13,7 @@ use usbguard_gui_core::first_run::{Content, Emblem, Piece};
 use usbguard_gui_core::ports::templates::{Applied, Kind};
 use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
 use usbguard_gui_core::rule::BroadRule;
-use usbguard_gui_core::text::{Message, port_text};
+use usbguard_gui_core::text::{Message, RowText, port_text};
 
 use usbguard_gui_session::{Banner, ProtectionView, Tone};
 
@@ -264,11 +264,12 @@ impl ToVariant for BroadRule {
 }
 
 impl ToVariant for activity::Entry {
-    /// `{time, device, port, event, eventText}`.
+    /// `{time, title, port, event, eventText}`; `title` is what heads the entry, the device or the words for one without
+    /// a name.
     fn to_variant(&self) -> QVariant {
         map([
             ("time", QVariant::from(&self.time)),
-            ("device", text(&self.device)),
+            ("title", text(&words::row(&RowText::activity_title(self)))),
             ("port", text(&self.port)),
             ("event", text(self.event.key())),
             ("eventText", say(&Message::ActivityEvent(self.event))),
@@ -277,10 +278,14 @@ impl ToVariant for activity::Entry {
 }
 
 impl ToVariant for DeviceSummary {
-    /// `{label, vendor, port, kind, kindName, scope, input}`.
+    /// `{label, sentenceName, vendor, port, kind, kindName, scope, input}`; `sentenceName` is how a sentence names it.
     fn to_variant(&self) -> QVariant {
         map([
             ("label", text(&self.label)),
+            (
+                "sentenceName",
+                text(&words::row(&RowText::device_in_sentence(&self.label))),
+            ),
             ("vendor", text(&self.vendor)),
             ("port", text(&self.port)),
             ("kind", text(self.kind.key())),
@@ -395,7 +400,7 @@ mod tests {
         };
         assert_eq!(
             keys(&entry.to_variant()),
-            ["device", "event", "eventText", "port", "time"]
+            ["event", "eventText", "port", "time", "title"]
         );
     }
 
