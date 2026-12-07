@@ -252,8 +252,8 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
 
     // the saved preset equals the live rules: applying it writes nothing and still makes it the
     // active one (#289)
-    app.library("the saved preset", |view| {
-        view.presets.is_saved("saved-desk")
+    app.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
     });
     app.helper_known();
     app.ui.mark();

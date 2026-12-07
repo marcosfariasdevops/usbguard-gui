@@ -68,9 +68,9 @@ pub use identity::Identity;
 use run::{Inner, Input};
 pub use section::Section;
 pub use services::{
-    ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, PresetAction,
-    PresetRules, PresetsEvent, PresetsView, Problem, Reach, SavedStore, ServiceParts, StoreState,
-    SystemStore,
+    ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, ModifiedNotice,
+    PresetAction, PresetRules, PresetsEvent, PresetsStanding, PresetsView, Problem, Reach,
+    SavedStore, ServiceParts, StoreState, SystemStore,
 };
 pub use settings::{Setting, SettingsView};
 pub use start::{Arguments, Launch, StartUp, Started, start_up};

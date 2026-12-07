@@ -91,6 +91,7 @@ fn the_window_its_pages_and_dialogs_build() {
     generate(&window);
     ports(&window);
     presets(&window);
+    preset_editor(&window);
     settings();
 
     // the session hides the window as it closes, and the app runs on; it shows it again
@@ -599,9 +600,7 @@ fn ports(window: &Window) {
         id: Some("home".into()),
         name: "Home".into(),
         status: usbguard_gui_core::active::Status::None,
-        offer_save: false,
         busy: false,
-        unreviewed: vec![],
     })));
     window.handle(&Event::Busy(true));
     window.handle(&Event::Busy(false));
@@ -624,8 +623,8 @@ fn ports(window: &Window) {
 /// decides, keeps it shut while Paused, and opens a preset's rules and text.
 fn presets(window: &Window) {
     use usbguard_gui_core::active::Status;
-    use usbguard_gui_core::presets::{Preset, Presets, Saved};
-    use usbguard_gui_session::{ActiveView, PresetsEvent, PresetsView, StoreState};
+    use usbguard_gui_core::presets::{ApplyFacts, Preset, Presets, Saved};
+    use usbguard_gui_session::{PresetsEvent, PresetsStanding, PresetsView, StoreState};
     let page = window.pages().presets;
     window.choose(2);
     assert_eq!(window.page().0, "presets");
@@ -634,7 +633,8 @@ fn presets(window: &Window) {
     assert!(empty, "no presets: the page that says so");
     assert!(!unprotected);
 
-    // two saved presets read through the Helper, one with a broad rule
+    // two saved presets read through the Helper, one with a broad rule, shown against what the session knows:
+    // connected and Protected, Home the active preset the rules moved away from, Travel imported and not applied
     let saved = Saved {
         presets: vec![
             Preset::from_text(
@@ -646,20 +646,27 @@ fn presets(window: &Window) {
         ],
         damaged: vec![],
     };
-    let view = PresetsView::new(
-        Presets::open_with(None, Some(saved), None),
-        StoreState::Known,
-    );
-    window.handle(&Event::Presets(PresetsEvent::Library(view)));
-    window.handle(&Event::Connection(State::Connected { devices: vec![] }));
-    window.handle(&Event::Presets(PresetsEvent::Active(ActiveView {
-        id: Some("home".into()),
-        name: "Home".into(),
-        status: Status::Modified,
-        offer_save: false,
-        busy: false,
+    let presets = Presets::open_with(None, Some(saved), None);
+    let standing = PresetsStanding {
+        facts: ApplyFacts {
+            connected: true,
+            protection: Some(Protection::Protected),
+            busy: false,
+            active_id: "home".into(),
+            active_status: Status::Modified,
+        },
+        active_name: "Home".into(),
         unreviewed: vec!["travel".into()],
-    })));
+        ..PresetsStanding::default()
+    };
+    let shown = |standing: &PresetsStanding| {
+        Event::Presets(PresetsEvent::Library(PresetsView::against(
+            presets.clone(),
+            StoreState::Known,
+            standing,
+        )))
+    };
+    window.handle(&shown(&standing));
     let (rows, banners, unprotected, notices, empty) = page.state();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].0, "Home");
@@ -669,16 +676,28 @@ fn presets(window: &Window) {
     assert!(!unprotected, "the Helper keeps them");
     assert!(banners[2], "no presets directory: said so");
     assert_eq!(notices, 1, "the active preset is modified");
-    window.handle(&Event::Protection(ProtectionView {
-        shown: Some(Protection::Protected),
-        ..ProtectionView::default()
-    }));
+    assert!(rows[1].1.contains("Not reviewed"), "{}", rows[1].1);
     assert!(page.apply_enabled("travel"));
+    // the page shows what the session says and keeps nothing to work it out from: Paused shuts Apply only
+    // once the session's view says so
     window.handle(&Event::Protection(ProtectionView {
         shown: Some(Protection::Paused),
         ..ProtectionView::default()
     }));
+    assert!(page.apply_enabled("travel"));
+    let mut paused = standing.clone();
+    paused.facts.protection = Some(Protection::Paused);
+    window.handle(&shown(&paused));
     assert!(!page.apply_enabled("travel"), "refused while Paused");
+    // the broad rules of a preset just imported are one more notice, for as long as the session sends them
+    let imported = PresetsStanding {
+        imported_broad: presets.get("home").map_or_default(Preset::broad_rules),
+        ..standing.clone()
+    };
+    window.handle(&shown(&imported));
+    assert_eq!(page.state().3, 2);
+    window.handle(&shown(&standing));
+    assert_eq!(page.state().3, 1);
 
     // without the Helper: the notice that they are not protected
     let files = Presets::open(None);
@@ -689,8 +708,13 @@ fn presets(window: &Window) {
     let (rows, banners, _, _, empty) = page.state();
     assert!(rows.is_empty() && empty);
     assert!(banners[1], "the saved presets could not be read");
+}
 
-    // a preset's rules and its text, in the editor
+/// A preset's rules and its text, in the editor over the Presets page.
+fn preset_editor(window: &Window) {
+    use usbguard_gui_core::presets::{Preset, Presets, Saved};
+    use usbguard_gui_session::{PresetsEvent, PresetsView, StoreState};
+    let page = window.pages().presets;
     let saved = Saved {
         presets: vec![Preset::from_text(
             "home",

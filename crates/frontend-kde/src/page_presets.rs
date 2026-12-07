@@ -5,16 +5,10 @@
     clippy::unnecessary_box_returns,
     reason = "cxx-qt makes a boxed constructor for every object, and this one has no state to make it bigger"
 )]
-// why: summary() takes every fact of a preset's row, which QML hands over one by one; the bridge declares it and
-// cxx-qt generates its wrappers, which take no attribute of their own
-#![expect(
-    clippy::too_many_arguments,
-    reason = "summary() takes every fact of a preset's row"
-)]
 
 use cxx_qt_lib::QString;
 use usbguard_gui_core::text::pages::Page;
-use usbguard_gui_core::text::pages::presets::{Page as Presets, PresetFacts, RuleFacts};
+use usbguard_gui_core::text::pages::presets::{Page as Presets, RuleFacts};
 
 use usbguard_gui_core::text::{RowText, RulePage};
 
@@ -108,20 +102,6 @@ mod ffi {
         /// What discarding the unsaved changes of `preset` does.
         #[qinvokable]
         fn discard_text(self: &PresetsText, preset: &QString) -> QString;
-
-        /// What a preset holds, in its row: `status` is the active preset's status when it is the active one ("active" or "modified"), else empty.
-        #[qinvokable]
-        fn summary(
-            self: &PresetsText,
-            status: &QString,
-            unsaved: bool,
-            saved: bool,
-            not_reviewed: bool,
-            rules: i32,
-            broad: i32,
-            disabled: i32,
-            unreadable: i32,
-        ) -> QString;
 
         /// The accessible name of the preset file at `path` that cannot be used.
         #[qinvokable]
@@ -302,30 +282,6 @@ impl ffi::PresetsText {
         presets(Presets::DiscardText {
             preset: preset.to_string(),
         })
-    }
-
-    fn summary(
-        &self,
-        status: &QString,
-        unsaved: bool,
-        saved: bool,
-        not_reviewed: bool,
-        rules: i32,
-        broad: i32,
-        disabled: i32,
-        unreadable: i32,
-    ) -> QString {
-        presets(Presets::Summary(PresetFacts {
-            active: !status.is_empty(),
-            modified: status.to_string() == "modified",
-            unsaved,
-            saved,
-            not_reviewed,
-            rules: count(rules),
-            broad: count(broad),
-            disabled: count(disabled),
-            unreadable: count(unreadable),
-        }))
     }
 
     fn unusable_file(&self, path: &QString) -> QString {

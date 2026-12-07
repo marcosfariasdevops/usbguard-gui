@@ -26,19 +26,14 @@ pub struct ActiveView {
     /// Its name, empty when there is none.
     pub name: String,
     pub status: Status,
-    /// There is no active preset and no preset equals the live rules, so saving them as a preset
-    /// is offered.
-    pub offer_save: bool,
     /// A review or an apply runs.
     pub busy: bool,
-    /// The ids of the presets imported and not applied since (#72).
-    pub unreviewed: Vec<String>,
 }
 
 /// What the services thread keeps of the active preset.
 pub(super) struct Active {
-    tracker: Tracker,
-    busy: bool,
+    pub(super) tracker: Tracker,
+    pub(super) busy: bool,
     shown: Option<ActiveView>,
 }
 
@@ -71,8 +66,10 @@ fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (Problem, Message
 }
 
 impl Services {
-    /// Sends the active preset when anything of it changed.
+    /// Sends the active preset when anything of it changed, and the presets when it changed what their
+    /// view says of them.
     pub(super) fn show_active(&mut self) {
+        self.refresh_library();
         let view = {
             let presets = &self.library.presets;
             let tracker = &self.active.tracker;
@@ -85,9 +82,7 @@ impl Services {
                 id,
                 name,
                 status: tracker.status(presets),
-                offer_save: tracker.offers_save(presets),
                 busy: self.active.busy,
-                unreviewed: tracker.unreviewed().to_vec(),
             }
         };
         if self.active.shown.as_ref() == Some(&view) {
@@ -97,12 +92,12 @@ impl Services {
         self.emit(Event::Presets(PresetsEvent::Active(view)));
     }
 
-    /// Drops the marks of presets that are gone, then shows the active preset.
-    pub(super) fn check_active(&mut self) {
+    /// Reads the presets' marks again, as an import or a delete changes them, and drops those of presets
+    /// that are gone.
+    pub(super) fn check_marks(&mut self) {
         if let Err(problem) = self.active.tracker.check(&self.library.presets) {
             log::warn!("the presets' marks not saved: {}", problem.key());
         }
-        self.show_active();
     }
 
     /// After a panic on the services thread: no review or apply is waited for.
@@ -166,6 +161,15 @@ impl Services {
         if self.active.busy {
             return;
         }
+        if let Some(failure) = self.shut() {
+            log::info!("presets: not reviewed: {}", failure.key());
+            self.emit(Event::Presets(PresetsEvent::Reviewed {
+                id,
+                answer: Answer::failed(&failure, Message::review_failure(&failure)),
+                review: None,
+            }));
+            return;
+        }
         let preset = match applied_copy(&self.library.presets, &id) {
             Ok(preset) => preset,
             Err((problem, message)) => {
@@ -215,6 +219,16 @@ impl Services {
 
     pub(super) fn apply(&mut self, id: String, confirmed: bool) {
         if self.active.busy {
+            return;
+        }
+        if let Some(failure) = self.shut() {
+            log::info!("presets: not applied: {}", failure.key());
+            self.emit(Event::Presets(PresetsEvent::Applied {
+                id,
+                answer: Answer::failed(&failure, Message::apply_failure(&failure)),
+                names: Vec::new(),
+                unfinished: false,
+            }));
             return;
         }
         let preset = match applied_copy(&self.library.presets, &id) {
