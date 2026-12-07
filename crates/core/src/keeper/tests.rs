@@ -520,6 +520,38 @@ fn devices_let_in_while_paused_are_blocked_after_the_grace_period_then_settled()
 }
 
 #[test]
+fn a_block_answered_busy_is_asked_again_as_the_other_change_ends() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    let other = rig
+        .bus
+        .fake
+        .plug(PluggedDevice::new(0x1234, 0x5678, "Other"));
+    rig.settle();
+    let stick = let_in_then_end(&mut rig, stick());
+    rig.notices();
+    rig.wait(GRACE_SECONDS - 1);
+    rig.bus
+        .fake
+        .hold_next(crate::daemon::Call::ApplyDevicePolicy);
+    rig.occupy(other);
+    rig.wait(1);
+    assert_eq!(
+        target(&rig, stick),
+        Some(DeviceTarget::Allow),
+        "busy: not blocked yet"
+    );
+    rig.bus.fake.release();
+    rig.settle();
+    // the clock has not moved and no timer fired: the end of the other change brought it
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Block));
+    assert_eq!(
+        rig.notices(),
+        [Notice::LetInBlocked(vec![(stick, LetIn::Blocked)])]
+    );
+    assert_eq!(rig.hold(), None, "settled");
+}
+
+#[test]
 fn a_device_allowed_always_in_the_grace_period_stays() {
     let mut rig = Rig::start(&bus(Some(true)));
     let stick = let_in_then_end(&mut rig, stick());

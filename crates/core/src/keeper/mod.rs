@@ -170,6 +170,9 @@ struct Pending {
     devices: Vec<DeviceHandle>,
     /// The command is with the loop.
     sent: bool,
+    /// The command met another change (`Busy`): it is sent again as soon as the loop says a change
+    /// ended, or at `at`, whichever comes first.
+    met_busy: bool,
 }
 
 /// What the session keeps about Paused and the screen lock while it runs.
@@ -356,12 +359,24 @@ impl Keeper {
     /// Takes in what the loop reported at `now`. The loop does one change at a time, so the end of
     /// any change is when a request of the keeper's that met it is asked again.
     pub fn hear(&mut self, update: &Update, now: u64) -> Vec<Notice> {
-        let free = self.wait == Wait::Change && ended_a_change(update);
+        let ended = ended_a_change(update);
+        let free = ended && self.wait == Wait::Change;
         if free {
             self.wait = Wait::Clock;
             self.retry_after = now;
         }
+        let block = ended
+            && self
+                .pending
+                .as_mut()
+                .is_some_and(|pending| std::mem::take(&mut pending.met_busy));
         let mut notices = self.heard(update, now);
+        if block {
+            if let Some(pending) = self.pending.as_mut() {
+                pending.at = now;
+            }
+            self.block_due(now);
+        }
         if free {
             notices.extend(self.check(now));
         }
@@ -445,6 +460,7 @@ impl Keeper {
             .is_ok()
         {
             pending.sent = true;
+            pending.met_busy = false;
         } else {
             // the loop has ended; nothing is left to ask
             self.pending = None;
@@ -457,6 +473,7 @@ impl Keeper {
                 if let Some(pending) = self.pending.as_mut() {
                     pending.sent = false;
                     pending.at = now + 2;
+                    pending.met_busy = true;
                 }
                 Vec::new()
             }
@@ -485,6 +502,7 @@ impl Keeper {
                 at,
                 devices: handles.to_vec(),
                 sent: false,
+                met_busy: false,
             });
         }
         let mut notices = Vec::new();
