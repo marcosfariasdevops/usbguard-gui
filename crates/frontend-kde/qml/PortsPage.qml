@@ -17,8 +17,6 @@ Kirigami.ScrollablePage {
     id: page
 
     required property DaemonConnection connection
-    required property RulesModel rules
-    required property ActivePreset active
 
     // The ports as core groups them, see the Outline conversion in the bridge's variant.rs.
     readonly property var outline: page.connection.portMap
@@ -27,9 +25,9 @@ Kirigami.ScrollablePage {
     // The id of the port the dialog shows, and that port as the outline has it now.
     property string chosenId: ""
     readonly property var chosen: page.outline.byId[page.chosenId] ?? null
-    // The kernel names of the chosen port, which the rules list tells its rules apart by (RulesModel's namesPort).
-    readonly property string chosenNames: page.chosen === null ? "" : page.chosen.viaNames
-    onChosenNamesChanged: page.rules.setPort(page.chosenNames)
+    // What the session says of the chosen port beside what is in it, see port_details in the bridge's variant.rs: the
+    // template it has in the active preset and the rules that name it; null while no port is chosen.
+    readonly property var detail: page.connection.portDetails[page.chosenId] ?? null
     // The side the chosen port is drawn on, and whether its ports run left to right; "" and false for none.
     readonly property string chosenSide: page.chosen === null ? "" : page.chosen.drawnSide
     readonly property bool chosenAcross: page.chosen !== null && page.chosen.across
@@ -46,50 +44,28 @@ Kirigami.ScrollablePage {
     signal deviceAction(int handle, string action)
     // The user wants the Presets page, to apply the preset a template was written into.
     signal showPresets
-    // A template changed the active preset's file.
-    signal presetEdited
 
-    // Goes up when a template is written, so what the dialog says about the port's template is read again.
-    property int templateRevision: 0
     // The last template asked for, to send again once a lock-out warning is confirmed.
     property string templateChoice: ""
     property string templateHandles: ""
     property string lockoutNames: ""
-    // The port's template in the active preset, see PresetRules.portTemplateOf; null for none.
-    readonly property var template: {
-        page.templateRevision;
-        if (page.chosen === null || page.active.activeId.length === 0) {
-            return null;
-        }
-        return templateRules.portTemplateOf(page.chosenId, page.chosen.viaNames) ?? null;
-    }
+    // The port's template in the active preset, as the session says it; null for none.
+    readonly property var template: page.detail === null ? null : (page.detail.template ?? null)
+    // The rules of the policy that name the chosen port, each a line in words.
+    readonly property var rulesForPort: page.detail === null ? [] : page.detail.rules
 
-    PresetRules {
-        id: templateRules
+    Connections {
+        target: page.connection
 
-        onEdited: (action, key, names, position, text) => {
-            if (action !== "portTemplate") {
-                return;
-            }
-            page.templateRevision++;
+        function onPortTemplateWritten(key, names, text) {
             if (key === "") {
-                page.presetEdited();
-                page.showTemplateMessage(Kirigami.MessageType.Positive, PortsSettingsText.templateWritten(page.active.activeName));
+                page.showTemplateMessage(Kirigami.MessageType.Positive, PortsSettingsText.templateWritten(page.connection.templatePreset));
             } else if (key === "lockout") {
                 page.lockoutNames = names;
                 templateLockoutDialog.open();
             } else {
                 page.showTemplateMessage(Kirigami.MessageType.Error, PortsSettingsText.templateNotWritten(text));
             }
-        }
-    }
-
-    Connections {
-        target: page.active
-
-        function onActiveIdChanged() {
-            templateRules.open(page.active.activeId);
-            page.templateRevision++;
         }
     }
 
@@ -145,14 +121,7 @@ Kirigami.ScrollablePage {
         }
     ]
 
-    // The rules model is shared with the Rules page: it asks about no port once this page is gone.
-    Component.onDestruction: page.rules.setPort("")
-
-    Component.onCompleted: {
-        page.rules.setPort(page.chosenNames);
-        page.connection.refreshPorts();
-        templateRules.open(page.active.activeId);
-    }
+    Component.onCompleted: page.connection.refreshPorts()
 
     function askLayoutName(mode) {
         page.layoutMode = mode;
@@ -187,7 +156,7 @@ Kirigami.ScrollablePage {
         page.templateChoice = choice;
         page.templateHandles = handles;
         templateMessage.visible = false;
-        templateRules.portTemplate(page.chosenId, page.chosen.viaNames, choice, handles, confirmed);
+        page.connection.writePortTemplate(page.chosenId, choice, handles, confirmed);
     }
 
     function showTemplateMessage(type, text) {
@@ -615,7 +584,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: kindDialog
 
-        readonly property var kinds: templateRules.portKinds()
+        readonly property var kinds: page.connection.portKinds()
         readonly property string picked: kindDialog.kinds[kindBox.currentIndex].key
         // What core warns of for the kind picked; empty for none.
         readonly property string warning: kindDialog.kinds[kindBox.currentIndex].warning
@@ -835,13 +804,13 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: page.active.activeId.length === 0
+                visible: !page.connection.canTemplate
                 wrapMode: Text.Wrap
                 text: Words.portsSettingsNoActivePreset
             }
 
             QQC2.Button {
-                visible: page.active.activeId.length === 0
+                visible: !page.connection.canTemplate
                 text: Words.portsSettingsGoToPresets
                 icon.name: "document-multiple"
                 onClicked: {
@@ -852,7 +821,7 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: page.active.activeId.length > 0
+                visible: page.connection.canTemplate
                 wrapMode: Text.Wrap
                 text: page.template === null ? Words.portsSettingsNoTemplate : page.template.text
             }
@@ -866,7 +835,7 @@ Kirigami.ScrollablePage {
                     Kirigami.Action {
                         text: Words.portsSettingsRegenerate
                         icon.name: "view-refresh"
-                        enabled: !templateRules.busy
+                        enabled: !page.connection.templateBusy
                         onTriggered: page.writeTemplate("regenerate", "", false)
                     }
                 ]
@@ -874,9 +843,9 @@ Kirigami.ScrollablePage {
 
             Flow {
                 Layout.fillWidth: true
-                visible: page.active.activeId.length > 0
+                visible: page.connection.canTemplate
                 spacing: Kirigami.Units.smallSpacing
-                enabled: !templateRules.busy
+                enabled: !page.connection.templateBusy
 
                 QQC2.Button {
                     text: Words.portsSettingsBlockEverything
@@ -906,10 +875,10 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: page.active.activeId.length > 0
+                visible: page.connection.canTemplate
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.disabledTextColor
-                text: PortsSettingsText.writtenFirst(page.active.activeName)
+                text: PortsSettingsText.writtenFirst(page.connection.templatePreset)
             }
 
             Kirigami.ListSectionHeader {
@@ -1006,44 +975,22 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: rulesForPort.shown === 0
+                visible: page.rulesForPort.length === 0
                 wrapMode: Text.Wrap
                 text: Words.portsSettingsNoRule
                 color: Kirigami.Theme.disabledTextColor
             }
 
             Repeater {
-                id: rulesForPort
-
-                // how many rules name the chosen port
-                property int shown: 0
-
-                function recount() {
-                    let n = 0;
-                    for (let i = 0; i < rulesForPort.count; i++) {
-                        const item = rulesForPort.itemAt(i);
-                        if (item !== null && item.visible) {
-                            n++;
-                        }
-                    }
-                    rulesForPort.shown = n;
-                }
-
-                model: page.rules
-                onItemAdded: rulesForPort.recount()
-                onItemRemoved: rulesForPort.recount()
+                model: page.rulesForPort
 
                 QQC2.Label {
                     id: rule
 
-                    required property string targetText
-                    required property string lineLabel
-                    required property bool namesPort
+                    required property string modelData
 
                     Layout.fillWidth: true
-                    visible: rule.namesPort
-                    onVisibleChanged: rulesForPort.recount()
-                    text: PortsSettingsText.ruleLine(rule.targetText, rule.lineLabel)
+                    text: rule.modelData
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                 }

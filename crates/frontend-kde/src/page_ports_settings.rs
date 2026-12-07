@@ -62,10 +62,6 @@ mod ffi {
         /// Where a port template goes: first in the `preset`.
         #[qinvokable]
         fn written_first(self: &PortsSettingsText, preset: &QString) -> QString;
-
-        /// A rule that names the port: what it does and the device or its text.
-        #[qinvokable]
-        fn rule_line(self: &PortsSettingsText, target: &QString, rule: &QString) -> QString;
     }
 }
 
@@ -131,13 +127,6 @@ impl ffi::PortsSettingsText {
     fn written_first(&self, preset: &QString) -> QString {
         page(Group::WrittenFirst {
             preset: preset.to_string(),
-        })
-    }
-
-    fn rule_line(&self, target: &QString, rule: &QString) -> QString {
-        page(Group::RuleLine {
-            target: target.to_string(),
-            rule: rule.to_string(),
         })
     }
 }

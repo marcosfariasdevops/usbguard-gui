@@ -28,14 +28,14 @@ use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
 use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
-    DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
-    connection_banner,
+    Answer, DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent,
+    ProtectionView, connection_banner,
 };
 
 use crate::keys;
 use crate::session;
 use crate::text as words;
-use crate::variant::{ToVariant, banner, choices, map};
+use crate::variant::{ToVariant, banner, choices, map, port_details, port_kinds};
 use usbguard_gui_core::text::{Message, RowText};
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
@@ -101,6 +101,10 @@ mod ffi {
         /// whenever the devices change (ADR 0013) and when `refreshPorts` asks, with the user's
         /// corrections from `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
         /// `portLayouts` is the layouts as a JS object `{active, names}` (`Layouts` in `variant.rs`).
+        /// What a port's dialog says beside what is plugged in is the session's too (#344): `portDetails` is, by port id,
+        /// the template the port has in the active preset and the rules of the policy that name it (`port_details` in
+        /// `variant.rs`); `canTemplate` says whether there is an active preset to write a template into and
+        /// `templatePreset` is its name, empty for none; `templateBusy` is true while a template waits for its answer.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -117,6 +121,10 @@ mod ffi {
         #[qproperty(QVariant, port_map)]
         #[qproperty(QString, ports_problem)]
         #[qproperty(QVariant, port_layouts)]
+        #[qproperty(QVariant, port_details)]
+        #[qproperty(bool, can_template)]
+        #[qproperty(QString, template_preset)]
+        #[qproperty(bool, template_busy)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -194,6 +202,18 @@ mod ffi {
             names: &QString,
         );
 
+        /// A port template asked for with `writePortTemplate` ended. `key` is empty when it was written, else
+        /// `lockout` (`names`: the input devices that would stop working, one per line; send it again confirmed),
+        /// or why not, as an edit of a preset's rules names it (`PresetRules.edited`); `text` says why in a sentence,
+        /// empty for a lock-out.
+        #[qsignal]
+        fn port_template_written(
+            self: Pin<&mut DaemonConnection>,
+            key: &QString,
+            names: &QString,
+            text: &QString,
+        );
+
         /// A device in the list as a JS object `{label, sentenceName, vendor, port, kind, kindName, scope, input}`, with its
         /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
@@ -215,6 +235,25 @@ mod ffi {
         /// what "Only devices I list" ticks at first, as core says.
         #[qinvokable]
         fn port_holds(self: &DaemonConnection, id: &QString, device_port: &QString) -> bool;
+
+        /// Writes a rule template for the port `portId` of the map at the top of the active preset, in place of the
+        /// port's old one (#21); the session names the preset and makes the edit. `choice` is `block`, `devices`
+        /// (the connected devices `handles`, comma-separated), `kind:<key>` (a `key` of `portKinds`), `regenerate`
+        /// (the port's template with its names now) or `remove`, read by `keys::template_choice`; `confirmed`: the
+        /// user saw the lock-out. One at a time; ends with `portTemplateWritten`.
+        #[qinvokable]
+        fn write_port_template(
+            self: Pin<&mut DaemonConnection>,
+            port_id: &QString,
+            choice: &QString,
+            handles: &QString,
+            confirmed: bool,
+        );
+
+        /// The kinds a port template can keep a port for, as a JS array of `{key, name, warning}` in the order to
+        /// offer them.
+        #[qinvokable]
+        fn port_kinds(self: &DaemonConnection) -> QVariant;
 
         /// Names the port `id`; an empty name removes it.
         #[qinvokable]
@@ -307,6 +346,12 @@ pub struct DaemonConnectionRust {
     port_layouts: QVariant,
     /// How many layouts the session last said there are, to tell a rename of one that is gone.
     layout_count: usize,
+    port_details: QVariant,
+    can_template: bool,
+    template_preset: QString,
+    template_busy: bool,
+    /// The tag of the port template that waits for its answer.
+    template_waiting: Option<u64>,
     rows: Vec<Row>,
 }
 
@@ -329,6 +374,11 @@ impl Default for DaemonConnectionRust {
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
             layout_count: 0,
+            port_details: port_details(&PortsView::default()),
+            can_template: false,
+            template_preset: QString::default(),
+            template_busy: false,
+            template_waiting: None,
             rows: Vec::new(),
         }
     }
@@ -347,6 +397,14 @@ const fn heard(event: &Event) -> bool {
     !matches!(
         event,
         Event::Rules(_)
+            | Event::Presets(
+                PresetsEvent::Library(_)
+                    | PresetsEvent::Done { .. }
+                    | PresetsEvent::Active(_)
+                    | PresetsEvent::Reviewed { .. }
+                    | PresetsEvent::Applied { .. }
+                    | PresetsEvent::ActiveSaved { .. }
+            )
             | Event::RulesBusy(_)
             | Event::RuleRemoved { .. }
             | Event::Activity(_)
@@ -450,6 +508,55 @@ impl ffi::DaemonConnection {
     )]
     fn correct(&self, correction: PortCorrection) {
         session::with(|session| session.correct_ports(correction));
+    }
+
+    fn write_port_template(
+        mut self: Pin<&mut Self>,
+        port_id: &QString,
+        choice: &QString,
+        handles: &QString,
+        confirmed: bool,
+    ) {
+        if self.rust().template_waiting.is_some() {
+            return;
+        }
+        let Some(choice) = keys::template_choice(&choice.to_string(), &handles.to_string()) else {
+            // why: the QML only sends block, devices, regenerate, remove and kind:<key>, so this is a mismatch
+            // between the page and the bridge, not something to tell the user; the bridge makes no answer of its own
+            log::error!("the Ports page chose a template there is none of: {choice}");
+            return;
+        };
+        let Some(entry) = self.rust().outline.entry(&port_id.to_string()).cloned() else {
+            // the port left the map while its dialog was open: the page closes it with the next map
+            return;
+        };
+        let mut tag = None;
+        session::with(|session| {
+            tag = Some(session.write_port_template(&entry, choice, confirmed));
+        });
+        self.as_mut().rust_mut().template_waiting = tag;
+        self.set_template_busy(tag.is_some());
+    }
+
+    // why: the kinds are a fixed list of core
+    #[expect(clippy::unused_self, reason = "the kinds are a fixed list of core")]
+    fn port_kinds(&self) -> QVariant {
+        port_kinds()
+    }
+
+    /// Tells the page how the template it asked for ended.
+    fn template_written(mut self: Pin<&mut Self>, answer: &Answer, names: &[String]) {
+        self.as_mut().rust_mut().template_waiting = None;
+        self.as_mut().set_template_busy(false);
+        let text = answer
+            .message
+            .as_ref()
+            .map_or_else(String::new, words::show);
+        self.port_template_written(
+            &QString::from(keys::answer(answer, "")),
+            &QString::from(names.join("\n").as_str()),
+            &QString::from(text.as_str()),
+        );
     }
 
     fn rename_port(&self, id: &QString, name: &QString) {
@@ -596,6 +703,11 @@ impl ffi::DaemonConnection {
             Event::Protection(view) => self.show_protection(&view),
             Event::Protected { wanted, outcome } => self.protected(wanted, &outcome),
             Event::Ports(view) => self.show_ports(&view),
+            Event::Presets(PresetsEvent::Edited {
+                tag, answer, names, ..
+            }) if self.rust().template_waiting == Some(tag) => {
+                self.template_written(&answer, &names);
+            }
             _ => {}
         }
     }
@@ -617,7 +729,11 @@ impl ffi::DaemonConnection {
         self.as_mut().set_port_layouts(view.layouts.to_variant());
         self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
         self.as_mut().rust_mut().outline = view.outline.clone();
-        self.set_port_map(view.outline.to_variant());
+        self.as_mut().set_port_map(view.outline.to_variant());
+        self.as_mut().set_port_details(port_details(view));
+        self.as_mut().set_can_template(view.preset.is_some());
+        let preset = view.preset.as_deref().unwrap_or_default();
+        self.set_template_preset(QString::from(preset));
     }
 
     fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
