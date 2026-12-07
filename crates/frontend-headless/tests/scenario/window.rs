@@ -75,7 +75,7 @@ fn protect(app: &mut Frontend, wanted: Wanted, confirmed: bool) -> protection::O
 }
 
 fn state(app: &mut Frontend, wanted: Protection) -> ProtectionView {
-    app.until(wanted.key(), |event| match event {
+    app.until(&format!("{wanted:?}"), |event| match event {
         Event::Protection(view) if view.shown == Some(wanted) => Some(view.clone()),
         _ => None,
     })
@@ -150,12 +150,12 @@ fn a_device_is_chosen_from_another_page_and_the_activity_is_cleared() {
         _ => None,
     });
 
-    // Allow always from another page, by the word the page has for it: the session asks the window to put
+    // Allow always from another page: the session asks the window to put
     // the question for the device, and changes nothing yet
     app.ui.mark();
     app.ui
         .session()
-        .choose_device(stick, DeviceChoice::from_key("always"));
+        .choose_device(stick, DeviceChoice::AllowAlways);
     app.until("the question in the window", |event| {
         matches!(event, Event::Window(_)).then_some(())
     });
@@ -166,9 +166,7 @@ fn a_device_is_chosen_from_another_page_and_the_activity_is_cleared() {
 
     // Allow from there: the window only keeps the device before the user, and the session allows it
     app.ui.mark();
-    app.ui
-        .session()
-        .choose_device(stick, DeviceChoice::from_key("allow"));
+    app.ui.session().choose_device(stick, DeviceChoice::Allow);
     let outcome = app.until("Allow to end", |event| match event {
         Event::DeviceFinished {
             handle, outcome, ..

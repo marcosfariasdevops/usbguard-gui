@@ -15,6 +15,7 @@ use cxx_qt_lib::QString;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, Session, Setting, SettingsView};
 
+use crate::keys;
 use crate::session;
 use crate::text as words;
 
@@ -121,7 +122,10 @@ impl ffi::AppSettings {
             || (QString::default(), QString::default()),
             |p| {
                 let words = words::show(&Message::settings_problem(p, &path));
-                (QString::from(p.key()), QString::from(words.as_str()))
+                (
+                    QString::from(keys::store_problem(p)),
+                    QString::from(words.as_str()),
+                )
             },
         );
         let mut rust = self.as_mut().rust_mut();

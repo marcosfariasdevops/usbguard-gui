@@ -116,13 +116,24 @@ case $FRONTEND in
         arch) pacman -S --noconfirm --needed --disable-download-timeout xorg-server-xvfb >/dev/null ;;
       esac
     fi
-    Xvfb :99 -nolisten tcp >/dev/null 2>&1 &
+    xlog=$(mktemp)
+    Xvfb :99 -nolisten tcp >"$xlog" 2>&1 &
+    xvfb=$!
     display="DISPLAY=:99 GDK_BACKEND=x11 GSK_RENDERER=cairo"
     # why: on a loaded host the server takes longer than a fixed second to listen; the app started before it fails to open the display
     tries=0
     until [ -S /tmp/.X11-unix/X99 ]; do
       tries=$((tries + 1))
-      [ "$tries" -le 100 ] || { echo "Xvfb did not start" >&2; exit 1; }
+      if ! kill -0 "$xvfb" 2>/dev/null; then
+        cat "$xlog" >&2
+        echo "Xvfb exited before it listened" >&2
+        exit 1
+      fi
+      if [ "$tries" -gt 300 ]; then
+        cat "$xlog" >&2
+        echo "Xvfb did not listen within 30 s" >&2
+        exit 1
+      fi
       sleep 0.1
     done ;;
 esac

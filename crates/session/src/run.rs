@@ -786,7 +786,7 @@ impl Inner {
         if self.shown.as_ref().map(|old| old.shown) != Some(shown)
             && let Some(shown) = shown
         {
-            log::info!("protection: {}", shown.key());
+            log::info!("protection: {shown:?}");
             if matches!(shown, Protection::Protected | Protection::Locked) {
                 self.outside.tray.recovered();
             }

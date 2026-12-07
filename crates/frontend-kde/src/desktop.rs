@@ -17,7 +17,7 @@ use cxx_qt_lib::QString;
 use usbguard_gui_session::{Event, Order};
 
 use crate::text as words;
-use crate::{platform, session};
+use crate::{keys, platform, session};
 use usbguard_gui_core::text::Message;
 
 #[cxx_qt::bridge]
@@ -157,7 +157,7 @@ impl ffi::DesktopShell {
             Order::Quit { code } => self.quit_now(code),
             Order::ShowDevice { handle, ask } => {
                 let handle = i32::try_from(handle.0).unwrap_or(i32::MAX);
-                self.show_device(handle, &QString::from(ask.key()));
+                self.show_device(handle, &QString::from(keys::device_ask(ask)));
             }
             Order::Say(message) => self.say(&QString::from(words::show(&message).as_str())),
         }

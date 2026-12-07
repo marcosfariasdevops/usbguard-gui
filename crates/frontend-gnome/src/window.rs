@@ -14,7 +14,20 @@ use usbguard_gui_session::{
 use crate::session;
 use crate::text;
 
-/// A section in the sidebar: its page in the stack is named by the section's key; its word and its icon.
+/// The name of a section's page in the stack (`ui/window.blp`): the window's own name for it, which nothing shows.
+const fn page_name(section: Section) -> &'static str {
+    match section {
+        Section::Devices => "devices",
+        Section::Rules => "rules",
+        Section::Presets => "presets",
+        Section::Ports => "ports",
+        Section::Activity => "activity",
+        Section::Settings => "settings",
+        Section::About => "about",
+    }
+}
+
+/// A section in the sidebar: its page in the stack is named by [`page_name`]; its word and its icon.
 struct Entry {
     section: Section,
     word: app::Fixed,
@@ -387,13 +400,13 @@ impl Window {
                 | Guide::Incompatible
                 | Guide::ReadsDenied,
                 None,
-            ) => (entry.section.key(), text::app(entry.word)),
+            ) => (page_name(entry.section), text::app(entry.word)),
         };
         imp.stack.set_visible_child_name(page);
         imp.content_page.set_title(&title);
         let now = imp.stack.visible_child_name();
         imp.clear
-            .set_visible(now.as_deref() == Some(Section::Activity.key()));
+            .set_visible(now.as_deref() == Some(page_name(Section::Activity)));
         // the devices to choose from are listed each time the first run's page comes up
         if now.as_deref() == Some("generate") && before != now {
             session::with(Session::list_candidates);
@@ -411,7 +424,7 @@ impl Window {
         );
         self.show_page();
         // why: USBGuard says nothing when its rules change, so they are listed again as their page is shown
-        if imp.stack.visible_child_name().as_deref() == Some(Section::Rules.key()) {
+        if imp.stack.visible_child_name().as_deref() == Some(page_name(Section::Rules)) {
             session::with(Session::refresh_rules);
         }
         imp.split.set_show_content(true);

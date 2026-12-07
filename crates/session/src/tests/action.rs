@@ -58,7 +58,7 @@ fn without_icon(bus: &FakeBus, desktop: &FakeDesktop, action: Option<Action>) ->
 }
 
 fn state(ui: &mut Frontend, wanted: Protection) {
-    ui.protection(wanted.key(), |view| view.shown == Some(wanted));
+    ui.protection(&format!("{wanted:?}"), |view| view.shown == Some(wanted));
 }
 
 /// The notifications `key` the fake desktop showed.

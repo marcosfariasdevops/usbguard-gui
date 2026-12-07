@@ -14,7 +14,16 @@ use crate::session;
 use crate::text;
 use crate::window::Window;
 
-/// The states the user can ask for, each an action of the window named by its key, and its word.
+/// The name of the window's action that asks for a state: the window's own name for it, which nothing shows.
+const fn action_name(wanted: Wanted) -> &'static str {
+    match wanted {
+        Wanted::Protected => "protected",
+        Wanted::Locked => "locked",
+        Wanted::Paused => "paused",
+    }
+}
+
+/// The states the user can ask for, each an action of the window named by [`action_name`], and its word.
 const CHOICES: [(Wanted, app::Fixed); 3] = [
     (Wanted::Protected, app::Fixed::Protected),
     (Wanted::Locked, app::Fixed::Locked),
@@ -46,7 +55,8 @@ impl Window {
         let imp = self.imp();
         let menu = gio::Menu::new();
         for (wanted, word) in CHOICES {
-            let action = gio::SimpleAction::new_stateful(wanted.key(), None, &false.to_variant());
+            let action =
+                gio::SimpleAction::new_stateful(action_name(wanted), None, &false.to_variant());
             // why: a handler of its own keeps the check where the session puts it; the state is the session's
             action.connect_activate(glib::clone!(
                 #[weak(rename_to = window)]
@@ -56,7 +66,7 @@ impl Window {
             self.add_action(&action);
             menu.append(
                 Some(&text::show_fixed(word)),
-                Some(&format!("win.{}", wanted.key())),
+                Some(&format!("win.{}", action_name(wanted))),
             );
         }
         imp.protection_button.set_menu_model(Some(&menu));
@@ -93,7 +103,7 @@ impl Window {
 
         for choice in view.choices() {
             let Some(action) = self
-                .lookup_action(choice.wanted.key())
+                .lookup_action(action_name(choice.wanted))
                 .and_downcast::<gio::SimpleAction>()
             else {
                 continue;
@@ -207,7 +217,7 @@ impl Window {
         CHOICES
             .iter()
             .map(|(wanted, _)| {
-                self.lookup_action(wanted.key())
+                self.lookup_action(action_name(*wanted))
                     .map_or((false, false), |action| {
                         (
                             action.is_enabled(),
@@ -223,6 +233,6 @@ impl Window {
 
     /// Chooses Protected, Locked or Paused, as the menu does.
     pub fn choose_protection(&self, wanted: Wanted) {
-        gio::prelude::ActionGroupExt::activate_action(self, wanted.key(), None);
+        gio::prelude::ActionGroupExt::activate_action(self, action_name(wanted), None);
     }
 }

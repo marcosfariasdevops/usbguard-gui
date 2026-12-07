@@ -254,7 +254,7 @@ impl ffi::PresetRules {
         match role - USER_ROLE {
             0 => text(&row.text),
             1 => text(&row.raw),
-            2 => text(row.target_key()),
+            2 => text(keys::rule_target(row.target)),
             3 => text(&words::row(&RowText::rule_title(row, RulePage::Preset))),
             4 => text(&row.maker()),
             5 => text(&words::row(&RowText::rule_maker(row, RulePage::Preset))),
@@ -427,7 +427,10 @@ impl ffi::PresetRules {
     ) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         self.start(
-            EditChange::Rule(Edit::target_by_keyword(at, &target.to_string())),
+            EditChange::Rule(Edit::SetTarget {
+                at,
+                target: keys::target_named(&target.to_string()),
+            }),
             expected.to_string(),
             confirmed,
         );

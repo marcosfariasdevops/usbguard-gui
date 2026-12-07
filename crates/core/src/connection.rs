@@ -85,21 +85,18 @@ pub enum State {
 }
 
 impl State {
-    /// The key of [`State::Connected`].
-    pub const CONNECTED_KEY: &'static str = "connected";
-
     /// Whether this is [`State::Connected`].
     #[must_use]
     pub const fn is_connected(&self) -> bool {
         matches!(self, Self::Connected { .. })
     }
 
-    /// A stable name for the QML to switch on: no UI text, see ADR 0006.
+    /// A stable name for the logs: no UI text. A frontend matches the enum, not this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
             Self::Connecting => "connecting",
-            Self::Connected { .. } => Self::CONNECTED_KEY,
+            Self::Connected { .. } => "connected",
             Self::NotRunning => "notRunning",
             Self::NotInstalled => "notInstalled",
             Self::Incompatible(_) => "incompatible",

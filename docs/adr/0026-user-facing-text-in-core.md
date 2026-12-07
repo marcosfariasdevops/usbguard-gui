@@ -23,7 +23,7 @@ The KDE and GNOME guidelines differ in the form of the same words: the mnemonic 
 ### How a frontend asks for text
 - A message is addressed by a typed id: a variant of one enum of the text module, its values as fields. Showing it gives the finished string with its role and, where it has one, the position of its mnemonic. There is no lookup by a free string.
 - Results the session hands a frontend carry their messages finished (an error, an outcome, a device kind, a lock-out warning, a menu item, a notification). For the fixed text of a page the frontend names the variant: the KDE bridge exposes the messages without values as properties of one object generated from the enum, so `qmllint` fails on a name that does not exist; a message with values is made through a typed call.
-- String keys stay only where a frontend decides something by them that is not words: an icon, a colour, which dialog.
+- String keys stay only where a frontend decides something by them that is not words: an icon, a colour, which dialog. They are the frontend's own, made at its edge from the enums the shared crates hand out (the KDE frontend's `crates/frontend-kde/src/keys.rs`, for the QML), and not the shared crates'.
 
 ### Roles and the frontend's adapter
 - Each message has a semantic role: window or page title, heading, button, menu item, form label, option (a checkbox or a switch), placeholder, tooltip, notification title, or sentence (a description, a status, an error, a body).

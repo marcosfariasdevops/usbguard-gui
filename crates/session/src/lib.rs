@@ -220,19 +220,6 @@ pub enum DeviceChoice {
     AllowAlways,
 }
 
-impl DeviceChoice {
-    /// The choice a frontend's word names (`allow`, `block`, `always`); any other asks to show the device.
-    #[must_use]
-    pub fn from_key(key: &str) -> Self {
-        match key {
-            "allow" => Self::Allow,
-            "block" => Self::Block,
-            "always" => Self::AllowAlways,
-            _ => Self::Show,
-        }
-    }
-}
-
 /// The recent activity (#27).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityView {

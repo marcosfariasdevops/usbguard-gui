@@ -72,7 +72,7 @@ fn each_wanted_state_derives_back() {
     for wanted in [Wanted::Protected, Wanted::Locked, Wanted::Paused] {
         let reached = wanted.values(BASE);
         let state = Protection::of(reached, BASE);
-        assert_eq!(state.key(), format!("{wanted:?}").to_lowercase());
+        assert_eq!(format!("{state:?}"), format!("{wanted:?}"));
     }
 }
 
@@ -164,16 +164,6 @@ mod hold {
     }
 }
 
-/// The keys a frontend sends round-trip, and any other word is no state.
-#[test]
-fn a_wanted_state_is_named_by_its_key() {
-    for wanted in [Wanted::Protected, Wanted::Locked, Wanted::Paused] {
-        assert_eq!(Wanted::from_key(wanted.key()), Some(wanted));
-    }
-    assert_eq!(Wanted::from_key("custom"), None);
-    assert_eq!(Wanted::from_key(""), None);
-}
-
 /// A pause length that cannot be read is the default; the rest goes on to the Keeper as asked.
 #[test]
 fn an_unreadable_pause_length_is_the_default() {
@@ -199,17 +189,4 @@ fn an_outcome_hands_over_its_names_and_detail() {
     assert_eq!(failed.names(), [] as [String; 0]);
     assert_ne!(failed.detail(), "");
     assert_eq!(Outcome::Done.names(), [] as [String; 0]);
-}
-
-#[test]
-fn a_protection_is_named_by_its_key() {
-    for state in [
-        Protection::Protected,
-        Protection::Locked,
-        Protection::Paused,
-        Protection::Custom,
-    ] {
-        assert_eq!(Protection::from_key(state.key()), Some(state));
-    }
-    assert_eq!(Protection::from_key(""), None);
 }

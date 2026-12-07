@@ -147,7 +147,7 @@ fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
 /// and the desktop lists the app that runs in the background with the state as its status.
 fn acts_from_the_desktop_file(app: &mut Frontend) {
     let state = |app: &mut Frontend, wanted: Protection| {
-        app.until(wanted.key(), |event| match event {
+        app.until(&format!("{wanted:?}"), |event| match event {
             Event::Protection(view) if view.shown == Some(wanted) => Some(()),
             _ => None,
         });

@@ -543,18 +543,6 @@ pub struct Interrupted {
     pub finish: Choice,
 }
 
-impl Interrupted {
-    /// A stable name for what is live, for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn live_key(&self) -> &'static str {
-        match self.live {
-            Live::Old => "old",
-            Live::Target => "target",
-            Live::Mixed => "mixed",
-        }
-    }
-}
-
 async fn choice<D: Daemon>(
     daemon: &D,
     journal: &Journal,

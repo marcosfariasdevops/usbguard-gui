@@ -88,7 +88,9 @@ pub fn banner(banner: Option<&Banner>) -> QVariant {
         ),
         (
             "tone",
-            text(banner.map_or(Tone::Information, |banner| banner.tone).key()),
+            text(keys::tone(
+                banner.map_or(Tone::Information, |banner| banner.tone),
+            )),
         ),
         ("action", flag(banner.is_some_and(|banner| banner.action))),
     ])
@@ -99,7 +101,7 @@ pub fn banner(banner: Option<&Banner>) -> QVariant {
 pub fn choices(view: &ProtectionView) -> QVariant {
     map(view.choices().map(|choice| {
         (
-            choice.wanted.key(),
+            keys::wanted(choice.wanted),
             map([
                 ("enabled", flag(choice.enabled)),
                 ("checked", flag(choice.checked)),
@@ -152,17 +154,17 @@ impl ToVariant for Entry {
             ("accessibleName", say(&Message::port_accessible(self))),
             ("tooltip", say(&Message::port_tooltip(self))),
             ("hidden", flag(self.correction.hidden)),
-            ("side", text(self.correction.side.map_or("", Side::key))),
+            ("side", text(self.correction.side.map_or("", keys::side))),
             (
                 "firmwareSide",
-                text(self.firmware_side.map_or("", Side::key)),
+                text(self.firmware_side.map_or("", keys::side)),
             ),
             (
                 "firmwareSideText",
                 self.firmware_side
                     .map_or_else(|| text(""), |side| say(&Message::PortSide(side))),
             ),
-            ("drawnSide", text(self.drawn_side().map_or("", Side::key))),
+            ("drawnSide", text(self.drawn_side().map_or("", keys::side))),
             ("across", flag(self.drawn_side().is_some_and(Side::across))),
             ("corrected", flag(self.corrected())),
             ("devices", list_of(&self.devices)),
@@ -176,7 +178,12 @@ impl ToVariant for Outline {
     fn to_variant(&self) -> QVariant {
         let side_names: QMap<QMapPair_QString_QVariant> = Side::ALL
             .into_iter()
-            .map(|side| (QString::from(side.key()), say(&Message::PortSide(side))))
+            .map(|side| {
+                (
+                    QString::from(keys::side(side)),
+                    say(&Message::PortSide(side)),
+                )
+            })
             .collect();
         // every port is in the tree: its variant is made once and shared by the lists
         let built: HashMap<&str, QVariant> = self
@@ -192,7 +199,7 @@ impl ToVariant for Outline {
         let sides: QMap<QMapPair_QString_QVariant> = self
             .sides
             .iter()
-            .map(|(side, ports)| (QString::from(side.key()), list(ports.iter().map(of))))
+            .map(|(side, ports)| (QString::from(keys::side(*side)), list(ports.iter().map(of))))
             .collect();
         let tree = self.tree.iter().map(|line| match line {
             Line::Controller(name) => map([
@@ -257,7 +264,7 @@ impl ToVariant for BroadRule {
             ("rule", text(&self.rule)),
             (
                 "kinds",
-                list(self.kinds.iter().map(|kind| text(kind.key()))),
+                list(self.kinds.iter().map(|kind| text(keys::broad(*kind)))),
             ),
             ("live", flag(self.live)),
         ])
@@ -272,7 +279,7 @@ impl ToVariant for activity::Entry {
             ("time", QVariant::from(&self.time)),
             ("title", text(&words::row(&RowText::activity_title(self)))),
             ("port", text(&self.port)),
-            ("event", text(self.event.key())),
+            ("event", text(keys::activity_event(self.event))),
             ("eventText", say(&Message::ActivityEvent(self.event))),
         ])
     }
@@ -289,7 +296,7 @@ impl ToVariant for DeviceSummary {
             ),
             ("vendor", text(&self.vendor)),
             ("port", text(&self.port)),
-            ("kind", text(self.kind.key())),
+            ("kind", text(keys::device_kind(self.kind))),
             ("kindName", say(&Message::DeviceKind(self.kind))),
             ("scope", text(keys::scope(self.scope))),
             ("input", flag(self.input)),
@@ -302,7 +309,7 @@ impl ToVariant for Applied {
     fn to_variant(&self) -> QVariant {
         map([
             ("text", say(&Message::template_sentence(self))),
-            ("kind", text(self.kind.map_or("", Kind::key))),
+            ("kind", text(self.kind.map_or("", keys::port_kind))),
             (
                 "kindName",
                 self.kind
@@ -351,7 +358,7 @@ pub fn port_details(view: &PortsView) -> QVariant {
 pub fn port_kinds() -> QVariant {
     list(Kind::ALL.into_iter().map(|kind| {
         map([
-            ("key", text(kind.key())),
+            ("key", text(keys::port_kind(kind))),
             ("name", say(&Message::PortKind(kind))),
             (
                 "warning",

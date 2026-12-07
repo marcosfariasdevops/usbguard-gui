@@ -48,18 +48,6 @@ pub enum StoreState {
     Unreadable(String),
 }
 
-impl StoreState {
-    /// A stable name a frontend decides by: `loading`, `unreadable`, or empty when known.
-    #[must_use]
-    pub const fn key(&self) -> &'static str {
-        match self {
-            Self::Loading => "loading",
-            Self::Known => "",
-            Self::Unreadable(_) => "unreadable",
-        }
-    }
-}
-
 /// A change of the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetAction {
@@ -73,25 +61,6 @@ pub enum PresetAction {
     Save,
     SaveAll,
     Discard,
-}
-
-impl PresetAction {
-    /// A stable name a frontend decides by.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Create => "create",
-            Self::Generate => "generate",
-            Self::Rename => "rename",
-            Self::Duplicate => "duplicate",
-            Self::Remove => "remove",
-            Self::Import => "import",
-            Self::Export => "export",
-            Self::Save => "save",
-            Self::SaveAll => "saveAll",
-            Self::Discard => "discard",
-        }
-    }
 }
 
 /// What the services thread keeps of the library.
@@ -375,12 +344,7 @@ impl Services {
                 (id, Answer::done(message))
             }
             Err(error) => {
-                log::warn!(
-                    "presets: {}: {}: {}",
-                    action.key(),
-                    error.key(),
-                    error.detail()
-                );
+                log::warn!("presets: {action:?}: {}: {}", error.key(), error.detail());
                 (
                     String::new(),
                     Answer::failed(&error, Some(Message::library_error(&error))),
@@ -405,7 +369,7 @@ impl Services {
             }
             Err(error) => {
                 let problem = Problem::of_helper(&error);
-                log::warn!("presets: {}: {problem:?}: {error}", action.key());
+                log::warn!("presets: {action:?}: {problem:?}: {error}");
                 (
                     String::new(),
                     Answer::failed(problem, Some(Message::helper_failure(&error))),
