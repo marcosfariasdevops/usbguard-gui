@@ -117,7 +117,9 @@ case $FRONTEND in
       esac
     fi
     xlog=$(mktemp)
-    Xvfb :99 -nolisten tcp >"$xlog" 2>&1 &
+    # why: the CI containers share the host's network namespace, where an abstract socket of another Xvfb on :99 would clash; the
+    # socket file in this container's /tmp is enough
+    Xvfb :99 -nolisten tcp -nolisten local >"$xlog" 2>&1 &
     xvfb=$!
     display="DISPLAY=:99 GDK_BACKEND=x11 GSK_RENDERER=cairo"
     # why: on a loaded host the server takes longer than a fixed second to listen; the app started before it fails to open the display
