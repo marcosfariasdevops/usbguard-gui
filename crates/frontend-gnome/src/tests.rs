@@ -768,8 +768,9 @@ fn presets(window: &Window) {
 
 /// A preset's rules and its text, in the editor over the Presets page.
 fn preset_editor(window: &Window) {
+    use usbguard_gui_core::editor::Edit;
     use usbguard_gui_core::presets::{Preset, Presets, Saved};
-    use usbguard_gui_session::{PresetsEvent, PresetsView, StoreState};
+    use usbguard_gui_session::{EditChange, PresetsEvent, PresetsView, StoreState};
     let page = window.pages().presets;
     let saved = Saved {
         presets: vec![Preset::from_text(
@@ -790,6 +791,18 @@ fn preset_editor(window: &Window) {
     assert!(title.contains("Home"), "{title}");
     assert_eq!(titles, ["Receiver"]);
     assert_eq!(text, None);
+    // Change to builds core's edit: the menu names a target by its keyword, and no other word is one
+    assert_eq!(editor.waiting(), None);
+    editor.choose_target(0, "nonsense");
+    assert_eq!(editor.waiting(), None);
+    editor.choose_target(0, "block");
+    assert_eq!(
+        editor.waiting(),
+        Some(EditChange::Rule(Edit::SetTarget {
+            at: 0,
+            target: Target::Block,
+        }))
+    );
     page.open_editor("home", true);
     assert_eq!(editor.state().1, Some(false));
     editor.type_text("allow id nonsense here");
