@@ -724,7 +724,7 @@ mod tests {
 
     /// The names the QML matches, each as the pages write it: nothing else ties the two.
     #[test]
-    fn every_name_is_the_one_the_qml_matches() {
+    fn a_kind_and_a_side_have_the_names_the_qml_matches() {
         for (kind, name) in [
             (devices::Kind::Keyboard, "keyboard"),
             (devices::Kind::Mouse, "mouse"),
@@ -762,6 +762,10 @@ mod tests {
         ] {
             assert_eq!(side(s), name);
         }
+    }
+
+    #[test]
+    fn a_state_has_the_name_the_qml_matches() {
         for (icon, name) in [
             (StateIcon::Protected, "protected"),
             (StateIcon::Locked, "locked"),
@@ -794,6 +798,10 @@ mod tests {
         ] {
             assert_eq!(tone(look), name);
         }
+    }
+
+    #[test]
+    fn a_rule_and_an_entry_of_the_activity_have_the_names_the_qml_matches() {
         for (kind, name) in [
             (Broad::Bare, "bare"),
             (Broad::InterfaceOnly, "interfaceOnly"),
@@ -813,6 +821,10 @@ mod tests {
         ] {
             assert_eq!(activity_event(event), name);
         }
+    }
+
+    #[test]
+    fn what_a_page_shows_has_the_name_the_qml_matches() {
         for (state, name) in [
             (Live::Old, "old"),
             (Live::Target, "target"),
