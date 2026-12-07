@@ -1051,6 +1051,46 @@ fn a_port_template_goes_into_the_active_preset_which_the_ports_name() {
 }
 
 #[test]
+fn the_ports_are_not_sent_again_when_a_listing_or_the_presets_change_nothing_of_them() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-desk",
+        "Desk",
+        "allow id 046d:c31c\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
+    });
+    ui.helper_known();
+    ui.session.apply_preset("saved-desk".to_owned(), false);
+    ui.until("the ports with the active preset", |event| match event {
+        Event::Ports(view) if view.preset.as_deref() == Some("Desk") => Some(()),
+        _ => None,
+    });
+    // what the start and the apply set going has ended
+    ui.run_for(Duration::from_millis(300));
+
+    ui.mark();
+    ui.session.refresh_rules();
+    ui.until("the same rules listed again", |event| match event {
+        Event::Rules(crate::Rules::Listed { changes, .. }) => {
+            assert_eq!(changes.as_deref(), Some(&[][..]), "nothing changed");
+            Some(())
+        }
+        _ => None,
+    });
+    ui.session.reload_presets();
+    ui.library("the same presets read again", |_| true);
+    ui.run_for(Duration::from_millis(300));
+    let again: Vec<&Event> = ui.seen[ui.since..]
+        .iter()
+        .filter(|event| matches!(event, Event::Ports(_)))
+        .collect();
+    assert_eq!(again, Vec::<&Event>::new(), "the ports say what they said");
+}
+
+#[test]
 fn the_presets_carry_the_connected_devices_an_editor_offers() {
     let bus = bus_with_keyboard(false);
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());

@@ -1050,8 +1050,8 @@ impl PortsPage {
         let Some(entry) = self.entry(&id) else {
             return;
         };
-        imp.asked.replace(Some(choice.clone()));
         session::with(|session| {
+            imp.asked.replace(Some(choice.clone()));
             let tag = session.write_port_template(&entry, choice, confirmed);
             imp.waiting.set(Some(tag));
         });

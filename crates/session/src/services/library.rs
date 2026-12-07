@@ -251,7 +251,16 @@ impl Services {
             return;
         }
         self.library.devices = devices;
-        self.refresh_library();
+        // why: the presets did not change, so the view goes out over the copy of them the frontend already has
+        // and no new copy is made for a device that came or went
+        let Some(shown) = &self.library.shown else {
+            return;
+        };
+        let view = self.view(Arc::clone(&shown.presets));
+        if view != *shown {
+            self.library.shown = Some(view.clone());
+            self.emit(Event::Presets(PresetsEvent::Library(view)));
+        }
     }
 
     /// The protection state, `None` while it is not known: nothing is applied while it is Paused.
