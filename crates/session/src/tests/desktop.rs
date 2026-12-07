@@ -45,6 +45,15 @@ fn settings_event(ui: &mut Frontend) -> (Settings, Option<Problem>) {
     })
 }
 
+/// The settings once they are as `wanted` takes them: the session also sends them when what it knows beside the
+/// file changes (the Helper found, say), so the next event need not be the answer to a change.
+fn settings_once(ui: &mut Frontend, wanted: fn(&Settings) -> bool) -> Settings {
+    ui.until("the settings changed", |event| match event {
+        Event::Settings(view) if wanted(&view.settings) => Some(view.settings.clone()),
+        _ => None,
+    })
+}
+
 /// What the session set autostart to, in order.
 fn autostart(shown: &[Shown]) -> Vec<bool> {
     shown
@@ -140,13 +149,13 @@ fn the_first_run_writes_the_defaults_and_turns_autostart_on() {
 
     ui.mark();
     ui.session.set(Setting::Autostart, false);
-    let (settings, _) = settings_event(&mut ui);
-    assert!(!settings.autostart);
+    let settings = settings_once(&mut ui, |settings| !settings.autostart);
+    assert!(settings.start_minimized);
     shown(&mut ui, &desktop, |shown| autostart(shown) == [true, false]);
     ui.mark();
     ui.session.set(Setting::StartMinimized, false);
-    let (settings, _) = settings_event(&mut ui);
-    assert!(!settings.start_minimized);
+    let settings = settings_once(&mut ui, |settings| !settings.start_minimized);
+    assert!(!settings.autostart);
     let written = fs::read_to_string(dir.settings()).unwrap();
     assert!(written.contains("autostart = false"), "{written}");
     assert!(written.contains("start-minimized = false"), "{written}");

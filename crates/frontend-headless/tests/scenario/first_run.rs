@@ -32,6 +32,11 @@ fn the_policy_is_generated_from_the_connected_devices() {
     // which section it covers is the session's answer: the ones that read the daemon, not the presets
     assert_eq!(guide.over(Section::Devices), Guide::Generate);
     assert_eq!(guide.over(Section::Presets), Guide::None);
+    assert_eq!(
+        guide.explained(),
+        None,
+        "the first run's page is its own, not one core lays out"
+    );
 
     app.ui.mark();
     app.ui.session().list_candidates();

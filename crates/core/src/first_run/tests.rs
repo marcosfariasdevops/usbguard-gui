@@ -594,22 +594,74 @@ fn the_daemon_is_only_connected_to_when_the_bus_says_it_runs() {
     assert_eq!(bus.connects.load(Ordering::Relaxed), 1);
 }
 
+#[test]
+fn the_page_offers_apply_for_a_reviewed_choice_that_writes_a_rule_and_locks_nobody_out() {
+    let review = |rules: &[&str], lockout: Option<Vec<String>>| Review {
+        rules: rules.iter().map(|rule| (*rule).to_owned()).collect(),
+        prompts: 1,
+        lockout,
+    };
+    let apply = |review: Option<&Review>, busy| Offer::of(review, busy, false).apply;
+    let good = review(&["allow id 1d6b:0002"], None);
+    assert!(apply(Some(&good), false));
+    assert!(!apply(Some(&good), true), "not while a job runs");
+    assert!(!apply(None, false), "nothing reviewed yet");
+    assert!(!apply(Some(&review(&[], None)), false), "nothing to write");
+    let locked = review(&["allow id 1d6b:0002"], Some(vec!["Keyboard".into()]));
+    assert!(!apply(Some(&locked), false), "no keyboard would be left");
+    // a guard that names nothing stops nothing and warns of nothing
+    let unnamed = review(&["allow id 1d6b:0002"], Some(vec![]));
+    assert!(apply(Some(&unnamed), false));
+    assert_eq!(Offer::of(Some(&unnamed), false, false).lockout, None);
+}
+
+#[test]
+fn the_page_warns_of_a_lock_out_until_the_rules_are_being_written() {
+    let locked = Review {
+        rules: vec!["allow id 1d6b:0002".into()],
+        prompts: 1,
+        lockout: Some(vec!["Keyboard".into()]),
+    };
+    assert_eq!(
+        Offer::of(Some(&locked), false, false).lockout,
+        Some(Message::LockoutGenerate {
+            names: vec!["Keyboard".into()]
+        })
+    );
+    assert_eq!(Offer::of(Some(&locked), true, true).lockout, None);
+    assert_eq!(Offer::of(None, false, false).lockout, None);
+}
+
+#[test]
+fn nothing_is_chosen_or_skipped_while_a_job_runs_and_a_required_device_is_never_a_choice() {
+    let candidate = |required| Candidate {
+        row: crate::devices::Row::new(
+            &Device {
+                handle: DeviceHandle(1),
+                target: DeviceTarget::Block,
+                rule: parse_rule("block id 1d6b:0002").unwrap(),
+                unreadable: None,
+            },
+            &UsbIds::default(),
+        ),
+        external: false,
+        storage: false,
+        required,
+        rule: String::new(),
+    };
+    let idle = Offer::of(None, false, false);
+    assert!(idle.skip && idle.choose);
+    assert!(idle.may_tick(&candidate(false)));
+    assert!(!idle.may_tick(&candidate(true)));
+    let busy = Offer::of(None, true, false);
+    assert!(!busy.skip && !busy.choose);
+    assert!(!busy.may_tick(&candidate(false)));
+}
+
 mod command_texts {
-    use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION, by_key};
+    use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION};
 
-    const ALL: [&str; 4] = ["setup", "diagnose", "version", "allowReads"];
-
-    #[test]
-    fn every_command_resolves_by_its_key() {
-        for key in ALL {
-            assert!(by_key(key).is_some(), "{key}");
-        }
-        for (family, command) in INSTALL {
-            assert_eq!(by_key(&format!("install-{family}")), Some(command));
-        }
-        assert_eq!(by_key("nothing"), None);
-        assert_eq!(by_key("install-"), None);
-    }
+    const ALL: [&str; 4] = [SETUP, DIAGNOSE, VERSION, ALLOW_READS];
 
     #[test]
     fn only_the_setup_starts_the_service_and_only_after_the_policy_exists() {
@@ -639,7 +691,7 @@ mod command_texts {
 
     #[test]
     fn nothing_calls_the_bus_name() {
-        for command in ALL.iter().filter_map(|k| by_key(k)) {
+        for command in ALL.into_iter().chain(INSTALL.map(|(_, command)| command)) {
             for word in ["gdbus", "busctl", "dbus-send"] {
                 assert!(!command.contains(word), "{word} in {command}");
             }

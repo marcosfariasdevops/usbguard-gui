@@ -7,7 +7,7 @@ use usbguard_gui_core::activity::{self, Entry};
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::devices::{Action, Change, Kind, Link, Outcome, Row};
-use usbguard_gui_core::first_run::{Candidate, Choice, Interrupted, Review};
+use usbguard_gui_core::first_run::{Candidate, Choice, Interrupted, Piece, Review};
 use usbguard_gui_core::guard::{Certainty, Lockout, When};
 use usbguard_gui_core::policy::Scope;
 use usbguard_gui_core::ports;
@@ -70,6 +70,19 @@ fn the_window_its_pages_and_dialogs_build() {
         let (page, title) = window.page();
         assert_eq!(page, "guide", "{guide:?}");
         assert!(!title.is_empty(), "{guide:?}");
+        // the page lays out what core says it holds: its heading, then each command and line in order
+        let content = guide.explained().expect("a page core has").content();
+        let (heading, pieces) = window.pages().guide.state();
+        assert_eq!(heading, crate::text::plain(&content.heading), "{guide:?}");
+        let wanted: Vec<(bool, String)> = content
+            .pieces
+            .iter()
+            .map(|piece| match piece {
+                Piece::Command { command, .. } => (true, (*command).to_owned()),
+                Piece::Line(line) => (false, crate::text::plain(line)),
+            })
+            .collect();
+        assert_eq!(pieces, wanted, "{guide:?}");
     }
     window.choose(2);
     assert_eq!(
@@ -756,20 +769,27 @@ fn settings() {
         path: None,
         screen_lock_available: false,
         helper_keeps_state: true,
+        lock_offered: false,
+        lock_out: vec![],
     };
-    let dialog = crate::settings::SettingsDialog::new(&view, false);
+    let dialog = crate::settings::SettingsDialog::new(&view);
     let (rows, screen_lock, (problem, _)) = dialog.state();
     assert!(!rows[0].0);
     assert!(!rows[1].1, "no background start without autostart");
     assert_eq!(rows[2], (true, true), "a lock on can still be turned off");
     assert!(!screen_lock);
     assert!(!problem);
-    dialog.set_helper(true);
+    // the Helper came: the session offers the option, and says what it would stop
+    let mut offered = view;
+    offered.lock_offered = true;
+    dialog.show(&offered);
     assert!(dialog.state().1);
-    dialog.lock_out_checked(&["Keyboard".into()]);
+    assert!(!dialog.state().2.1, "nothing to warn of");
+    offered.lock_out = vec!["Keyboard".into()];
+    dialog.show(&offered);
     assert!(dialog.state().2.1);
 
-    let mut newer = view;
+    let mut newer = offered;
     newer.settings.lock_on_screen_lock = false;
     newer.problem = Some(Problem::Newer(9));
     dialog.show(&newer);

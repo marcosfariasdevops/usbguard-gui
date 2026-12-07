@@ -595,7 +595,8 @@ Kirigami.ScrollablePage {
                     required property string port
 
                     text: PortsSettingsText.deviceChoice(choice.label, choice.port)
-                    checked: page.chosen !== null && page.chosen.viaPorts.indexOf(choice.port) >= 0
+                    // those in this port are ticked at first, as core says
+                    checked: page.chosen !== null && page.connection.portHolds(page.chosenId, choice.port)
                     // a device names itself, so its label is plain text
                     contentItem: QQC2.Label {
                         text: choice.text
@@ -616,6 +617,8 @@ Kirigami.ScrollablePage {
 
         readonly property var kinds: templateRules.portKinds()
         readonly property string picked: kindDialog.kinds[kindBox.currentIndex].key
+        // What core warns of for the kind picked; empty for none.
+        readonly property string warning: kindDialog.kinds[kindBox.currentIndex].warning
 
         title: Words.portsSettingsOnlyKindTitle
         padding: Kirigami.Units.largeSpacing
@@ -651,9 +654,9 @@ Kirigami.ScrollablePage {
 
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                visible: kindDialog.picked === kindDialog.kinds[0].key
+                visible: kindDialog.warning.length > 0
                 type: Kirigami.MessageType.Warning
-                text: Words.portsSettingsKeyboardWarning
+                text: kindDialog.warning
             }
         }
     }

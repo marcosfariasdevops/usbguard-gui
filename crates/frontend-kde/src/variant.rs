@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
 use usbguard_gui_core::activity;
 use usbguard_gui_core::desktop::DeviceSummary;
+use usbguard_gui_core::first_run::{Content, Emblem, Piece};
 use usbguard_gui_core::ports::templates::{Applied, Kind};
 use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
 use usbguard_gui_core::rule::BroadRule;
@@ -128,14 +129,13 @@ impl ToVariant for Plugged {
 }
 
 impl ToVariant for Entry {
-    /// `{id, viaPorts, viaNames, usb3, external, dock, lid, status, statusText, icon, name, title, contents,
+    /// `{id, viaNames, usb3, external, dock, lid, status, statusText, icon, name, title, contents,
     /// buttonText, accessibleName, tooltip, hidden, side, firmwareSide, firmwareSideText, drawnSide, corrected,
     /// devices: [Plugged]}`. `name` is the user's, `title` the name the page shows; `side` is the corrected side or ""
     /// and `firmwareSide` the firmware's; `drawnSide` the side it is drawn on, or "".
     fn to_variant(&self) -> QVariant {
         map([
             ("id", text(self.port.id.as_str())),
-            ("viaPorts", list(self.port.via_ports().map(text))),
             ("viaNames", text(&self.via_names())),
             ("usb3", flag(self.usb3())),
             ("external", flag(self.port.is_external())),
@@ -313,14 +313,59 @@ impl ToVariant for Applied {
     }
 }
 
-/// The kinds a template can allow: `[{key, name}]`.
+/// The kinds a template can allow: `[{key, name, warning}]`, `warning` what core warns of before a port is kept to the
+/// kind, empty for none.
 pub fn port_kinds() -> QVariant {
     list(Kind::ALL.into_iter().map(|kind| {
         map([
             ("key", text(kind.key())),
             ("name", say(&Message::PortKind(kind))),
+            (
+                "warning",
+                Message::kind_warning(kind)
+                    .as_ref()
+                    .map_or_else(|| text(""), say),
+            ),
         ])
     }))
+}
+
+/// The name of the icon theme's icon for what a guide page's emblem stands for.
+const fn emblem_icon(emblem: Emblem) -> &'static str {
+    match emblem {
+        Emblem::Install => "system-software-install",
+        Emblem::Start => "system-run",
+        Emblem::Warning => "dialog-warning",
+    }
+}
+
+impl ToVariant for Piece {
+    /// `{label, command, line}`: a command to copy with what it is for (`label` empty when it does not say), or a
+    /// line of text; the strings of the other one are empty.
+    fn to_variant(&self) -> QVariant {
+        let (label, command, line) = match self {
+            Self::Command { label, command } => (
+                label.as_ref().map_or_else(|| text(""), say),
+                text(command),
+                text(""),
+            ),
+            Self::Line(line) => (text(""), text(""), say(line)),
+        };
+        map([("label", label), ("command", command), ("line", line)])
+    }
+}
+
+impl ToVariant for Content {
+    /// `{title, icon, heading, explanation, pieces: [Piece]}`, the words finished and `icon` a name of the icon theme.
+    fn to_variant(&self) -> QVariant {
+        map([
+            ("title", say(&self.title)),
+            ("icon", text(emblem_icon(self.emblem))),
+            ("heading", say(&self.heading)),
+            ("explanation", say(&self.explanation)),
+            ("pieces", list_of(&self.pieces)),
+        ])
+    }
 }
 
 #[cfg(test)]
@@ -470,8 +515,7 @@ mod tests {
                 "title",
                 "tooltip",
                 "usb3",
-                "viaNames",
-                "viaPorts"
+                "viaNames"
             ]
         );
         assert_eq!(string(&variant, "icon"), "emblem-success");
@@ -490,6 +534,62 @@ mod tests {
         }
         assert_eq!(string(&variant, "buttonText"), string(&variant, "contents"));
         assert!(string(&variant, "title").contains("1-1, 2-1"));
+    }
+
+    #[test]
+    fn a_guide_page_has_the_keys_the_page_reads_and_its_pieces_in_core_s_order() {
+        use usbguard_gui_core::first_run::{Explained, commands};
+        let pieces_of = |variant: &QVariant| -> Vec<QVariant> {
+            member(variant, "pieces")
+                .value::<QList<QVariant>>()
+                .expect("a list")
+                .iter()
+                .cloned()
+                .collect()
+        };
+        for explained in Explained::ALL {
+            let variant = explained.content().to_variant();
+            assert_eq!(
+                keys(&variant),
+                ["explanation", "heading", "icon", "pieces", "title"]
+            );
+            for key in ["explanation", "heading", "icon", "title"] {
+                assert_ne!(string(&variant, key), "", "{explained:?} {key}");
+            }
+            for piece in pieces_of(&variant) {
+                assert_eq!(keys(&piece), ["command", "label", "line"]);
+                // a piece is a command or a line, never both
+                assert_ne!(
+                    string(&piece, "command").is_empty(),
+                    string(&piece, "line").is_empty()
+                );
+            }
+        }
+        let variant = Explained::NotRunning.content().to_variant();
+        assert_eq!(string(&variant, "icon"), "system-run");
+        let pieces = pieces_of(&variant);
+        let commands: Vec<String> = pieces
+            .iter()
+            .map(|piece| string(piece, "command"))
+            .collect();
+        assert_eq!(commands, [commands::SETUP, "", commands::DIAGNOSE]);
+        assert_ne!(string(&pieces[0], "label"), "");
+        assert_eq!(
+            string(&pieces[2], "label"),
+            "",
+            "it says what it is for above"
+        );
+    }
+
+    #[test]
+    fn only_the_kind_core_warns_of_has_a_warning() {
+        let kinds = port_kinds().value::<QList<QVariant>>().expect("a list");
+        let warned: Vec<String> = kinds
+            .iter()
+            .filter(|kind| !string(kind, "warning").is_empty())
+            .map(|kind| string(kind, "key"))
+            .collect();
+        assert_eq!(warned, ["input"]);
     }
 
     #[test]

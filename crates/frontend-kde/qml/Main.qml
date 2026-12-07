@@ -85,6 +85,10 @@ Kirigami.ApplicationWindow {
     // apply. Which of the drawer's pages it covers is the session's too (pageOver).
     readonly property string guide: appSetup.guide
 
+    // What the guide page that explains a state of the connection says, as core gives it (PolicySetup.explained); set
+    // before that page is put on the stack, and left as it is once another page shows.
+    property var explained: null
+
     // What the protection menu offers, as the session says: {protected, locked, paused}, each {enabled, checked, hint}.
     readonly property var choices: appConnection.protectionChoices
 
@@ -102,14 +106,16 @@ Kirigami.ApplicationWindow {
     function place() {
         pageStack.clear();
         const pages = {
-            "notInstalled": notInstalledPage,
-            "notRunning": notRunningPage,
-            "incompatible": incompatiblePage,
-            "readsDenied": readsDeniedPage,
             "checking": checkingPage,
             "interrupted": interruptedPage,
             "generate": generatePage
         };
+        const explained = appSetup.explained(root.current);
+        if (explained) {
+            root.explained = explained;
+            pageStack.push(explainedPage);
+            return;
+        }
         const over = appSetup.pageOver(root.current);
         pageStack.push(over in pages ? pages[over] : root.shown);
     }
@@ -483,38 +489,11 @@ Kirigami.ApplicationWindow {
     }
 
     Component {
-        id: notInstalledPage
+        id: explainedPage
 
-        NotInstalledPage {
+        GuidePage {
             connection: appConnection
-            setup: appSetup
-        }
-    }
-
-    Component {
-        id: notRunningPage
-
-        NotRunningPage {
-            connection: appConnection
-            setup: appSetup
-        }
-    }
-
-    Component {
-        id: incompatiblePage
-
-        IncompatiblePage {
-            connection: appConnection
-            setup: appSetup
-        }
-    }
-
-    Component {
-        id: readsDeniedPage
-
-        ReadsDeniedPage {
-            connection: appConnection
-            setup: appSetup
+            content: root.explained
         }
     }
 
@@ -554,7 +533,6 @@ Kirigami.ApplicationWindow {
 
         SettingsPage {
             settings: appSettings
-            connection: appConnection
         }
     }
 

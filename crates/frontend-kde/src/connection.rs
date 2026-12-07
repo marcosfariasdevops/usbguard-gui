@@ -194,11 +194,6 @@ mod ffi {
             names: &QString,
         );
 
-        /// The answer to `checkLockOut`: the input devices Locked would block as they are next
-        /// plugged in, one per line, or empty when another keyboard or mouse would keep working.
-        #[qsignal]
-        fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
-
         /// A device in the list as a JS object `{label, sentenceName, vendor, port, kind, kindName, scope, input}`, with its
         /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
@@ -215,6 +210,11 @@ mod ffi {
         /// Reads the ports again, for a page that opens with no daemon event to go by.
         #[qinvokable]
         fn refresh_ports(self: &DaemonConnection);
+
+        /// Whether a device the daemon lists in the port `devicePort` is plugged into the port `id` of the map, which is
+        /// what "Only devices I list" ticks at first, as core says.
+        #[qinvokable]
+        fn port_holds(self: &DaemonConnection, id: &QString, device_port: &QString) -> bool;
 
         /// Names the port `id`; an empty name removes it.
         #[qinvokable]
@@ -261,11 +261,6 @@ mod ffi {
         #[qinvokable]
         fn pause(self: &DaemonConnection, minutes: i32);
 
-        /// Runs the lock-out guard for Locked without changing anything. Answered by
-        /// `lockOutChecked`.
-        #[qinvokable]
-        fn check_lock_out(self: &DaemonConnection);
-
         /// Allow the device now; no rule is written.
         #[qinvokable]
         fn allow(self: &DaemonConnection, handle: i32);
@@ -306,6 +301,8 @@ pub struct DaemonConnectionRust {
     protection_banner: QVariant,
     connection_banner: QVariant,
     port_map: QVariant,
+    /// The ports `port_map` shows, for what the page asks about one of them.
+    outline: Outline,
     ports_problem: QString,
     port_layouts: QVariant,
     /// How many layouts the session last said there are, to tell a rename of one that is gone.
@@ -328,6 +325,7 @@ impl Default for DaemonConnectionRust {
             protection_banner: banner(protection.banner(words::show).as_ref()),
             connection_banner: banner(connection_banner(&State::Connecting).as_ref()),
             port_map: Outline::default().to_variant(),
+            outline: Outline::default(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
             layout_count: 0,
@@ -405,6 +403,13 @@ impl ffi::DaemonConnection {
             names.insert(at, QByteArray::from(name));
         }
         names
+    }
+
+    fn port_holds(&self, id: &QString, device_port: &QString) -> bool {
+        self.rust()
+            .outline
+            .entry(&id.to_string())
+            .is_some_and(|entry| entry.holds(&device_port.to_string()))
     }
 
     fn describe(&self, handle: i32) -> QVariant {
@@ -539,14 +544,6 @@ impl ffi::DaemonConnection {
         session::with(|session| session.pause(pause_minutes(i64::from(minutes))));
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn check_lock_out(&self) {
-        session::with(usbguard_gui_session::Session::check_lock_out);
-    }
-
     fn allow(&self, handle: i32) {
         self.act(handle, Action::Allow, false);
     }
@@ -598,9 +595,6 @@ impl ffi::DaemonConnection {
             } => self.finished(handle, &outcome, row.as_ref()),
             Event::Protection(view) => self.show_protection(&view),
             Event::Protected { wanted, outcome } => self.protected(wanted, &outcome),
-            Event::LockOutChecked(names) => {
-                self.lock_out_checked(&QString::from(names.join("\n").as_str()));
-            }
             Event::Ports(view) => self.show_ports(&view),
             _ => {}
         }
@@ -622,6 +616,7 @@ impl ffi::DaemonConnection {
         self.as_mut().set_ports_problem(QString::from(problem));
         self.as_mut().set_port_layouts(view.layouts.to_variant());
         self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
+        self.as_mut().rust_mut().outline = view.outline.clone();
         self.set_port_map(view.outline.to_variant());
     }
 

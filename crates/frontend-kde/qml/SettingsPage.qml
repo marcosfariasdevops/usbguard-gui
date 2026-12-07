@@ -10,10 +10,6 @@ Kirigami.ScrollablePage {
     id: page
 
     required property AppSettings settings
-    required property DaemonConnection connection
-    // The input devices Locked would block as they are next plugged in, one per line; empty when
-    // another keyboard or mouse would keep working.
-    property string lockOutNames: ""
 
     title: Words.portsSettingsSettings
 
@@ -42,7 +38,7 @@ Kirigami.ScrollablePage {
         QQC2.CheckBox {
             text: Words.portsSettingsStartMinimized
             Accessible.description: trayNote.text
-            enabled: page.settings.autostart
+            enabled: page.settings.startMinimizedUsable
             checked: page.settings.startMinimized
             onToggled: page.settings.change("startMinimized", checked)
         }
@@ -59,26 +55,20 @@ Kirigami.ScrollablePage {
 
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
-            visible: page.connection.helper
+            visible: page.settings.lockOffered
         }
 
-        // Offered only with the helper: the switch happens behind the lock screen, where nobody can
-        // answer a password prompt.
+        // Offered only where the session says (with the Helper: the switch happens behind the lock screen, where
+        // nobody can answer a password prompt).
         QQC2.CheckBox {
             Kirigami.FormData.label: Words.portsSettingsScreenLock
-            visible: page.connection.helper
-            // turning it off stays possible, as the way out of a lock kept after its source went
-            enabled: (page.settings.screenLockAvailable && page.settings.helperKeepsState) || page.settings.lockOnScreenLock
+            visible: page.settings.lockOffered
+            // the session says when: where it can work, and to turn it off
+            enabled: page.settings.lockUsable
             text: Words.portsSettingsLockedWhileLocked
             Accessible.description: lockNote.text
             checked: page.settings.lockOnScreenLock
-            onToggled: {
-                page.settings.change("lockOnScreenLock", checked);
-                page.lockOutNames = "";
-                if (checked) {
-                    page.connection.checkLockOut();
-                }
-            }
+            onToggled: page.settings.change("lockOnScreenLock", checked)
         }
 
         QQC2.Label {
@@ -86,32 +76,21 @@ Kirigami.ScrollablePage {
 
             Accessible.ignored: true
             Layout.maximumWidth: Kirigami.Units.gridUnit * 24
-            visible: page.connection.helper
+            visible: page.settings.lockOffered
             wrapMode: Text.Wrap
             font: Kirigami.Theme.smallFont
-            text: !page.settings.screenLockAvailable ? Words.portsSettingsLockUnavailable : !page.settings.helperKeepsState ? Words.portsSettingsLockHelperOld : Words.portsSettingsLockNote
+            text: page.settings.lockNote
         }
 
         PlainMessage {
             Layout.maximumWidth: Kirigami.Units.gridUnit * 24
             Layout.fillWidth: true
-            visible: page.connection.helper && page.settings.lockOnScreenLock && page.lockOutNames.length > 0
+            visible: page.settings.lockOutWarning.length > 0
             type: Kirigami.MessageType.Warning
-            plainText: PortsSettingsText.lockOut(page.lockOutNames)
+            plainText: page.settings.lockOutWarning
         }
     }
 
-    Connections {
-        target: page.connection
-
-        function onLockOutChecked(names) {
-            page.lockOutNames = names;
-        }
-    }
-
-    Component.onCompleted: {
-        if (page.settings.lockOnScreenLock) {
-            page.connection.checkLockOut();
-        }
-    }
+    // the session looks again at what its options need each time the page opens
+    Component.onCompleted: page.settings.opened()
 }

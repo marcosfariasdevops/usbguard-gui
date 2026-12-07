@@ -3,7 +3,7 @@
 //! connecting, a device plugged in and blocked, Allow, a preset applied, an action of the desktop
 //! file with the status the desktop lists the app with, Paused, the window closed
 //! while a status icon is shown, and Quit. One module for each area beside it: the ports, the rule
-//! editor, the presets with and without the Helper, the first run and the Settings. A gap a new
+//! editor, the presets with and without the Helper, the first run, the Rules page's status and the Settings. A gap a new
 //! frontend finds in the session's contract is added here.
 
 // why: the helpers below fail the test the way a #[test] does (clippy holds unwrap and panic to that)
@@ -14,6 +14,7 @@ mod editor;
 mod first_run;
 mod ports;
 mod presets;
+mod rules;
 mod settings;
 
 use std::sync::Arc;
