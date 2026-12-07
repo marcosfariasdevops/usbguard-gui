@@ -793,8 +793,10 @@ fn preset_editor(window: &Window) {
     assert_eq!(text, None);
     // Change to builds core's edit: the menu names a target by its keyword, and no other word is one
     assert_eq!(editor.waiting(), None);
-    editor.choose_target(0, "nonsense");
-    assert_eq!(editor.waiting(), None);
+    for refused in ["nonsense", "match", "device"] {
+        editor.choose_target(0, refused);
+        assert_eq!(editor.waiting(), None, "{refused}");
+    }
     editor.choose_target(0, "block");
     assert_eq!(
         editor.waiting(),

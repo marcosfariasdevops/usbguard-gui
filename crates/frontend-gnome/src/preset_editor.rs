@@ -25,25 +25,38 @@ use crate::session;
 use crate::text;
 use crate::window::Window;
 
-/// The last edit sent: what it was, the rule as it was stored, and how a sentence names the rule.
+/// What an edit is made from: the rule as it was stored (the whole text for an edit of the text, nothing for a rule
+/// that is added), and how a sentence names the rule.
 #[derive(Clone, Debug)]
-struct Sent {
-    change: EditChange,
+struct Origin {
     expected: String,
     label: String,
 }
 
-impl Sent {
-    /// What a rule that is added goes by: nothing stored to expect, and the name of the device it is for (none for
-    /// a typed rule).
-    fn adding(device: &str) -> Self {
+impl Origin {
+    /// What a rule that is added is made from: nothing stored, and the name of the device it is for (none for a
+    /// typed rule).
+    fn added(device: &str) -> Self {
         Self {
-            change: EditChange::Add(String::new()),
             expected: String::new(),
             label: name_of(device),
         }
     }
 }
+
+/// The last edit sent, kept to send again once the user confirmed a lock-out.
+#[derive(Clone, Debug)]
+struct Sent {
+    change: EditChange,
+    from: Origin,
+}
+
+/// The targets Change to offers, which are the ones a rule of a preset may decide by.
+const TARGETS: [(Fixed, Target); 3] = [
+    (Fixed::Allow, Target::Allow),
+    (Fixed::Block, Target::Block),
+    (Fixed::Reject, Target::Reject),
+];
 
 /// The dialog of a preset's rules.
 struct RulesDialog {
@@ -516,12 +529,11 @@ impl Editor {
             })),
             gtk::accessible::Property::Description(&row.maker()),
         ]);
-        let sent = Sent {
-            change: EditChange::Rule(Edit::Delete { at }),
+        let from = Origin {
             expected: row.raw.clone(),
             label: name_of(row.label()),
         };
-        self.add_rule_controls(&widget, &sent, disabled, at, rules, can_edit, row.target);
+        self.add_rule_controls(&widget, &from, disabled, at, rules, can_edit, row.target);
         widget
     }
 
@@ -532,7 +544,7 @@ impl Editor {
     fn add_rule_controls(
         &self,
         widget: &adw::ExpanderRow,
-        sent: &Sent,
+        from: &Origin,
         disabled: bool,
         at: usize,
         rules: usize,
@@ -551,11 +563,11 @@ impl Editor {
             .build();
         switch.update_property(&[gtk::accessible::Property::Label(&page_words(
             Presets::RuleEnabled {
-                device: sent.label.clone(),
+                device: from.label.clone(),
             },
         ))]);
         let me = self.me.clone();
-        let edit = sent.clone();
+        let edit = from.clone();
         // every edit, a refused one too, shows the list again, so the switch shows what is stored
         switch.connect_active_notify(move |switch| {
             if let Some(editor) = me.upgrade() {
@@ -587,7 +599,7 @@ impl Editor {
             let button = icon_button(icon, fixed, hint);
             button.set_sensitive(can_edit && enabled);
             let me = self.me.clone();
-            let edit = sent.clone();
+            let edit = from.clone();
             button.connect_clicked(move |_| {
                 if let Some(editor) = me.upgrade() {
                     editor.send(EditChange::Rule(Edit::moved(at, up)), &edit, false);
@@ -595,14 +607,14 @@ impl Editor {
             });
             widget.add_suffix(&button);
         }
-        widget.add_suffix(&self.rule_menu(widget, sent, at, can_edit, target));
+        widget.add_suffix(&self.rule_menu(widget, from, at, can_edit, target));
     }
 
     /// Change to Allow, Block or Reject, and Delete, on an action group of the rule's row.
     fn rule_menu(
         &self,
         widget: &adw::ExpanderRow,
-        sent: &Sent,
+        from: &Origin,
         at: usize,
         can_edit: bool,
         target: Option<Target>,
@@ -617,11 +629,13 @@ impl Editor {
         );
         change.set_enabled(can_edit);
         let me = self.me.clone();
-        let edit = sent.clone();
+        let edit = from.clone();
         change.connect_activate(move |_, value| {
+            // only a target the menu offers: `match` and `device` are keywords too, and decide nothing
             let target = value
                 .and_then(glib::Variant::str)
-                .and_then(Target::from_keyword);
+                .and_then(Target::from_keyword)
+                .filter(|target| TARGETS.iter().any(|(_, offered)| offered == target));
             if let (Some(editor), Some(target)) = (me.upgrade(), target) {
                 editor.send(
                     EditChange::Rule(Edit::SetTarget { at, target }),
@@ -634,20 +648,16 @@ impl Editor {
         let delete = gio::SimpleAction::new("delete", None);
         delete.set_enabled(can_edit);
         let me = self.me.clone();
-        let edit = sent.clone();
+        let edit = from.clone();
         delete.connect_activate(move |_, _| {
             if let Some(editor) = me.upgrade() {
-                editor.ask_delete(&edit);
+                editor.ask_delete(at, &edit);
             }
         });
         group.add_action(&delete);
         widget.insert_action_group("rule", Some(&group));
         let targets = gio::Menu::new();
-        for (fixed, target) in [
-            (Fixed::Allow, Target::Allow),
-            (Fixed::Block, Target::Block),
-            (Fixed::Reject, Target::Reject),
-        ] {
+        for (fixed, target) in TARGETS {
             targets.append(
                 Some(&show_words(fixed)),
                 Some(&format!("rule.target::{}", target.keyword())),
@@ -659,21 +669,20 @@ impl Editor {
         more_button(&menu)
     }
 
-    /// Sends `change` of the rule `like` names; one edit at a time.
-    fn send(&self, change: EditChange, like: &Sent, confirmed: bool) {
+    /// Sends `change`, made from what `from` says; one edit at a time.
+    fn send(&self, change: EditChange, from: &Origin, confirmed: bool) {
         if self.waiting.get().is_some() {
             self.refresh();
             return;
         }
         let sent = Sent {
             change,
-            expected: like.expected.clone(),
-            label: like.label.clone(),
+            from: from.clone(),
         };
         let request = EditRequest::new(
             self.id.clone(),
             sent.change.clone(),
-            sent.expected.clone(),
+            sent.from.expected.clone(),
             confirmed,
         );
         self.waiting.set(Some(request.tag));
@@ -707,7 +716,7 @@ impl Editor {
                 }
             }
             None => {}
-            Some(Problem::Lockout) => self.ask_lockout(action, names),
+            Some(Problem::Lockout) => self.ask_lockout(names),
             Some(Problem::AtEdge) => {
                 if let (Some(window), Some(said)) = (window, said) {
                     window.toast(&said);
@@ -723,12 +732,12 @@ impl Editor {
 
     /// Asks before an edit that would leave no keyboard or mouse, and sends it again confirmed. The question is
     /// the edit's own; the dialog it is asked over is the one the edit was made in.
-    fn ask_lockout(&self, action: Action, names: &[String]) {
+    fn ask_lockout(&self, names: &[String]) {
         let Some(sent) = self.sent.borrow().clone() else {
             return;
         };
-        let question = sent.change.lockout_question(&sent.label, names);
-        let parent = if action == Action::Text {
+        let question = sent.change.lockout_question(&sent.from.label, names);
+        let parent = if sent.change.action() == Action::Text {
             self.over_text()
         } else {
             self.over()
@@ -743,28 +752,28 @@ impl Editor {
         let me = self.me.clone();
         dialog.connect_response(Some("confirm"), move |_, _| {
             if let Some(editor) = me.upgrade() {
-                editor.send(sent.change.clone(), &sent, true);
+                editor.send(sent.change.clone(), &sent.from, true);
             }
         });
         dialog.present(parent.as_ref());
     }
 
-    /// Asks before deleting the rule `sent` names.
-    fn ask_delete(&self, sent: &Sent) {
+    /// Asks before deleting the rule at `at`, which `from` names.
+    fn ask_delete(&self, at: usize, from: &Origin) {
         let dialog = alert(
             &words(Fixed::DeleteRuleTitle),
             Some(&page_words(Presets::DeleteRuleText {
-                device: sent.label.clone(),
+                device: from.label.clone(),
             })),
             "delete",
             &show_words(Fixed::Delete),
             false,
         );
         let me = self.me.clone();
-        let sent = sent.clone();
+        let from = from.clone();
         dialog.connect_response(Some("delete"), move |_, _| {
             if let Some(editor) = me.upgrade() {
-                editor.send(sent.change.clone(), &sent, false);
+                editor.send(EditChange::Rule(Edit::Delete { at }), &from, false);
             }
         });
         dialog.present(self.over().as_ref());
@@ -810,7 +819,7 @@ impl Editor {
             };
             if form.typed.is_active() {
                 let change = EditChange::Add(form.rule.text().to_string());
-                editor.send(change, &Sent::adding(""), false);
+                editor.send(change, &Origin::added(""), false);
             } else if let Some((handle, label)) =
                 handles.get(usize::try_from(form.devices.selected()).unwrap_or(usize::MAX))
             {
@@ -818,7 +827,7 @@ impl Editor {
                     handle: *handle,
                     only_port: form.only_port.is_active(),
                 };
-                editor.send(change, &Sent::adding(label), false);
+                editor.send(change, &Origin::added(label), false);
             }
         });
         dialog.present(self.over().as_ref());
@@ -1013,12 +1022,11 @@ impl Editor {
         else {
             return;
         };
-        let like = Sent {
-            change: EditChange::Text(String::new()),
+        let from = Origin {
             expected: original,
             label: String::new(),
         };
-        self.send(EditChange::Text(typed), &like, confirmed);
+        self.send(EditChange::Text(typed), &from, confirmed);
     }
 
     /// Puts the cursor where the parser stopped.
