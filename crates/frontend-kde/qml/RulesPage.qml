@@ -80,8 +80,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    Component.onCompleted: page.rules.refresh()
-
     Connections {
         target: page.rules
 

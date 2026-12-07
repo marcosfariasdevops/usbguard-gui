@@ -67,7 +67,8 @@ mod ffi {
 
         /// An apply ended: `key` is `done`, as `reviewDone`, `lockout` (`names`, one per line),
         /// `pending`, `journal` or `rejected`. `unfinished`: some writes went through and the change is left to settle
-        /// on the interrupted-change page. `text` says what happened, empty for `lockout`.
+        /// on the interrupted-change page. `text` says what happened, empty for `lockout`, after which the session
+        /// reviews the preset again by itself and `reviewDone` follows.
         #[qsignal]
         fn apply_done(
             self: Pin<&mut ActivePreset>,
