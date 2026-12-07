@@ -90,6 +90,7 @@ impl FakeBus {
                     ..crate::protect::HelperState::default()
                 },
                 now: 0,
+                labels: Vec::new(),
             })),
         }
     }
@@ -152,6 +153,8 @@ impl FakeBus {
 pub struct Held {
     pub state: crate::protect::HelperState,
     pub now: u64,
+    /// What each `ApplyRules` called its change, in order: the label of its password prompt.
+    pub labels: Vec<String>,
 }
 
 impl Held {
@@ -374,11 +377,12 @@ impl crate::protect::Tightener for FakeHelper {
 impl crate::apply::Helper for FakeHelper {
     async fn apply_rules(
         &self,
-        _label: &str,
+        label: &str,
         expected: &[crate::rule::Rule],
         target: &[crate::rule::Rule],
         options: crate::apply::Options,
     ) -> Result<crate::apply::Outcome, crate::apply::ApplyError> {
+        self.held().labels.push(label.to_owned());
         self.check()
             .map_err(|cause| crate::apply::ApplyError::Daemon {
                 cause,

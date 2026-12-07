@@ -176,19 +176,18 @@ mod ffi {
         #[qinvokable]
         fn set_checked(self: Pin<&mut PolicySetup>, row: i32, checked: bool);
 
-        /// Write the rules for the ticked devices and allow them now. `label` names the change in
-        /// the helper's password prompt.
+        /// Write the rules for the ticked devices and allow them now.
         #[qinvokable]
-        fn generate(self: Pin<&mut PolicySetup>, label: &QString);
+        fn generate(self: Pin<&mut PolicySetup>);
 
         /// Look again for a journal an interrupted change left and read the policy again.
         #[qinvokable]
         fn retry(self: Pin<&mut PolicySetup>);
 
         /// Settle the journal: `restore` the old rules or finish the change. `confirmed`: the user saw
-        /// the lock-out. `label` names the change in the helper's password prompt.
+        /// the lock-out.
         #[qinvokable]
-        fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool, label: &QString);
+        fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool);
 
         /// The user skipped writing a first policy: the guide leaves that page until the next
         /// connection.
@@ -348,11 +347,11 @@ impl ffi::PolicySetup {
         session::with(|session| session.review_choice(chosen));
     }
 
-    fn generate(mut self: Pin<&mut Self>, label: &QString) {
-        let (chosen, label) = (self.rust().choice.chosen(), label.to_string());
+    fn generate(mut self: Pin<&mut Self>) {
+        let chosen = self.rust().choice.chosen();
         self.as_mut().set_applying(true);
         self.as_mut().show_offer();
-        session::with(|session| session.generate_policy(chosen, label));
+        session::with(|session| session.generate_policy(chosen));
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -369,9 +368,8 @@ impl ffi::PolicySetup {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn settle(self: Pin<&mut Self>, restore: bool, confirmed: bool, label: &QString) {
-        let label = label.to_string();
-        session::with(|session| session.settle_interrupted(restore, confirmed, label));
+    fn settle(self: Pin<&mut Self>, restore: bool, confirmed: bool) {
+        session::with(|session| session.settle_interrupted(restore, confirmed));
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one

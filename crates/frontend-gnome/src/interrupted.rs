@@ -87,15 +87,6 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-/// What the helper's password prompt calls the change.
-fn prompt_label(restore: bool) -> String {
-    text::guide(if restore {
-        guide::Fixed::RestoreChange
-    } else {
-        guide::Fixed::FinishChange
-    })
-}
-
 fn count(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
@@ -301,7 +292,7 @@ impl InterruptedPage {
 
 /// Asks the session to settle the change: `restore` the old rules, or finish it; `confirmed`: the user saw the warning.
 fn settle(restore: bool, confirmed: bool) {
-    session::with(|session| session.settle_interrupted(restore, confirmed, prompt_label(restore)));
+    session::with(|session| session.settle_interrupted(restore, confirmed));
 }
 
 #[cfg(test)]

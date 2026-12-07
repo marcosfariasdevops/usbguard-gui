@@ -316,7 +316,6 @@ mod ffi {
         #[qproperty(QString, guide_waiting_for_prompt, cxx_name = "guideWaitingForPrompt", READ, CONSTANT)]
         #[qproperty(QString, guide_write_title, cxx_name = "guideWriteTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_write_rules, cxx_name = "guideWriteRules", READ, CONSTANT)]
-        #[qproperty(QString, guide_generate_change, cxx_name = "guideGenerateChange", READ, CONSTANT)]
         #[qproperty(QString, guide_generate_intro, cxx_name = "guideGenerateIntro", READ, CONSTANT)]
         #[qproperty(QString, guide_generate_unticked, cxx_name = "guideGenerateUnticked", READ, CONSTANT)]
         #[qproperty(QString, guide_call_out_always, cxx_name = "guideCallOutAlways", READ, CONSTANT)]
@@ -326,8 +325,6 @@ mod ffi {
         #[qproperty(QString, guide_rules_to_write, cxx_name = "guideRulesToWrite", READ, CONSTANT)]
         #[qproperty(QString, guide_rules_to_write_text, cxx_name = "guideRulesToWriteText", READ, CONSTANT)]
         #[qproperty(QString, guide_unfinished_title, cxx_name = "guideUnfinishedTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_restore_change, cxx_name = "guideRestoreChange", READ, CONSTANT)]
-        #[qproperty(QString, guide_finish_change, cxx_name = "guideFinishChange", READ, CONSTANT)]
         #[qproperty(QString, guide_working, cxx_name = "guideWorking", READ, CONSTANT)]
         #[qproperty(QString, guide_continue_anyway, cxx_name = "guideContinueAnyway", READ, CONSTANT)]
         #[qproperty(QString, guide_unreadable, cxx_name = "guideUnreadable", READ, CONSTANT)]
@@ -640,7 +637,6 @@ pub struct WordsRust {
     guide_waiting_for_prompt: QString,
     guide_write_title: QString,
     guide_write_rules: QString,
-    guide_generate_change: QString,
     guide_generate_intro: QString,
     guide_generate_unticked: QString,
     guide_call_out_always: QString,
@@ -650,8 +646,6 @@ pub struct WordsRust {
     guide_rules_to_write: QString,
     guide_rules_to_write_text: QString,
     guide_unfinished_title: QString,
-    guide_restore_change: QString,
-    guide_finish_change: QString,
     guide_working: QString,
     guide_continue_anyway: QString,
     guide_unreadable: QString,
@@ -968,7 +962,6 @@ impl Default for WordsRust {
             guide_waiting_for_prompt: say(Fixed::Guide(pages::guide::Fixed::WaitingForPrompt)),
             guide_write_title: say(Fixed::Guide(pages::guide::Fixed::WriteTitle)),
             guide_write_rules: say(Fixed::Guide(pages::guide::Fixed::WriteRules)),
-            guide_generate_change: say(Fixed::Guide(pages::guide::Fixed::GenerateChange)),
             guide_generate_intro: say(Fixed::Guide(pages::guide::Fixed::GenerateIntro)),
             guide_generate_unticked: say(Fixed::Guide(pages::guide::Fixed::GenerateUnticked)),
             guide_call_out_always: say(Fixed::Guide(pages::guide::Fixed::CallOutAlways)),
@@ -978,8 +971,6 @@ impl Default for WordsRust {
             guide_rules_to_write: say(Fixed::Guide(pages::guide::Fixed::RulesToWrite)),
             guide_rules_to_write_text: say(Fixed::Guide(pages::guide::Fixed::RulesToWriteText)),
             guide_unfinished_title: say(Fixed::Guide(pages::guide::Fixed::UnfinishedTitle)),
-            guide_restore_change: say(Fixed::Guide(pages::guide::Fixed::RestoreChange)),
-            guide_finish_change: say(Fixed::Guide(pages::guide::Fixed::FinishChange)),
             guide_working: say(Fixed::Guide(pages::guide::Fixed::Working)),
             guide_continue_anyway: say(Fixed::Guide(pages::guide::Fixed::ContinueAnyway)),
             guide_unreadable: say(Fixed::Guide(pages::guide::Fixed::Unreadable)),

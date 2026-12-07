@@ -436,10 +436,10 @@ impl Session {
         self.service(move |s| s.review_choice(chosen));
     }
 
-    /// Writes the rules for the `chosen` devices and allows them now; `label` names the change in
-    /// the Helper's password prompt.
-    pub fn generate_policy(&self, chosen: Vec<DeviceHandle>, label: String) {
-        self.service(move |s| s.generate_policy(chosen, label));
+    /// Writes the rules for the `chosen` devices and allows them now. What the Helper's password
+    /// prompt calls the change is the session's.
+    pub fn generate_policy(&self, chosen: Vec<DeviceHandle>) {
+        self.service(move |s| s.generate_policy(chosen));
     }
 
     /// The Retry of the interrupted change's page: looks for the record again and connects again.
@@ -448,9 +448,9 @@ impl Session {
     }
 
     /// Settles an interrupted change: `restore` the old rules, or finish it. `confirmed`: the user
-    /// saw the lock-out; `label` names the change in the password prompt.
-    pub fn settle_interrupted(&self, restore: bool, confirmed: bool, label: String) {
-        self.service(move |s| s.settle(restore, confirmed, label));
+    /// saw the lock-out. What the Helper's password prompt calls the change is the session's.
+    pub fn settle_interrupted(&self, restore: bool, confirmed: bool) {
+        self.service(move |s| s.settle(restore, confirmed));
     }
 
     /// The user skipped writing a first policy: the guide leaves that page until the next

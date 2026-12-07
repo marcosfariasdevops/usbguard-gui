@@ -29,18 +29,13 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    // What the helper's password prompt calls the change.
-    function promptLabel(restore) {
-        return restore ? Words.guideRestoreChange : Words.guideFinishChange;
-    }
-
     function ask(restore) {
         page.restoring = restore;
         page.lockoutNames = restore ? page.setup.restoreLockout : page.setup.finishLockout;
         if (page.lockoutNames.length > 0) {
             lockoutDialog.open();
         } else {
-            page.setup.settle(restore, false, page.promptLabel(restore));
+            page.setup.settle(restore, false);
         }
     }
 
@@ -112,7 +107,7 @@ Kirigami.ScrollablePage {
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();
-                    page.setup.settle(page.restoring, true, page.promptLabel(page.restoring));
+                    page.setup.settle(page.restoring, true);
                 }
             }
         ]

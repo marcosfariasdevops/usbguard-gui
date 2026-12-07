@@ -689,8 +689,7 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
     assert_eq!((found.old, found.target), (0, 1));
 
     ui.mark();
-    ui.session
-        .settle_interrupted(true, false, "the old rules".to_owned());
+    ui.session.settle_interrupted(true, false);
     let answer = ui.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -698,6 +697,55 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
     assert!(answer.is_done(), "{answer:?}");
     // the session looks again by itself: nothing is left to settle, and the policy is still empty
     ui.guide(Guide::Generate);
+}
+
+#[test]
+fn the_session_names_each_change_of_the_first_run_in_the_helpers_prompt() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let keyboard = bus
+        .fake
+        .plug(PluggedDevice::new(0x046d, 0xc31c, "Keyboard"));
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    ui.guide(Guide::Generate);
+    ui.mark();
+    ui.session.generate_policy(vec![keyboard]);
+    let answer = ui.until("the policy written", |event| match event {
+        Event::FirstRun(FirstRunEvent::Generated { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert!(answer.is_done(), "{answer:?}");
+    assert_eq!(
+        bus.held.lock().unwrap().labels,
+        ["the rules for the devices you chose"]
+    );
+
+    // a change cut off after it wrote its rule: finishing it and putting the old rules back
+    for (restore, label) in [
+        (false, "the rules of the unfinished change"),
+        (true, "the rules from before the unfinished change"),
+    ] {
+        let bus = FakeBus::new(true, true);
+        bus.bus().helper = Some(true);
+        a_rule_appears(&bus);
+        let dir = TempDir::new();
+        dir.journal()
+            .write(&Journal {
+                old: Vec::new(),
+                target: vec![rule("allow id 1234:5678"), rule("allow id 1234:9999")],
+            })
+            .unwrap();
+        let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), dir);
+        ui.guide(Guide::Interrupted);
+        ui.mark();
+        ui.session.settle_interrupted(restore, false);
+        let answer = ui.until("the change settled", |event| match event {
+            Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
+            _ => None,
+        });
+        assert!(answer.is_done(), "{answer:?}");
+        assert_eq!(bus.held.lock().unwrap().labels, [label]);
+    }
 }
 
 #[test]
@@ -720,8 +768,7 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
         .unwrap();
 
     ui.mark();
-    ui.session
-        .generate_policy(vec![keyboard], "the first policy".to_owned());
+    ui.session.generate_policy(vec![keyboard]);
     let (answer, warning) = ui.until("the answer", |event| match event {
         Event::FirstRun(FirstRunEvent::Generated {
             answer, warning, ..
@@ -824,8 +871,7 @@ fn after_a_refused_password_prompt_the_session_looks_again_at_what_is_left() {
     bus.fake
         .fail_next(Call::AppendRule, CallFailure::PolkitDenied);
     ui.mark();
-    ui.session
-        .settle_interrupted(false, false, "the new rules".to_owned());
+    ui.session.settle_interrupted(false, false);
     let answer = ui.until("the change not settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -906,8 +952,7 @@ fn finishing_an_interrupted_apply_of_a_saved_preset_applies_that_preset() {
     ui.guide(Guide::Interrupted);
 
     ui.mark();
-    ui.session
-        .settle_interrupted(false, false, "the new rules".to_owned());
+    ui.session.settle_interrupted(false, false);
     let answer = ui.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
