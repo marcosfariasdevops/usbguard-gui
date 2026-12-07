@@ -31,4 +31,4 @@ The frontend boundary ([ADR 0024](../docs/adr/0024-frontend-boundary-and-identit
 
 | Folder | What | Scripts |
 | --- | --- | --- |
-| `scripts/check` | A check CI runs | `boundary.sh` (no toolkit crate in the dependency tree of core, the session, the Helper and the headless frontend; the Helper on core alone with no catalog reader; no zbus or futures crate among a frontend's dependencies, and no D-Bus call, daemon client, thread, executor or user file in its sources) |
+| `scripts/check` | A check CI runs | `boundary.sh` (no toolkit crate in the dependency tree of core, the session, the Helper and the headless frontend; the Helper on core alone with no catalog reader; no zbus or futures crate among a frontend's dependencies, and no D-Bus call, daemon client, thread, executor or user file in its sources; no command of the session's that a frontend calls and the headless scenario does not) |

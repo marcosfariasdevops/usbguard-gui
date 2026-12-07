@@ -6,7 +6,9 @@
 #   a gettext crate): it shows no text (ADR 0026);
 # - a frontend crate (crates/frontend-*) lists neither zbus nor a futures or async runtime crate among its dependencies, and its
 #   sources (src/, Rust and C++) make no D-Bus call, use no daemon client, start no thread, run no executor and read no file of
-#   the user's directories: that is the session's.
+#   the user's directories: that is the session's;
+# - every command of the session's that a frontend with a toolkit calls is called by the headless frontend or its scenario too
+#   (crates/frontend-headless/src and tests/scenario), so each step a real frontend takes is taken there without a toolkit.
 # Prints one line per miss and exits 1 if there is any. Run it in the dev box: sh scripts/dev/box sh scripts/check/boundary.sh
 # [workspace root] (default: this repository; scripts/check/scripts.sh runs it on copies with a breach injected).
 set -eu
@@ -55,6 +57,34 @@ for manifest in crates/frontend-*/Cargo.toml; do
     ' "$file"
   done >> "$misses"
 done
+
+# The session's commands: each pub fn of an `impl Session` block in crates/session/src.
+commands=$(find crates/session/src -type f -name '*.rs' | LC_ALL=C sort | xargs awk '
+  FNR == 1 { inside = 0 }
+  /^impl Session \{/ { inside = 1 }
+  inside && /^\}/ { inside = 0 }
+  inside && match($0, /pub (const )?fn [a-z0-9_]+/) { name = substr($0, RSTART, RLENGTH); sub(/.* /, "", name); print name }
+' | sort -u)
+# the Rust sources under the given directories as one line with no comment lines and no blanks, so that a call rustfmt broke over
+# lines reads as one
+flat() { find "$@" -type f -name '*.rs' | LC_ALL=C sort | xargs awk '!/^[ \t]*\/\//' | tr -d ' \t\n'; }
+toolkit_src=$(find crates -mindepth 2 -maxdepth 2 -path 'crates/frontend-*/src' ! -path 'crates/frontend-headless/*' | LC_ALL=C sort)
+if [ -n "$toolkit_src" ] && [ -d crates/frontend-headless ]; then
+  called=$(mktemp)
+  taken=$(mktemp)
+  trap 'rm -f "$misses" "$called" "$taken"' EXIT
+  # why: $toolkit_src is a list of directories, one word each
+  # shellcheck disable=SC2086
+  flat $toolkit_src > "$called"
+  flat crates/frontend-headless/src crates/frontend-headless/tests > "$taken"
+  for name in $commands; do
+    # a frontend calls it on any value (a name that reads like a command's counts: the step is then taken all the same) or hands
+    # it on as a path; the headless frontend calls it on its session
+    grep -Eq "\.$name\(|Session::$name([^A-Za-z0-9_]|\$)" "$called" || continue
+    grep -Eq "session(\(\))?\.$name\(|Session::$name([^A-Za-z0-9_]|\$)" "$taken" \
+      || miss "a frontend calls Session::$name, and no step of the headless scenario does: add one to crates/frontend-headless/tests/scenario"
+  done
+fi
 
 if [ -s "$misses" ]; then
   cat "$misses" >&2
