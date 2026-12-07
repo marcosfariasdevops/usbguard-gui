@@ -17,6 +17,9 @@ pub mod mo;
 pub mod plural;
 #[cfg(test)]
 mod tests;
+mod tone;
+
+pub use tone::Tone;
 
 pub use message::{
     DeviceButton, EditQuestion, Fault, Message, RowText, RulePage, pages, ports as port_text,

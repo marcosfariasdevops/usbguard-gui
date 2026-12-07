@@ -37,10 +37,6 @@ mod ffi {
         #[qproperty(QString, app_main_menu, cxx_name = "appMainMenu", READ, CONSTANT)]
         #[qproperty(QString, app_about, cxx_name = "appAbout", READ, CONSTANT)]
         #[qproperty(QString, app_quit, cxx_name = "appQuit", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_denied, cxx_name = "appNotChangedDenied", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_not_running, cxx_name = "appNotChangedNotRunning", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_busy, cxx_name = "appNotChangedBusy", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_no_helper, cxx_name = "appNotChangedNoHelper", READ, CONSTANT)]
         #[qproperty(QString, app_locked_title, cxx_name = "appLockedTitle", READ, CONSTANT)]
         #[qproperty(QString, app_lock_anyway, cxx_name = "appLockAnyway", READ, CONSTANT)]
         #[qproperty(QString, app_quit_title, cxx_name = "appQuitTitle", READ, CONSTANT)]
@@ -208,8 +204,6 @@ mod ffi {
         #[qproperty(QString, presets_hide_rule_text, cxx_name = "presetsHideRuleText", READ, CONSTANT)]
         #[qproperty(QString, presets_show_rule_text, cxx_name = "presetsShowRuleText", READ, CONSTANT)]
         #[qproperty(QString, presets_rule_text_title, cxx_name = "presetsRuleTextTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_saved_active, cxx_name = "presetsSavedActive", READ, CONSTANT)]
-        #[qproperty(QString, presets_saved_inactive, cxx_name = "presetsSavedInactive", READ, CONSTANT)]
         #[qproperty(QString, presets_save_text_hint, cxx_name = "presetsSaveTextHint", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_changes_now, cxx_name = "presetsDiscardChangesNow", READ, CONSTANT)]
         #[qproperty(QString, presets_save_or_discard_first, cxx_name = "presetsSaveOrDiscardFirst", READ, CONSTANT)]
@@ -342,10 +336,6 @@ pub struct WordsRust {
     app_main_menu: QString,
     app_about: QString,
     app_quit: QString,
-    app_not_changed_denied: QString,
-    app_not_changed_not_running: QString,
-    app_not_changed_busy: QString,
-    app_not_changed_no_helper: QString,
     app_locked_title: QString,
     app_lock_anyway: QString,
     app_quit_title: QString,
@@ -513,8 +503,6 @@ pub struct WordsRust {
     presets_hide_rule_text: QString,
     presets_show_rule_text: QString,
     presets_rule_text_title: QString,
-    presets_saved_active: QString,
-    presets_saved_inactive: QString,
     presets_save_text_hint: QString,
     presets_discard_changes_now: QString,
     presets_save_or_discard_first: QString,
@@ -651,10 +639,6 @@ impl Default for WordsRust {
             app_main_menu: say(Fixed::App(pages::app::Fixed::MainMenu)),
             app_about: say(Fixed::App(pages::app::Fixed::About)),
             app_quit: say(Fixed::App(pages::app::Fixed::Quit)),
-            app_not_changed_denied: say(Fixed::App(pages::app::Fixed::NotChangedDenied)),
-            app_not_changed_not_running: say(Fixed::App(pages::app::Fixed::NotChangedNotRunning)),
-            app_not_changed_busy: say(Fixed::App(pages::app::Fixed::NotChangedBusy)),
-            app_not_changed_no_helper: say(Fixed::App(pages::app::Fixed::NotChangedNoHelper)),
             app_locked_title: say(Fixed::App(pages::app::Fixed::LockedTitle)),
             app_lock_anyway: say(Fixed::App(pages::app::Fixed::LockAnyway)),
             app_quit_title: say(Fixed::App(pages::app::Fixed::QuitTitle)),
@@ -822,8 +806,6 @@ impl Default for WordsRust {
             presets_hide_rule_text: say(Fixed::Presets(pages::presets::Fixed::HideRuleText)),
             presets_show_rule_text: say(Fixed::Presets(pages::presets::Fixed::ShowRuleText)),
             presets_rule_text_title: say(Fixed::Presets(pages::presets::Fixed::RuleTextTitle)),
-            presets_saved_active: say(Fixed::Presets(pages::presets::Fixed::SavedActive)),
-            presets_saved_inactive: say(Fixed::Presets(pages::presets::Fixed::SavedInactive)),
             presets_save_text_hint: say(Fixed::Presets(pages::presets::Fixed::SaveTextHint)),
             presets_discard_changes_now: say(Fixed::Presets(pages::presets::Fixed::DiscardChangesNow)),
             presets_save_or_discard_first: say(Fixed::Presets(pages::presets::Fixed::SaveOrDiscardFirst)),

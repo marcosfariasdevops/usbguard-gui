@@ -61,28 +61,41 @@ mod ffi {
 
         /// A review ended: `key` is `ok`, `notFound`, `notSaved` (with the helper's store, a draft
         /// never saved: only a saved preset is applied, ADR 0020), `unparsed`, `paused`, `denied`,
-        /// `notRunning` or `error`. `text` says what went wrong, empty for `ok`.
+        /// `notRunning` or `error`. `text` says what went wrong, empty for `ok`. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
-        fn review_done(self: Pin<&mut ActivePreset>, id: &QString, key: &QString, text: &QString);
+        fn review_done(
+            self: Pin<&mut ActivePreset>,
+            id: &QString,
+            key: &QString,
+            text: &QString,
+            tone: &QString,
+        );
 
-        /// An apply ended: `key` is `done`, as `reviewDone`, `lockout` (`names`, one per line),
+        /// An apply ended: `key` is `done`, as `reviewDone`, `lockout`,
         /// `pending`, `journal` or `rejected`. `unfinished`: some writes went through and the change is left to settle
         /// on the interrupted-change page. `text` says what happened, empty for `lockout`, after which the session
-        /// reviews the preset again by itself and `reviewDone` follows.
+        /// reviews the preset again by itself and `reviewDone` follows. `tone` as for `reviewDone`.
         #[qsignal]
         fn apply_done(
             self: Pin<&mut ActivePreset>,
             id: &QString,
             key: &QString,
-            names: &QString,
             unfinished: bool,
             text: &QString,
+            tone: &QString,
         );
 
         /// A save ended: `action` is `saveInto` or `saveAs`; `key` is empty when it was made, else
-        /// `notFound`, `emptyName`, `invalidName`, `nameTaken` or `unwritable`. `text` says what happened.
+        /// `notFound`, `emptyName`, `invalidName`, `nameTaken` or `unwritable`. `text` says what happened,
+        /// `tone` as for `reviewDone`.
         #[qsignal]
-        fn saved(self: Pin<&mut ActivePreset>, action: &QString, key: &QString, text: &QString);
+        fn saved(
+            self: Pin<&mut ActivePreset>,
+            action: &QString,
+            key: &QString,
+            text: &QString,
+            tone: &QString,
+        );
 
         /// What applying the preset would do, from reads only; answered by `reviewDone`.
         #[qinvokable]
@@ -215,6 +228,7 @@ impl ffi::ActivePreset {
             &QString::from(id),
             &QString::from(keys::answer(answer, "ok")),
             &said(answer),
+            &QString::from(keys::tone(answer.tone)),
         );
     }
 
@@ -257,19 +271,20 @@ impl ffi::ActivePreset {
             PresetsEvent::Applied {
                 id,
                 answer,
-                names,
                 unfinished,
+                ..
             } => self.as_mut().apply_done(
                 &QString::from(id.as_str()),
                 &QString::from(keys::answer(&answer, "done")),
-                &lines(&names),
                 unfinished,
                 &said(&answer),
+                &QString::from(keys::tone(answer.tone)),
             ),
             PresetsEvent::ActiveSaved { into, answer } => self.saved(
                 &QString::from(if into { "saveInto" } else { "saveAs" }),
                 &QString::from(keys::answer(&answer, "")),
                 &said(&answer),
+                &QString::from(keys::tone(answer.tone)),
             ),
             PresetsEvent::Library(_) | PresetsEvent::Done { .. } | PresetsEvent::Edited { .. } => {}
         }

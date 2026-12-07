@@ -349,6 +349,7 @@ fn a_chosen_item_does_what_it_says() {
         Order::ShowDevice {
             handle: keyboard,
             ask: DeviceAsk::Look,
+            raise: true,
         }
     );
     ui.mark();
@@ -514,6 +515,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         [Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::Nothing,
+            raise: false,
         }]
     );
     assert_eq!(
@@ -532,6 +534,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::AllowAlways,
+            raise: true,
         }
     );
     ui.mark();
@@ -544,6 +547,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::Look,
+            raise: true,
         }
     );
     // from another page of the window, the same
@@ -554,6 +558,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::AllowAlways,
+            raise: true,
         }
     );
 }

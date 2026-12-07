@@ -13,7 +13,7 @@ use gtk::{gio, glib};
 use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
-use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets, RuleFacts};
+use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{Answer, DeviceHandle, EditChange, EditRequest, Problem};
 
@@ -202,14 +202,6 @@ impl Editor {
                     .map(|preset| preset.name().to_owned())
             })
             .unwrap_or_default()
-    }
-
-    /// Whether this preset is the active one, as the session says with its rules.
-    fn is_active(&self) -> bool {
-        self.page()
-            .and_then(|page| page.view())
-            .and_then(|view| view.rules(&self.id))
-            .is_some_and(|found| found.active)
     }
 
     /// Leaves the editor and asks to apply the preset.
@@ -470,24 +462,12 @@ impl Editor {
         can_edit: bool,
     ) -> adw::ExpanderRow {
         let title = text::row(&RowText::rule_title(row, RulePage::Preset));
-        let decision = page_words(Presets::Decision {
-            target: text::plain(&Message::rule_target(row.target)),
-            reach: Message::reach_text(row.reach),
-        });
+        // what the rule does and the facts in its line are core's
+        let decision = text::plain(&Message::preset_rule_decision(row));
         let second = text::row(&RowText::rule_maker(row, RulePage::Preset));
-        let details = page_words(Presets::Details(RuleFacts {
-            disabled,
-            port: row.port.clone(),
-            kinds: text::list(
-                &row.kinds
-                    .iter()
-                    .copied()
-                    .map(Message::DeviceKind)
-                    .collect::<Vec<_>>(),
-            ),
-            conditional: row.conditional,
-            comment: row.comment.clone(),
-        }));
+        let details = Message::preset_rule_details(row, disabled)
+            .as_ref()
+            .map_or_default(text::plain);
         let subtitle = [decision.as_str(), second.as_str(), details.as_str()]
             .into_iter()
             .filter(|part| !part.is_empty())
@@ -702,31 +682,15 @@ impl Editor {
             .page()
             .and_then(|page| page.root())
             .and_downcast::<Window>();
-        let said = answer.message.as_ref().map(text::plain);
-        match answer.problem {
-            None if action == Action::Text => {
-                self.load_text();
-                self.refresh_text();
-                if let Some(window) = window {
-                    window.toast(&words(if self.is_active() {
-                        Fixed::SavedActive
-                    } else {
-                        Fixed::SavedInactive
-                    }));
-                }
-            }
-            None => {}
-            Some(Problem::Lockout) => self.ask_lockout(names),
-            Some(Problem::AtEdge) => {
-                if let (Some(window), Some(said)) = (window, said) {
-                    window.toast(&said);
-                }
-            }
-            Some(_) => {
-                if let (Some(window), Some(said)) = (window, said) {
-                    window.alert(&said);
-                }
-            }
+        if answer.is_done() && action == Action::Text {
+            self.load_text();
+            self.refresh_text();
+        }
+        if answer.problem == Some(Problem::Lockout) {
+            self.ask_lockout(names);
+        } else if let (Some(window), Some(message)) = (window, answer.message.as_ref()) {
+            // what the edit ended with and how it is told are the session's
+            window.tell(&text::plain(message), answer.tone);
         }
     }
 

@@ -26,21 +26,17 @@ use crate::variant::text;
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 14] = [
+const ROLES: [&str; 10] = [
     "ruleText",
     "rawText",
     "target",
     "title",
     "maker",
     "makerLine",
-    "port",
-    "kindsText",
-    "conditional",
-    "comment",
     "sentenceName",
     "disabled",
-    "targetText",
-    "reachText",
+    "decision",
+    "details",
 ];
 
 #[cxx_qt::bridge]
@@ -62,11 +58,10 @@ mod ffi {
     unsafe extern "RustQt" {
         /// The rules of the preset `presetId` (`presetName`), in order: the first that matches a
         /// device decides it. `found` is false when no preset has that id. `unreadableLines` counts
-        /// the lines the parser does not understand, which are kept and not listed. `presetActive`: it is
-        /// the active preset; `modified`: and the rules `USBGuard` has moved away from it, which the editor
-        /// says; `canApply`: Apply can be asked for from the editor now; `canEdit`: a rule can be added, changed,
+        /// the lines the parser does not understand, which are kept and not listed. `modified`: it is the active preset
+        /// and the rules `USBGuard` has moved away from it, which the editor says; `canApply`: Apply can be asked for from the editor now; `canEdit`: a rule can be added, changed,
         /// moved or deleted and the text saved now; `busy` is true while an edit reads the connected devices.
-        /// All five are the session's. `textProblem` and `textProblemText` are
+        /// All four are the session's. `textProblem` and `textProblemText` are
         /// what `checkText` found, as `edited`'s keys and the words for them; empty when the text can be
         /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
         /// 1, the column in characters), else 0. `lockoutTitle`, `lockoutText` and `lockoutConfirm` are the
@@ -80,7 +75,6 @@ mod ffi {
         #[qproperty(bool, found)]
         #[qproperty(i32, count)]
         #[qproperty(i32, unreadable_lines)]
-        #[qproperty(bool, preset_active)]
         #[qproperty(bool, modified)]
         #[qproperty(bool, can_apply)]
         #[qproperty(bool, can_edit)]
@@ -110,20 +104,21 @@ mod ffi {
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
         /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`
-        /// or `text`; `key` is empty when it was saved, else `lockout` (`names`: the input devices that would stop
-        /// working, one per line; send it again confirmed), `notFound`, `changed`, `atEdge`,
+        /// or `text`; `key` is empty when it was saved, else `lockout` (send it again confirmed, after the question
+        /// `lockoutTitle`, `lockoutText` and `lockoutConfirm` hold by then), `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule`, `nul`, `notDeciding`,
         /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`text` says why,
         /// in a sentence, empty for a lock-out).
-        /// `position` is the rule's place after the edit, -1 for none.
+        /// `position` is the rule's place after the edit, -1 for none. A saved `text` edit says in `text` what
+        /// saving means for the rules in use. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn edited(
             self: Pin<&mut PresetRules>,
             action: &QString,
             key: &QString,
-            names: &QString,
             position: i32,
             text: &QString,
+            tone: &QString,
         );
 
         /// Lists the rules of this preset, read again from its file.
@@ -234,7 +229,6 @@ pub struct PresetRulesRust {
     found: bool,
     count: i32,
     unreadable_lines: i32,
-    preset_active: bool,
     modified: bool,
     can_apply: bool,
     can_edit: bool,
@@ -278,23 +272,18 @@ impl ffi::PresetRules {
             3 => text(&words::row(&RowText::rule_title(row, RulePage::Preset))),
             4 => text(&row.maker()),
             5 => text(&words::row(&RowText::rule_maker(row, RulePage::Preset))),
-            6 => text(&row.port),
-            7 => text(&words::list(
-                &row.kinds
-                    .iter()
-                    .copied()
-                    .map(Message::DeviceKind)
-                    .collect::<Vec<_>>(),
-            )),
-            8 => QVariant::from(&row.conditional),
-            9 => text(&row.comment),
-            10 => text(&words::row(&RowText::rule_in_sentence(
+            6 => text(&words::row(&RowText::rule_in_sentence(
                 row.label(),
                 RulePage::Preset,
             ))),
-            11 => QVariant::from(disabled),
-            12 => text(&words::show(&Message::rule_target(row.target))),
-            13 => text(&Message::reach_text(row.reach)),
+            7 => QVariant::from(disabled),
+            // what the rule does and the facts in its line are core's; empty when it has none
+            8 => text(&words::show(&Message::preset_rule_decision(row))),
+            9 => text(
+                &Message::preset_rule_details(row, *disabled)
+                    .as_ref()
+                    .map_or_else(String::new, words::show),
+            ),
             _ => QVariant::default(),
         }
     }
@@ -321,9 +310,7 @@ impl ffi::PresetRules {
         let id = self.preset_id().to_string();
         let rules = self.rust().view.as_ref().and_then(|view| view.rules(&id));
         let found = rules.is_some();
-        let (active, modified, can_apply) = rules
-            .as_ref()
-            .map_or_default(|r| (r.active, r.modified, r.can_apply));
+        let (modified, can_apply) = rules.as_ref().map_or_default(|r| (r.modified, r.can_apply));
         let (can_edit, checking) = rules.as_ref().map_or_default(|r| (r.can_edit, r.checking));
         let (rows, name, unreadable) =
             rules.map_or_else(Default::default, |r| (r.rows, r.name, r.unreadable));
@@ -340,7 +327,6 @@ impl ffi::PresetRules {
         self.as_mut().set_preset_name(QString::from(name.as_str()));
         self.as_mut().set_found(found);
         self.as_mut().set_count(count);
-        self.as_mut().set_preset_active(active);
         self.as_mut().set_modified(modified);
         self.as_mut().set_can_apply(can_apply);
         self.as_mut().set_can_edit(can_edit);
@@ -568,9 +554,9 @@ impl ffi::PresetRules {
         self.edited(
             &QString::from(keys::action(action)),
             &QString::from(keys::answer(answer, "")),
-            &QString::from(names.join("\n").as_str()),
             position.map_or(-1, index_of),
             &QString::from(text.as_str()),
+            &QString::from(keys::tone(answer.tone)),
         );
     }
 

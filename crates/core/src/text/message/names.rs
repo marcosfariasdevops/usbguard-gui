@@ -62,15 +62,6 @@ impl Message {
             None => Self::DeviceUnlisted,
         }
     }
-
-    /// How far a rule reaches, in words; empty for a rule that could not be read.
-    #[must_use]
-    pub fn reach_text(reach: Reach) -> String {
-        match reach {
-            Reach::Unknown => String::new(),
-            _ => crate::text::show(&Self::RuleReach(reach)).text,
-        }
-    }
 }
 
 pub fn device_state(state: DeviceTarget) -> Entry {

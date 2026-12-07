@@ -56,19 +56,21 @@ Kirigami.ApplicationWindow {
     }
 
     // A device the session shows on the Devices page: from a notification, the status icon's menu or
-    // another page. "look" only shows it; "nothing" shows the change the session makes now, without
-    // raising the window; "allowAlways" asks Allow always's question.
-    function showDevice(handle, ask) {
+    // another page. "look" only shows it; "nothing" shows the change the session makes now;
+    // "allowAlways" asks Allow always's question. Whether the window comes to the front for it is the
+    // session's (raise).
+    function showDevice(handle, ask, raise) {
         root.show("devices", devicesPage);
+        if (raise) {
+            root.raiseWindow();
+        }
         const page = pageStack.currentItem as DevicesPage;
         const device = appConnection.describe(handle);
         if (page === null || device.label === undefined || ask === "look") {
-            root.raiseWindow();
             return;
         }
         page.begin(handle, device.sentenceName);
         if (ask === "allowAlways") {
-            root.raiseWindow();
             page.askAlways(handle);
         }
     }
@@ -162,7 +164,7 @@ Kirigami.ApplicationWindow {
         onShowWindow: root.raiseWindow()
         onHideWindow: root.hide()
         onRaiseRequested: root.raiseWindow()
-        onShowDevice: (handle, ask) => root.showDevice(handle, ask)
+        onShowDevice: (handle, ask, raise) => root.showDevice(handle, ask, raise)
         onSay: text => root.showPassiveNotification(text)
         onConfirmQuit: text => {
             root.quitText = text;
@@ -188,29 +190,17 @@ Kirigami.ApplicationWindow {
         target: appConnection
 
         // the session shows the window first: the question may come from the tray with the window hidden
-        function onProtectFinished(wanted, result, detail, names) {
-            switch (result) {
-            case "confirm":
+        // why nothing changed, and whether it stays or is said in passing, are core's
+        function onProtectFinished(result, text, names, tone, stays) {
+            windowMessage.visible = false;
+            if (result === "confirm") {
                 root.lockedNames = names;
                 lockedDialog.open();
-                break;
-            case "denied":
-                root.showPassiveNotification(Words.appNotChangedDenied);
-                break;
-            case "notRunning":
-                root.showPassiveNotification(Words.appNotChangedNotRunning);
-                break;
-            case "busy":
-                root.showPassiveNotification(Words.appNotChangedBusy);
-                break;
-            case "noHelper":
-                root.showPassiveNotification(Words.appNotChangedNoHelper);
-                break;
-            case "error":
-                root.showPassiveNotification(AppText.notChanged(detail));
-                break;
-            default:
-                break;
+            } else if (text.length > 0) {
+                if (stays)
+                    windowMessage.tell(tone, text);
+                else
+                    root.showPassiveNotification(text);
             }
         }
     }
@@ -309,6 +299,16 @@ Kirigami.ApplicationWindow {
         ProtectionBanner {
             Layout.fillWidth: true
             connection: appConnection
+        }
+
+        // what the session tells of the whole window and says stays: until the user closes it
+        PlainMessage {
+            id: windowMessage
+
+            Layout.fillWidth: true
+            visible: false
+            showCloseButton: true
+            position: Kirigami.InlineMessage.Position.Header
         }
     }
 

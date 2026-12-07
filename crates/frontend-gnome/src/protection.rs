@@ -8,7 +8,7 @@ use gtk::{gio, glib};
 use usbguard_gui_core::protection::{Outcome, PAUSE_CHOICES, PAUSE_DEFAULT, Wanted};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{Page, app};
-use usbguard_gui_session::{Error, ProtectionView, StateIcon};
+use usbguard_gui_session::{ProtectionView, StateIcon};
 
 use crate::session;
 use crate::text;
@@ -125,20 +125,11 @@ impl Window {
 
     /// A change of state ended, whoever asked for it: the warning before Locked, or why nothing changed.
     pub(crate) fn protected(&self, outcome: &Outcome) {
-        match outcome {
-            Outcome::Done => {}
-            Outcome::NeedsConfirmation { names, .. } => self.ask_lock(names),
-            Outcome::Busy => self.toast(&text::app(app::Fixed::NotChangedBusy)),
-            Outcome::Failed(Error::NotAuthorized) => {
-                self.toast(&text::app(app::Fixed::NotChangedDenied));
-            }
-            Outcome::Failed(Error::NotRunning | Error::NotReady) => {
-                self.alert(&text::app(app::Fixed::NotChangedNotRunning));
-            }
-            Outcome::NoHelper => self.alert(&text::app(app::Fixed::NotChangedNoHelper)),
-            Outcome::Failed(_) => self.alert(&text::page(Page::App(app::Page::NotChanged {
-                detail: outcome.detail(),
-            }))),
+        if let Outcome::NeedsConfirmation { names, .. } = outcome {
+            self.ask_lock(names);
+        } else if let Some(message) = Message::protect_outcome(outcome) {
+            // why nothing changed and how it is told are core's
+            self.tell(&text::plain(&message), outcome.tone());
         }
     }
 

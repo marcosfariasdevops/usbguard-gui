@@ -2,7 +2,7 @@
 
 use crate::rule::Target;
 use crate::rules_view::Reach;
-use crate::text::{Entry, Message, Value, tr};
+use crate::text::{Entry, Message, tr};
 
 fixed! {
     // the Devices page
@@ -173,19 +173,17 @@ impl Page {
             Self::Port { port } => {
                 tr("@info {port} is a port name", "Port {port}").with("port", port.as_str())
             }
+            // nothing is known of the devices of a rule that could not be read: only what it is
+            Self::RuleDecision {
+                target,
+                reach: Reach::Unknown,
+            } => Message::rule_target(*target).entry(),
             Self::RuleDecision { target, reach } => tr(
                 "@info {target} is Allow, Block or Reject, {reach} which devices",
                 "{target} {reach}",
             )
             .with("target", Message::rule_target(*target))
-            .with(
-                "reach",
-                match reach {
-                    // nothing is known of the devices of a rule that could not be read
-                    Reach::Unknown => Value::from(""),
-                    reach => Message::RuleReach(*reach).into(),
-                },
-            ),
+            .with("reach", Message::RuleReach(*reach)),
             Self::RuleAccessible {
                 position,
                 rule,

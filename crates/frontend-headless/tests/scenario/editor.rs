@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use usbguard_gui_core::editor::{Action, Edit};
 use usbguard_gui_core::rule::{Target, parse_rule};
-use usbguard_gui_core::text::{Message, pages};
+use usbguard_gui_core::text::{Message, Tone, pages};
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
     Answer, EditChange, EditRequest, Event, PresetAction, PresetRules, PresetsEvent, Problem,
@@ -15,6 +15,10 @@ use crate::common::{Frontend, Home, bus};
 
 const KEYBOARD: &str = "allow id 046d:c31c";
 const STICK: &str = "allow id 0781:5567";
+
+fn said(message: &Message) -> String {
+    usbguard_gui_core::text::Text::english().show(message).text
+}
 
 /// The editor's view of the preset `id`.
 struct Editor {
@@ -102,6 +106,17 @@ fn a_rule_is_added_changed_enabled_moved_and_deleted() {
     let home = Home::new();
     let mut editor = Editor::start(&home, &format!("{KEYBOARD}\n{STICK}\n"), 1);
     assert_eq!(editor.texts(), [KEYBOARD, STICK]);
+    // what a row of the list says is core's, from the row the session sends: what the rule does, and its facts
+    let (row, disabled) = editor.rules().rows[0].clone();
+    assert_eq!(
+        said(&Message::preset_rule_decision(&row)),
+        "Allow any device of this model"
+    );
+    assert_eq!(Message::preset_rule_details(&row, disabled), None);
+    assert_eq!(
+        Message::preset_rule_details(&row, true).as_ref().map(said),
+        Some("Disabled, not applied".to_owned())
+    );
 
     // add: after the last rule, which is where it is shown
     let edited = editor.ok(EditChange::Add("block id 1234:5678".to_owned()), None);
@@ -148,6 +163,7 @@ fn a_rule_is_added_changed_enabled_moved_and_deleted() {
     // the first rule cannot go up
     let edited = editor.edit(EditChange::Rule(Edit::MoveUp { at: 0 }), Some(0), false);
     assert_eq!(edited.answer.problem, Some(Problem::AtEdge));
+    assert_eq!(edited.answer.tone, Tone::Information, "nothing failed");
     assert!(edited.answer.message.is_some());
 
     // delete
@@ -241,12 +257,21 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
     );
     assert_eq!(edited.answer.problem, Some(Problem::InvalidRule));
     assert!(edited.answer.message.is_some());
+    assert!(
+        edited.answer.tone.stays(),
+        "a failure stays until dismissed"
+    );
     let edited = editor.edit(EditChange::Text("allow id 1:2\0\n".to_owned()), None, false);
     assert_eq!(edited.answer.problem, Some(Problem::Nul));
     assert_eq!(editor.texts(), before, "nothing was changed");
 
     let text = format!("{KEYBOARD}\n# kept as written\nblock id 1234:5678\n");
-    editor.ok(EditChange::Text(text), None);
+    let edited = editor.ok(EditChange::Text(text), None);
+    // what the page says of a saved text comes with the answer: the preset is not the active one
+    assert_eq!(
+        (edited.answer.message, edited.answer.tone),
+        (Some(Message::text_saved(false)), Tone::Positive)
+    );
     assert_eq!(editor.texts(), [KEYBOARD, "block id 1234:5678"]);
     assert!(
         editor.text().contains("# kept as written"),

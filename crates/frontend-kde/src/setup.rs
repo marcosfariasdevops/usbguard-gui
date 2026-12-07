@@ -126,18 +126,23 @@ mod ffi {
 
         /// The devices were listed. `result` is `ok`, or `notEmpty` (the daemon has rules now, and the
         /// session reads them again by itself), `denied`, `notRunning` or `error`; `text` says in words
-        /// what the page tells the user, empty when it tells nothing.
+        /// what the page tells the user, empty when it tells nothing. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
-        fn load_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
+        fn load_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString, tone: &QString);
 
-        /// The rules for the choice were reviewed; `result` and `text` as for `loadDone`.
+        /// The rules for the choice were reviewed; `result`, `text` and `tone` as for `loadDone`.
         #[qsignal]
-        fn review_done(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
+        fn review_done(
+            self: Pin<&mut PolicySetup>,
+            result: &QString,
+            text: &QString,
+            tone: &QString,
+        );
 
         /// Generating ended. `result` is `done`, `lockout` (nothing was written), `nothingChosen`,
         /// `notEmpty`, `pending`, `journal`, `denied`, `notRunning` or `error`. `text` says in
-        /// words what the page tells the user, empty when it tells nothing, and `warning` whether that is
-        /// a warning and not a failure. `unfinished`: some writes went through and a journal is kept.
+        /// words what the page tells the user, empty when it tells nothing, and `tone` how, as for
+        /// `loadDone`. `unfinished`: some writes went through and a journal is kept.
         /// `prompts`: the password prompts it took. The session takes the next step by itself: it reads
         /// the policy again or looks for an interrupted change, and `guide` follows.
         #[qsignal]
@@ -145,7 +150,7 @@ mod ffi {
             self: Pin<&mut PolicySetup>,
             result: &QString,
             text: &QString,
-            warning: bool,
+            tone: &QString,
             unfinished: bool,
             prompts: i32,
         );
@@ -158,14 +163,15 @@ mod ffi {
 
         /// Settling an interrupted change ended; `result` is as for `generateDone`, `names` are the
         /// devices that would stop working for `lockout`, one per line, and `text` says in words what the
-        /// page tells the user, empty when it tells nothing. Once the change is settled the session looks
-        /// again and reads the policy again by itself.
+        /// page tells the user, empty when it tells nothing, with `tone` as for `loadDone`. Once the change is
+        /// settled the session looks again and reads the policy again by itself.
         #[qsignal]
         fn settle_done(
             self: Pin<&mut PolicySetup>,
             result: &QString,
             text: &QString,
             names: &QString,
+            tone: &QString,
         );
 
         /// The window shows the section `section` (named as for `pageOver`), which the user chose: the session
@@ -256,6 +262,11 @@ fn said(answer: &Answer) -> QString {
             .map_or_else(String::new, |message: &Message| words::show(message))
             .as_str(),
     )
+}
+
+/// How what the answer tells is shown, as the QML names it.
+fn tone(answer: &Answer) -> QString {
+    QString::from(keys::tone(answer.tone))
 }
 
 fn count(value: usize) -> i32 {
@@ -390,7 +401,11 @@ impl ffi::PolicySetup {
         self.as_mut().rust_mut().choice = Selection::new(candidates);
         // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
         unsafe { self.as_mut().end_reset_model() };
-        self.load_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
+        self.load_done(
+            &QString::from(keys::answer(answer, "ok")),
+            &said(answer),
+            &tone(answer),
+        );
     }
 
     fn reviewed(mut self: Pin<&mut Self>, answer: &Answer, review: Option<&Review>) {
@@ -403,7 +418,11 @@ impl ffi::PolicySetup {
             .set_rules(QString::from(rules.join("\n").as_str()));
         self.as_mut().set_rule_count(count(rules.len()));
         self.as_mut().set_prompts(count(prompts));
-        self.review_done(&QString::from(keys::answer(answer, "ok")), &said(answer));
+        self.review_done(
+            &QString::from(keys::answer(answer, "ok")),
+            &said(answer),
+            &tone(answer),
+        );
     }
 
     /// What core says the page offers now, from the latest review and what runs.
@@ -460,7 +479,6 @@ impl ffi::PolicySetup {
             FirstRunEvent::Reviewed { answer, review } => self.reviewed(&answer, review.as_ref()),
             FirstRunEvent::Generated {
                 answer,
-                warning,
                 unfinished,
                 prompts,
             } => {
@@ -469,7 +487,7 @@ impl ffi::PolicySetup {
                 self.generate_done(
                     &QString::from(keys::answer(&answer, "done")),
                     &said(&answer),
-                    warning,
+                    &tone(&answer),
                     unfinished,
                     count(prompts),
                 );
@@ -491,6 +509,7 @@ impl ffi::PolicySetup {
                     &QString::from(keys::answer(&answer, "done")),
                     &said(&answer),
                     &lines(&names),
+                    &tone(&answer),
                 );
             }
         }

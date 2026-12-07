@@ -326,9 +326,9 @@ impl DevicesPage {
             .cloned()
     }
 
-    /// Shows the device `handle` as the session orders: `ask` says whether to ask Allow always's question. Answers
-    /// whether the device is in the list.
-    pub fn show_device(&self, handle: DeviceHandle, ask: DeviceAsk) -> bool {
+    /// Shows the device `handle` as the session orders, if it is in the list: `ask` says whether to ask Allow always's
+    /// question.
+    pub fn show_device(&self, handle: DeviceHandle, ask: DeviceAsk) {
         let imp = self.imp();
         let Some(at) = imp
             .rows
@@ -336,7 +336,7 @@ impl DevicesPage {
             .iter()
             .position(|row| row.handle == handle)
         else {
-            return false;
+            return;
         };
         if let Some(widget) = imp.list.row_at_index(index(at)) {
             widget.grab_focus();
@@ -344,7 +344,6 @@ impl DevicesPage {
         if ask == DeviceAsk::AllowAlways {
             self.ask_always(handle);
         }
-        true
     }
 
     /// Asks Allow always's question for `handle`: which devices the rule lets in, and how many password prompts follow.
@@ -490,30 +489,20 @@ impl DevicesPage {
             .or_else(|| self.row(handle).map(|row| row.label().to_owned()))
             .unwrap_or_default();
         let device = text::row(&RowText::device_in_sentence(&label));
-        match outcome {
-            Outcome::NeedsConfirmation { .. } => self.ask_lockout(handle, &device, outcome),
-            Outcome::Failed { .. } => {
-                if let Some(message) = Message::device_outcome(&device, outcome) {
-                    self.alert(&text::plain(&message));
-                }
-            }
-            _ => {
-                if let Some(message) = Message::device_outcome(&device, outcome) {
-                    self.say(&text::plain(&message));
-                }
-            }
+        if matches!(outcome, Outcome::NeedsConfirmation { .. }) {
+            self.ask_lockout(handle, &device, outcome);
+        } else if let (Some(message), Some(window)) = (
+            Message::device_outcome(&device, outcome),
+            self.root().and_downcast::<Window>(),
+        ) {
+            // what came of it and how it is told are core's
+            window.tell(&text::plain(&message), outcome.tone());
         }
     }
 
     fn say(&self, words: &str) {
         if let Some(window) = self.root().and_downcast::<Window>() {
             window.toast(words);
-        }
-    }
-
-    fn alert(&self, words: &str) {
-        if let Some(window) = self.root().and_downcast::<Window>() {
-            window.alert(words);
         }
     }
 }

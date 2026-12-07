@@ -50,11 +50,6 @@ pub fn count(count: i32) -> u64 {
     u64::try_from(count).unwrap_or_default()
 }
 
-/// The messages as a list in running text.
-pub fn list(items: &[Message]) -> String {
-    text::current().list(items)
-}
-
 /// KDE's form of a shown message: title capitalization on the untranslated English of a title, a heading, a button or
 /// a menu item, its own words only (a name filled in keeps its capitals); the ellipsis after an action that asks for more before it acts (`ellipsis` finishes it); the colon
 /// after a form label (`colon` finishes it, so the language decides its spacing); the mnemonic as `&` before its

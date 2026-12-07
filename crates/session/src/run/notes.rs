@@ -458,10 +458,7 @@ impl Inner {
     /// change waits for its password.
     pub(super) fn choose(&mut self, handle: DeviceHandle, choice: DeviceChoice) {
         if self.row(handle).is_none() || choice == DeviceChoice::Show {
-            self.order(Order::ShowDevice {
-                handle,
-                ask: DeviceAsk::Look,
-            });
+            self.order(Order::show_device(handle, DeviceAsk::Look));
             return;
         }
         if self.busy {
@@ -473,17 +470,11 @@ impl Inner {
             DeviceChoice::Allow => Action::Allow,
             DeviceChoice::Block => Action::Block,
             DeviceChoice::AllowAlways | DeviceChoice::Show => {
-                self.order(Order::ShowDevice {
-                    handle,
-                    ask: DeviceAsk::AllowAlways,
-                });
+                self.order(Order::show_device(handle, DeviceAsk::AllowAlways));
                 return;
             }
         };
-        self.order(Order::ShowDevice {
-            handle,
-            ask: DeviceAsk::Nothing,
-        });
+        self.order(Order::show_device(handle, DeviceAsk::Nothing));
         self.act(handle, action, false);
     }
 }

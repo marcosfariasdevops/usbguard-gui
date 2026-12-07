@@ -128,13 +128,12 @@ pub enum FirstRunEvent {
     /// once the rules are written (or the daemon turned out to have some), and looks for the
     /// record of an interrupted change when one is in the way or this change left one, so the
     /// guide moves on. The answer has a message only when there is something to tell on this
-    /// page ([`Message::write_failed_because`]); `warning`: what it tells is a warning (the user
-    /// can put it right, or the change is settled on the page that follows), not a failure.
+    /// page ([`Message::write_failed_because`]), told as a warning ([`Answer::tone`]) when the user
+    /// can put it right or the change is settled on the page that follows, else as a failure.
     /// `unfinished`: some writes went through and a journal is kept; `prompts`: the password
     /// prompts it took.
     Generated {
         answer: Answer,
-        warning: bool,
         unfinished: bool,
         prompts: usize,
     },
@@ -519,9 +518,9 @@ impl Services {
             }
         };
         let (next, warning) = after_generating(answer.problem, unfinished);
+        let answer = if warning { answer.warning() } else { answer };
         self.first_run(FirstRunEvent::Generated {
             answer,
-            warning,
             unfinished,
             prompts,
         });

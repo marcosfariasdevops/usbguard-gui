@@ -184,9 +184,7 @@ fn an_outcome_hands_over_its_names_and_detail() {
         names: vec!["Keyboard".to_owned()],
     };
     assert_eq!(asks.names(), ["Keyboard"]);
-    assert_eq!(asks.detail(), "");
     let failed = Outcome::Failed(Error::NotAuthorized);
     assert_eq!(failed.names(), [] as [String; 0]);
-    assert_ne!(failed.detail(), "");
     assert_eq!(Outcome::Done.names(), [] as [String; 0]);
 }

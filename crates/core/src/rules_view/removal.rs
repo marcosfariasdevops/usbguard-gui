@@ -8,7 +8,7 @@
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, Parameter, ParameterName, RuleId};
 use crate::devices::actions::lockout_names;
 use crate::guard::{self, Certainty, Lockout};
-use crate::text::Message;
+use crate::text::Tone;
 
 /// One request to delete a rule. `ticket` is the caller's own number for it, echoed back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,12 +66,15 @@ impl RemoveOutcome {
         }
     }
 
-    /// The system's own words for what went wrong, for the outcomes that have any.
+    /// How grave what [`crate::text::Message::removal_outcome`] says of it is ([`Tone`] has the rule): a rule that changed
+    /// meanwhile, a delete not started while another change runs and a refused password prompt are a warning, any
+    /// other call that failed an error. The outcomes that say nothing are news.
     #[must_use]
-    pub fn detail(&self) -> String {
+    pub const fn tone(&self) -> Tone {
         match self {
-            Self::Failed(error) => Message::explain(error),
-            _ => String::new(),
+            Self::Done | Self::NeedsConfirmation { .. } => Tone::Information,
+            Self::Changed | Self::Busy | Self::Failed(Error::NotAuthorized) => Tone::Warning,
+            Self::Failed(_) => Tone::Error,
         }
     }
 }

@@ -27,14 +27,6 @@ mod ffi {
         #[qml_singleton]
         type PortsSettingsText = super::PortsSettingsTextRust;
 
-        /// A port template was written into the active preset, `preset` its name.
-        #[qinvokable]
-        fn template_written(self: &PortsSettingsText, preset: &QString) -> QString;
-
-        /// A port template was not written, `reason` why in words.
-        #[qinvokable]
-        fn template_not_written(self: &PortsSettingsText, reason: &QString) -> QString;
-
         /// A duplicated layout starts with the corrections of the `layout` it copies.
         #[qinvokable]
         fn duplicate_layout_hint(self: &PortsSettingsText, layout: &QString) -> QString;
@@ -77,18 +69,6 @@ fn page(page: Group) -> QString {
     reason = "a Qt invokable has to take self; the words are core's and need no state"
 )]
 impl ffi::PortsSettingsText {
-    fn template_written(&self, preset: &QString) -> QString {
-        page(Group::TemplateWritten {
-            preset: preset.to_string(),
-        })
-    }
-
-    fn template_not_written(&self, reason: &QString) -> QString {
-        page(Group::TemplateNotWritten {
-            reason: reason.to_string(),
-        })
-    }
-
     fn duplicate_layout_hint(&self, layout: &QString) -> QString {
         page(Group::DuplicateLayoutHint {
             layout: layout.to_string(),

@@ -49,12 +49,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
     // Sends the pending edit; `confirmed`: the user saw the lock-out.
     function send(confirmed) {
         message.visible = false;
@@ -112,7 +106,7 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.rules
 
-        function onEdited(action, key, names, position, text) {
+        function onEdited(action, key, position, text, tone) {
             switch (key) {
             case "":
                 if (position >= 0) {
@@ -124,7 +118,7 @@ Kirigami.ScrollablePage {
                 lockoutDialog.open();
                 break;
             default:
-                page.show(key === "atEdge" ? Kirigami.MessageType.Information : Kirigami.MessageType.Error, text);
+                message.tell(tone, text);
             }
         }
     }
@@ -376,26 +370,20 @@ Kirigami.ScrollablePage {
             required property string ruleText
             required property string rawText
             required property string target
-            required property string targetText
             // what heads the row: the name or ID the rule names, or the words for a rule that names none
             required property string title
             // the vendor and product from the USB ID database, the ones that are known
             required property string maker
             // the maker with the USB ID, or the ID alone
             required property string makerLine
-            required property string reachText
-            required property string port
-            required property string kindsText
-            required property bool conditional
-            required property string comment
+            // what the rule does, and the facts in its line (empty for none), as core says them
+            required property string decision
+            required property string details
             // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
             required property string sentenceName
             required property bool disabled
 
             property bool expanded: false
-
-            readonly property string decision: PresetsText.decision(targetText, reachText)
-            readonly property string details: PresetsText.details(disabled, port, kindsText, conditional, comment)
 
             width: ListView.view.width
             hoverEnabled: false

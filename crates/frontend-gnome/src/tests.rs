@@ -196,10 +196,10 @@ fn devices(window: &Window) {
     window.handle(&Event::Busy(false));
     assert_eq!(pages.devices.offers()[1], [true, true, true, true, true]);
 
-    window.handle(&Event::Window(Order::ShowDevice {
-        handle: DeviceHandle(2),
-        ask: DeviceAsk::AllowAlways,
-    }));
+    window.handle(&Event::Window(Order::show_device(
+        DeviceHandle(2),
+        DeviceAsk::AllowAlways,
+    )));
     assert_eq!(window.page().0, "devices");
     assert_eq!(pages.devices.open_state(), (false, true, false));
     // which sentence the question shows is core's
@@ -339,6 +339,33 @@ fn protection(window: &Window) {
     });
     let dialog = window.visible_dialog().expect("the warning before Locked");
     dialog.force_close();
+    // why nothing changed is told as core says: a refused prompt in passing, a failure until dismissed
+    window.told();
+    for (outcome, stays) in [
+        (protection::Outcome::Done, None),
+        (protection::Outcome::Busy, Some(false)),
+        (
+            protection::Outcome::Failed(Error::NotAuthorized),
+            Some(false),
+        ),
+        (protection::Outcome::Failed(Error::NotRunning), Some(true)),
+        (protection::Outcome::NoHelper, Some(true)),
+    ] {
+        window.handle(&Event::Protected {
+            wanted: Wanted::Locked,
+            outcome: outcome.clone(),
+        });
+        let told = window.told();
+        assert_eq!(
+            told.iter().map(|(_, stays)| *stays).collect::<Vec<_>>(),
+            stays.into_iter().collect::<Vec<_>>(),
+            "{outcome:?}"
+        );
+        assert!(
+            told.iter().all(|(words, _)| !words.is_empty()),
+            "{outcome:?}"
+        );
+    }
     window.handle(&Event::Protection(view(Protection::Protected)));
     window.choose_protection(Wanted::Paused);
     let dialog = window.visible_dialog().expect("how long to pause");

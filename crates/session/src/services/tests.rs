@@ -21,7 +21,7 @@ use usbguard_gui_core::presets::{Busy, StoreError};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::{Rule, Target, parse_rule};
 use usbguard_gui_core::store::{File, State};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, Tone};
 
 use super::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, PresetAction, PresetsEvent,
@@ -455,6 +455,39 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
 }
 
 #[test]
+fn saving_the_text_of_the_active_preset_says_what_it_means_for_the_rules_in_use() {
+    let bus = bus_with_keyboard(true);
+    let text = "allow id 046d:c31c\n";
+    let store = Arc::new(FakeStore::with(&[("saved-desk", "Desk", text)]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
+    });
+    ui.helper_known();
+    ui.mark();
+    ui.session.apply_preset("saved-desk".to_owned(), false);
+    let (answer, _) = ui.applied();
+    assert!(answer.is_done(), "{answer:?}");
+    ui.active("the preset active", |view| {
+        view.id.as_deref() == Some("saved-desk") && view.status == Status::Active
+    });
+
+    ui.mark();
+    ui.session.edit_preset(EditRequest {
+        tag: 1,
+        preset: "saved-desk".to_owned(),
+        change: EditChange::Text(format!("{text}block id 1234:5678\n")),
+        expected: text.to_owned(),
+        confirmed: false,
+    });
+    let (answer, _) = ui.edited(1);
+    assert_eq!(
+        (answer.message, answer.tone),
+        (Some(Message::text_saved(true)), Tone::Positive)
+    );
+}
+
+#[test]
 fn applying_a_preset_equal_to_the_live_rules_makes_it_active() {
     let bus = bus_with_keyboard(true);
     let store = Arc::new(FakeStore::with(&[(
@@ -837,14 +870,12 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
 
     ui.mark();
     ui.session.generate_policy(vec![keyboard]);
-    let (answer, warning) = ui.until("the answer", |event| match event {
-        Event::FirstRun(FirstRunEvent::Generated {
-            answer, warning, ..
-        }) => Some((answer.clone(), *warning)),
+    let answer = ui.until("the answer", |event| match event {
+        Event::FirstRun(FirstRunEvent::Generated { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
     assert_eq!(answer.problem, Some(Problem::Pending));
-    assert_eq!((answer.message, warning), (None, false), "nothing to tell");
+    assert_eq!(answer.message, None, "nothing to tell");
     // the session looks for the record by itself, and the guide moves to its page
     ui.guide(Guide::Interrupted);
     assert_eq!(ui.live_rules().len(), 0, "nothing was written");
@@ -1418,6 +1449,14 @@ fn a_port_template_goes_into_the_active_preset_which_the_ports_name() {
         .write_port_template(&socket, Choice::Block, false);
     let (answer, _) = ui.edited(tag);
     assert_eq!(answer.problem, Some(Problem::NotFound));
+    // the answer is the finished sentence: that it was not written, and why
+    assert_eq!(
+        (answer.message, answer.tone),
+        (
+            Message::template_error(&usbguard_gui_core::editor::EditError::NotFound),
+            Tone::Warning
+        )
+    );
 
     ui.mark();
     ui.session.apply_preset("saved-desk".to_owned(), false);
@@ -1442,6 +1481,14 @@ fn a_port_template_goes_into_the_active_preset_which_the_ports_name() {
             ..
         }) if *done == tag => {
             assert!(answer.is_done(), "{answer:?}");
+            // the answer says which preset it was written into
+            assert_eq!(
+                (answer.message.clone(), answer.tone),
+                (
+                    Some(Message::template_written("Desk".to_owned())),
+                    Tone::Positive
+                )
+            );
             Some(*action)
         }
         _ => None,
@@ -1512,21 +1559,44 @@ fn the_presets_carry_the_connected_devices_an_editor_offers() {
 }
 
 #[test]
-fn only_what_the_user_can_put_right_is_a_warning() {
+fn an_answer_says_how_grave_what_it_tells_is() {
+    // what the user can put right is a warning, said in passing
     for problem in [
         Problem::NotFound,
         Problem::EmptyName,
         Problem::InvalidName,
         Problem::NameTaken,
     ] {
-        assert!(problem.warns(), "{problem:?}");
-        assert!(Answer::failed(problem, None).warns(), "{problem:?}");
+        assert_eq!(problem.tone(), Tone::Warning, "{problem:?}");
+        assert_eq!(
+            Answer::failed(problem, None).tone,
+            Tone::Warning,
+            "{problem:?}"
+        );
     }
-    for problem in [Problem::Unwritable, Problem::Unparsed, Problem::Denied] {
-        assert!(!problem.warns(), "{problem:?}");
-        assert!(!Answer::failed(problem, None).warns(), "{problem:?}");
+    // an error of the system stays until it is dismissed
+    for problem in [Problem::Unwritable, Problem::Unparsed, Problem::NotRunning] {
+        assert_eq!(
+            Answer::failed(problem, None).tone,
+            Tone::Error,
+            "{problem:?}"
+        );
+        assert!(Answer::failed(problem, None).tone.stays(), "{problem:?}");
     }
-    assert!(Answer::done(None).warns(), "news of what went through");
+    // a rule that cannot move further: nothing failed and nothing is to put right
+    assert_eq!(
+        Answer::failed(Problem::AtEdge, None).tone,
+        Tone::Information
+    );
+    assert_eq!(Answer::done(None).tone, Tone::Positive, "what went through");
+    // a refused password prompt changed nothing and can be tried again
+    assert_eq!(Answer::failed(Problem::Denied, None).tone, Tone::Warning);
+    // the session can say that a failure is put right on the page that follows
+    let settled_later = Answer::failed(Problem::Unwritable, None).warning();
+    assert_eq!(
+        (settled_later.problem, settled_later.tone),
+        (Some(Problem::Unwritable), Tone::Warning)
+    );
 }
 
 #[test]

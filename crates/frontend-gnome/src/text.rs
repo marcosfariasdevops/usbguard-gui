@@ -51,11 +51,6 @@ pub fn row(line: &RowText) -> String {
     line.shown(plain)
 }
 
-/// Messages as a list in running text, with the language's separator between them.
-pub fn list(items: &[Message]) -> String {
-    text::current().list(items)
-}
-
 /// A page's message made from values.
 pub fn page(page: Page) -> String {
     plain(&Message::Page(page))

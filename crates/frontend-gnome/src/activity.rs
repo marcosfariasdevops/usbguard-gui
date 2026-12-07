@@ -89,17 +89,11 @@ fn time_label(seconds: u64) -> String {
 fn entry_row(entry: &Entry) -> adw::ActionRow {
     let name = text::row(&RowText::activity_title(entry));
     let outcome = text::plain(&Message::ActivityEvent(entry.event));
-    let mut details = Vec::new();
-    if !entry.port.is_empty() {
-        details.push(text::devices_page(Devices::Port {
-            port: entry.port.clone(),
-        }));
-    }
-    let time = time_label(entry.time);
-    if !time.is_empty() {
-        details.push(time);
-    }
-    let details = details.join(" · ");
+    // the line is core's; only how the time reads is the toolkit's
+    let details = text::plain(&Message::activity_details(
+        &entry.port,
+        &time_label(entry.time),
+    ));
     let row = adw::ActionRow::builder()
         .use_markup(false)
         .title(&name)

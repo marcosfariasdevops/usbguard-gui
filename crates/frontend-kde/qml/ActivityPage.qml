@@ -117,14 +117,8 @@ Kirigami.ScrollablePage {
 
             readonly property string name: modelData.title
             readonly property string outcome: modelData.eventText
-            readonly property string details: {
-                const parts = [];
-                if (modelData.port.length > 0) {
-                    parts.push(DevicesText.port(modelData.port));
-                }
-                parts.push(page.timeLabel(modelData.time));
-                return parts.join(" · ");
-            }
+            // the line is core's; only how the time reads is the page's
+            readonly property string details: DevicesText.activityDetails(modelData.port, page.timeLabel(modelData.time))
 
             width: ListView.view.width
             hoverEnabled: false

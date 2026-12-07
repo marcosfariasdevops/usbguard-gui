@@ -1,9 +1,7 @@
 //! The Ports and Settings pages (`PortsPage.qml`, `SettingsPage.qml`). See [`super`] for how a group declares its
 //! words.
 
-#[cfg(all(test, feature = "catalog"))]
-use crate::text::Message;
-use crate::text::{Entry, tr, trn};
+use crate::text::{Entry, Message, tr, trn};
 
 fixed! {
     // the Ports page
@@ -149,8 +147,8 @@ fixed! {
 pub enum Page {
     /// A port template was written into the active preset, `preset` its name.
     TemplateWritten { preset: String },
-    /// A port template was not written, `reason` why in words.
-    TemplateNotWritten { reason: String },
+    /// A port template was not written, `reason` why: a sentence.
+    TemplateNotWritten { reason: Box<Message> },
     /// What is in a port: the `first` device's name and how many more (`count`).
     Contents { first: String, count: u64 },
     /// A port the user did not name, by the kernel's `names` for it (`1-2`).
@@ -213,7 +211,7 @@ impl Page {
                 "@info {reason} is the reason",
                 "The template was not written: {reason}",
             )
-            .with("reason", reason.as_str()),
+            .with("reason", (**reason).clone()),
             Self::UnnamedDevice => tr("@item device without a name", "Unnamed device"),
             Self::Empty => tr("@label port state", "Empty"),
             Self::UnnamedLayout => tr(
@@ -362,7 +360,7 @@ pub(super) fn samples() -> Vec<Message> {
             preset: text("Home"),
         },
         Page::TemplateNotWritten {
-            reason: text("No such file"),
+            reason: Box::new(Message::PresetGone),
         },
         Page::Contents {
             first: text("Keyboard"),

@@ -19,8 +19,10 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 /// screen lock's option (`AppSettings.lockNote`), the word of the button that makes an edit of a preset or a port's
 /// template anyway (`PresetRules.lockoutConfirm`, `DaemonConnection.templateLockoutConfirm`), the facts in the line of
 /// a rule (`RulesModel`'s `details`) and of a port (`facts` of a port in `variant.rs`), the line of the list of layouts
-/// while there is none (`choices`) and what the Presets page waits for (`PresetLibrary.busyText`).
-const SAID_FINISHED: [Fixed; 53] = [
+/// while there is none (`choices`), what the Presets page waits for (`PresetLibrary.busyText`), why a change of the
+/// protection state changed nothing (`DaemonConnection.protectFinished`), and what a saved rule text means for the rules
+/// in use (`PresetRules.edited`).
+const SAID_FINISHED: [Fixed; 59] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
@@ -31,6 +33,10 @@ const SAID_FINISHED: [Fixed; 53] = [
     Fixed::App(app::Fixed::NotInstalled),
     Fixed::App(app::Fixed::ReadsDenied),
     Fixed::App(app::Fixed::NoAnswer),
+    Fixed::App(app::Fixed::NotChangedDenied),
+    Fixed::App(app::Fixed::NotChangedNotRunning),
+    Fixed::App(app::Fixed::NotChangedBusy),
+    Fixed::App(app::Fixed::NotChangedNoHelper),
     Fixed::Devices(devices::Fixed::RulesNotConnected),
     Fixed::Devices(devices::Fixed::LoadingRules),
     Fixed::Devices(devices::Fixed::NoRules),
@@ -67,6 +73,8 @@ const SAID_FINISHED: [Fixed; 53] = [
     Fixed::Guide(guide::Fixed::ReadsDenied),
     Fixed::Guide(guide::Fixed::ReadsDeniedText),
     Fixed::Guide(guide::Fixed::AllowReading),
+    Fixed::Presets(presets::Fixed::SavedActive),
+    Fixed::Presets(presets::Fixed::SavedInactive),
     Fixed::Presets(presets::Fixed::DeleteAnyway),
     Fixed::Presets(presets::Fixed::EnableAnyway),
     Fixed::Presets(presets::Fixed::DisableAnyway),

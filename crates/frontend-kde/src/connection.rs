@@ -27,7 +27,7 @@ use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
 use usbguard_gui_core::editor;
 use usbguard_gui_core::ports::{Layouts, Outline, PortId};
-use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
+use usbguard_gui_core::protection::{self, pause_minutes};
 use usbguard_gui_session::{
     Answer, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent, Problem,
     ProtectionView, connection_banner,
@@ -208,40 +208,46 @@ mod ffi {
         /// `shadowed`, or `confirmCertain` and `confirmPossible` when blocking would lock the user out
         /// (nothing was changed; `names` are the input devices that would stop working, one per line).
         /// `text` says in words what happened, for the outcomes that have a sentence; empty for the others.
+        /// `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn action_finished(
             self: Pin<&mut DaemonConnection>,
             handle: i32,
             result: &QString,
-            detail: &QString,
+            tone: &QString,
             names: &QString,
             text: &QString,
         );
 
-        /// A change of state ended. `wanted` is `protected`, `locked` or `paused`; `result` is
+        /// A change of state ended. `result` is
         /// `done`, `denied`, `notRunning`, `noHelper` (unattended, and a change needed a prompt),
         /// `busy`, `error`, or `confirm` when Locked would block every input device as it is next
-        /// plugged in (nothing was changed; `names` one per line).
+        /// plugged in (nothing was changed; `names` one per line). `text` says why nothing changed, for
+        /// the outcomes that have a sentence; empty for the others. `tone` is how to show it, as for
+        /// `actionFinished`, and `stays` whether it is told until the user dismisses it and not in passing.
         #[qsignal]
         fn protect_finished(
             self: Pin<&mut DaemonConnection>,
-            wanted: &QString,
             result: &QString,
-            detail: &QString,
+            text: &QString,
             names: &QString,
+            tone: &QString,
+            stays: bool,
         );
 
         /// A port template asked for with `writePortTemplate` ended. `key` is empty when it was written, else
         /// `lockout` (`names`: the input devices that would stop working, one per line; send it again confirmed, after
         /// the question `templateLockoutTitle`, `templateLockoutText` and `templateLockoutConfirm` hold by then),
-        /// or why not, as an edit of a preset's rules names it (`PresetRules.edited`); `text` says why in a sentence,
-        /// empty for a lock-out.
+        /// or why not, as an edit of a preset's rules names it (`PresetRules.edited`); `text` is the finished sentence
+        /// (which preset it was written into, or that it was not written and why), empty for a lock-out, and `tone`
+        /// how to show it, as for `actionFinished`.
         #[qsignal]
         fn port_template_written(
             self: Pin<&mut DaemonConnection>,
             key: &QString,
             names: &QString,
             text: &QString,
+            tone: &QString,
         );
 
         /// A device in the list as a JS object `{label, sentenceName, vendor, port, kind, kindName, input}`, with its
@@ -640,6 +646,7 @@ impl ffi::DaemonConnection {
             &QString::from(keys::answer(answer, "")),
             &QString::from(names.join("\n").as_str()),
             &QString::from(text.as_str()),
+            &QString::from(keys::tone(answer.tone)),
         );
     }
 
@@ -785,7 +792,7 @@ impl ffi::DaemonConnection {
                 ..
             } => self.finished(handle, &outcome, row.as_ref()),
             Event::Protection(view) => self.show_protection(&view),
-            Event::Protected { wanted, outcome } => self.protected(wanted, &outcome),
+            Event::Protected { outcome, .. } => self.protected(&outcome),
             Event::Ports(view) => self.show_ports(&view),
             Event::Presets(PresetsEvent::Edited {
                 tag, answer, names, ..
@@ -839,12 +846,16 @@ impl ffi::DaemonConnection {
         self.set_template_preset(QString::from(preset));
     }
 
-    fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
+    fn protected(self: Pin<&mut Self>, outcome: &protection::Outcome) {
+        // why nothing changed and how it is told are core's
+        let text = Message::protect_outcome(outcome)
+            .map_or_else(String::new, |message| words::show(&message));
         self.protect_finished(
-            &QString::from(keys::wanted(wanted)),
             &QString::from(keys::protect_outcome(outcome)),
-            &QString::from(outcome.detail().as_str()),
+            &QString::from(text.as_str()),
             &QString::from(outcome.names().join("\n").as_str()),
+            &QString::from(keys::tone(outcome.tone())),
+            outcome.tone().stays(),
         );
     }
 
@@ -854,7 +865,7 @@ impl ffi::DaemonConnection {
         self.action_finished(
             handle_of(handle),
             &QString::from(keys::device_outcome(outcome)),
-            &QString::from(outcome.detail().as_str()),
+            &QString::from(keys::tone(outcome.tone())),
             &QString::from(names.as_str()),
             &QString::from(text.as_str()),
         );

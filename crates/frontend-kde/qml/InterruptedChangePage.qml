@@ -23,12 +23,6 @@ Kirigami.ScrollablePage {
 
     title: Words.guideUnfinishedTitle
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
     // When the way chosen would leave no keyboard or mouse the session refuses it and names them (settleDone with
     // "lockout"), and the question follows that answer.
     function ask(restore) {
@@ -36,7 +30,7 @@ Kirigami.ScrollablePage {
         page.setup.settle(restore, false);
     }
 
-    function settled(result, text, names) {
+    function settled(result, text, names, tone) {
         switch (result) {
         case "done":
             // the session looks again and reads the policy again: the window moves on by itself
@@ -48,16 +42,16 @@ Kirigami.ScrollablePage {
             lockoutDialog.open();
             break;
         default:
-            // a refused password prompt, a stopped service and any other failure
-            page.show(Kirigami.MessageType.Error, text);
+            // a refused password prompt, a stopped service and any other failure, shown as the session says
+            message.tell(tone, text);
         }
     }
 
     Connections {
         target: page.setup
 
-        function onSettleDone(result, text, names) {
-            page.settled(result, text, names);
+        function onSettleDone(result, text, names, tone) {
+            page.settled(result, text, names, tone);
         }
     }
 

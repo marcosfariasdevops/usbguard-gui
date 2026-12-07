@@ -6,7 +6,7 @@ use usbguard_gui_core::daemon::Error as DaemonError;
 use usbguard_gui_core::editor::EditError;
 use usbguard_gui_core::first_run::Failure;
 use usbguard_gui_core::presets::{Error, ImportError, NameProblem, StoreError};
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, Tone};
 
 /// Why a request did not go through, as far as a frontend decides by it (an icon, a dialog, a
 /// question). The words are the answer's message.
@@ -81,19 +81,21 @@ pub enum Problem {
 }
 
 impl Problem {
-    /// The problems the user can put right (a name, a preset that went away): told as a warning,
-    /// not as an error of the system.
-    pub const WARNINGS: [Self; 4] = [
-        Self::NotFound,
-        Self::EmptyName,
-        Self::InvalidName,
-        Self::NameTaken,
-    ];
-
-    /// Whether it is one of [`Self::WARNINGS`].
+    /// How grave it is, unless the answer says otherwise ([`Answer::tone`]): what the user can put right (a
+    /// name, a preset that went away) or try again (a password prompt refused or cancelled, as [`Tone`] rules) is
+    /// a warning, a rule that is already where the move would take it is news, and anything else an error of the
+    /// system.
     #[must_use]
-    pub fn warns(self) -> bool {
-        Self::WARNINGS.contains(&self)
+    pub const fn tone(self) -> Tone {
+        match self {
+            Self::AtEdge => Tone::Information,
+            Self::NotFound
+            | Self::EmptyName
+            | Self::InvalidName
+            | Self::NameTaken
+            | Self::Denied => Tone::Warning,
+            _ => Tone::Error,
+        }
     }
 
     const fn of_name(problem: NameProblem) -> Self {
@@ -214,12 +216,15 @@ impl From<&EditError> for Problem {
     }
 }
 
-/// How a request ended: `problem` is why it did not go through, which a frontend decides by (an
-/// icon, a dialog), none when it did; `message` is what to tell the user, if anything.
+/// How a request ended: `problem` is why it did not go through, which a frontend decides by (a
+/// dialog, a question), none when it did; `message` is what to tell the user, if anything, and
+/// `tone` how: how grave it is, and with it whether it is said in passing or stays
+/// ([`Tone::stays`]). A frontend shows the message as the tone says and chooses neither.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answer {
     pub problem: Option<Problem>,
     pub message: Option<Message>,
+    pub tone: Tone,
 }
 
 impl Answer {
@@ -229,29 +234,33 @@ impl Answer {
         Self {
             problem: None,
             message,
+            tone: Tone::Positive,
         }
     }
 
     /// The request did not go through.
     #[must_use]
     pub fn failed(problem: impl Into<Problem>, message: Option<Message>) -> Self {
+        let problem = problem.into();
         Self {
-            problem: Some(problem.into()),
+            problem: Some(problem),
             message,
+            tone: problem.tone(),
         }
+    }
+
+    /// The same answer, told as a warning: what it tells is put right by the user, or on the page
+    /// that follows.
+    #[must_use]
+    pub const fn warning(mut self) -> Self {
+        self.tone = Tone::Warning;
+        self
     }
 
     /// Whether the request went through.
     #[must_use]
     pub const fn is_done(&self) -> bool {
         self.problem.is_none()
-    }
-
-    /// Whether what it tells is a warning the user can put right ([`Problem::warns`]), or just
-    /// news of a request that went through, and not an error of the system.
-    #[must_use]
-    pub fn warns(&self) -> bool {
-        self.problem.is_none_or(Problem::warns)
     }
 
     /// What to tell about an interrupted change whose journal could not be read, `None` for any
