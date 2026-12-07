@@ -13,7 +13,7 @@ use usbguard_gui_core::first_run::{Candidate, Explained, Failure, Interrupted, R
 use usbguard_gui_core::text::Message;
 
 use super::{Answer, Problem, Services, Turn, no_journal};
-use crate::{Event, run};
+use crate::{Event, Section, run};
 
 /// What the session does by itself once a first-run job has answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,13 +58,34 @@ pub(super) const fn after_settling(problem: Option<Problem>) -> Next {
     }
 }
 
+/// What the session does by itself when a frontend says its window shows a section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shown {
+    Nothing,
+    /// The first run's page covers the section: the devices to choose from are listed again.
+    ListCandidates,
+    /// The Rules page itself shows: the daemon says nothing when its rules change.
+    ListRules,
+}
+
+/// What follows `section` being shown while the state calls for `guide`.
+pub(super) const fn after_showing(guide: Guide, section: Section) -> Shown {
+    match (guide.over(section), section) {
+        (Guide::Generate, _) => Shown::ListCandidates,
+        (Guide::None, Section::Rules) => Shown::ListRules,
+        _ => Shown::Nothing,
+    }
+}
+
 /// What the first run tells the frontend.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FirstRunEvent {
     /// A job runs, other than the review of the choice.
     Busy(bool),
     /// The devices to choose from, each with whether it is chosen at first; none when they could
-    /// not be listed. When the daemon has rules by now ([`Problem::NotEmpty`]) the session
+    /// not be listed. The session lists them by itself when the guide comes to
+    /// [`Guide::Generate`], and again when a frontend says a section that page covers is shown
+    /// ([`crate::Session::section_shown`]). When the daemon has rules by now ([`Problem::NotEmpty`]) the session
     /// connects again by itself, which lists them and takes the guide off the page.
     Loaded {
         answer: Answer,
@@ -186,6 +207,8 @@ pub(super) struct FirstRun {
     chosen: Vec<DeviceHandle>,
     /// A look for a journal was asked for while a job ran.
     check_wanted: bool,
+    /// The devices to choose from were asked for while a job ran.
+    load_wanted: bool,
     link: Option<Link>,
     policy_empty: bool,
     /// The look for an interrupted change answered since the connection last changed.
@@ -247,12 +270,25 @@ impl Services {
         }
     }
 
-    /// Sends the page the state calls for when it changed.
+    /// Sends the page the state calls for when it changed; the page to write a first policy
+    /// comes with the devices to choose from, which are listed now.
     pub(super) fn show_guide(&mut self) {
         let guide = self.guide();
         if self.first.guide != Some(guide) {
             self.first.guide = Some(guide);
             self.emit(Event::Guide(guide));
+            if guide == Guide::Generate {
+                self.load();
+            }
+        }
+    }
+
+    /// A frontend's window shows `section`: what its page needs is done ([`after_showing`]).
+    pub(super) fn section_shown(&mut self, section: Section) {
+        match after_showing(self.guide(), section) {
+            Shown::Nothing => {}
+            Shown::ListCandidates => self.load(),
+            Shown::ListRules => self.ask(run::Input::RefreshRules),
         }
     }
 
@@ -288,6 +324,7 @@ impl Services {
     pub(super) fn first_run_recover(&mut self) {
         self.first.review = Turn::Idle;
         self.first.check_wanted = false;
+        self.first.load_wanted = false;
         self.set_first_busy(false);
     }
 
@@ -296,13 +333,23 @@ impl Services {
         if self.first.check_wanted {
             self.first.check_wanted = false;
             self.check_interrupted();
+        } else if self.first.load_wanted {
+            self.first.load_wanted = false;
+            // the page may have left meanwhile
+            if self.guide() == Guide::Generate {
+                self.load();
+            }
         }
     }
 
+    /// Lists the connected devices to choose from, while the policy is empty; after the job that
+    /// runs, if one does.
     pub(super) fn load(&mut self) {
         if self.first.busy {
+            self.first.load_wanted = true;
             return;
         }
+        self.first.load_wanted = false;
         self.set_first_busy(true);
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
         let started = self.job(

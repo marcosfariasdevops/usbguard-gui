@@ -34,7 +34,7 @@ use usbguard_gui_core::presets::presets_dir;
 use usbguard_gui_core::store::Dirs;
 
 use crate::run::{self, Out};
-use crate::{Event, Session};
+use crate::{Event, Section, Session};
 
 pub use active::ActiveView;
 pub use answer::{Answer, Problem};
@@ -87,15 +87,17 @@ pub enum PresetsEvent {
     },
     /// The active preset and how the live policy stands against it.
     Active(ActiveView),
-    /// A review of applying the preset `id` ended: what applying it would do, or why not.
+    /// A review of applying the preset `id` ended: what applying it would do, or why not. It answers
+    /// [`Session::review_preset`], and follows by itself an apply that was refused for a lock-out.
     Reviewed {
         id: String,
         answer: Answer,
         review: Option<Box<usbguard_gui_core::active::Review>>,
     },
     /// Applying the preset `id` ended. `names`: the input devices that would stop working, for
-    /// [`Problem::Lockout`]; `unfinished`: some writes went through and the change is left to
-    /// settle.
+    /// [`Problem::Lockout`], after which the session reviews the preset again by itself, so the
+    /// question is asked from the [`PresetsEvent::Reviewed`] that follows; `unfinished`: some
+    /// writes went through and the change is left to settle.
     Applied {
         id: String,
         answer: Answer,
@@ -377,6 +379,21 @@ impl Session {
     /// Reads the preset files again, after they may have changed outside this session.
     pub fn reload_presets(&self) {
         self.service(Services::reload);
+    }
+
+    /// A frontend opened the editor of a preset: the session reads the preset files again, since
+    /// one may have changed outside the app since it was read. Answered by
+    /// [`PresetsEvent::Library`] when that changed anything.
+    pub fn preset_editor_opened(&self) {
+        self.service(Services::reload);
+    }
+
+    /// The window shows `section`, which the user chose. The session does what its page needs:
+    /// the rules are listed again for Rules, since the daemon says nothing when they change, and
+    /// the devices to choose from are listed again when the first run's page covers the section
+    /// ([`Guide::over`]).
+    pub fn section_shown(&self, section: Section) {
+        self.service(move |s| s.section_shown(section));
     }
 
     /// What applying the preset `id` would do, from reads only; answered by

@@ -65,6 +65,12 @@ fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (Problem, Message
     })
 }
 
+/// Whether the session reviews the preset again by itself after an apply that ended with
+/// `problem`: a lock-out the user did not confirm, so the review that follows carries the question.
+pub(super) const fn reviewed_after(problem: Option<Problem>) -> bool {
+    matches!(problem, Some(Problem::Lockout))
+}
+
 impl Services {
     /// Sends the active preset when anything of it changed, and the presets when it changed what their
     /// view says of them.
@@ -309,9 +315,10 @@ impl Services {
                 )
             }
         };
+        let review_again = reviewed_after(answer.problem);
         self.show_active();
         self.emit(Event::Presets(PresetsEvent::Applied {
-            id,
+            id: id.clone(),
             answer,
             names,
             unfinished,
@@ -321,6 +328,9 @@ impl Services {
         }
         // the daemon says nothing when its rules change
         self.ask(run::Input::RefreshRules);
+        if review_again {
+            self.review(id);
+        }
     }
 
     /// An unfinished change was settled the way `resolution` says: finishing an apply makes its

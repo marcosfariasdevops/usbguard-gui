@@ -28,7 +28,7 @@ use super::{
     PresetsView, Problem, ServiceParts, StoreState,
 };
 use crate::fake::FakeStore;
-use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Session};
+use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Rules, Section, Session};
 
 /// How long a test waits for what it awaits: a guard against a hang, never the rule under test.
 const WAIT: Duration = Duration::from_secs(60);
@@ -325,6 +325,17 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
         ["allow id 046d:c31c"],
         "nothing was written"
     );
+    // the session reviews the preset again by itself: the question is asked from that review
+    let (id, review) = ui.until("the review that follows", |event| match event {
+        Event::Presets(PresetsEvent::Reviewed {
+            id,
+            review: Some(review),
+            ..
+        }) => Some((id.clone(), review.clone())),
+        _ => None,
+    });
+    assert_eq!(id, "saved-stick");
+    assert_eq!(review.lockout, Some(names));
     ui.run_for(Duration::from_millis(200));
     assert!(
         ui.named.lock().unwrap().is_empty(),
@@ -539,9 +550,10 @@ fn the_broad_rules_of_an_imported_preset_are_shown_until_the_next_action() {
     assert!(row.not_reviewed && row.warns(), "{row:?}");
     assert!(!row.apply.enabled, "with the store a draft is saved first");
 
-    // reading the files again is no action of the user's on a preset: the rules stay
+    // an editor that opens has the files read again, which is no action of the user's on a preset: the
+    // rules stay
     ui.mark();
-    ui.session.reload_presets();
+    ui.session.preset_editor_opened();
     let view = ui.library("the presets read again", |_| true);
     assert_eq!(view.imported_broad.len(), 1);
 
@@ -681,6 +693,10 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
     let journal = dir.journal();
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), dir);
     ui.guide(Guide::Generate);
+    // the page's devices are listed, as they are before the user can choose
+    ui.until("the devices listed", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })).then_some(())
+    });
     // another copy of the app was cut off in a change meanwhile
     journal
         .write(&Journal {
@@ -730,11 +746,20 @@ fn rules_that_appear_before_the_devices_are_listed_are_read_by_the_session_itsel
     let bus = bus_for_the_first_run();
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
     ui.guide(Guide::Generate);
+    // the session lists the devices by itself as the page comes up, and reviews what is ticked
+    ui.until("the devices listed", |event| match event {
+        Event::FirstRun(FirstRunEvent::Loaded { answer, .. }) => answer.is_done().then_some(()),
+        _ => None,
+    });
+    ui.until("the first review", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Reviewed { .. })).then_some(())
+    });
     a_rule_appears(&bus);
 
+    // the user comes back to a section the page covers: they are listed again
     ui.mark();
-    ui.session.list_candidates();
-    let answer = ui.until("the devices listed", |event| match event {
+    ui.session.section_shown(Section::Devices);
+    let answer = ui.until("the devices listed again", |event| match event {
         Event::FirstRun(FirstRunEvent::Loaded { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
@@ -751,8 +776,6 @@ fn rules_that_appear_before_a_choice_is_reviewed_are_read_by_the_session_itself(
     let bus = bus_for_the_first_run();
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
     ui.guide(Guide::Generate);
-    ui.mark();
-    ui.session.list_candidates();
     let keyboard = ui.until("the devices listed", |event| match event {
         Event::FirstRun(FirstRunEvent::Loaded { candidates, .. }) => candidates
             .first()
@@ -809,6 +832,60 @@ fn after_a_refused_password_prompt_the_session_looks_again_at_what_is_left() {
     });
     assert!(events > 0 && found.is_some(), "{found:?}");
     assert_eq!(ui.live_rules().len(), 0, "nothing was written");
+}
+
+#[test]
+fn the_rules_are_listed_again_when_their_section_is_shown() {
+    let bus = bus_with_keyboard(true);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    // connected and nothing left unfinished: the Rules page itself shows
+    ui.guide(Guide::Checking);
+    ui.mark();
+    ui.guide(Guide::None);
+    // the daemon says nothing when its rules change
+    a_rule_appears(&bus);
+    ui.mark();
+    ui.session.section_shown(Section::Rules);
+    // a listing asked for before the rule appeared may still arrive: the one that follows has it
+    ui.until("the rules listed again", |event| match event {
+        Event::Rules(Rules::Listed { lines, .. }) => (lines.len() == 2).then_some(()),
+        _ => None,
+    });
+}
+
+#[test]
+fn the_session_decides_what_follows_a_section_shown() {
+    use super::first_run::{Shown, after_showing};
+
+    // the first run's page covers the sections that read the daemon: its devices are listed again
+    for section in [Section::Devices, Section::Rules, Section::Ports] {
+        assert_eq!(
+            after_showing(Guide::Generate, section),
+            Shown::ListCandidates
+        );
+    }
+    assert_eq!(
+        after_showing(Guide::Generate, Section::Presets),
+        Shown::Nothing
+    );
+    // the Rules page itself: its rules are listed again, and under any other guide page nothing is
+    assert_eq!(after_showing(Guide::None, Section::Rules), Shown::ListRules);
+    for guide in [Guide::NotRunning, Guide::Checking, Guide::Interrupted] {
+        assert_eq!(after_showing(guide, Section::Rules), Shown::Nothing);
+    }
+    for section in [Section::Devices, Section::Presets, Section::Settings] {
+        assert_eq!(after_showing(Guide::None, section), Shown::Nothing);
+    }
+}
+
+#[test]
+fn the_session_reviews_again_only_an_apply_refused_for_a_lock_out() {
+    use super::active::reviewed_after;
+
+    assert!(reviewed_after(Some(Problem::Lockout)));
+    for problem in [None, Some(Problem::Denied), Some(Problem::Paused)] {
+        assert!(!reviewed_after(problem), "{problem:?}");
+    }
 }
 
 #[test]
