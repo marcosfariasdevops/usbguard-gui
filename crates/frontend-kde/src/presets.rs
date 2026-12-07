@@ -391,7 +391,7 @@ impl ffi::PresetLibrary {
             || (QString::default(), QString::default()),
             |p| {
                 (
-                    QString::from(p.key()),
+                    QString::from(keys::store_problem(p)),
                     QString::from(words::show(&Message::directory_problem(p, &path)).as_str()),
                 )
             },
@@ -401,7 +401,7 @@ impl ffi::PresetLibrary {
             StoreState::Loading | StoreState::Known => String::new(),
         };
         let unsaved = view.presets.unsaved_count();
-        let (store_key, has_store) = (view.store.key(), view.presets.has_store());
+        let (store_key, has_store) = (keys::store_state(&view.store), view.presets.has_store());
         let (generating, waiting) = (view.generating, view.waiting);
         // the rows first, so a binding that reads a flag of the page finds the rows it goes with
         self.as_mut().show_rows(new);
@@ -682,7 +682,7 @@ impl ffi::PresetLibrary {
                     .as_ref()
                     .map_or_else(String::new, words::show);
                 self.finished(
-                    &QString::from(action.key()),
+                    &QString::from(keys::preset_action(action)),
                     &QString::from(id.as_str()),
                     &QString::from(keys::answer(&answer, "")),
                     &QString::from(text.as_str()),

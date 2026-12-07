@@ -49,28 +49,11 @@ impl Side {
         }
     }
 
-    /// The side [`Side::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.key() == key)
-    }
-
     /// Whether the ports along this side run left to right (the back and the front) and not top to
     /// bottom: a move along the side is then a move left or right.
     #[must_use]
     pub const fn across(self) -> bool {
         matches!(self, Self::Back | Self::Front)
-    }
-
-    /// A stable name for the QML: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Right => "right",
-            Self::Back => "back",
-            Self::Front => "front",
-        }
     }
 }
 

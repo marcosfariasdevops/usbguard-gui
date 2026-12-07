@@ -102,7 +102,6 @@ fn only_a_kind_takes_a_device_only_when_every_interface_is_of_it() {
     assert_eq!(fate(&bad, &rules, DeviceTarget::Allow), Fate::Lost);
     assert!(Kind::Input.warns());
     assert_eq!(Kind::ALL.iter().filter(|k| k.warns()).count(), 1);
-    assert_eq!(Kind::from_key("smartCard"), Some(Kind::SmartCard));
 }
 
 #[test]

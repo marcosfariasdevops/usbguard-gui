@@ -72,27 +72,6 @@ pub enum Status {
     Modified,
 }
 
-impl Status {
-    /// The status [`Status::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        [Self::None, Self::Unknown, Self::Active, Self::Modified]
-            .into_iter()
-            .find(|status| status.key() == key)
-    }
-
-    /// A stable name for the QML: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Unknown => "unknown",
-            Self::Active => "active",
-            Self::Modified => "modified",
-        }
-    }
-}
-
 /// A live rule in canonical form, or as the daemon wrote it when the parser does not understand it.
 fn canonical(line: &RuleLine) -> String {
     line.rule

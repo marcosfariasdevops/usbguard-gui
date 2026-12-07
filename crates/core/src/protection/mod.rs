@@ -59,25 +59,6 @@ pub enum Protection {
 }
 
 impl Protection {
-    /// A stable name for the QML: no UI text (ADR 0006).
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Protected => "protected",
-            Self::Locked => "locked",
-            Self::Paused => "paused",
-            Self::Custom => "custom",
-        }
-    }
-
-    /// The state [`Protection::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        [Self::Protected, Self::Locked, Self::Paused, Self::Custom]
-            .into_iter()
-            .find(|state| state.key() == key)
-    }
-
     /// Whether `baseline` blocks unknown devices, so that Protected can be reached: a baseline that
     /// allows them is Custom whatever the daemon runs, and asking for Protected changes nothing.
     #[must_use]
@@ -111,24 +92,6 @@ pub enum Wanted {
 }
 
 impl Wanted {
-    /// A stable name for the QML: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Protected => "protected",
-            Self::Locked => "locked",
-            Self::Paused => "paused",
-        }
-    }
-
-    /// The state [`Wanted::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        [Self::Protected, Self::Locked, Self::Paused]
-            .into_iter()
-            .find(|wanted| wanted.key() == key)
-    }
-
     /// The values this state has over `baseline`.
     #[must_use]
     pub const fn values(self, baseline: Values) -> Values {
@@ -197,7 +160,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// A stable name for the QML.
+    /// A stable name for the logs: no UI text. A frontend matches the enum, not this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {

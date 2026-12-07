@@ -53,17 +53,6 @@ pub enum Link {
 }
 
 impl Link {
-    /// A stable name for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn key(&self) -> &'static str {
-        match self {
-            Self::BuiltIn => "builtIn",
-            Self::Computer => "computer",
-            Self::Hub(_) => "hub",
-            Self::Unknown => "unknown",
-        }
-    }
-
     /// The hub's name for [`Link::Hub`], else empty.
     #[must_use]
     pub fn hub(&self) -> &str {

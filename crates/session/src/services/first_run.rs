@@ -163,21 +163,6 @@ pub enum Guide {
 }
 
 impl Guide {
-    /// A stable name a frontend picks its page by; empty for none.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::None => "",
-            Self::NotInstalled => "notInstalled",
-            Self::NotRunning => "notRunning",
-            Self::Incompatible => "incompatible",
-            Self::ReadsDenied => "readsDenied",
-            Self::Checking => "checking",
-            Self::Interrupted => "interrupted",
-            Self::Generate => "generate",
-        }
-    }
-
     /// The state of the connection the page explains, whose words and commands are core's
     /// ([`Explained::content`]); `None` for a page of another shape.
     #[must_use]
@@ -568,7 +553,7 @@ impl Services {
         let (answer, interrupted) = match result {
             Ok(left) => {
                 if let Some(left) = &left {
-                    log::info!("an interrupted rule change was found: {}", left.live_key());
+                    log::info!("an interrupted rule change was found: {:?}", left.live);
                 }
                 self.first.interrupted = left.is_some();
                 self.first.unreadable = false;

@@ -28,7 +28,7 @@ use crate::window::Window;
 /// An edit the editor sends, kept to send again once the user confirmed a lock-out.
 #[derive(Clone, Debug)]
 enum Change {
-    Target(usize, &'static str),
+    Target(usize, Target),
     Enabled(usize, bool),
     Delete(usize),
     Move(usize, bool),
@@ -41,7 +41,10 @@ impl Change {
     /// The edit as the session takes it.
     fn edit(&self) -> EditChange {
         match self {
-            Self::Target(at, target) => EditChange::Rule(Edit::target_by_keyword(*at, target)),
+            Self::Target(at, target) => EditChange::Rule(Edit::SetTarget {
+                at: *at,
+                target: *target,
+            }),
             Self::Enabled(at, enabled) => EditChange::Rule(Edit::SetEnabled {
                 at: *at,
                 enabled: *enabled,
@@ -664,13 +667,13 @@ impl Editor {
         let me = self.me.clone();
         let edit = sent.clone();
         change.connect_activate(move |_, value| {
-            let keyword = match value.and_then(glib::Variant::str) {
-                Some("allow") => "allow",
-                Some("block") => "block",
-                _ => "reject",
+            let target = match value.and_then(glib::Variant::str) {
+                Some("allow") => Target::Allow,
+                Some("block") => Target::Block,
+                _ => Target::Reject,
             };
             if let Some(editor) = me.upgrade() {
-                editor.send(Change::Target(at, keyword), &edit, false);
+                editor.send(Change::Target(at, target), &edit, false);
             }
         });
         group.add_action(&change);

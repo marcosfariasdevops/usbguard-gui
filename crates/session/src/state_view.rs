@@ -68,21 +68,6 @@ pub enum StateIcon {
     NotConnected,
 }
 
-impl StateIcon {
-    /// A stable name a frontend picks its icon by.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Protected => "protected",
-            Self::Locked => "locked",
-            Self::Paused => "paused",
-            Self::Custom => "custom",
-            Self::Failed => "failed",
-            Self::NotConnected => "notConnected",
-        }
-    }
-}
-
 /// The protection state in a line: its name, what it means, and its icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Headline {

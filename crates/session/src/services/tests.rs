@@ -38,11 +38,36 @@ fn rule(text: &str) -> Rule {
 }
 
 /// `ReadState` over the fake Helper's hold; no `StateChanged`: the session reads it when it asks.
-/// The ids `SetActivePreset` named are kept, in order.
-struct FakeLink(FakeBus, Arc<Mutex<Vec<String>>>);
+/// The ids `SetActivePreset` named are kept, in order. A read waits while the gate is shut.
+struct FakeLink(FakeBus, Arc<Mutex<Vec<String>>>, Arc<Gate>);
+
+/// What holds the Helper's answers back until a test opens it.
+#[derive(Default)]
+struct Gate {
+    shut: Mutex<bool>,
+    opened: Condvar,
+}
+
+impl Gate {
+    fn open(&self) {
+        *self.shut.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        self.opened.notify_all();
+    }
+
+    fn pass(&self) {
+        let mut shut = self.shut.lock().unwrap_or_else(PoisonError::into_inner);
+        while *shut {
+            shut = self
+                .opened
+                .wait(shut)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
 
 impl HelperLink for FakeLink {
     fn read(&self) -> impl Future<Output = Result<HelperState, Error>> {
+        self.2.pass();
         ready(if self.0.bus().helper.is_none() {
             Err(Error::Other("no helper".to_owned()))
         } else {
@@ -114,9 +139,9 @@ impl Drop for TempDir {
 /// Where the jobs of the services wait for a test to let them through: open, or closed with the number of
 /// jobs it lets through yet.
 #[derive(Default)]
-struct Gate(Mutex<Option<usize>>, Condvar);
+struct JobGate(Mutex<Option<usize>>, Condvar);
 
-impl Gate {
+impl JobGate {
     fn closed() -> Self {
         Self(Mutex::new(Some(0)), Condvar::new())
     }
@@ -166,18 +191,39 @@ struct Frontend {
 
 impl Frontend {
     fn start(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir) -> Self {
-        Self::start_gated(bus, store, dir, Arc::new(Gate::default()))
+        Self::start_with(
+            bus,
+            store,
+            dir,
+            &Arc::new(Gate::default()),
+            Arc::new(JobGate::default()),
+        )
     }
 
-    /// As [`Self::start`]; every job of a service waits at `gate`, as it would for a slow daemon.
-    fn start_gated(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir, gate: Arc<Gate>) -> Self {
+    /// As [`Self::start`], with the Helper's answers behind `gate`.
+    fn start_behind(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir, gate: &Arc<Gate>) -> Self {
+        Self::start_with(bus, store, dir, gate, Arc::new(JobGate::default()))
+    }
+
+    /// As [`Self::start`]; every job of a service waits at `jobs`, as it would for a slow daemon.
+    fn start_gated(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir, jobs: Arc<JobGate>) -> Self {
+        Self::start_with(bus, store, dir, &Arc::new(Gate::default()), jobs)
+    }
+
+    fn start_with(
+        bus: &FakeBus,
+        store: Arc<FakeStore>,
+        dir: TempDir,
+        gate: &Arc<Gate>,
+        job_gate: Arc<JobGate>,
+    ) -> Self {
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
         let jobs_bus = bus.clone();
         let named = Arc::new(Mutex::new(Vec::new()));
         let parts = Parts {
             connector: bus.clone(),
-            helper: FakeLink(bus.clone(), Arc::clone(&named)),
+            helper: FakeLink(bus.clone(), Arc::clone(&named), Arc::clone(gate)),
             clock: Box::new(Fixed),
             usb_ids: UsbIds::default,
             sys: "/nonexistent".into(),
@@ -192,7 +238,7 @@ impl Frontend {
             listing_every: Duration::from_secs(3600),
             services: ServiceParts {
                 bus: Box::new(move || {
-                    gate.pass();
+                    job_gate.pass();
                     jobs_bus.clone()
                 }),
                 store,
@@ -287,7 +333,7 @@ impl Frontend {
     }
 
     fn done(&mut self, action: PresetAction) -> (String, Answer) {
-        self.until(action.key(), |event| match event {
+        self.until(&format!("{action:?}"), |event| match event {
             Event::Presets(PresetsEvent::Done {
                 action: done,
                 id,
@@ -319,7 +365,7 @@ impl Frontend {
     }
 
     fn guide(&mut self, guide: Guide) {
-        self.until(guide.key(), |event| {
+        self.until(&format!("{guide:?}"), |event| {
             (*event == Event::Guide(guide)).then_some(())
         });
     }
@@ -912,7 +958,7 @@ fn listings(ui: &Frontend) -> usize {
 /// The first run starts while every job waits on `gate`, and a second look for an interrupted change is
 /// asked for behind the first: let through, the first look ends, the second runs and waits, and the page to
 /// write a first policy comes up with its listing waiting behind that look.
-fn the_page_comes_up_while_a_look_runs(bus: &FakeBus, gate: &Arc<Gate>) -> Frontend {
+fn the_page_comes_up_while_a_look_runs(bus: &FakeBus, gate: &Arc<JobGate>) -> Frontend {
     let mut ui = Frontend::start_gated(
         bus,
         Arc::new(FakeStore::default()),
@@ -941,7 +987,7 @@ fn the_page_comes_up_while_a_look_runs(bus: &FakeBus, gate: &Arc<Gate>) -> Front
 #[test]
 fn a_listing_asked_for_while_a_look_runs_is_made_once_it_ends() {
     let bus = bus_for_the_first_run();
-    let gate = Arc::new(Gate::closed());
+    let gate = Arc::new(JobGate::closed());
     let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
     ui.run_for(Duration::from_millis(100));
     assert_eq!(listings(&ui), 0, "the look runs still");
@@ -954,7 +1000,7 @@ fn a_listing_asked_for_while_a_look_runs_is_made_once_it_ends() {
 #[test]
 fn a_listing_asked_for_is_not_made_when_the_page_left_meanwhile() {
     let bus = bus_for_the_first_run();
-    let gate = Arc::new(Gate::closed());
+    let gate = Arc::new(JobGate::closed());
     let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
     // the user skips the first policy while the look runs
     ui.mark();
@@ -971,7 +1017,7 @@ fn a_listing_asked_for_is_not_made_when_the_page_left_meanwhile() {
 #[test]
 fn a_section_shown_while_the_first_listing_runs_lists_nothing_more() {
     let bus = bus_for_the_first_run();
-    let gate = Arc::new(Gate::closed());
+    let gate = Arc::new(JobGate::closed());
     let mut ui = Frontend::start_gated(
         &bus,
         Arc::new(FakeStore::default()),
@@ -1151,7 +1197,13 @@ fn without_the_helper_there_is_no_active_preset() {
         Event::Presets(PresetsEvent::ActiveSaved { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
-    assert!(answer.is_done(), "{answer:?}");
+    assert_eq!(
+        answer,
+        Answer::done(Some(Message::PresetSavedInto {
+            preset: "Live".to_owned()
+        })),
+        "it is not said to be the active preset"
+    );
     ui.run_for(Duration::from_millis(200));
     let views: Vec<&ActiveView> = ui
         .seen
@@ -1170,6 +1222,60 @@ fn without_the_helper_there_is_no_active_preset() {
         Some("desk"),
         "nothing was named to a Helper"
     );
+}
+
+#[test]
+fn the_live_rules_saved_before_the_helper_answered_become_the_active_preset() {
+    let bus = bus_with_keyboard(true);
+    let gate = Arc::new(Gate::default());
+    *gate.shut.lock().unwrap() = true;
+    let store = Arc::new(FakeStore::with(&[]));
+    let mut ui = Frontend::start_behind(&bus, store, TempDir::new(), &gate);
+    ui.until("the rules", |event| {
+        matches!(event, Event::Rules(crate::Rules::Listed { .. })).then_some(())
+    });
+
+    // the Helper has not answered yet: whether the preset becomes the active one is not known, so the save waits
+    ui.session.save_live_as("Live".to_owned());
+    assert!(
+        !ui.seen
+            .iter()
+            .any(|event| matches!(event, Event::Helper(_))),
+        "the Helper's answer is held back"
+    );
+    gate.open();
+    let answer = ui.until("the save", |event| match event {
+        Event::Presets(PresetsEvent::ActiveSaved {
+            into: false,
+            answer,
+        }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        answer,
+        Answer::done(Some(Message::PresetSavedAsActive {
+            preset: "Live".to_owned()
+        }))
+    );
+    assert!(
+        ui.seen
+            .iter()
+            .any(|event| matches!(event, Event::Helper(Some(_)))),
+        "the save followed the Helper's answer"
+    );
+
+    // saved, the draft is named to the Helper and is the active preset
+    let view = ui.library("the draft", |view| {
+        view.rows.iter().any(|row| row.name == "Live")
+    });
+    let draft = view.rows[0].id.clone();
+    ui.mark();
+    ui.session.save_preset(draft);
+    let (saved, answer) = ui.done(PresetAction::Save);
+    assert!(answer.is_done(), "{answer:?}");
+    ui.active("the preset active", |view| {
+        view.id.as_deref() == Some(saved.as_str()) && view.status == Status::Active
+    });
 }
 
 #[test]

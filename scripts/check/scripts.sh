@@ -359,7 +359,8 @@ if command -v msgen >/dev/null && command -v perl >/dev/null; then
 fi
 
 # boundary.sh: passes on the tree, and fails on a copy of the workspace with one breach each: a thread and a D-Bus call in the KDE
-# frontend, zbus among its dependencies, a Qt crate in a shared crate, the session in the Helper's tree
+# frontend, zbus among its dependencies, a Qt crate in a shared crate, the session in the Helper's tree, a command of the session's
+# that a frontend calls and the headless scenario does not
 if command -v cargo >/dev/null; then
   expect 'boundary: the tree holds it' ok '' sh scripts/check/boundary.sh
   # a copy of the workspace with <text> added to <file> (to a manifest's [dependencies]), its lock file brought up to date
@@ -386,6 +387,14 @@ if command -v cargo >/dev/null; then
   expect 'boundary: Qt in a shared crate' fail 'usbguard-gui-core has the toolkit crate cxx-qt' sh scripts/check/boundary.sh "$ws"
   breach crates/helper/Cargo.toml 'usbguard-gui-session = { path = "../session" }'
   expect 'boundary: the session in the helper' fail 'the helper depends on usbguard-gui-session' sh scripts/check/boundary.sh "$ws"
+  breach crates/frontend-kde/src/text.rs 'pub fn unheard(session: &usbguard_gui_session::Session) { session.unheard(); }'
+  printf 'impl Session {\n    pub fn unheard(&self) {}\n}\n' >> "$ws/crates/session/src/lib.rs"
+  expect 'boundary: a command no step of the headless scenario takes' fail 'a frontend calls Session::unheard' sh scripts/check/boundary.sh "$ws"
+  mkdir -p "$ws/crates/frontend-headless/tests/scenario"
+  printf 'fn hears(app: &Frontend) {\n    app.ui\n        .session()\n        .unheard();\n}\n' >> "$ws/crates/frontend-headless/tests/scenario/main.rs"
+  expect 'boundary: the scenario takes the step' ok '' sh scripts/check/boundary.sh "$ws"
+  find "$ws/crates/session/src" -type f -name '*.rs' -exec sed -i 's/^impl Session {/impl  Session {/' {} +
+  expect 'boundary: no command of the session found' fail "no command of the session's found" sh scripts/check/boundary.sh "$ws"
 fi
 
 [ "$fails" = 0 ] || { echo "$fails script checks failed" >&2; exit 1; }

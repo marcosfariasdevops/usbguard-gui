@@ -47,18 +47,6 @@ pub enum DeviceAsk {
     AllowAlways,
 }
 
-impl DeviceAsk {
-    /// A stable name for a frontend that hands it on as a string: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Nothing => "nothing",
-            Self::Look => "look",
-            Self::AllowAlways => "allowAlways",
-        }
-    }
-}
-
 /// What the Quit dialog says beside the question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuitReason {

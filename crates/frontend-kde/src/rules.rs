@@ -13,10 +13,11 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use usbguard_gui_core::devices::Change;
-use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status, error_key};
+use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status};
 use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
 
+use crate::keys;
 use crate::session;
 use crate::variant::changed_span;
 
@@ -201,7 +202,7 @@ impl ffi::RulesModel {
         match role - USER_ROLE {
             0 => QVariant::from(&i32::try_from(row.id.0).unwrap_or(i32::MAX)),
             1 => text(&row.text),
-            2 => text(row.target_key()),
+            2 => text(keys::rule_target(row.target)),
             3 => text(&words::row(&RowText::rule_title(row, RulePage::Rules))),
             4 => text(&row.maker()),
             5 => text(&words::row(&RowText::rule_maker(row, RulePage::Rules))),
@@ -327,7 +328,8 @@ impl ffi::RulesModel {
     }
 
     fn failed(mut self: Pin<&mut Self>, error: &Error) {
-        self.as_mut().set_problem(QString::from(error_key(error)));
+        self.as_mut()
+            .set_problem(QString::from(keys::daemon_error(error)));
         self.set_problem_text(QString::from(
             words::show(&Message::rules_not_listed_because(error)).as_str(),
         ));
@@ -400,7 +402,7 @@ impl ffi::RulesModel {
             .map_or_else(String::new, |message| words::show(&message));
         self.removal_finished(
             i32::try_from(removal.id.0).unwrap_or(i32::MAX),
-            &QString::from(outcome.key()),
+            &QString::from(keys::remove_outcome(outcome)),
             &QString::from(outcome.detail().as_str()),
             &QString::from(names.as_str()),
             &QString::from(text.as_str()),
