@@ -7,9 +7,8 @@ use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::devices::{self, Outcome};
 use usbguard_gui_core::editor::{Action, split_list};
 use usbguard_gui_core::guard::Certainty;
-use usbguard_gui_core::policy::Scope;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
-use usbguard_gui_core::ports::{Plugged, Side, Status};
+use usbguard_gui_core::ports::{Side, Status};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rule::{Broad, Target};
 use usbguard_gui_core::rules_view::RemoveOutcome;
@@ -122,23 +121,6 @@ pub const fn device_state(state: DeviceTarget) -> &'static str {
         DeviceTarget::Allow => "allowed",
         DeviceTarget::Block => "blocked",
         DeviceTarget::Reject => "rejected",
-    }
-}
-
-/// What the daemon does with a device in a port; `unknown` for one it does not list.
-pub const fn plugged(device: &Plugged) -> &'static str {
-    match device.state {
-        Some(state) => device_state(state),
-        None => "unknown",
-    }
-}
-
-/// How wide Allow always is for a device.
-pub const fn scope(scope: Scope) -> &'static str {
-    match scope {
-        Scope::ThisUnit => "thisUnit",
-        Scope::ThisPort => "thisPort",
-        Scope::AnyOfModel => "anyOfModel",
     }
 }
 

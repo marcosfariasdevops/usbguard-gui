@@ -260,8 +260,6 @@ pub enum Page {
     DisabledCount { count: u64 },
     /// A preset's number of lines not understood, in its summary.
     UnreadableCount { count: u64 },
-    /// Facts about one thing, in the order given, in one summary line.
-    Facts(Vec<Value>),
     /// The accessible name of a preset file that cannot be used.
     UnusableFile { path: String },
     /// The accessible name of a preset: its name and its summary.
@@ -347,20 +345,6 @@ const fn page(page: Page) -> Message {
     Message::Page(super::Page::Presets(page))
 }
 
-/// Facts in one line, one after the other: the first, then the rest joined the same way.
-fn facts(parts: &[Value]) -> Entry {
-    match parts {
-        [] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", ""),
-        [only] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", only.clone()),
-        [first, rest @ ..] => tr(
-            "@info {first} is a fact about one thing and {rest} the facts that follow it, in one summary line",
-            "{first} · {rest}",
-        )
-        .with("first", first.clone())
-        .with("rest", page(Page::Facts(rest.to_vec()))),
-    }
-}
-
 /// A message whose one value is the name of a preset.
 fn named(entry: Entry, preset: &str) -> Entry {
     entry.with("preset", preset)
@@ -414,7 +398,7 @@ impl PresetFacts {
                 .filter(|(n, _)| *n > 0)
                 .map(|(_, p)| page(p).into()),
         );
-        facts(&parts)
+        Message::Facts(parts).entry()
     }
 }
 
@@ -441,7 +425,7 @@ impl RuleFacts {
         if !self.comment.is_empty() {
             parts.push(self.comment.as_str().into());
         }
-        facts(&parts)
+        Message::Facts(parts).entry()
     }
 }
 
@@ -478,7 +462,6 @@ impl Page {
             Self::BroadCount { count } => broad_count(*count),
             Self::DisabledCount { count } => disabled_count(*count),
             Self::UnreadableCount { count } => unreadable_count(*count),
-            Self::Facts(parts) => facts(parts),
             Self::UnusableFile { path } => unusable_file(path),
             Self::PresetAccessible { preset, summary } => preset_accessible(preset, summary),
             Self::RulesOf { preset } => rules_of(preset),
@@ -911,7 +894,6 @@ pub(super) fn samples() -> Vec<Message> {
         },
         Page::Summary(facts(true)),
         Page::Summary(facts(false)),
-        Page::Facts(Vec::new()),
         Page::UnusableFile {
             path: "/home/me/.local/share/usbguard-gui/presets/x.json".into(),
         },

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use usbguard_gui_core::active::Status;
 use usbguard_gui_core::devices::{Row as DeviceRow, UsbIds};
 use usbguard_gui_core::editor;
-use usbguard_gui_core::presets::{ApplyFacts, ListRow, Preset, Presets};
+use usbguard_gui_core::presets::{ApplyFacts, Busy, ListRow, Preset, Presets};
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::rules_view::Row;
 
@@ -50,10 +50,9 @@ pub struct PresetsView {
     pub presets: Arc<Presets>,
     /// Whether the saved presets can be used now; until they can nothing is saved or applied.
     pub store: StoreState,
-    /// A change waits for the Helper and its password prompt.
-    pub waiting: bool,
-    /// The connected devices are being read for a preset made from them.
-    pub generating: bool,
+    /// What the page says it waits for, one thing at a time ([`Busy::of`]): the connected devices being read, a
+    /// change, a review or an apply under way, the saved presets being read. `None` when it waits for nothing.
+    pub busy: Option<Busy>,
     /// The list: the presets by name, then the files that are not used, each with whether it is the active
     /// preset, Modified or Not reviewed, whether it warns, and what Apply of it does.
     pub rows: Vec<ListRow>,
@@ -72,8 +71,6 @@ pub struct PresetsView {
     /// The window lets a preset be applied now: connected, not Paused, and no review or apply running. What
     /// Apply of one preset does is its row's.
     pub can_apply: bool,
-    /// A review or an apply runs.
-    pub applying: bool,
     /// There are presets and no store keeps them: the notice that they are not protected shows.
     pub unprotected: bool,
     /// The live policy no longer equals the active preset: the notice with Save into preset and Re-apply.
@@ -91,8 +88,7 @@ impl PartialEq for PresetsView {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.presets, &other.presets)
             && self.store == other.store
-            && self.waiting == other.waiting
-            && self.generating == other.generating
+            && self.busy == other.busy
             && self.rows == other.rows
             && self.connected == other.connected
             && self.editing == other.editing
@@ -101,7 +97,6 @@ impl PartialEq for PresetsView {
             && self.can_generate == other.can_generate
             && self.can_save == other.can_save
             && self.can_apply == other.can_apply
-            && self.applying == other.applying
             && self.unprotected == other.unprotected
             && self.modified == other.modified
             && self.offer_save == other.offer_save
@@ -187,6 +182,11 @@ impl PresetsView {
             can_save_into: !facts.busy,
         });
         Self {
+            busy: Busy::of(
+                shelf.generating,
+                shelf.waiting || facts.busy,
+                shelf.store == StoreState::Loading,
+            ),
             rows: presets.rows(&facts.context(store_known), &standing.unreviewed),
             connected: facts.connected,
             editing: shelf.editing,
@@ -195,15 +195,12 @@ impl PresetsView {
             can_generate: facts.connected && !shelf.generating,
             can_save: store_known && !shelf.waiting,
             can_apply: facts.open(),
-            applying: facts.busy,
             unprotected: listed && !presets.has_store(),
             modified,
             offer_save: listed && standing.live_unsaved,
             imported_broad: standing.imported_broad.clone(),
             presets: shared,
             store: shelf.store,
-            waiting: shelf.waiting,
-            generating: shelf.generating,
             devices: shelf.devices,
             ids: shelf.ids,
         }

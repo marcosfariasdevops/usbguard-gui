@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use usbguard_gui_core::active::Status;
-use usbguard_gui_core::presets::{ApplyFacts, ApplyHint, ApplyOffer, Preset, Presets, Saved};
+use usbguard_gui_core::presets::{ApplyFacts, ApplyHint, ApplyOffer, Busy, Preset, Presets, Saved};
 use usbguard_gui_core::protection::Protection;
 
 use super::{ModifiedNotice, PresetsStanding, PresetsView};
@@ -50,7 +50,8 @@ fn with_nothing_known_of_the_window_nothing_is_offered() {
             .iter()
             .all(|row| !row.active && !row.apply.enabled)
     );
-    assert!(!view.connected && !view.can_generate && !view.can_apply && !view.applying);
+    assert!(!view.connected && !view.can_generate && !view.can_apply);
+    assert_ne!(view.busy, Some(Busy::Working));
     assert!(
         view.can_save,
         "the saved presets are known and nothing waits"
@@ -60,6 +61,22 @@ fn with_nothing_known_of_the_window_nothing_is_offered() {
     assert_eq!(view.modified, None);
     assert!(!view.offer_save && !view.unprotected);
     assert_eq!(view.imported_broad, []);
+}
+
+#[test]
+fn the_view_says_the_one_thing_the_page_waits_for() {
+    assert_eq!(PresetsView::new(saved(), StoreState::Known).busy, None);
+    assert_eq!(
+        PresetsView::new(saved(), StoreState::Loading).busy,
+        Some(Busy::ReadingSaved)
+    );
+    // a review or an apply under way is said before the saved presets being read
+    let mut applying = modified();
+    applying.facts.busy = true;
+    assert_eq!(
+        PresetsView::against(saved(), StoreState::Loading, &applying).busy,
+        Some(Busy::Working)
+    );
 }
 
 #[test]
@@ -96,7 +113,7 @@ fn the_modified_notice_names_the_active_preset_and_says_what_it_offers() {
     let mut busy = modified();
     busy.facts.busy = true;
     let view = against(&busy);
-    assert!(view.applying && !view.can_apply);
+    assert!(view.busy == Some(Busy::Working) && !view.can_apply);
     assert_eq!(
         view.modified.map(|notice| notice.can_save_into),
         Some(false)

@@ -17,10 +17,12 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 /// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), what the Rules
 /// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
 /// screen lock's option (`AppSettings.lockNote`), the word of the button that makes an edit of a preset or a port's
-/// template anyway (`PresetRules.lockoutConfirm`, `DaemonConnection.templateLockoutConfirm`), why a change of the
+/// template anyway (`PresetRules.lockoutConfirm`, `DaemonConnection.templateLockoutConfirm`), the facts in the line of
+/// a rule (`RulesModel`'s `details`) and of a port (`facts` of a port in `variant.rs`), the line of the list of layouts
+/// while there is none (`choices`), what the Presets page waits for (`PresetLibrary.busyText`), why a change of the
 /// protection state changed nothing (`DaemonConnection.protectFinished`), and what a saved rule text means for the rules
 /// in use (`PresetRules.edited`).
-const SAID_FINISHED: [Fixed; 50] = [
+const SAID_FINISHED: [Fixed; 59] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
@@ -39,6 +41,15 @@ const SAID_FINISHED: [Fixed; 50] = [
     Fixed::Devices(devices::Fixed::LoadingRules),
     Fixed::Devices(devices::Fixed::NoRules),
     Fixed::Devices(devices::Fixed::NoRulesExplained),
+    Fixed::Devices(devices::Fixed::UnderCondition),
+    Fixed::Presets(presets::Fixed::ReadingDevices),
+    Fixed::Presets(presets::Fixed::Working),
+    Fixed::Presets(presets::Fixed::ReadingSaved),
+    Fixed::PortsSettings(ports_settings::Fixed::Internal),
+    Fixed::PortsSettings(ports_settings::Fixed::OnHub),
+    Fixed::PortsSettings(ports_settings::Fixed::Hidden),
+    Fixed::PortsSettings(ports_settings::Fixed::Usb3),
+    Fixed::PortsSettings(ports_settings::Fixed::AsTheFirmwareSays),
     Fixed::PortsSettings(ports_settings::Fixed::KeyboardWarning),
     Fixed::PortsSettings(ports_settings::Fixed::LockUnavailable),
     Fixed::PortsSettings(ports_settings::Fixed::LockHelperOld),

@@ -36,7 +36,9 @@ use usbguard_gui_session::{
 use crate::keys;
 use crate::session;
 use crate::text as words;
-use crate::variant::{ToVariant, banner, choices, map, port_details, port_kinds};
+use crate::variant::{
+    OfferVariant, ToVariant, banner, changed_span, choices, map, port_details, port_kinds,
+};
 use usbguard_gui_core::text::{Message, RowText};
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
@@ -50,7 +52,7 @@ fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 16] = [
+const ROLES: [&str; 19] = [
     "handle",
     "title",
     "maker",
@@ -61,13 +63,36 @@ const ROLES: [&str; 16] = [
     "kindIcon",
     "port",
     "deviceState",
-    "scope",
+    "anyOfModel",
     "input",
     "sentenceName",
-    "unreadable",
+    "offersAllowAlways",
     "linkText",
     "stateText",
+    "canAllow",
+    "canBlock",
+    "canAllowAlways",
 ];
+
+/// The roles that say what a row offers (`usbguard_gui_core::devices::Offer`), which a device request that waits
+/// for its password prompt changes for every row.
+const OFFER_ROLES: [&str; 5] = [
+    "anyOfModel",
+    "offersAllowAlways",
+    "canAllow",
+    "canBlock",
+    "canAllowAlways",
+];
+
+/// [`OFFER_ROLES`] as the numbers a `dataChanged` takes: each by its place in [`ROLES`].
+fn offer_roles() -> Vec<i32> {
+    OFFER_ROLES
+        .iter()
+        .filter_map(|name| ROLES.iter().position(|role| role == name))
+        .filter_map(|place| i32::try_from(place).ok())
+        .map(|place| USER_ROLE + place)
+        .collect()
+}
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -224,10 +249,20 @@ mod ffi {
             tone: &QString,
         );
 
-        /// A device in the list as a JS object `{label, sentenceName, vendor, port, kind, kindName, scope, input}`, with its
+        /// A device in the list as a JS object `{label, sentenceName, vendor, port, kind, kindName, input}`, with its
         /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
         fn describe(self: &DaemonConnection, handle: i32) -> QVariant;
+
+        /// What Allow always's question says of the rule it writes for the device `handle`, with "only in this port"
+        /// ticked (`onlyPort`) or not, as core says (`Message::always_question`); empty when it is not connected.
+        #[qinvokable]
+        fn always_question(self: &DaemonConnection, handle: i32, only_port: bool) -> QString;
+
+        /// Whether the layout dialog can be accepted with `name` as typed, as the session says
+        /// (`PortCorrection::layout_name_usable`).
+        #[qinvokable]
+        fn layout_name_usable(self: &DaemonConnection, name: &QString) -> bool;
 
         /// Try to connect now.
         #[qinvokable]
@@ -452,12 +487,15 @@ impl ffi::DaemonConnection {
             7 => text(row.kinds[0].icon()),
             8 => text(&row.port),
             9 => text(keys::device_state(row.state)),
-            10 => text(keys::scope(row.scope)),
+            10 => QVariant::from(&row.offer(self.rust().busy).any_of_model),
             11 => QVariant::from(&row.input),
             12 => text(&words::row(&RowText::device_in_sentence(row.label()))),
-            13 => QVariant::from(&row.unreadable),
+            13 => QVariant::from(&row.offer(self.rust().busy).always_offered),
             14 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
             15 => text(&words::show(&Message::DeviceState(row.state))),
+            16 => QVariant::from(&row.offer(self.rust().busy).allow),
+            17 => QVariant::from(&row.offer(self.rust().busy).block),
+            18 => QVariant::from(&row.offer(self.rust().busy).allow_always),
             _ => QVariant::default(),
         }
     }
@@ -491,6 +529,26 @@ impl ffi::DaemonConnection {
             .ok()
             .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
         row.map_or_else(|| map([]), |row| describe_row(row).to_variant())
+    }
+
+    fn always_question(&self, handle: i32, only_port: bool) -> QString {
+        let row = u32::try_from(handle)
+            .ok()
+            .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
+        row.map_or_else(QString::default, |row| {
+            let device = words::row(&RowText::device_in_sentence(row.label()));
+            let question = Message::always_question(row, &device, only_port);
+            QString::from(words::show(&question).as_str())
+        })
+    }
+
+    // why: a Qt invokable has to take self; the answer is the session's and needs no state
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the answer is the session's and needs no state"
+    )]
+    fn layout_name_usable(&self, name: &QString) -> bool {
+        PortCorrection::layout_name_usable(&name.to_string())
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -725,7 +783,7 @@ impl ffi::DaemonConnection {
             }
             Event::PolicyEmpty(empty) => self.set_policy_empty(empty),
             Event::Devices { rows, changes } => self.replace(&rows, changes),
-            Event::Busy(busy) => self.set_busy(busy),
+            Event::Busy(busy) => self.show_busy(busy),
             Event::DeviceFinished {
                 handle,
                 outcome,
@@ -742,6 +800,23 @@ impl ffi::DaemonConnection {
             }
             _ => {}
         }
+    }
+
+    /// A device request waits for its password prompt, or no longer does: what each row of the list and each device
+    /// of a port offers follows it.
+    fn show_busy(mut self: Pin<&mut Self>, busy: bool) {
+        self.as_mut().set_busy(busy);
+        let roles = offer_roles();
+        if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &roles) {
+            let no_parent = QModelIndex::default();
+            let (first, last) = (
+                self.index(first, 0, &no_parent),
+                self.index(last, 0, &no_parent),
+            );
+            self.as_mut().data_changed(&first, &last, &roles);
+        }
+        let map = self.rust().outline.variant(busy);
+        self.set_port_map(map);
     }
 
     fn show_protection(mut self: Pin<&mut Self>, view: &ProtectionView) {
@@ -762,7 +837,8 @@ impl ffi::DaemonConnection {
         self.as_mut().set_port_layouts(view.layouts.to_variant());
         self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
         self.as_mut().rust_mut().outline = view.outline.clone();
-        self.as_mut().set_port_map(view.outline.to_variant());
+        let map = view.outline.variant(self.rust().busy);
+        self.as_mut().set_port_map(map);
         self.as_mut().set_port_details(port_details(view));
         self.as_mut().set_can_template(view.preset.is_some());
         let preset = view.preset.as_deref().unwrap_or_default();

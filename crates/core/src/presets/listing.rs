@@ -38,6 +38,8 @@ pub struct ListRow {
     pub apply: ApplyOffer,
     /// It can be exported: it is a preset and every line of it is understood.
     pub can_export: bool,
+    /// Its unsaved changes can be discarded: it has a draft and a saved copy to go back to.
+    pub can_discard: bool,
 }
 
 impl ListRow {
@@ -52,6 +54,35 @@ impl ListRow {
     #[must_use]
     pub const fn warns(&self) -> bool {
         self.damaged() || (self.not_reviewed && self.broad_count > 0)
+    }
+}
+
+/// What the Presets page waits for. It says one thing at a time: [`Busy::of`] picks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Busy {
+    /// The connected devices are being read for a preset made from them.
+    ReadingDevices,
+    /// A change waits for the Helper and its password prompt, or a review or an apply runs.
+    Working,
+    /// The saved presets are being read.
+    ReadingSaved,
+}
+
+impl Busy {
+    /// What the page says it waits for, the first of: the connected devices being read (`generating`), a change, a
+    /// review or an apply under way (`working`), the saved presets being read (`loading`). `None` when it waits
+    /// for nothing.
+    #[must_use]
+    pub const fn of(generating: bool, working: bool, loading: bool) -> Option<Self> {
+        if generating {
+            Some(Self::ReadingDevices)
+        } else if working {
+            Some(Self::Working)
+        } else if loading {
+            Some(Self::ReadingSaved)
+        } else {
+            None
+        }
     }
 }
 
@@ -72,6 +103,7 @@ impl Presets {
     pub fn rows(&self, context: &ApplyContext<'_>, unreviewed: &[String]) -> Vec<ListRow> {
         let used = self.presets().iter().map(|p| {
             let active = !context.active_id.is_empty() && context.active_id == p.id();
+            let (saved, unsaved) = (self.is_saved(p.id()), self.unsaved(p.id()));
             ListRow {
                 id: p.id().to_owned(),
                 name: p.name().to_owned(),
@@ -80,13 +112,14 @@ impl Presets {
                 disabled_count: p.disabled_count(),
                 broad_count: p.broad_rules().len(),
                 damage: None,
-                saved: self.is_saved(p.id()),
-                unsaved: self.unsaved(p.id()),
+                saved,
+                unsaved,
                 active,
                 modified: active && context.active_status == Status::Modified,
                 not_reviewed: unreviewed.iter().any(|id| id == p.id()),
                 apply: self.apply_offer(p.id(), context),
                 can_export: p.unparsed_count() == 0,
+                can_discard: unsaved && saved,
             }
         });
         let damaged = self.damaged().iter().map(|d| ListRow {
@@ -104,6 +137,7 @@ impl Presets {
             not_reviewed: false,
             apply: ApplyOffer::default(),
             can_export: false,
+            can_discard: false,
         });
         used.chain(damaged).collect()
     }

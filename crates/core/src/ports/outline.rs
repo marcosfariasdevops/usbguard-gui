@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
 use crate::daemon::DeviceTarget;
-use crate::devices::Row;
+use crate::devices::{Offer, Row};
 
 /// A side of the computer the outline draws ports on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +92,9 @@ pub struct Plugged {
     pub label: String,
     /// What the daemon does with it; `None` when the daemon does not list it.
     pub state: Option<DeviceTarget>,
+    /// This app cannot read the daemon's description of it ([`Row::unreadable`]), so no rule can be written for
+    /// it; false when the daemon does not list it.
+    pub unreadable: bool,
 }
 
 impl Plugged {
@@ -103,6 +106,14 @@ impl Plugged {
             Some(DeviceTarget::Block | DeviceTarget::Reject) => "emblem-locked",
             None => "dialog-question",
         }
+    }
+
+    /// What its row in a port's dialog offers, while a device request waits for its password prompt (`busy`) or
+    /// not; `None` for a device the daemon does not list, which nothing can be asked for.
+    #[must_use]
+    pub fn offer(&self, busy: bool) -> Option<Offer> {
+        self.handle
+            .map(|_| Offer::of(self.state, !self.unreadable, false, busy))
     }
 }
 
@@ -266,6 +277,7 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
             handle: Some(row.handle.0),
             label: row.label().to_owned(),
             state: Some(row.state),
+            unreadable: row.unreadable,
         })
         .collect();
     if devices.is_empty() {
@@ -278,6 +290,7 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
                 device.name.clone()
             },
             state: None,
+            unreadable: false,
         }));
     }
     let status = if devices.is_empty() {

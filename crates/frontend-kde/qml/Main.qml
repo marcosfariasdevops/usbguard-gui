@@ -69,7 +69,7 @@ Kirigami.ApplicationWindow {
         if (page === null || device.label === undefined || ask === "look") {
             return;
         }
-        page.begin(handle, device.sentenceName, device.port, device.scope);
+        page.begin(handle, device.sentenceName);
         if (ask === "allowAlways") {
             page.askAlways(handle);
         }

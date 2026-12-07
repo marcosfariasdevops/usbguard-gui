@@ -17,7 +17,7 @@ use usbguard_gui_core::daemon::{
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor::{Action, Edit};
 use usbguard_gui_core::ports::templates::Choice;
-use usbguard_gui_core::presets::StoreError;
+use usbguard_gui_core::presets::{Busy, StoreError};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::{Rule, Target, parse_rule};
 use usbguard_gui_core::store::{File, State};
@@ -539,7 +539,7 @@ fn the_presets_are_shown_against_the_connection_the_protection_and_the_active_pr
     let view = ui.library("the active preset in effect in its row", |view| {
         view.row("saved-desk")
             .is_some_and(|row| row.active && !row.apply.enabled)
-            && !view.applying
+            && view.busy != Some(Busy::Working)
     });
     let desk = view.row("saved-desk").expect("Desk");
     assert!(!desk.modified, "in effect: {desk:?}");

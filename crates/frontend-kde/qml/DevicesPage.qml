@@ -17,7 +17,7 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
 
-    // The devices actions were begun for, by handle: {label, port, scope}. The messages and dialogs
+    // The devices actions were begun for, by handle: {label}. The messages and dialogs
     // that follow an action name the device of its own handle, not the last one begun.
     property var known: ({})
     // The input devices a confirmed Block would stop, one per line, and how sure that is.
@@ -67,25 +67,19 @@ Kirigami.ScrollablePage {
     }
 
     // An action starts for this device, named as a sentence names it: a dialog still open for another one is closed first.
-    function begin(handle, label, port, scope) {
+    function begin(handle, label) {
         page.closeDialogs();
         message.visible = false;
         const devices = page.known;
         devices[handle] = {
-            label: label,
-            port: port,
-            scope: scope
+            label: label
         };
         page.known = devices;
     }
 
     // Allow Always for the device begin() named, as from its button.
     function askAlways(handle) {
-        const device = page.known[handle];
         alwaysDialog.handle = handle;
-        alwaysDialog.label = device.label;
-        alwaysDialog.port = device.port;
-        alwaysDialog.scope = device.scope;
         alwaysDialog.open();
     }
 
@@ -206,9 +200,6 @@ Kirigami.ScrollablePage {
 
         // The device this dialog was opened for.
         property int handle: -1
-        property string label: ""
-        property string port: ""
-        property string scope: ""
 
         title: Words.devicesAlwaysTitle
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -231,15 +222,8 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: {
-                    if (alwaysDialog.scope === "anyOfModel" && !onlyPort.checked) {
-                        return DevicesText.alwaysAnyOfModel(alwaysDialog.label);
-                    }
-                    if (onlyPort.checked) {
-                        return DevicesText.alwaysOnlyPort(alwaysDialog.label, alwaysDialog.port);
-                    }
-                    return DevicesText.alwaysAnyPort(alwaysDialog.label);
-                }
+                // which sentence it is, is core's
+                text: page.connection.alwaysQuestion(alwaysDialog.handle, onlyPort.checked)
             }
 
             QQC2.CheckBox {
@@ -375,18 +359,21 @@ Kirigami.ScrollablePage {
             required property string kindIcon
             required property string port
             required property string deviceState
-            required property string scope
+            // the row says that Allow always lets in any device of the model
+            required property bool anyOfModel
             required property bool input
             // how a sentence names the device: its name or ID, or the words for a device without one
             required property string sentenceName
-            // the daemon describes it in words this app cannot read
-            required property bool unreadable
+            // Allow always is on the row: not for a device whose description this app cannot read
+            required property bool offersAllowAlways
+            // whether each action takes a click now, as core says of the device and of the request that waits
+            required property bool canAllow
+            required property bool canBlock
+            required property bool canAllowAlways
             // how it reaches the computer, in words; empty when the daemon does not say
             required property string linkText
             // the device's state in words
             required property string stateText
-
-            readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
 
             width: ListView.view.width
             hoverEnabled: false
@@ -538,29 +525,28 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: Words.devicesAllow
                             icon.name: "dialog-ok-apply"
-                            enabled: row.deviceState !== "allowed" && !page.connection.busy
+                            enabled: row.canAllow
                             onTriggered: {
-                                page.begin(row.handle, row.sentenceName, row.port, row.scope);
+                                page.begin(row.handle, row.sentenceName);
                                 page.connection.allow(row.handle);
                             }
                         },
                         Kirigami.Action {
                             text: Words.devicesBlock
                             icon.name: "dialog-cancel"
-                            enabled: !page.connection.busy
+                            enabled: row.canBlock
                             onTriggered: {
-                                page.begin(row.handle, row.sentenceName, row.port, row.scope);
+                                page.begin(row.handle, row.sentenceName);
                                 page.connection.block(row.handle, false);
                             }
                         },
                         Kirigami.Action {
                             text: Words.devicesAllowAlways
                             icon.name: "list-add"
-                            // a rule cannot be written from a description that cannot be read
-                            visible: !row.unreadable
-                            enabled: !page.connection.busy
+                            visible: row.offersAllowAlways
+                            enabled: row.canAllowAlways
                             onTriggered: {
-                                page.begin(row.handle, row.sentenceName, row.port, row.scope);
+                                page.begin(row.handle, row.sentenceName);
                                 page.askAlways(row.handle);
                             }
                         }

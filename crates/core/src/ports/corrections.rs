@@ -179,6 +179,13 @@ impl Layouts {
         (self.active < self.layouts.len()).then_some(self.active)
     }
 
+    /// Whether there is a layout to switch from, duplicate, rename or delete: none until the first correction or
+    /// the first layout made.
+    #[must_use]
+    pub fn has_layout(&self) -> bool {
+        self.active_index().is_some()
+    }
+
     /// Back to what the firmware says for one port.
     pub fn reset(&mut self, id: &PortId) {
         if let Some(layout) = self.layouts.get_mut(self.active) {

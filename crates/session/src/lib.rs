@@ -246,6 +246,33 @@ pub enum Rules {
     Cleared,
 }
 
+/// What the Rules page offers while requests wait for their password prompt: one prompt at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RulesOffer {
+    /// A rule removal waits for its password prompt: the page says so.
+    pub waiting: bool,
+    /// Delete takes a click: neither a rule removal nor a device request waits for its password prompt.
+    pub delete: bool,
+}
+
+impl RulesOffer {
+    /// The offer while a rule removal (`rules`) or a device request (`devices`) waits for its password prompt.
+    #[must_use]
+    pub const fn of(rules: bool, devices: bool) -> Self {
+        Self {
+            waiting: rules,
+            delete: !rules && !devices,
+        }
+    }
+}
+
+impl Default for RulesOffer {
+    /// Nothing waits.
+    fn default() -> Self {
+        Self::of(false, false)
+    }
+}
+
 /// What the session tells the frontend.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -299,8 +326,8 @@ pub enum Event {
     Unlocked { blocked: Vec<DeviceHandle> },
     /// The rules, as listed.
     Rules(Rules),
-    /// A rule removal waits for its password prompt.
-    RulesBusy(bool),
+    /// What the Rules page offers while requests wait, whenever it changes.
+    RulesBusy(RulesOffer),
     /// A rule removal ended. `label` names the rule as the listing it was removed from showed it
     /// (`rules_view::Row::label`), so a sentence can name a rule that is gone since.
     RuleRemoved {
@@ -390,15 +417,20 @@ pub enum LayoutForm {
 }
 
 impl PortCorrection {
+    /// Whether the layout dialog can be accepted with `name` as typed: a layout needs a name, and blanks are none.
+    #[must_use]
+    pub fn layout_name_usable(name: &str) -> bool {
+        !name.trim().is_empty()
+    }
+
     /// What the layout dialog asks for once the user accepts it: the correction for `form` with
     /// `name` as typed (blanks around it do not count). `None` when the name is blank.
     #[must_use]
     pub fn from_layout_form(form: LayoutForm, name: &str) -> Option<Self> {
-        let name = name.trim();
-        if name.is_empty() {
+        if !Self::layout_name_usable(name) {
             return None;
         }
-        let name = name.to_owned();
+        let name = name.trim().to_owned();
         Some(match form {
             LayoutForm::Rename(index) => Self::RenameLayout { index, name },
             LayoutForm::New => Self::AddLayout { name, copy: false },

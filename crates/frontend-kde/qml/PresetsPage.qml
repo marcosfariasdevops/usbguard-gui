@@ -317,20 +317,12 @@ Kirigami.ScrollablePage {
     header: ColumnLayout {
         spacing: 0
 
+        // the one thing the page waits for, as the session picks it
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.library.busy
+            visible: text.length > 0
             type: Kirigami.MessageType.Information
-            text: Words.presetsReadingDevices
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: page.library.waiting
-            type: Kirigami.MessageType.Information
-            text: Words.presetsWorking
+            text: page.library.busyText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -340,15 +332,6 @@ Kirigami.ScrollablePage {
             visible: page.library.unprotected
             type: Kirigami.MessageType.Information
             text: Words.presetsUnprotected
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: page.library.storeProblem === "loading"
-            type: Kirigami.MessageType.Information
-            text: Words.presetsReadingSaved
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -367,15 +350,6 @@ Kirigami.ScrollablePage {
                     onTriggered: page.library.retry()
                 }
             ]
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: page.library.applying
-            type: Kirigami.MessageType.Information
-            text: Words.presetsWorking
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
         }
 
         Kirigami.InlineMessage {
@@ -821,6 +795,8 @@ Kirigami.ScrollablePage {
             required property bool damaged
             required property bool saved
             required property bool unsaved
+            // its unsaved changes can be discarded, as the session says
+            required property bool canDiscard
             // How the preset stands and what its row says, as the session gives it with the presets: whether it is the
             // active one, imported and not applied since, carries the warning icon, what it holds in words, and
             // whether Apply works and why not.
@@ -904,7 +880,7 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: Words.presetsDiscardChanges
                             icon.name: "edit-undo"
-                            visible: row.unsaved && row.saved
+                            visible: row.canDiscard
                             displayHint: Kirigami.DisplayHint.AlwaysHide
                             tooltip: Words.presetsDiscardHint
                             onTriggered: {
