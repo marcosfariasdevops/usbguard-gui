@@ -569,8 +569,9 @@ fn port_entry(port: ports::Port, side: Option<ports::Side>) -> ports::Entry {
 }
 
 fn ports(window: &Window) {
-    use usbguard_gui_core::ports::Layouts;
-    use usbguard_gui_session::{ActiveView, PortsView, PresetsEvent};
+    use usbguard_gui_core::devices::UsbIds;
+    use usbguard_gui_core::ports::templates::{Applied, Shape};
+    use usbguard_gui_session::{ActiveView, PortDetail, PortsView, PresetsEvent, RuleId, RuleLine};
     let page = window.pages().ports;
     // nothing read yet: no ports
     assert_eq!(page.state().0, "none");
@@ -595,9 +596,8 @@ fn ports(window: &Window) {
         hidden: 0,
     };
     window.handle(&Event::Ports(PortsView {
-        outline,
-        layouts: Layouts::default(),
-        problem: None,
+        outline: outline.clone(),
+        ..PortsView::default()
     }));
     let (shown, sides, rows, outline_shown) = page.state();
     assert_eq!(shown, "ports");
@@ -611,14 +611,58 @@ fn ports(window: &Window) {
     page.toggle_tree();
     assert!(page.state().3);
 
-    // the port dialog, with an active preset to write a template into
+    // the port dialog: no active preset to write a template into, and no rule names the port
     assert!(page.open_for_test("a-1"));
+    let (template, rules) = page.dialog_says().expect("the dialog is open");
+    assert_eq!(template.len(), 1, "only that there is no active preset");
+    assert_eq!(rules.len(), 1, "only that no rule names the port");
+    // the session's view says the rest: the active preset, the port's template in it and the rules that name
+    // the port. The page keeps nothing of the Presets or the Rules page for it (#344)
+    let named = usbguard_gui_core::rules_view::rows(
+        &[RuleLine {
+            id: RuleId(4),
+            text: "block via-port \"1-1\"".into(),
+            rule: usbguard_gui_core::rule::parse_rule("block via-port \"1-1\""),
+        }],
+        &UsbIds::default(),
+    );
+    let applied = Applied {
+        template: Shape::Block,
+        kind: None,
+        devices: 0,
+        stale: false,
+    };
+    window.handle(&Event::Ports(PortsView {
+        outline: outline.clone(),
+        preset: Some("Home".into()),
+        details: vec![PortDetail {
+            port: ports::PortId::from_string("a-1".into()),
+            template: Some(applied.clone()),
+            rules: named.clone(),
+        }],
+        ..PortsView::default()
+    }));
+    let (template, rules) = page.dialog_says().expect("the dialog stays open");
+    assert_eq!(
+        template[0],
+        crate::text::plain(&usbguard_gui_core::text::Message::template_sentence(
+            &applied
+        ))
+    );
+    assert!(
+        template.last().is_some_and(|said| said.contains("Home")),
+        "the preset the template is written into: {template:?}"
+    );
+    assert_eq!(rules.len(), 1);
+    assert!(rules[0].contains(named[0].line_label()), "{rules:?}");
+    // an event of the presets changes nothing the port dialog says
     window.handle(&Event::Presets(PresetsEvent::Active(ActiveView {
-        id: Some("home".into()),
-        name: "Home".into(),
+        id: None,
+        name: String::new(),
         status: usbguard_gui_core::active::Status::None,
         busy: false,
     })));
+    assert_eq!(page.dialog_says().map(|said| said.0), Some(template));
     window.handle(&Event::Busy(true));
     window.handle(&Event::Busy(false));
     assert!(
@@ -629,9 +673,8 @@ fn ports(window: &Window) {
     // the ports read again without the port: its dialog closes
     assert!(page.open_for_test("a-2"));
     window.handle(&Event::Ports(PortsView {
-        outline: ports::Outline::default(),
-        layouts: Layouts::default(),
         problem: Some("disk full".into()),
+        ..PortsView::default()
     }));
     assert_eq!(page.state().0, "none");
 }

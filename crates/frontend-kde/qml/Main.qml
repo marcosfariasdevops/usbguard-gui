@@ -455,8 +455,6 @@ Kirigami.ApplicationWindow {
 
         PortsPage {
             connection: appConnection
-            rules: appRules
-            active: activePreset
             onDeviceAction: (handle, action) => appConnection.choose(handle, action)
             onShowPresets: root.show("presets", presetsPage)
         }

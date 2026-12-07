@@ -30,6 +30,8 @@ use usbguard_gui_core::apply::Store;
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor::Action;
+use usbguard_gui_core::ports::Entry;
+use usbguard_gui_core::ports::templates::Choice;
 use usbguard_gui_core::presets::presets_dir;
 use usbguard_gui_core::store::Dirs;
 
@@ -142,6 +144,7 @@ pub const fn hears(event: &Event) -> bool {
         event,
         Event::Connection(_)
             | Event::PolicyEmpty(_)
+            | Event::Devices { .. }
             | Event::Protection(_)
             | Event::Rules(_)
             | Event::Helper(_)
@@ -286,6 +289,7 @@ impl Services {
                 self.library_connected(state.is_connected());
             }
             Event::PolicyEmpty(empty) => self.policy_empty(empty),
+            Event::Devices { rows, .. } => self.library_devices(rows),
             Event::Protection(view) => self.library_protection(view.shown),
             Event::Rules(rules) => self.listed(rules),
             Event::Helper(state) => self.helper_state(state),
@@ -424,6 +428,20 @@ impl Session {
     /// An edit of a preset's rules; answered by [`PresetsEvent::Edited`].
     pub fn edit_preset(&self, request: EditRequest) {
         self.preset_action(move |s| s.edit(request));
+    }
+
+    /// Writes a rule template for `port`, a port of the last [`crate::PortsView`], at the top of the active
+    /// preset in place of the port's old one (#21); `confirmed`: the user saw the lock-out. The session names
+    /// the preset and makes the edit from its rules as they are now. Answered by [`PresetsEvent::Edited`] with
+    /// the tag this returns and [`Action::PortTemplate`], then by [`Event::Ports`] with the port's template.
+    pub fn write_port_template(&self, port: &Entry, choice: Choice, confirmed: bool) -> u64 {
+        let tag = editor::next_tag();
+        let named = (
+            port.port.id.clone(),
+            port.port.via_ports().map(str::to_owned).collect(),
+        );
+        self.preset_action(move |s| s.port_template(tag, named, choice, confirmed));
+        tag
     }
 
     /// Reviews what writing the rules for the `chosen` devices would do; only the latest choice

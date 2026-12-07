@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::editor::{
     Action, Edit, EditError, Request, Surroundings, apply_edit, parse_one, parse_text,
-    rule_for_device, split_list,
+    rule_for_device,
 };
 use usbguard_gui_core::ports::PortId;
 use usbguard_gui_core::ports::templates::{self, Choice};
@@ -34,13 +34,6 @@ pub enum EditChange {
     Device {
         handle: DeviceHandle,
         only_port: bool,
-    },
-    /// A rule template for the port `port`, whose kernel names are `via`, at the top of the
-    /// preset in place of the port's old one (#21).
-    PortTemplate {
-        port: PortId,
-        via: Vec<String>,
-        choice: Choice,
     },
 }
 
@@ -66,7 +59,7 @@ impl EditRequest {
     #[must_use]
     pub fn new(preset: String, change: EditChange, expected: String, confirmed: bool) -> Self {
         Self {
-            tag: NEXT_TAG.fetch_add(1, Ordering::Relaxed),
+            tag: next_tag(),
             preset,
             change,
             expected,
@@ -75,17 +68,9 @@ impl EditRequest {
     }
 }
 
-impl EditChange {
-    /// A template for the port `port`, whose kernel names `via` are a list between commas, as
-    /// [`usbguard_gui_core::ports::Entry::via_names`] gives them.
-    #[must_use]
-    pub fn port_template(port: &str, via: &str, choice: Choice) -> Self {
-        Self::PortTemplate {
-            port: PortId::from_string(port.to_owned()),
-            via: split_list(via),
-            choice,
-        }
-    }
+/// A tag no edit of this process has used.
+pub(super) fn next_tag() -> u64 {
+    NEXT_TAG.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Where the rule is once `edit` is made in a preset of `count` rules (before the edit).
@@ -134,9 +119,6 @@ fn parsed(change: EditChange) -> Result<Pending, (Action, EditError)> {
             .map(|rule| Pending::Edit(Edit::Add(rule)))
             .map_err(|error| (Action::Add, error)),
         EditChange::Device { handle, only_port } => Ok(Pending::Device { handle, only_port }),
-        EditChange::PortTemplate { port, via, choice } => {
-            Ok(Pending::PortTemplate { port, via, choice })
-        }
     }
 }
 
@@ -149,10 +131,45 @@ impl Services {
             expected,
             confirmed,
         } = request;
-        let pending = match parsed(change) {
-            Ok(pending) => pending,
-            Err((action, error)) => return self.edited(tag, action, None, &Err(error)),
+        match parsed(change) {
+            Ok(pending) => self.start_edit(tag, preset, pending, expected, confirmed),
+            Err((action, error)) => self.edited(tag, action, None, &Err(error)),
+        }
+    }
+
+    /// A rule template for the port `port`, whose kernel names are `via`, at the top of the active preset in
+    /// place of the port's old one (#21). The edit is made from the preset as it is now, so one changed on disk
+    /// since is not overwritten; without an active preset it ends as a preset that is not found.
+    pub(super) fn port_template(
+        &mut self,
+        tag: u64,
+        (port, via): (PortId, Vec<String>),
+        choice: Choice,
+        confirmed: bool,
+    ) {
+        let presets = &self.library.presets;
+        let active = self
+            .active
+            .tracker
+            .shown(presets)
+            .and_then(|id| presets.get(id))
+            .map(|preset| (preset.id().to_owned(), preset.text()));
+        let Some((preset, expected)) = active else {
+            return self.edited(tag, Action::PortTemplate, None, &Err(EditError::NotFound));
         };
+        let pending = Pending::PortTemplate { port, via, choice };
+        self.start_edit(tag, preset, pending, expected, confirmed);
+    }
+
+    /// Reads the connected devices, then makes the edit.
+    fn start_edit(
+        &mut self,
+        tag: u64,
+        preset: String,
+        pending: Pending,
+        expected: String,
+        confirmed: bool,
+    ) {
         self.editing.push((tag, pending_action(&pending)));
         let jobs = Arc::clone(&self.jobs);
         let kept = (preset.clone(), pending.clone(), expected.clone());
