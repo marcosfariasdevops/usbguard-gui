@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use usbguard_gui_core::active::Status;
-use usbguard_gui_core::devices::UsbIds;
+use usbguard_gui_core::devices::{Row as DeviceRow, UsbIds};
 use usbguard_gui_core::editor;
 use usbguard_gui_core::ports::{PortId, templates};
 use usbguard_gui_core::presets::{ApplyFacts, ListRow, Preset, Presets};
@@ -83,6 +83,8 @@ pub struct PresetsView {
     pub offer_save: bool,
     /// The broad rules of the preset just imported, until the next action.
     pub imported_broad: Vec<BroadRule>,
+    /// The connected devices, which Add rule of a preset's editor offers a rule for.
+    pub devices: Vec<DeviceRow>,
     ids: Arc<UsbIds>,
 }
 
@@ -105,6 +107,7 @@ impl PartialEq for PresetsView {
             && self.modified == other.modified
             && self.offer_save == other.offer_save
             && self.imported_broad == other.imported_broad
+            && self.devices == other.devices
     }
 }
 
@@ -115,6 +118,8 @@ pub(super) struct Shelf {
     pub generating: bool,
     /// An edit of a preset's rules is under way.
     pub editing: bool,
+    /// The connected devices.
+    pub devices: Vec<DeviceRow>,
     pub ids: Arc<UsbIds>,
 }
 
@@ -160,6 +165,7 @@ impl PresetsView {
             waiting: false,
             generating: false,
             editing: false,
+            devices: Vec::new(),
             ids: Arc::new(UsbIds::default()),
         };
         let presets = Arc::new(presets);
@@ -199,6 +205,7 @@ impl PresetsView {
             store: shelf.store,
             waiting: shelf.waiting,
             generating: shelf.generating,
+            devices: shelf.devices,
             ids: shelf.ids,
         }
     }

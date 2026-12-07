@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use usbguard_gui_core::active::Failure;
 use usbguard_gui_core::daemon::Error as DaemonError;
+use usbguard_gui_core::devices::Row;
 use usbguard_gui_core::first_run;
 use usbguard_gui_core::presets::{ApplyFacts, Error, Preset, Presets, Saved};
 use usbguard_gui_core::protection::Protection;
@@ -109,6 +110,8 @@ pub(super) struct Library {
     connected: bool,
     /// The protection state as the session last said it, `None` while it is not known.
     protection: Option<Protection>,
+    /// The connected devices as the session last said them.
+    devices: Vec<Row>,
     /// The broad rules of the preset the last action imported: shown until the next one.
     imported: Vec<BroadRule>,
     /// The view the frontend was last given.
@@ -127,6 +130,7 @@ impl Library {
             adopt: Vec::new(),
             connected: false,
             protection: None,
+            devices: Vec::new(),
             imported: Vec::new(),
             shown: None,
         }
@@ -208,6 +212,7 @@ impl Services {
             waiting: library.waiting,
             generating: library.generating,
             editing: !self.editing.is_empty(),
+            devices: library.devices.clone(),
             ids: Arc::clone(&self.ids),
         };
         PresetsView::build(shared, &library.presets, kept, &self.standing())
@@ -237,6 +242,15 @@ impl Services {
             return;
         }
         self.library.connected = connected;
+        self.refresh_library();
+    }
+
+    /// The connected devices, which an editor's Add rule offers.
+    pub(super) fn library_devices(&mut self, devices: Vec<Row>) {
+        if self.library.devices == devices {
+            return;
+        }
+        self.library.devices = devices;
         self.refresh_library();
     }
 

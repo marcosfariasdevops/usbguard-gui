@@ -30,6 +30,7 @@ pub mod fake;
 mod helper;
 mod identity;
 mod logging;
+mod ports_view;
 mod run;
 mod section;
 mod services;
@@ -55,7 +56,7 @@ use usbguard_gui_core::daemon::SystemBus;
 pub use usbguard_gui_core::daemon::{DeviceHandle, DeviceTarget, Error, RuleId, RuleLine};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row, UsbIds};
 use usbguard_gui_core::keeper::LetIn;
-use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
+use usbguard_gui_core::ports::{PortId, Side};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal, RemoveOutcome};
@@ -65,6 +66,7 @@ pub use banner::{Banner, Tone, connection_banner};
 use desktop::{Desktop, Heard, Report};
 pub use helper::{Changes, HelperLink, SystemHelper};
 pub use identity::Identity;
+pub use ports_view::{PortDetail, PortsView};
 use run::{Inner, Input};
 pub use section::Section;
 pub use services::{
@@ -231,15 +233,6 @@ impl DeviceChoice {
     }
 }
 
-/// The ports with what is in them (ADR 0013) and the user's layouts (ADR 0016).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PortsView {
-    pub outline: Outline,
-    pub layouts: Layouts,
-    /// Why the last correction could not be saved, in the system's words.
-    pub problem: Option<String>,
-}
-
 /// The recent activity (#27).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityView {
@@ -328,7 +321,8 @@ pub enum Event {
         outcome: RemoveOutcome,
         label: String,
     },
-    /// The ports, read again after the devices changed, a correction, or [`Session::refresh_ports`].
+    /// The ports, read again after the devices changed, a correction, or [`Session::refresh_ports`], and sent again
+    /// when the rules listed or the active preset change what a port's dialog says.
     Ports(PortsView),
     /// The activity log, after each change.
     Activity(ActivityView),

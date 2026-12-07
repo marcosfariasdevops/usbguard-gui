@@ -31,6 +31,7 @@ use usbguard_gui_core::text::{Fault, Message};
 
 use crate::desktop::Heard;
 use crate::helper::Ask;
+use crate::ports_view::{self, TemplatePreset};
 use crate::services;
 use crate::settings::Setting;
 use crate::window::{Order, Window};
@@ -67,6 +68,8 @@ pub enum Input {
     },
     RefreshPorts,
     CorrectPorts(PortCorrection),
+    /// The active preset as the services thread has it now, for the template each port has in it.
+    TemplatePreset(Option<TemplatePreset>),
     ClearActivity,
     ShowActivity,
     ReadHelper,
@@ -149,6 +152,10 @@ pub struct Inner {
     ports_file: File<Layouts>,
     outline: Outline,
     ports_problem: Option<String>,
+    /// The active preset, as the services thread last told of it.
+    template_preset: Option<TemplatePreset>,
+    /// The ports as the frontend was last given them.
+    ports_shown: Option<PortsView>,
     activity: Log,
     next_ticket: u64,
     /// The device each device request in flight is about, as the rows had it when it was asked:
@@ -225,6 +232,8 @@ impl Inner {
             ports_file: File::open(setup.ports_file),
             outline: Outline::default(),
             ports_problem: None,
+            template_preset: None,
+            ports_shown: None,
             activity,
             next_ticket: 0,
             asked: HashMap::new(),
@@ -343,6 +352,10 @@ impl Inner {
             Input::RemoveRule { id, confirmed } => self.remove_rule(id, confirmed),
             Input::RefreshPorts => self.refresh_ports(),
             Input::CorrectPorts(correction) => self.correct_ports(&correction),
+            Input::TemplatePreset(preset) => {
+                self.template_preset = preset;
+                self.show_ports(false);
+            }
             Input::ClearActivity => {
                 if let Err(problem) = self.activity.clear() {
                     log::warn!(
@@ -504,6 +517,8 @@ impl Inner {
                     rows: new,
                     changes,
                 }));
+                // the rules that name a port may be others now
+                self.show_ports(false);
             }
             Err(error) => {
                 log::warn!("listing the rules failed: {}", error.for_log());
@@ -811,11 +826,26 @@ impl Inner {
             ports::Map::default()
         });
         self.outline = Outline::new(&map, &self.rows, self.ports_file.value().current());
-        self.emit(Event::Ports(PortsView {
+        self.show_ports(true);
+    }
+
+    /// Sends the ports as they were last read, with what each port's dialog says of the active preset and of the
+    /// rules listed (#344). Unless `always`, only when that differs from what the frontend has.
+    fn show_ports(&mut self, always: bool) {
+        let preset = self.template_preset.as_ref();
+        let view = PortsView {
             outline: self.outline.clone(),
             layouts: self.ports_file.value().clone(),
             problem: self.ports_problem.clone(),
-        }));
+            preset: preset.map(|preset| preset.name.clone()),
+            details: ports_view::details(&self.outline, preset, &self.rule_rows),
+            devices: self.rows.clone(),
+        };
+        if !always && self.ports_shown.as_ref() == Some(&view) {
+            return;
+        }
+        self.ports_shown = Some(view.clone());
+        self.emit(Event::Ports(view));
     }
 
     /// Changes the corrections, saves them and reads the ports again.

@@ -12,8 +12,7 @@ use usbguard_gui_core::ports::{Correction, Entry, PortId, Side, Title};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    DeviceHandle, EditChange, EditRequest, Event, LayoutForm, PortCorrection, PortsView,
-    PresetsEvent, Problem,
+    DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent, Problem,
 };
 
 use crate::common::{Frontend, Home, bus};
@@ -253,6 +252,33 @@ fn the_corrections_are_read_again_when_the_app_starts_again() {
 }
 
 #[test]
+fn a_port_says_which_rules_of_the_policy_name_it() {
+    // the lower socket's USB 3 half, as the kernel names it
+    const STICK: &str = "allow id 0781:5567 via-port \"2-1\"";
+    let home = Home::new();
+    let bus = bus(true, &[KEYBOARD, STICK]);
+    let store = Arc::new(FakeStore::default());
+    let mut app = Frontend::start_on(&home, &bus, store, Some(&sysfs(&home)));
+    // the session sends the ports again once the rules are listed: the page asks for nothing
+    let view = ports(&mut app, "the ports with the rule", |view| {
+        view.details.iter().any(|detail| !detail.rules.is_empty())
+    });
+    let left = side(&view, Side::Left);
+    let (upper, lower) = (left[0], left[1]);
+    let named: Vec<&str> = view
+        .rules(lower)
+        .iter()
+        .map(|row| row.raw.as_str())
+        .collect();
+    assert_eq!(named, [STICK]);
+    assert!(view.rules(upper).is_empty(), "{view:?}");
+    assert_eq!(
+        view.preset, None,
+        "no active preset to write a template into"
+    );
+}
+
+#[test]
 fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     let home = Home::new();
     let mut app = start(&home);
@@ -281,16 +307,25 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
         _ => None,
     });
 
+    // the ports say which preset a template goes into, and offer the connected devices for "Only devices I list"
+    let view = ports(&mut app, "the ports with the active preset", |view| {
+        view.preset.is_some()
+    });
+    assert_eq!(view.preset.as_deref(), Some("Desk"));
+    assert_eq!(
+        view.devices
+            .iter()
+            .map(|row| row.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Keyboard"]
+    );
+    assert_eq!(view.template(&entry.port.id), None);
+    assert!(view.rules(&entry.port.id).is_empty());
+
+    // the frontend names the port and what the user chose; the session names the preset and makes the edit
     let template = |app: &mut Frontend, choice: Choice| {
-        let request = EditRequest::new(
-            "saved-desk".to_owned(),
-            EditChange::port_template(entry.port.id.as_str(), &via.join(", "), choice),
-            app.latest_library().text_of("saved-desk"),
-            false,
-        );
-        let tag = request.tag;
         app.ui.mark();
-        app.ui.session().edit_preset(request);
+        let tag = app.ui.session().write_port_template(&entry, choice, false);
         app.until("the template's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done,
@@ -315,15 +350,18 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
             .collect()
     };
 
-    // block everything in the port: a rule at the top of the preset that names the port
-    let applied = |app: &Frontend| {
-        app.latest_library()
-            .port_template("saved-desk", &entry.port.id, &via)
-            .map(|applied| applied.template)
+    // block everything in the port: a rule at the top of the preset that names the port, and the ports are
+    // sent again with the template the port has now
+    let applied = |app: &mut Frontend, wanted: Option<Shape>| {
+        let what = format!("the port's template as {wanted:?}");
+        ports(app, &what, |view| {
+            view.template(&entry.port.id)
+                .map(|applied| applied.template)
+                == wanted
+        });
     };
-    assert_eq!(applied(&app), None);
     assert_eq!(template(&mut app, Choice::Block), None);
-    assert_eq!(applied(&app), Some(Shape::Block));
+    applied(&mut app, Some(Shape::Block));
     let written = for_the_port(&app);
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(written[0].0, Some(Target::Block));
@@ -345,9 +383,10 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
         [Some(Target::Allow), Some(Target::Block)],
         "{written:?}"
     );
+    applied(&mut app, Some(Shape::Kind));
     assert_eq!(template(&mut app, Choice::Remove), None);
     assert_eq!(for_the_port(&app).len(), 0);
-    assert_eq!(applied(&app), None);
+    applied(&mut app, None);
     // only a device that is connected can be chosen
     assert_eq!(
         template(&mut app, Choice::Devices(vec![DeviceHandle(9_999)])),

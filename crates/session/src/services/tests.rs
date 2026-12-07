@@ -15,7 +15,7 @@ use usbguard_gui_core::daemon::{
     Call, Daemon, Error, Failure as CallFailure, FakeDaemon, PluggedDevice, Position,
 };
 use usbguard_gui_core::devices::UsbIds;
-use usbguard_gui_core::editor::Edit;
+use usbguard_gui_core::editor::{Action, Edit};
 use usbguard_gui_core::ports::templates::Choice;
 use usbguard_gui_core::presets::StoreError;
 use usbguard_gui_core::protect::HelperState;
@@ -991,15 +991,78 @@ fn an_edit_request_takes_a_tag_of_its_own() {
 }
 
 #[test]
-fn a_port_template_reads_the_ports_names_from_a_text() {
-    let EditChange::PortTemplate { port, via, choice } =
-        EditChange::port_template("pci-1", "1-1, 1-2", Choice::Block)
-    else {
-        panic!("a port template");
-    };
-    assert_eq!(port.as_str(), "pci-1");
-    assert_eq!(via, ["1-1", "1-2"]);
-    assert_eq!(choice, Choice::Block);
+fn a_port_template_goes_into_the_active_preset_which_the_ports_name() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-desk",
+        "Desk",
+        "allow id 046d:c31c\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
+    });
+    ui.helper_known();
+    let socket = crate::ports_view::tests::entry("a", &["8-1", "9-1"]);
+
+    // no active preset: there is nothing to write a template into
+    ui.mark();
+    let tag = ui
+        .session
+        .write_port_template(&socket, Choice::Block, false);
+    let (answer, _) = ui.edited(tag);
+    assert_eq!(answer.problem, Some(Problem::NotFound));
+
+    ui.mark();
+    ui.session.apply_preset("saved-desk".to_owned(), false);
+    let (answer, _) = ui.applied();
+    assert!(answer.is_done(), "{answer:?}");
+    // the ports say which preset a template is written into
+    ui.until("the ports with the active preset", |event| match event {
+        Event::Ports(view) if view.preset.as_deref() == Some("Desk") => Some(()),
+        _ => None,
+    });
+
+    // the session names the preset and makes the edit from its rules as they are
+    ui.mark();
+    let tag = ui
+        .session
+        .write_port_template(&socket, Choice::Block, false);
+    let action = ui.until("the template's end", |event| match event {
+        Event::Presets(PresetsEvent::Edited {
+            tag: done,
+            action,
+            answer,
+            ..
+        }) if *done == tag => {
+            assert!(answer.is_done(), "{answer:?}");
+            Some(*action)
+        }
+        _ => None,
+    });
+    assert_eq!(action, Action::PortTemplate);
+    let view = ui.library("the preset with the template", |view| {
+        view.rules("saved-desk")
+            .is_some_and(|rules| rules.rows.len() == 2)
+    });
+    let rows = view.rules("saved-desk").unwrap().rows;
+    assert_eq!(rows[0].0.target, Some(Target::Block), "at the top");
+    assert_eq!(rows[0].0.port, "8-1, 9-1");
+}
+
+#[test]
+fn the_presets_carry_the_connected_devices_an_editor_offers() {
+    let bus = bus_with_keyboard(false);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    let view = ui.library("the presets with the keyboard", |view| {
+        view.devices.len() == 1
+    });
+    assert_eq!(view.devices[0].name, "Keyboard");
+    ui.mark();
+    let _stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5567, "Cruzer"));
+    ui.library("the presets with the stick too", |view| {
+        view.devices.len() == 2
+    });
 }
 
 #[test]

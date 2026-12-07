@@ -565,7 +565,6 @@ fn port_entry(port: ports::Port, side: Option<ports::Side>) -> ports::Entry {
 }
 
 fn ports(window: &Window) {
-    use usbguard_gui_core::ports::Layouts;
     use usbguard_gui_session::{ActiveView, PortsView, PresetsEvent};
     let page = window.pages().ports;
     // nothing read yet: no ports
@@ -592,8 +591,7 @@ fn ports(window: &Window) {
     };
     window.handle(&Event::Ports(PortsView {
         outline,
-        layouts: Layouts::default(),
-        problem: None,
+        ..PortsView::default()
     }));
     let (shown, sides, rows, outline_shown) = page.state();
     assert_eq!(shown, "ports");
@@ -625,9 +623,8 @@ fn ports(window: &Window) {
     // the ports read again without the port: its dialog closes
     assert!(page.open_for_test("a-2"));
     window.handle(&Event::Ports(PortsView {
-        outline: ports::Outline::default(),
-        layouts: Layouts::default(),
         problem: Some("disk full".into()),
+        ..PortsView::default()
     }));
     assert_eq!(page.state().0, "none");
 }
