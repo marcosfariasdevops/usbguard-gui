@@ -391,6 +391,9 @@ impl Inner {
             Update::State(_)
                 | Update::Protection { .. }
                 | Update::Protected { .. }
+                // the end of any change is when the keeper asks again for one of its own that met it
+                | Update::Finished { .. }
+                | Update::Removed { .. }
                 | Update::LetIn { .. }
                 | Update::LetInBlocked(_)
                 | Update::FoundLetIn(_)
