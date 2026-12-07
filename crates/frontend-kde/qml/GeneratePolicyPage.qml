@@ -107,7 +107,7 @@ Kirigami.ScrollablePage {
                 icon.name: "dialog-ok-apply"
                 onTriggered: {
                     confirm.close();
-                    page.setup.generate(Words.guideGenerateChange);
+                    page.setup.generate();
                 }
             }
         ]

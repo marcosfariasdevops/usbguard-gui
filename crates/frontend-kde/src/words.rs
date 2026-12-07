@@ -177,11 +177,6 @@ mod ffi {
         #[qproperty(QString, presets_delete_asks, cxx_name = "presetsDeleteAsks", READ, CONSTANT)]
         #[qproperty(QString, presets_more_actions, cxx_name = "presetsMoreActions", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_title, cxx_name = "presetsRulesTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_delete_anyway, cxx_name = "presetsDeleteAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_enable_anyway, cxx_name = "presetsEnableAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_disable_anyway, cxx_name = "presetsDisableAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_move_anyway, cxx_name = "presetsMoveAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_change_anyway, cxx_name = "presetsChangeAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_add_rule, cxx_name = "presetsAddRule", READ, CONSTANT)]
         #[qproperty(QString, presets_edit_as_text_hint, cxx_name = "presetsEditAsTextHint", READ, CONSTANT)]
         #[qproperty(QString, presets_apply_hint, cxx_name = "presetsApplyHint", READ, CONSTANT)]
@@ -222,7 +217,6 @@ mod ffi {
         #[qproperty(QString, presets_save_text_hint, cxx_name = "presetsSaveTextHint", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_changes_now, cxx_name = "presetsDiscardChangesNow", READ, CONSTANT)]
         #[qproperty(QString, presets_save_or_discard_first, cxx_name = "presetsSaveOrDiscardFirst", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_anyway, cxx_name = "presetsSaveAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_yours_title, cxx_name = "presetsDiscardYoursTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_text, cxx_name = "presetsDiscardText", READ, CONSTANT)]
         #[qproperty(QString, presets_text_explained, cxx_name = "presetsTextExplained", READ, CONSTANT)]
@@ -263,7 +257,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_only_kind_title, cxx_name = "portsSettingsOnlyKindTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_only_kind_explained, cxx_name = "portsSettingsOnlyKindExplained", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_kind_of_device, cxx_name = "portsSettingsKindOfDevice", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_write_anyway, cxx_name = "portsSettingsWriteAnyway", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_rename_layout_title, cxx_name = "portsSettingsRenameLayoutTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_duplicate_layout_title, cxx_name = "portsSettingsDuplicateLayoutTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_new_layout_title, cxx_name = "portsSettingsNewLayoutTitle", READ, CONSTANT)]
@@ -316,7 +309,6 @@ mod ffi {
         #[qproperty(QString, guide_waiting_for_prompt, cxx_name = "guideWaitingForPrompt", READ, CONSTANT)]
         #[qproperty(QString, guide_write_title, cxx_name = "guideWriteTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_write_rules, cxx_name = "guideWriteRules", READ, CONSTANT)]
-        #[qproperty(QString, guide_generate_change, cxx_name = "guideGenerateChange", READ, CONSTANT)]
         #[qproperty(QString, guide_generate_intro, cxx_name = "guideGenerateIntro", READ, CONSTANT)]
         #[qproperty(QString, guide_generate_unticked, cxx_name = "guideGenerateUnticked", READ, CONSTANT)]
         #[qproperty(QString, guide_call_out_always, cxx_name = "guideCallOutAlways", READ, CONSTANT)]
@@ -326,8 +318,6 @@ mod ffi {
         #[qproperty(QString, guide_rules_to_write, cxx_name = "guideRulesToWrite", READ, CONSTANT)]
         #[qproperty(QString, guide_rules_to_write_text, cxx_name = "guideRulesToWriteText", READ, CONSTANT)]
         #[qproperty(QString, guide_unfinished_title, cxx_name = "guideUnfinishedTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_restore_change, cxx_name = "guideRestoreChange", READ, CONSTANT)]
-        #[qproperty(QString, guide_finish_change, cxx_name = "guideFinishChange", READ, CONSTANT)]
         #[qproperty(QString, guide_working, cxx_name = "guideWorking", READ, CONSTANT)]
         #[qproperty(QString, guide_continue_anyway, cxx_name = "guideContinueAnyway", READ, CONSTANT)]
         #[qproperty(QString, guide_unreadable, cxx_name = "guideUnreadable", READ, CONSTANT)]
@@ -501,11 +491,6 @@ pub struct WordsRust {
     presets_delete_asks: QString,
     presets_more_actions: QString,
     presets_rules_title: QString,
-    presets_delete_anyway: QString,
-    presets_enable_anyway: QString,
-    presets_disable_anyway: QString,
-    presets_move_anyway: QString,
-    presets_change_anyway: QString,
     presets_add_rule: QString,
     presets_edit_as_text_hint: QString,
     presets_apply_hint: QString,
@@ -546,7 +531,6 @@ pub struct WordsRust {
     presets_save_text_hint: QString,
     presets_discard_changes_now: QString,
     presets_save_or_discard_first: QString,
-    presets_save_anyway: QString,
     presets_discard_yours_title: QString,
     presets_discard_text: QString,
     presets_text_explained: QString,
@@ -587,7 +571,6 @@ pub struct WordsRust {
     ports_settings_only_kind_title: QString,
     ports_settings_only_kind_explained: QString,
     ports_settings_kind_of_device: QString,
-    ports_settings_write_anyway: QString,
     ports_settings_rename_layout_title: QString,
     ports_settings_duplicate_layout_title: QString,
     ports_settings_new_layout_title: QString,
@@ -640,7 +623,6 @@ pub struct WordsRust {
     guide_waiting_for_prompt: QString,
     guide_write_title: QString,
     guide_write_rules: QString,
-    guide_generate_change: QString,
     guide_generate_intro: QString,
     guide_generate_unticked: QString,
     guide_call_out_always: QString,
@@ -650,8 +632,6 @@ pub struct WordsRust {
     guide_rules_to_write: QString,
     guide_rules_to_write_text: QString,
     guide_unfinished_title: QString,
-    guide_restore_change: QString,
-    guide_finish_change: QString,
     guide_working: QString,
     guide_continue_anyway: QString,
     guide_unreadable: QString,
@@ -829,11 +809,6 @@ impl Default for WordsRust {
             presets_delete_asks: say(Fixed::Presets(pages::presets::Fixed::DeleteAsks)),
             presets_more_actions: say(Fixed::Presets(pages::presets::Fixed::MoreActions)),
             presets_rules_title: say(Fixed::Presets(pages::presets::Fixed::RulesTitle)),
-            presets_delete_anyway: say(Fixed::Presets(pages::presets::Fixed::DeleteAnyway)),
-            presets_enable_anyway: say(Fixed::Presets(pages::presets::Fixed::EnableAnyway)),
-            presets_disable_anyway: say(Fixed::Presets(pages::presets::Fixed::DisableAnyway)),
-            presets_move_anyway: say(Fixed::Presets(pages::presets::Fixed::MoveAnyway)),
-            presets_change_anyway: say(Fixed::Presets(pages::presets::Fixed::ChangeAnyway)),
             presets_add_rule: say(Fixed::Presets(pages::presets::Fixed::AddRule)),
             presets_edit_as_text_hint: say(Fixed::Presets(pages::presets::Fixed::EditAsTextHint)),
             presets_apply_hint: say(Fixed::Presets(pages::presets::Fixed::ApplyHint)),
@@ -874,7 +849,6 @@ impl Default for WordsRust {
             presets_save_text_hint: say(Fixed::Presets(pages::presets::Fixed::SaveTextHint)),
             presets_discard_changes_now: say(Fixed::Presets(pages::presets::Fixed::DiscardChangesNow)),
             presets_save_or_discard_first: say(Fixed::Presets(pages::presets::Fixed::SaveOrDiscardFirst)),
-            presets_save_anyway: say(Fixed::Presets(pages::presets::Fixed::SaveAnyway)),
             presets_discard_yours_title: say(Fixed::Presets(pages::presets::Fixed::DiscardYoursTitle)),
             presets_discard_text: say(Fixed::Presets(pages::presets::Fixed::DiscardText)),
             presets_text_explained: say(Fixed::Presets(pages::presets::Fixed::TextExplained)),
@@ -915,7 +889,6 @@ impl Default for WordsRust {
             ports_settings_only_kind_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindTitle)),
             ports_settings_only_kind_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindExplained)),
             ports_settings_kind_of_device: say(Fixed::PortsSettings(pages::ports_settings::Fixed::KindOfDevice)),
-            ports_settings_write_anyway: say(Fixed::PortsSettings(pages::ports_settings::Fixed::WriteAnyway)),
             ports_settings_rename_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RenameLayoutTitle)),
             ports_settings_duplicate_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DuplicateLayoutTitle)),
             ports_settings_new_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutTitle)),
@@ -968,7 +941,6 @@ impl Default for WordsRust {
             guide_waiting_for_prompt: say(Fixed::Guide(pages::guide::Fixed::WaitingForPrompt)),
             guide_write_title: say(Fixed::Guide(pages::guide::Fixed::WriteTitle)),
             guide_write_rules: say(Fixed::Guide(pages::guide::Fixed::WriteRules)),
-            guide_generate_change: say(Fixed::Guide(pages::guide::Fixed::GenerateChange)),
             guide_generate_intro: say(Fixed::Guide(pages::guide::Fixed::GenerateIntro)),
             guide_generate_unticked: say(Fixed::Guide(pages::guide::Fixed::GenerateUnticked)),
             guide_call_out_always: say(Fixed::Guide(pages::guide::Fixed::CallOutAlways)),
@@ -978,8 +950,6 @@ impl Default for WordsRust {
             guide_rules_to_write: say(Fixed::Guide(pages::guide::Fixed::RulesToWrite)),
             guide_rules_to_write_text: say(Fixed::Guide(pages::guide::Fixed::RulesToWriteText)),
             guide_unfinished_title: say(Fixed::Guide(pages::guide::Fixed::UnfinishedTitle)),
-            guide_restore_change: say(Fixed::Guide(pages::guide::Fixed::RestoreChange)),
-            guide_finish_change: say(Fixed::Guide(pages::guide::Fixed::FinishChange)),
             guide_working: say(Fixed::Guide(pages::guide::Fixed::Working)),
             guide_continue_anyway: say(Fixed::Guide(pages::guide::Fixed::ContinueAnyway)),
             guide_unreadable: say(Fixed::Guide(pages::guide::Fixed::Unreadable)),

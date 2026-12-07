@@ -30,9 +30,6 @@ Kirigami.ScrollablePage {
     property string pendingText: ""
     property string pendingTarget: ""
     property string pendingLabel: ""
-    property string lockoutNames: ""
-    // The pending change turns a rule on, rather than off.
-    readonly property bool enabling: page.pendingTarget === "on"
 
     // Whether a rule can be added, changed, moved or deleted now is the session's.
     readonly property bool canEdit: page.rules.canEdit
@@ -110,20 +107,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function confirmText() {
-        switch (page.pendingAction) {
-        case "delete":
-            return Words.presetsDeleteAnyway;
-        case "enabled":
-            return page.pendingTarget === "on" ? Words.presetsEnableAnyway : Words.presetsDisableAnyway;
-        case "moveUp":
-        case "moveDown":
-            return Words.presetsMoveAnyway;
-        default:
-            return Words.presetsChangeAnyway;
-        }
-    }
-
     Component.onCompleted: page.rules.opened()
 
     Connections {
@@ -138,7 +121,6 @@ Kirigami.ScrollablePage {
                 }
                 break;
             case "lockout":
-                page.lockoutNames = names;
                 lockoutDialog.open();
                 break;
             default:
@@ -239,13 +221,14 @@ Kirigami.ScrollablePage {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: LockoutText.changeTitle(page.pendingAction, page.enabling)
-        plainSubtitle: LockoutText.changeText(page.pendingLabel, page.lockoutNames)
+        // the question is the session's, by the edit it answered with the lock-out
+        title: page.rules.lockoutTitle
+        plainSubtitle: page.rules.lockoutText
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: page.confirmText()
+                text: page.rules.lockoutConfirm
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();

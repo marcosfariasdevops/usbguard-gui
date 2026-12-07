@@ -10,6 +10,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::devices::Action;
+use usbguard_gui_core::editor;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
@@ -1095,15 +1096,15 @@ impl PortsPage {
 
     /// Asks before a template that would leave no keyboard or mouse.
     fn ask_lockout(&self, names: &[String]) {
+        // the question is core's, the one of an edit that writes a port's template
+        let question = Message::edit_lockout(editor::Action::PortTemplate, false, "", names);
         let dialog = adw::AlertDialog::new(
-            Some(&text::plain(&Message::LockoutTemplateTitle)),
-            Some(&text::plain(&Message::LockoutTemplate {
-                names: names.to_vec(),
-            })),
+            Some(&text::plain(&question.title)),
+            Some(&text::plain(&question.text)),
         );
         dialog.add_responses(&[
             ("cancel", &text::show_fixed(app::Fixed::Cancel)),
-            ("write", &show_words(ps::Fixed::WriteAnyway)),
+            ("write", &text::show(&question.confirm)),
         ]);
         dialog.set_response_appearance("write", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));

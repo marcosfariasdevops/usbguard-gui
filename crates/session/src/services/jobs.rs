@@ -32,7 +32,7 @@ pub trait Jobs: Send + Sync {
         chosen: &[DeviceHandle],
     ) -> Result<first_run::Review, Failure>;
 
-    /// Writes the rules for `chosen`; `label` names the change in the password prompt.
+    /// Writes the rules for `chosen`; `label` goes with `ApplyRules` and is not shown (ADR 0020).
     ///
     /// # Errors
     /// [`first_run::generate`]'s.

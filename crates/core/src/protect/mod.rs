@@ -801,7 +801,8 @@ where
         result.map_err(to_fdo)
     }
 
-    /// Moves the rules from `expected` to `target` behind one password prompt that names `label`.
+    /// Moves the rules from `expected` to `target` behind one password prompt; `label` is the caller's word and
+    /// is shown nowhere (ADR 0020).
     async fn apply_rules(
         &self,
         #[zbus(header)] header: Header<'_>,

@@ -25,74 +25,38 @@ use crate::session;
 use crate::text;
 use crate::window::Window;
 
-/// An edit the editor sends, kept to send again once the user confirmed a lock-out.
+/// What an edit is made from: the rule as it was stored (the whole text for an edit of the text, nothing for a rule
+/// that is added), and how a sentence names the rule.
 #[derive(Clone, Debug)]
-enum Change {
-    Target(usize, Target),
-    Enabled(usize, bool),
-    Delete(usize),
-    Move(usize, bool),
-    AddRule(String),
-    AddDevice(u32, bool),
-    Text(String),
-}
-
-impl Change {
-    /// The edit as the session takes it.
-    fn edit(&self) -> EditChange {
-        match self {
-            Self::Target(at, target) => EditChange::Rule(Edit::SetTarget {
-                at: *at,
-                target: *target,
-            }),
-            Self::Enabled(at, enabled) => EditChange::Rule(Edit::SetEnabled {
-                at: *at,
-                enabled: *enabled,
-            }),
-            Self::Delete(at) => EditChange::Rule(Edit::Delete { at: *at }),
-            Self::Move(at, up) => EditChange::Rule(Edit::moved(*at, *up)),
-            Self::AddRule(rule) => EditChange::Add(rule.clone()),
-            Self::AddDevice(handle, only_port) => EditChange::Device {
-                handle: DeviceHandle(*handle),
-                only_port: *only_port,
-            },
-            Self::Text(text) => EditChange::Text(text.clone()),
-        }
-    }
-
-    /// What the edit is, which the lock-out's title is chosen by.
-    const fn action(&self) -> Action {
-        match self {
-            Self::Target(..) => Action::Target,
-            Self::Enabled(..) => Action::Enabled,
-            Self::Delete(_) => Action::Delete,
-            Self::Move(_, true) => Action::MoveUp,
-            Self::Move(_, false) => Action::MoveDown,
-            Self::AddRule(_) | Self::AddDevice(..) => Action::Add,
-            Self::Text(_) => Action::Text,
-        }
-    }
-
-    /// The word of the button that sends it again after the lock-out warning.
-    const fn anyway(&self) -> Fixed {
-        match self {
-            Self::Delete(_) => Fixed::DeleteAnyway,
-            Self::Enabled(_, true) => Fixed::EnableAnyway,
-            Self::Enabled(_, false) => Fixed::DisableAnyway,
-            Self::Move(..) => Fixed::MoveAnyway,
-            Self::Text(_) => Fixed::SaveAnyway,
-            _ => Fixed::ChangeAnyway,
-        }
-    }
-}
-
-/// The last edit sent: what it was, the rule as it was stored, and how a sentence names the rule.
-#[derive(Clone, Debug)]
-struct Sent {
-    change: Change,
+struct Origin {
     expected: String,
     label: String,
 }
+
+impl Origin {
+    /// What a rule that is added is made from: nothing stored, and the name of the device it is for (none for a
+    /// typed rule).
+    fn added(device: &str) -> Self {
+        Self {
+            expected: String::new(),
+            label: name_of(device),
+        }
+    }
+}
+
+/// The last edit sent, kept to send again once the user confirmed a lock-out.
+#[derive(Clone, Debug)]
+struct Sent {
+    change: EditChange,
+    from: Origin,
+}
+
+/// The targets Change to offers, which are the ones a rule of a preset may decide by.
+const TARGETS: [(Fixed, Target); 3] = [
+    (Fixed::Allow, Target::Allow),
+    (Fixed::Block, Target::Block),
+    (Fixed::Reject, Target::Reject),
+];
 
 /// The dialog of a preset's rules.
 struct RulesDialog {
@@ -565,12 +529,11 @@ impl Editor {
             })),
             gtk::accessible::Property::Description(&row.maker()),
         ]);
-        let sent = Sent {
-            change: Change::Delete(at),
+        let from = Origin {
             expected: row.raw.clone(),
             label: name_of(row.label()),
         };
-        self.add_rule_controls(&widget, &sent, disabled, at, rules, can_edit, row.target);
+        self.add_rule_controls(&widget, &from, disabled, at, rules, can_edit, row.target);
         widget
     }
 
@@ -581,7 +544,7 @@ impl Editor {
     fn add_rule_controls(
         &self,
         widget: &adw::ExpanderRow,
-        sent: &Sent,
+        from: &Origin,
         disabled: bool,
         at: usize,
         rules: usize,
@@ -600,15 +563,20 @@ impl Editor {
             .build();
         switch.update_property(&[gtk::accessible::Property::Label(&page_words(
             Presets::RuleEnabled {
-                device: sent.label.clone(),
+                device: from.label.clone(),
             },
         ))]);
         let me = self.me.clone();
-        let edit = sent.clone();
+        let edit = from.clone();
         // every edit, a refused one too, shows the list again, so the switch shows what is stored
         switch.connect_active_notify(move |switch| {
             if let Some(editor) = me.upgrade() {
-                editor.send(Change::Enabled(at, switch.is_active()), &edit, false);
+                let enabled = switch.is_active();
+                editor.send(
+                    EditChange::Rule(Edit::SetEnabled { at, enabled }),
+                    &edit,
+                    false,
+                );
             }
         });
         widget.add_suffix(&switch);
@@ -631,33 +599,29 @@ impl Editor {
             let button = icon_button(icon, fixed, hint);
             button.set_sensitive(can_edit && enabled);
             let me = self.me.clone();
-            let edit = sent.clone();
+            let edit = from.clone();
             button.connect_clicked(move |_| {
                 if let Some(editor) = me.upgrade() {
-                    editor.send(Change::Move(at, up), &edit, false);
+                    editor.send(EditChange::Rule(Edit::moved(at, up)), &edit, false);
                 }
             });
             widget.add_suffix(&button);
         }
-        widget.add_suffix(&self.rule_menu(widget, sent, at, can_edit, target));
+        widget.add_suffix(&self.rule_menu(widget, from, at, can_edit, target));
     }
 
     /// Change to Allow, Block or Reject, and Delete, on an action group of the rule's row.
     fn rule_menu(
         &self,
         widget: &adw::ExpanderRow,
-        sent: &Sent,
+        from: &Origin,
         at: usize,
         can_edit: bool,
         target: Option<Target>,
     ) -> gtk::MenuButton {
         let group = gio::SimpleActionGroup::new();
-        let current = match target {
-            Some(Target::Allow) => "allow",
-            Some(Target::Block) => "block",
-            Some(Target::Reject) => "reject",
-            _ => "",
-        };
+        // the action's state and its menu items name a target by its keyword in the rule language
+        let current = target.map_or("", Target::keyword);
         let change = gio::SimpleAction::new_stateful(
             "target",
             Some(glib::VariantTy::STRING),
@@ -665,38 +629,38 @@ impl Editor {
         );
         change.set_enabled(can_edit);
         let me = self.me.clone();
-        let edit = sent.clone();
+        let edit = from.clone();
         change.connect_activate(move |_, value| {
-            let target = match value.and_then(glib::Variant::str) {
-                Some("allow") => Target::Allow,
-                Some("block") => Target::Block,
-                _ => Target::Reject,
-            };
-            if let Some(editor) = me.upgrade() {
-                editor.send(Change::Target(at, target), &edit, false);
+            // only a target the menu offers: `match` and `device` are keywords too, and decide nothing
+            let target = value
+                .and_then(glib::Variant::str)
+                .and_then(Target::from_keyword)
+                .filter(|target| TARGETS.iter().any(|(_, offered)| offered == target));
+            if let (Some(editor), Some(target)) = (me.upgrade(), target) {
+                editor.send(
+                    EditChange::Rule(Edit::SetTarget { at, target }),
+                    &edit,
+                    false,
+                );
             }
         });
         group.add_action(&change);
         let delete = gio::SimpleAction::new("delete", None);
         delete.set_enabled(can_edit);
         let me = self.me.clone();
-        let edit = sent.clone();
+        let edit = from.clone();
         delete.connect_activate(move |_, _| {
             if let Some(editor) = me.upgrade() {
-                editor.ask_delete(&edit);
+                editor.ask_delete(at, &edit);
             }
         });
         group.add_action(&delete);
         widget.insert_action_group("rule", Some(&group));
         let targets = gio::Menu::new();
-        for (fixed, keyword) in [
-            (Fixed::Allow, "allow"),
-            (Fixed::Block, "block"),
-            (Fixed::Reject, "reject"),
-        ] {
+        for (fixed, target) in TARGETS {
             targets.append(
                 Some(&show_words(fixed)),
-                Some(&format!("rule.target::{keyword}")),
+                Some(&format!("rule.target::{}", target.keyword())),
             );
         }
         let menu = gio::Menu::new();
@@ -705,21 +669,20 @@ impl Editor {
         more_button(&menu)
     }
 
-    /// Sends `change` of the rule `like` names; one edit at a time.
-    fn send(&self, change: Change, like: &Sent, confirmed: bool) {
+    /// Sends `change`, made from what `from` says; one edit at a time.
+    fn send(&self, change: EditChange, from: &Origin, confirmed: bool) {
         if self.waiting.get().is_some() {
             self.refresh();
             return;
         }
         let sent = Sent {
             change,
-            expected: like.expected.clone(),
-            label: like.label.clone(),
+            from: from.clone(),
         };
         let request = EditRequest::new(
             self.id.clone(),
-            sent.change.edit(),
-            sent.expected.clone(),
+            sent.change.clone(),
+            sent.from.expected.clone(),
             confirmed,
         );
         self.waiting.set(Some(request.tag));
@@ -767,64 +730,50 @@ impl Editor {
         }
     }
 
-    /// Asks before an edit that would leave no keyboard or mouse, and sends it again confirmed.
+    /// Asks before an edit that would leave no keyboard or mouse, and sends it again confirmed. The question is
+    /// the edit's own; the dialog it is asked over is the one the edit was made in.
     fn ask_lockout(&self, names: &[String]) {
         let Some(sent) = self.sent.borrow().clone() else {
             return;
         };
-        let (title, body, parent) = if matches!(sent.change, Change::Text(_)) {
-            (
-                Message::LockoutPresetTextTitle,
-                Message::LockoutPresetText {
-                    names: names.to_vec(),
-                },
-                self.over_text(),
-            )
+        let question = sent.change.lockout_question(&sent.from.label, names);
+        let parent = if sent.change.action() == Action::Text {
+            self.over_text()
         } else {
-            (
-                Message::lockout_change_title(
-                    sent.change.action(),
-                    matches!(sent.change, Change::Enabled(_, true)),
-                ),
-                Message::LockoutChange {
-                    device: sent.label.clone(),
-                    names: names.to_vec(),
-                },
-                self.over(),
-            )
+            self.over()
         };
         let dialog = alert(
-            &text::plain(&title),
-            Some(&text::plain(&body)),
+            &text::plain(&question.title),
+            Some(&text::plain(&question.text)),
             "confirm",
-            &show_words(sent.change.anyway()),
+            &text::show(&question.confirm),
             false,
         );
         let me = self.me.clone();
         dialog.connect_response(Some("confirm"), move |_, _| {
             if let Some(editor) = me.upgrade() {
-                editor.send(sent.change.clone(), &sent, true);
+                editor.send(sent.change.clone(), &sent.from, true);
             }
         });
         dialog.present(parent.as_ref());
     }
 
-    /// Asks before deleting the rule `sent` names.
-    fn ask_delete(&self, sent: &Sent) {
+    /// Asks before deleting the rule at `at`, which `from` names.
+    fn ask_delete(&self, at: usize, from: &Origin) {
         let dialog = alert(
             &words(Fixed::DeleteRuleTitle),
             Some(&page_words(Presets::DeleteRuleText {
-                device: sent.label.clone(),
+                device: from.label.clone(),
             })),
             "delete",
             &show_words(Fixed::Delete),
             false,
         );
         let me = self.me.clone();
-        let sent = sent.clone();
+        let from = from.clone();
         dialog.connect_response(Some("delete"), move |_, _| {
             if let Some(editor) = me.upgrade() {
-                editor.send(sent.change.clone(), &sent, false);
+                editor.send(EditChange::Rule(Edit::Delete { at }), &from, false);
             }
         });
         dialog.present(self.over().as_ref());
@@ -860,33 +809,25 @@ impl Editor {
         form.rule.connect_changed(move |_| again());
         form.devices.connect_selected_notify(move |_| check());
         let me = self.me.clone();
-        let handles: Vec<(u32, String)> = devices
+        let handles: Vec<(DeviceHandle, String)> = devices
             .iter()
-            .map(|device| (device.handle.0, device.label().to_owned()))
+            .map(|device| (device.handle, device.label().to_owned()))
             .collect();
         dialog.connect_response(Some("add"), move |_, _| {
             let Some(editor) = me.upgrade() else {
                 return;
             };
-            let blank = Sent {
-                change: Change::Delete(0),
-                expected: String::new(),
-                label: name_of(""),
-            };
             if form.typed.is_active() {
-                editor.send(Change::AddRule(form.rule.text().to_string()), &blank, false);
+                let change = EditChange::Add(form.rule.text().to_string());
+                editor.send(change, &Origin::added(""), false);
             } else if let Some((handle, label)) =
                 handles.get(usize::try_from(form.devices.selected()).unwrap_or(usize::MAX))
             {
-                let named = Sent {
-                    label: label.clone(),
-                    ..blank
+                let change = EditChange::Device {
+                    handle: *handle,
+                    only_port: form.only_port.is_active(),
                 };
-                editor.send(
-                    Change::AddDevice(*handle, form.only_port.is_active()),
-                    &named,
-                    false,
-                );
+                editor.send(change, &Origin::added(label), false);
             }
         });
         dialog.present(self.over().as_ref());
@@ -1081,12 +1022,11 @@ impl Editor {
         else {
             return;
         };
-        let like = Sent {
-            change: Change::Text(String::new()),
+        let from = Origin {
             expected: original,
             label: String::new(),
         };
-        self.send(Change::Text(typed), &like, confirmed);
+        self.send(EditChange::Text(typed), &from, confirmed);
     }
 
     /// Puts the cursor where the parser stopped.
@@ -1266,6 +1206,26 @@ impl Editor {
             .as_ref()
             .map(|text| text.problem.is_revealed());
         (rules, text)
+    }
+
+    /// Chooses the target `keyword` under Change to, in the menu of the rule at `at`, as a click on the item does.
+    pub fn choose_target(&self, at: i32, keyword: &str) {
+        let row = self
+            .rules
+            .borrow()
+            .as_ref()
+            .and_then(|rules| rules.list.row_at_index(at));
+        if let Some(row) = row {
+            // why: the answer is whether the row has the action, which the edit sent then shows
+            row.activate_action("rule.target", Some(&keyword.to_variant()))
+                .ok();
+        }
+    }
+
+    /// The edit the editor waits for the answer to.
+    pub fn waiting(&self) -> Option<EditChange> {
+        self.waiting.get()?;
+        self.sent.borrow().as_ref().map(|sent| sent.change.clone())
     }
 
     /// Types `words` as the whole text.
