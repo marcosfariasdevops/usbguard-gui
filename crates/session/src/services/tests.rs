@@ -460,11 +460,14 @@ fn the_presets_are_shown_against_the_connection_the_protection_and_the_active_pr
     ui.session.apply_preset("saved-desk".to_owned(), false);
     let (answer, _) = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
-    let view = ui.library("the active preset in its row", |view| {
-        view.row("saved-desk").is_some_and(|row| row.active) && !view.applying
+    // in effect once the live rules are listed: until then it is not known whether they still equal it
+    let view = ui.library("the active preset in effect in its row", |view| {
+        view.row("saved-desk")
+            .is_some_and(|row| row.active && !row.apply.enabled)
+            && !view.applying
     });
     let desk = view.row("saved-desk").expect("Desk");
-    assert!(!desk.modified && !desk.apply.enabled, "in effect: {desk:?}");
+    assert!(!desk.modified, "in effect: {desk:?}");
     assert!(
         view.row("saved-stick")
             .is_some_and(|row| !row.active && row.apply.enabled)
@@ -1013,9 +1016,10 @@ fn the_live_rules_saved_before_the_helper_answered_become_the_active_preset() {
         "the save followed the Helper's answer"
     );
 
-    // saved, the draft is named to the Helper and is the active preset
-    let view = ui.library("the draft", |view| {
-        view.rows.iter().any(|row| row.name == "Live")
+    // saved, the draft is named to the Helper and is the active preset; Save is offered once the saved
+    // presets have been read, and one asked for before that is not taken
+    let view = ui.library("the draft, with Save offered", |view| {
+        view.can_save && view.rows.iter().any(|row| row.name == "Live")
     });
     let draft = view.rows[0].id.clone();
     ui.mark();
