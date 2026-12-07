@@ -48,8 +48,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    Component.onCompleted: page.setup.load()
-
     Connections {
         target: page.setup
 

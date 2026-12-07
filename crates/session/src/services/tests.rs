@@ -28,7 +28,7 @@ use super::{
     PresetsView, Problem, ServiceParts, StoreState,
 };
 use crate::fake::FakeStore;
-use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Session};
+use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Rules, Section, Session};
 
 /// How long a test waits for what it awaits: a guard against a hang, never the rule under test.
 const WAIT: Duration = Duration::from_secs(60);
@@ -136,6 +136,46 @@ impl Drop for TempDir {
     }
 }
 
+/// Where the jobs of the services wait for a test to let them through: open, or closed with the number of
+/// jobs it lets through yet.
+#[derive(Default)]
+struct JobGate(Mutex<Option<usize>>, Condvar);
+
+impl JobGate {
+    fn closed() -> Self {
+        Self(Mutex::new(Some(0)), Condvar::new())
+    }
+
+    /// A job comes to the gate: it goes on at once when the gate is open, else once it is let through.
+    fn pass(&self) {
+        let mut left = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        while *left == Some(0) {
+            left = self.1.wait(left).unwrap_or_else(PoisonError::into_inner);
+        }
+        if let Some(left) = left.as_mut() {
+            *left -= 1;
+        }
+    }
+
+    /// Lets one job through.
+    fn permit(&self) {
+        if let Some(left) = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            *left += 1;
+        }
+        self.1.notify_all();
+    }
+
+    fn open(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.1.notify_all();
+    }
+}
+
 /// A frontend with no toolkit: it runs what the session hands its UI thread and keeps the events.
 struct Frontend {
     bus: FakeBus,
@@ -151,11 +191,32 @@ struct Frontend {
 
 impl Frontend {
     fn start(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir) -> Self {
-        Self::start_behind(bus, store, dir, &Arc::new(Gate::default()))
+        Self::start_with(
+            bus,
+            store,
+            dir,
+            &Arc::new(Gate::default()),
+            Arc::new(JobGate::default()),
+        )
     }
 
     /// As [`Self::start`], with the Helper's answers behind `gate`.
     fn start_behind(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir, gate: &Arc<Gate>) -> Self {
+        Self::start_with(bus, store, dir, gate, Arc::new(JobGate::default()))
+    }
+
+    /// As [`Self::start`]; every job of a service waits at `jobs`, as it would for a slow daemon.
+    fn start_gated(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir, jobs: Arc<JobGate>) -> Self {
+        Self::start_with(bus, store, dir, &Arc::new(Gate::default()), jobs)
+    }
+
+    fn start_with(
+        bus: &FakeBus,
+        store: Arc<FakeStore>,
+        dir: TempDir,
+        gate: &Arc<Gate>,
+        job_gate: Arc<JobGate>,
+    ) -> Self {
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
         let jobs_bus = bus.clone();
@@ -176,7 +237,10 @@ impl Frontend {
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
             services: ServiceParts {
-                bus: Box::new(move || jobs_bus.clone()),
+                bus: Box::new(move || {
+                    job_gate.pass();
+                    jobs_bus.clone()
+                }),
                 store,
                 presets_dir: Some(dir.0.join("presets")),
                 state_file: Some(dir.0.join("state.toml")),
@@ -355,6 +419,17 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
         ["allow id 046d:c31c"],
         "nothing was written"
     );
+    // the session reviews the preset again by itself: the question is asked from that review
+    let (id, review) = ui.until("the review that follows", |event| match event {
+        Event::Presets(PresetsEvent::Reviewed {
+            id,
+            review: Some(review),
+            ..
+        }) => Some((id.clone(), review.clone())),
+        _ => None,
+    });
+    assert_eq!(id, "saved-stick");
+    assert_eq!(review.lockout, Some(names));
     ui.run_for(Duration::from_millis(200));
     assert!(
         ui.named.lock().unwrap().is_empty(),
@@ -460,11 +535,14 @@ fn the_presets_are_shown_against_the_connection_the_protection_and_the_active_pr
     ui.session.apply_preset("saved-desk".to_owned(), false);
     let (answer, _) = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
-    let view = ui.library("the active preset in its row", |view| {
-        view.row("saved-desk").is_some_and(|row| row.active) && !view.applying
+    // in effect once the live rules are listed: until then it is not known whether they still equal it
+    let view = ui.library("the active preset in effect in its row", |view| {
+        view.row("saved-desk")
+            .is_some_and(|row| row.active && !row.apply.enabled)
+            && !view.applying
     });
     let desk = view.row("saved-desk").expect("Desk");
-    assert!(!desk.modified && !desk.apply.enabled, "in effect: {desk:?}");
+    assert!(!desk.modified, "in effect: {desk:?}");
     assert!(
         view.row("saved-stick")
             .is_some_and(|row| !row.active && row.apply.enabled)
@@ -569,9 +647,10 @@ fn the_broad_rules_of_an_imported_preset_are_shown_until_the_next_action() {
     assert!(row.not_reviewed && row.warns(), "{row:?}");
     assert!(!row.apply.enabled, "with the store a draft is saved first");
 
-    // reading the files again is no action of the user's on a preset: the rules stay
+    // an editor that opens has the files read again, which is no action of the user's on a preset: the
+    // rules stay
     ui.mark();
-    ui.session.reload_presets();
+    ui.session.preset_editor_opened();
     let view = ui.library("the presets read again", |_| true);
     assert_eq!(view.imported_broad.len(), 1);
 
@@ -744,6 +823,10 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
     let journal = dir.journal();
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), dir);
     ui.guide(Guide::Generate);
+    // the page's devices are listed, as they are before the user can choose
+    ui.until("the devices listed", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })).then_some(())
+    });
     // another copy of the app was cut off in a change meanwhile
     journal
         .write(&Journal {
@@ -792,11 +875,20 @@ fn rules_that_appear_before_the_devices_are_listed_are_read_by_the_session_itsel
     let bus = bus_for_the_first_run();
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
     ui.guide(Guide::Generate);
+    // the session lists the devices by itself as the page comes up, and reviews what is ticked
+    ui.until("the devices listed", |event| match event {
+        Event::FirstRun(FirstRunEvent::Loaded { answer, .. }) => answer.is_done().then_some(()),
+        _ => None,
+    });
+    ui.until("the first review", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Reviewed { .. })).then_some(())
+    });
     a_rule_appears(&bus);
 
+    // the user comes back to a section the page covers: they are listed again
     ui.mark();
-    ui.session.list_candidates();
-    let answer = ui.until("the devices listed", |event| match event {
+    ui.session.section_shown(Section::Devices);
+    let answer = ui.until("the devices listed again", |event| match event {
         Event::FirstRun(FirstRunEvent::Loaded { answer, .. }) => Some(answer.clone()),
         _ => None,
     });
@@ -813,8 +905,6 @@ fn rules_that_appear_before_a_choice_is_reviewed_are_read_by_the_session_itself(
     let bus = bus_for_the_first_run();
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
     ui.guide(Guide::Generate);
-    ui.mark();
-    ui.session.list_candidates();
     let keyboard = ui.until("the devices listed", |event| match event {
         Event::FirstRun(FirstRunEvent::Loaded { candidates, .. }) => candidates
             .first()
@@ -870,6 +960,170 @@ fn after_a_refused_password_prompt_the_session_looks_again_at_what_is_left() {
     });
     assert!(events > 0 && found.is_some(), "{found:?}");
     assert_eq!(ui.live_rules().len(), 0, "nothing was written");
+}
+
+#[test]
+fn the_rules_are_listed_again_when_their_section_is_shown() {
+    let bus = bus_with_keyboard(true);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    // connected and nothing left unfinished: the Rules page itself shows
+    ui.guide(Guide::Checking);
+    ui.mark();
+    ui.guide(Guide::None);
+    // the daemon says nothing when its rules change
+    a_rule_appears(&bus);
+    ui.mark();
+    ui.session.section_shown(Section::Rules);
+    // a listing asked for before the rule appeared may still arrive: the one that follows has it
+    ui.until("the rules listed again", |event| match event {
+        Event::Rules(Rules::Listed { lines, .. }) => (lines.len() == 2).then_some(()),
+        _ => None,
+    });
+}
+
+/// How many times the devices to choose from were listed since the last mark.
+fn listings(ui: &Frontend) -> usize {
+    ui.seen[ui.since..]
+        .iter()
+        .filter(|event| matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })))
+        .count()
+}
+
+/// The first run starts while every job waits on `gate`, and a second look for an interrupted change is
+/// asked for behind the first: let through, the first look ends, the second runs and waits, and the page to
+/// write a first policy comes up with its listing waiting behind that look.
+fn the_page_comes_up_while_a_look_runs(bus: &FakeBus, gate: &Arc<JobGate>) -> Frontend {
+    let mut ui = Frontend::start_gated(
+        bus,
+        Arc::new(FakeStore::default()),
+        TempDir::new(),
+        Arc::clone(gate),
+    );
+    let busy = |ui: &mut Frontend| {
+        ui.until("a look under way", |event| {
+            (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+        });
+    };
+    busy(&mut ui);
+    ui.mark();
+    ui.session.retry_interrupted();
+    ui.until("connected again", |event| {
+        matches!(event, Event::Connection(state) if state.is_connected()).then_some(())
+    });
+    ui.run_for(Duration::from_millis(100));
+    ui.mark();
+    gate.permit();
+    busy(&mut ui);
+    ui.guide(Guide::Generate);
+    ui
+}
+
+#[test]
+fn a_listing_asked_for_while_a_look_runs_is_made_once_it_ends() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
+    ui.run_for(Duration::from_millis(100));
+    assert_eq!(listings(&ui), 0, "the look runs still");
+    gate.open();
+    ui.until("the devices listed after the look", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })).then_some(())
+    });
+}
+
+#[test]
+fn a_listing_asked_for_is_not_made_when_the_page_left_meanwhile() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
+    // the user skips the first policy while the look runs
+    ui.mark();
+    ui.session.skip_first_run();
+    ui.guide(Guide::None);
+    gate.open();
+    ui.until("the look over", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(false))).then_some(())
+    });
+    ui.run_for(Duration::from_millis(200));
+    assert_eq!(listings(&ui), 0, "{:#?}", &ui.seen[ui.since..]);
+}
+
+#[test]
+fn a_section_shown_while_the_first_listing_runs_lists_nothing_more() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = Frontend::start_gated(
+        &bus,
+        Arc::new(FakeStore::default()),
+        TempDir::new(),
+        Arc::clone(&gate),
+    );
+    ui.until("the look under way", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+    });
+    // the look ends, the page comes up, and its listing waits
+    ui.mark();
+    gate.permit();
+    ui.guide(Guide::Generate);
+    ui.until("the listing under way", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+    });
+    // the frontend says its section as the page comes up: the listing that runs is the one the page shows
+    ui.session.section_shown(Section::Devices);
+    gate.open();
+    ui.until("the first review", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Reviewed { .. })).then_some(())
+    });
+    ui.run_for(Duration::from_millis(200));
+    assert_eq!(listings(&ui), 1);
+}
+
+#[test]
+fn the_session_decides_what_follows_a_section_shown() {
+    use super::first_run::{Running, Shown, after_showing, listed_after};
+
+    // the first run's page comes up over a section that reads the daemon: its devices are listed again,
+    // whether no section was said before or one the page does not cover
+    for section in [Section::Devices, Section::Rules, Section::Ports] {
+        for last in [None, Some(Section::Presets), Some(Section::Settings)] {
+            assert_eq!(
+                after_showing(Guide::Generate, last, section),
+                Shown::ListCandidates,
+                "{last:?} then {section:?}"
+            );
+        }
+        // the page was up already, over the same section or another it covers: the ticks stay
+        for last in [Section::Devices, Section::Rules, Section::Ports] {
+            assert_eq!(
+                after_showing(Guide::Generate, Some(last), section),
+                Shown::Nothing,
+                "{last:?} then {section:?}"
+            );
+        }
+    }
+    assert_eq!(
+        after_showing(Guide::Generate, Some(Section::Devices), Section::Presets),
+        Shown::Nothing
+    );
+    // the Rules page itself: its rules are listed again each time, and under any other guide page nothing is
+    for last in [None, Some(Section::Rules), Some(Section::Devices)] {
+        assert_eq!(
+            after_showing(Guide::None, last, Section::Rules),
+            Shown::ListRules
+        );
+    }
+    for guide in [Guide::NotRunning, Guide::Checking, Guide::Interrupted] {
+        assert_eq!(after_showing(guide, None, Section::Rules), Shown::Nothing);
+    }
+    for section in [Section::Devices, Section::Presets, Section::Settings] {
+        assert_eq!(after_showing(Guide::None, None, section), Shown::Nothing);
+    }
+
+    // a listing asked for while a job runs waits for a look or a settling, and is dropped behind a listing
+    // or the writing of the policy
+    assert!(listed_after(Running::Other));
+    assert!(!listed_after(Running::Listing));
+    assert!(!listed_after(Running::Generating));
 }
 
 #[test]
@@ -1043,9 +1297,10 @@ fn the_live_rules_saved_before_the_helper_answered_become_the_active_preset() {
         "the save followed the Helper's answer"
     );
 
-    // saved, the draft is named to the Helper and is the active preset
-    let view = ui.library("the draft", |view| {
-        view.rows.iter().any(|row| row.name == "Live")
+    // saved, the draft is named to the Helper and is the active preset; Save is offered once the saved
+    // presets have been read, and one asked for before that is not taken
+    let view = ui.library("the draft, with Save offered", |view| {
+        view.can_save && view.rows.iter().any(|row| row.name == "Live")
     });
     let draft = view.rows[0].id.clone();
     ui.mark();
@@ -1055,6 +1310,37 @@ fn the_live_rules_saved_before_the_helper_answered_become_the_active_preset() {
     ui.active("the preset active", |view| {
         view.id.as_deref() == Some(saved.as_str()) && view.status == Status::Active
     });
+}
+
+#[test]
+fn a_save_asked_for_while_the_saved_presets_are_not_known_is_answered() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[]));
+    store.set_readable(false);
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the store unreadable", |view| {
+        matches!(view.store, StoreState::Unreadable(_))
+    });
+    ui.session
+        .create_preset("Desk".to_owned(), "allow id 046d:c31c\n".to_owned());
+    let (draft, answer) = ui.done(PresetAction::Create);
+    assert!(answer.is_done(), "{answer:?}");
+
+    // Save is not offered, but a frontend that asks all the same is told why not
+    ui.mark();
+    ui.session.save_preset(draft);
+    let (_, answer) = ui.done(PresetAction::Save);
+    assert_eq!(
+        answer,
+        Answer::failed(Problem::Error, Some(Message::store_unreadable()))
+    );
+    ui.mark();
+    ui.session.save_all_presets();
+    let (_, answer) = ui.done(PresetAction::SaveAll);
+    assert_eq!(
+        answer,
+        Answer::failed(Problem::Error, Some(Message::store_unreadable()))
+    );
 }
 
 #[test]

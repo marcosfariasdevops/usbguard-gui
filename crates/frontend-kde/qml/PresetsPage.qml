@@ -319,7 +319,7 @@ Kirigami.ScrollablePage {
                 page.show(Kirigami.MessageType.Positive, text);
                 break;
             case "lockout":
-                page.active.review(id);
+                // the session reviews the preset again by itself: reviewDone follows, and asks
                 break;
             default:
                 page.show(Kirigami.MessageType.Error, text);

@@ -168,9 +168,11 @@ mod ffi {
             names: &QString,
         );
 
-        /// List the connected devices to choose from. Only while the daemon runs and has no rules.
+        /// The window shows the section `section` (named as for `pageOver`), which the user chose: the session
+        /// lists the rules again for the Rules page and the devices to choose from when the first run's page
+        /// comes up over the section, not when it was over the section shown before. It lists those devices by itself when `guide` comes to `generate`.
         #[qinvokable]
-        fn load(self: Pin<&mut PolicySetup>);
+        fn section_shown(self: &PolicySetup, section: &QString);
 
         /// Tick or untick a device. A root hub cannot be unticked.
         #[qinvokable]
@@ -330,8 +332,9 @@ impl ffi::PolicySetup {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn load(self: Pin<&mut Self>) {
-        session::with(Session::list_candidates);
+    fn section_shown(&self, section: &QString) {
+        let section = keys::section_named(&section.to_string());
+        session::with(|session| session.section_shown(section));
     }
 
     fn set_checked(mut self: Pin<&mut Self>, row: i32, checked: bool) {

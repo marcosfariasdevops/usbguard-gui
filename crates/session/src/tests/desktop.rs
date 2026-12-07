@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use usbguard_gui_core::protection::Protection;
+use usbguard_gui_core::daemon::{Call, PluggedDevice};
+use usbguard_gui_core::devices::Action;
+use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::store::{Problem, Settings};
 
 use super::{Frontend, bus_with_helper};
@@ -209,6 +211,57 @@ fn the_screen_lock_reaches_the_keeper_when_the_setting_is_on() {
     });
     ui.protection("Protected again", |view| {
         view.shown == Some(Protection::Protected)
+    });
+}
+
+#[test]
+fn a_lock_asked_for_while_another_change_runs_is_carried_out_when_that_one_ends() {
+    let dir = Dir::new("screen-busy");
+    let bus = bus_with_helper();
+    let stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5567, "Cruzer"));
+    let desktop = FakeDesktop::default();
+    let mut ui = Frontend::start_with(&bus, desktop.desktop(true), Some(dir.settings()));
+    ui.connected();
+    ui.protection("Protected", |view| {
+        view.shown == Some(Protection::Protected)
+    });
+    desktop.hear(Heard::ScreenLocked(true));
+    ui.until("the screen locked", |event| {
+        matches!(event, Event::ScreenLocked(true)).then_some(())
+    });
+    // a device change waits, as for its password
+    bus.fake.hold_next(Call::ApplyDevicePolicy);
+    ui.session.act(stick, Action::Allow, false);
+    ui.until("busy", |event| (*event == Event::Busy(true)).then_some(()));
+    ui.mark();
+    // the setting turned on with the screen locked asks for Locked at once
+    ui.session.set(Setting::LockOnScreenLock, true);
+    let outcome = ui.until("the lock's answer", |event| match event {
+        Event::Protected {
+            wanted: Wanted::Locked,
+            outcome,
+        } => Some(outcome.clone()),
+        _ => None,
+    });
+    assert_eq!(outcome, protection::Outcome::Busy);
+    // the call may not have reached the daemon yet: let it go until it has
+    let end = std::time::Instant::now() + super::WAIT;
+    while !ui
+        .seen
+        .iter()
+        .any(|event| matches!(event, Event::DeviceFinished { .. }))
+    {
+        assert!(
+            std::time::Instant::now() < end,
+            "the device change did not end within {:?}",
+            super::WAIT
+        );
+        bus.fake.release();
+        ui.run_for(std::time::Duration::from_millis(20));
+    }
+    // the tests' clock stands still: the end of the device change is what brings the lock
+    ui.protection("Locked once the other change ended", |view| {
+        view.shown == Some(Protection::Locked)
     });
 }
 

@@ -29,14 +29,11 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
+    // When the way chosen would leave no keyboard or mouse the session refuses it and names them (settleDone with
+    // "lockout"), and the question follows that answer.
     function ask(restore) {
         page.restoring = restore;
-        page.lockoutNames = restore ? page.setup.restoreLockout : page.setup.finishLockout;
-        if (page.lockoutNames.length > 0) {
-            lockoutDialog.open();
-        } else {
-            page.setup.settle(restore, false);
-        }
+        page.setup.settle(restore, false);
     }
 
     function settled(result, text, names) {

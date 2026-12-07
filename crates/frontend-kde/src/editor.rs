@@ -130,7 +130,12 @@ mod ffi {
         #[qinvokable]
         fn open(self: Pin<&mut PresetRules>, id: &QString);
 
-        /// Reads the presets again, after a preset file may have changed outside the app.
+        /// A page that edits a preset opened: the session reads the presets again, since a preset file may have
+        /// changed outside the app.
+        #[qinvokable]
+        fn opened(self: &PresetRules);
+
+        /// Reads the presets again, as Discard does for the text the user typed.
         #[qinvokable]
         fn reload(self: Pin<&mut PresetRules>);
 
@@ -346,6 +351,15 @@ impl ffi::PresetRules {
     fn open(mut self: Pin<&mut Self>, id: &QString) {
         self.as_mut().set_preset_id(id.clone());
         self.show();
+    }
+
+    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
+    )]
+    fn opened(&self) {
+        session::with(Session::preset_editor_opened);
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one

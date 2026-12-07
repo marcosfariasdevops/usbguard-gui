@@ -219,27 +219,11 @@ impl InterruptedPage {
         imp.ways.set_visible(true);
     }
 
-    /// Settles the change the way the user chose, after the lock-out question when it would leave no keyboard or mouse.
+    /// Settles the change the way the user chose. When that would leave no keyboard or mouse the session refuses
+    /// it and names them, and the question follows its answer.
     fn ask(&self, restore: bool) {
-        let imp = self.imp();
-        imp.restoring.set(restore);
-        let names = imp
-            .left
-            .borrow()
-            .as_ref()
-            .and_then(|left| {
-                if restore {
-                    left.restore.lockout.clone()
-                } else {
-                    left.finish.lockout.clone()
-                }
-            })
-            .unwrap_or_default();
-        if names.is_empty() {
-            settle(restore, false);
-        } else {
-            self.ask_lockout(&names);
-        }
+        self.imp().restoring.set(restore);
+        settle(restore, false);
     }
 
     fn ask_lockout(&self, names: &[String]) {
@@ -297,6 +281,16 @@ fn settle(restore: bool, confirmed: bool) {
 
 #[cfg(test)]
 impl InterruptedPage {
+    /// Chooses a way out, as a click on its button does: `restore` the old rules, or finish the change.
+    pub fn choose(&self, restore: bool) {
+        let imp = self.imp();
+        if restore {
+            imp.restore.emit_clicked();
+        } else {
+            imp.finish.emit_clicked();
+        }
+    }
+
     /// The heading, whether the two ways out show, and whether the lock-out question is open.
     pub fn open_state(&self) -> (String, bool, bool) {
         let imp = self.imp();
