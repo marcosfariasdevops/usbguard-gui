@@ -245,11 +245,17 @@ fn a_lock_asked_for_while_another_change_runs_is_carried_out_when_that_one_ends(
     });
     assert_eq!(outcome, protection::Outcome::Busy);
     // the call may not have reached the daemon yet: let it go until it has
+    let end = std::time::Instant::now() + super::WAIT;
     while !ui
         .seen
         .iter()
         .any(|event| matches!(event, Event::DeviceFinished { .. }))
     {
+        assert!(
+            std::time::Instant::now() < end,
+            "the device change did not end within {:?}",
+            super::WAIT
+        );
         bus.fake.release();
         ui.run_for(std::time::Duration::from_millis(20));
     }
