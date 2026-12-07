@@ -67,27 +67,6 @@ impl Kind {
         Self::Bluetooth,
     ];
 
-    /// A stable name for the QML, the same as [`crate::devices::Kind::key`] where they overlap.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Input => "input",
-            Self::Storage => "storage",
-            Self::Audio => "audio",
-            Self::Camera => "camera",
-            Self::Printer => "printer",
-            Self::Network => "network",
-            Self::SmartCard => "smartCard",
-            Self::Hub => "hub",
-            Self::Bluetooth => "bluetooth",
-        }
-    }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.key() == key)
-    }
-
     /// The interface classes of the kind, as `with-interface` writes them.
     #[must_use]
     pub fn interfaces(self) -> Vec<InterfaceType> {

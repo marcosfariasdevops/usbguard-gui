@@ -14,18 +14,6 @@ pub enum Tone {
     Error,
 }
 
-impl Tone {
-    /// A stable name a frontend picks its look by.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Information => "information",
-            Self::Warning => "warning",
-            Self::Error => "error",
-        }
-    }
-}
-
 /// A banner, while there is something to say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Banner {

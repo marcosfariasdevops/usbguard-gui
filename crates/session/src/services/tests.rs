@@ -239,7 +239,7 @@ impl Frontend {
     }
 
     fn done(&mut self, action: PresetAction) -> (String, Answer) {
-        self.until(action.key(), |event| match event {
+        self.until(&format!("{action:?}"), |event| match event {
             Event::Presets(PresetsEvent::Done {
                 action: done,
                 id,
@@ -271,7 +271,7 @@ impl Frontend {
     }
 
     fn guide(&mut self, guide: Guide) {
-        self.until(guide.key(), |event| {
+        self.until(&format!("{guide:?}"), |event| {
             (*event == Event::Guide(guide)).then_some(())
         });
     }

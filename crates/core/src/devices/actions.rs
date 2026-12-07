@@ -64,7 +64,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// A stable name for the QML to switch on: no UI text.
+    /// A stable name for the logs: no UI text. A frontend matches the enum, not this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {

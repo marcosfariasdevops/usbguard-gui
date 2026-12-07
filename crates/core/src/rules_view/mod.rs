@@ -16,5 +16,5 @@ mod status;
 mod tests;
 
 pub use removal::{Removal, RemoveOutcome, perform_removal};
-pub use row::{Reach, Row, diff, error_key, rows};
+pub use row::{Reach, Row, diff, rows};
 pub use status::Status;

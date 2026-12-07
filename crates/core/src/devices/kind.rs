@@ -23,25 +23,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// A stable name for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Keyboard => "keyboard",
-            Self::Mouse => "mouse",
-            Self::Input => "input",
-            Self::Storage => "storage",
-            Self::Hub => "hub",
-            Self::Bluetooth => "bluetooth",
-            Self::Audio => "audio",
-            Self::Camera => "camera",
-            Self::Printer => "printer",
-            Self::Network => "network",
-            Self::SmartCard => "smartCard",
-            Self::Other => "other",
-        }
-    }
-
     /// An icon of the icon theme for it.
     #[must_use]
     pub const fn icon(self) -> &'static str {

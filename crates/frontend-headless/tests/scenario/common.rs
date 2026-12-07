@@ -176,7 +176,7 @@ impl Frontend {
 
     /// How a change of the library ended: the preset it made or changed, and the answer.
     pub fn done(&mut self, action: PresetAction) -> (String, Answer) {
-        self.until(action.key(), |event| match event {
+        self.until(&format!("{action:?}"), |event| match event {
             Event::Presets(PresetsEvent::Done {
                 action: done,
                 id,
