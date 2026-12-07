@@ -5,7 +5,7 @@
 //! and with the `fake` feature, which no release build enables.
 
 use std::future::{Future, ready};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -13,6 +13,7 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use usbguard_gui_core::activity::activity_path;
 use usbguard_gui_core::apply::Store;
 use usbguard_gui_core::connection::fake::Held;
+use usbguard_gui_core::daemon::{Daemon, PolicyRule};
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::presets::{Preset, Saved, presets_dir};
 use usbguard_gui_core::protect::HelperState;
@@ -42,6 +43,8 @@ impl Clock for FakeClock {
 pub struct FakeLink {
     bus: FakeBus,
     changes: Mutex<Option<UnboundedReceiver<()>>>,
+    /// The Helper's store, when the link checks what it is asked to make active.
+    store: Option<Arc<dyn SavedStore>>,
 }
 
 impl FakeLink {
@@ -52,8 +55,19 @@ impl FakeLink {
         let link = Self {
             bus: bus.clone(),
             changes: Mutex::new(Some(changes)),
+            store: None,
         };
         (link, state_changed)
+    }
+
+    /// This link with the Helper's `store`: as the Helper does, it makes active only a saved preset that
+    /// equals the live policy, and refuses any other.
+    #[must_use]
+    pub fn with_store(self, store: Arc<dyn SavedStore>) -> Self {
+        Self {
+            store: Some(store),
+            ..self
+        }
     }
 }
 
@@ -71,9 +85,21 @@ impl HelperLink for FakeLink {
         ready(Ok(()))
     }
 
-    fn set_active_preset(&self, id: &str) -> impl Future<Output = Result<(), Error>> {
+    async fn set_active_preset(&self, id: &str) -> Result<(), Error> {
+        if let Some(store) = &self.store {
+            let live = self.bus.fake.list_rules(None).await?;
+            let saved = store.read()?.map_or_default(|saved| saved.presets);
+            if !saved
+                .iter()
+                .any(|preset| preset.id() == id && equal(preset, &live))
+            {
+                return Err(Error::Refused(format!(
+                    "notFound: {id} is no saved preset that equals the live policy"
+                )));
+            }
+        }
         held(&self.bus).state.active_preset = Some(id.to_owned());
-        ready(Ok(()))
+        Ok(())
     }
 
     fn changes(&self) -> impl Future<Output = Result<Changes, Error>> {
@@ -87,12 +113,24 @@ impl HelperLink for FakeLink {
     }
 }
 
+/// Whether `preset` holds the rules `live`, in their order, and nothing the parser does not understand.
+fn equal(preset: &Preset, live: &[PolicyRule]) -> bool {
+    preset.unparsed_count() == 0
+        && preset.rule_count() == live.len()
+        && preset
+            .rules()
+            .zip(live)
+            .all(|(rule, line)| line.rule.same_as(rule))
+}
+
 /// The Helper's preset store (ADR 0020), kept in memory: `None` is no store at all.
 #[derive(Default)]
 pub struct FakeStore {
     /// Each saved preset's id, name and text.
     saved: Mutex<Option<Vec<(String, String, String)>>>,
     next: AtomicU32,
+    /// A read fails, as when the Helper does not answer.
+    unreadable: AtomicBool,
 }
 
 impl FakeStore {
@@ -106,7 +144,14 @@ impl FakeStore {
         Self {
             saved: Mutex::new(Some(saved)),
             next: AtomicU32::new(0),
+            unreadable: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the store can be read from now on: while it cannot, a read fails the way one does when the
+    /// Helper does not answer.
+    pub fn set_readable(&self, readable: bool) {
+        self.unreadable.store(!readable, Ordering::Relaxed);
     }
 
     /// The names of the saved presets, in the order they were saved.
@@ -124,6 +169,9 @@ impl FakeStore {
 
 impl SavedStore for FakeStore {
     fn read(&self) -> Result<Option<Saved>, Error> {
+        if self.unreadable.load(Ordering::Relaxed) {
+            return Err(Error::Other("the store does not answer".to_owned()));
+        }
         let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(saved.as_ref().map(|list| {
             let mut presets: Vec<Preset> = list
@@ -215,6 +263,7 @@ pub fn parts(
     dirs: &Dirs,
 ) -> (Parts<FakeBus, FakeLink>, UnboundedSender<()>) {
     let (helper, state_changed) = FakeLink::new(bus);
+    let helper = helper.with_store(Arc::clone(&store));
     let parts = Parts {
         connector: bus.clone(),
         helper,
