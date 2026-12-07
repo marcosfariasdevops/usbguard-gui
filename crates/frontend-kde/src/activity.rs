@@ -15,6 +15,7 @@ use cxx_qt_lib::{QString, QVariant};
 use usbguard_gui_core::text::Message as Words;
 use usbguard_gui_session::{ActivityView, Event, Session};
 
+use crate::keys;
 use crate::session;
 use crate::text as words;
 use crate::variant::{list, list_of};
@@ -87,7 +88,7 @@ impl ffi::ActivityLog {
             .map_or_else(String::new, |p| p.display().to_string());
         let (problem, problem_text) = view.problem.as_ref().map_or_else(Default::default, |p| {
             (
-                p.key().to_owned(),
+                keys::store_problem(p).to_owned(),
                 words::show(&Words::activity_problem(p, &path)),
             )
         });
