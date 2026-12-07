@@ -91,19 +91,6 @@ pub const fn action(action: Action) -> &'static str {
     }
 }
 
-/// The edit the rules page waits to send, by the page's name for it (`target`, `enabled`, `delete`, `moveUp`,
-/// `moveDown`, and `addRule` or `addDevice`, which add a rule, as does any other name).
-pub fn pending_action(key: &str) -> Action {
-    match key {
-        "target" => Action::Target,
-        "enabled" => Action::Enabled,
-        "delete" => Action::Delete,
-        "moveUp" => Action::MoveUp,
-        "moveDown" => Action::MoveDown,
-        _ => Action::Add,
-    }
-}
-
 /// What the Ports page chose for a port: `block`, `devices` (the connected devices `handles`, between commas; a
 /// handle that is no number is left out), `kind:<key>` ([`port_kind`]), `regenerate` or `remove`. `None` for any
 /// other name.
@@ -567,14 +554,6 @@ mod tests {
         assert_eq!(template_choice("remove", ""), Some(Choice::Remove));
         assert_eq!(template_choice("kind:teapot", ""), None);
         assert_eq!(template_choice("no such template", ""), None);
-    }
-
-    #[test]
-    fn the_page_names_the_edit_it_waits_to_send() {
-        assert_eq!(pending_action("moveUp"), Action::MoveUp);
-        assert_eq!(pending_action("delete"), Action::Delete);
-        assert_eq!(pending_action("addRule"), Action::Add);
-        assert_eq!(pending_action("addDevice"), Action::Add);
     }
 
     /// A name the QML sends back is read as the value it was made from, and any other name is none.

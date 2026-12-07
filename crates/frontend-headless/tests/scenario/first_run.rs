@@ -81,9 +81,7 @@ fn the_policy_is_generated_from_the_connected_devices() {
     assert_eq!(review.rules.len(), 1, "{:?}", review.rules);
 
     app.ui.mark();
-    app.ui
-        .session()
-        .generate_policy(vec![keyboard], "the first policy".to_owned());
+    app.ui.session().generate_policy(vec![keyboard]);
     let (answer, unfinished) = app.until("the policy written", |event| match event {
         Event::FirstRun(FirstRunEvent::Generated {
             answer, unfinished, ..
@@ -144,9 +142,7 @@ fn a_first_policy_stopped_by_an_interrupted_change_is_settled_and_the_guide_move
             .map(|(candidate, _)| candidate.row.handle),
         _ => None,
     });
-    app.ui
-        .session()
-        .generate_policy(vec![keyboard], "the first policy".to_owned());
+    app.ui.session().generate_policy(vec![keyboard]);
     let answer = app.until("the answer", |event| match event {
         Event::FirstRun(FirstRunEvent::Generated { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -168,9 +164,7 @@ fn a_first_policy_stopped_by_an_interrupted_change_is_settled_and_the_guide_move
     // the old rules are put back: the session looks again and connects again, and with nothing
     // left to settle and the policy still empty the first-run page is back
     app.ui.mark();
-    app.ui
-        .session()
-        .settle_interrupted(true, false, "the old rules".to_owned());
+    app.ui.session().settle_interrupted(true, false);
     let answer = app.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -250,9 +244,7 @@ fn a_way_out_of_an_interrupted_change_that_locks_out_is_asked_from_the_session_s
     // type on, so the session refuses it and names the keyboard, and the question is asked from that answer
     let settled = |app: &mut Frontend, confirmed| {
         app.ui.mark();
-        app.ui
-            .session()
-            .settle_interrupted(true, confirmed, "the old rules".to_owned());
+        app.ui.session().settle_interrupted(true, confirmed);
         app.until("the answer", |event| match event {
             Event::FirstRun(FirstRunEvent::Settled { answer, names }) => {
                 Some((answer.clone(), names.clone()))

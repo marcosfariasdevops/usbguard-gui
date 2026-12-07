@@ -25,10 +25,11 @@ use cxx_qt_lib::{
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
+use usbguard_gui_core::editor;
 use usbguard_gui_core::ports::{Layouts, Outline, PortId};
 use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
 use usbguard_gui_session::{
-    Answer, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent,
+    Answer, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent, Problem,
     ProtectionView, connection_banner,
 };
 
@@ -150,6 +151,9 @@ mod ffi {
         #[qproperty(bool, can_template)]
         #[qproperty(QString, template_preset)]
         #[qproperty(bool, template_busy)]
+        #[qproperty(QString, template_lockout_title)]
+        #[qproperty(QString, template_lockout_text)]
+        #[qproperty(QString, template_lockout_confirm)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -228,7 +232,8 @@ mod ffi {
         );
 
         /// A port template asked for with `writePortTemplate` ended. `key` is empty when it was written, else
-        /// `lockout` (`names`: the input devices that would stop working, one per line; send it again confirmed),
+        /// `lockout` (`names`: the input devices that would stop working, one per line; send it again confirmed, after
+        /// the question `templateLockoutTitle`, `templateLockoutText` and `templateLockoutConfirm` hold by then),
         /// or why not, as an edit of a preset's rules names it (`PresetRules.edited`); `text` says why in a sentence,
         /// empty for a lock-out.
         #[qsignal]
@@ -385,6 +390,9 @@ pub struct DaemonConnectionRust {
     can_template: bool,
     template_preset: QString,
     template_busy: bool,
+    template_lockout_title: QString,
+    template_lockout_text: QString,
+    template_lockout_confirm: QString,
     /// The tag of the port template that waits for its answer.
     template_waiting: Option<u64>,
     rows: Vec<Row>,
@@ -413,6 +421,9 @@ impl Default for DaemonConnectionRust {
             can_template: false,
             template_preset: QString::default(),
             template_busy: false,
+            template_lockout_title: QString::default(),
+            template_lockout_text: QString::default(),
+            template_lockout_confirm: QString::default(),
             template_waiting: None,
             rows: Vec::new(),
         }
@@ -606,6 +617,21 @@ impl ffi::DaemonConnection {
     fn template_written(mut self: Pin<&mut Self>, answer: &Answer, names: &[String]) {
         self.as_mut().rust_mut().template_waiting = None;
         self.as_mut().set_template_busy(false);
+        if answer.problem == Some(Problem::Lockout) {
+            // the question is core's, the one of an edit that writes a port's template
+            let [title, text, confirm] = words::question(&Message::edit_lockout(
+                editor::Action::PortTemplate,
+                false,
+                "",
+                names,
+            ));
+            self.as_mut()
+                .set_template_lockout_title(QString::from(title.as_str()));
+            self.as_mut()
+                .set_template_lockout_text(QString::from(text.as_str()));
+            self.as_mut()
+                .set_template_lockout_confirm(QString::from(confirm.as_str()));
+        }
         let text = answer
             .message
             .as_ref()

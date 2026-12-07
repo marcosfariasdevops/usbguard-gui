@@ -704,7 +704,8 @@ async fn write_all<D: Daemon>(
 /// password prompt.
 pub trait Helper {
     /// Moves the live rules from `expected` to `target`, as [`check`], [`recheck`] and
-    /// [`write()`] say, and returns what it did. `label` names the change in the prompt.
+    /// [`write()`] say, and returns what it did. `label` is the caller's word for the change, which the
+    /// prompt does not show (ADR 0020).
     ///
     /// # Errors
     /// [`ApplyError::Daemon`] with [`Left::Unchanged`] when nothing was written (a refusal, a
@@ -802,7 +803,8 @@ pub async fn apply_via<D: Daemon, H: Helper>(
 /// [`resolve`] through the helper: one call, with the live rules as the ones expected and the
 /// journal's old set or target as the target. Finishing an apply of the saved preset `preset`
 /// goes as `ApplyPreset`, whose prompt names the preset and which makes it the active one
-/// (ADR 0025); anything else goes as `ApplyRules`, named `label` in the prompt. When there is
+/// (ADR 0025); anything else goes as `ApplyRules`, with `label`, which its prompt does not show
+/// (ADR 0020). When there is
 /// nothing to write the helper is not called, so a preset is not made active.
 ///
 /// # Errors

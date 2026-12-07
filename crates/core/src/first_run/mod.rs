@@ -487,7 +487,7 @@ pub async fn review<D: Daemon>(
 }
 
 /// Writes the rules for `checked` (and the root hubs), then allows those devices now: through the
-/// `helper` in one password prompt that names `label`, or without it over D-Bus, one prompt per
+/// `helper` in one password prompt (`label` goes with it and is not shown, ADR 0020), or without it over D-Bus, one prompt per
 /// write. Only while the policy is empty, and never with a lock-out.
 ///
 /// # Errors
@@ -609,8 +609,8 @@ pub async fn interrupted<D: Daemon>(
     }))
 }
 
-/// Settles the journal the way the user chose, through the `helper` in one prompt that names
-/// `label` (or, finishing an apply of the saved preset `preset`, that preset's apply) or without
+/// Settles the journal the way the user chose, through the `helper` in one prompt, with `label`,
+/// which is not shown (ADR 0020; or, finishing an apply of the saved preset `preset`, as that preset's apply), or without
 /// it one prompt per write; `confirmed`: they saw the lock-out.
 ///
 /// # Errors

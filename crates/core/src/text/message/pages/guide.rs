@@ -18,11 +18,6 @@ fixed! {
     WaitingForPrompt => tr("@info", "Waiting for the password prompt…"),
     WriteTitle => tr("@title:window", "Write these rules?"),
     WriteRules => tr("@action:button", "Write rules"),
-    /// What the password prompt calls writing the first policy.
-    GenerateChange => tr(
-        "@label the name of a change in the password prompt",
-        "the rules for the devices you chose",
-    ),
     GenerateIntro => tr(
         "@info",
         "USBGuard is running and has no rules yet, so it blocks every USB device. Choose the devices to allow. A device you leave unticked gets no rule and stays blocked until you allow it.",
@@ -82,16 +77,6 @@ fixed! {
     AllowReading => tr("@label", "Allow reading for the user at the computer"),
     // an interrupted change
     UnfinishedTitle => tr("@title", "Unfinished change"),
-    /// What the password prompt calls putting the old rules back.
-    RestoreChange => tr(
-        "@label the name of a change in the password prompt",
-        "the rules from before the unfinished change",
-    ),
-    /// What the password prompt calls finishing the change.
-    FinishChange => tr(
-        "@label the name of a change in the password prompt",
-        "the rules of the unfinished change",
-    ),
     Working => tr("@info", "Working… a password prompt may be waiting."),
     ContinueAnyway => tr("@action:button", "Continue anyway"),
     Unreadable => tr("@info", "The record of an unfinished change cannot be read"),

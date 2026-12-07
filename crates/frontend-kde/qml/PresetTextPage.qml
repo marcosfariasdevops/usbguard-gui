@@ -22,7 +22,6 @@ Kirigami.Page {
 
     // The text as saved when the page loaded it or saved it last: what a save expects to replace.
     property string original: ""
-    property string lockoutNames: ""
     // The text was saved with a lock-out confirmed, or is being saved.
     property bool saving: false
 
@@ -97,7 +96,6 @@ Kirigami.Page {
                 page.show(Kirigami.MessageType.Positive, page.rules.presetActive ? Words.presetsSavedActive : Words.presetsSavedInactive);
                 break;
             case "lockout":
-                page.lockoutNames = names;
                 lockoutDialog.open();
                 break;
             default:
@@ -139,13 +137,14 @@ Kirigami.Page {
     PlainPromptDialog {
         id: lockoutDialog
 
-        title: LockoutText.presetTextTitle()
-        plainSubtitle: LockoutText.presetTextText(page.lockoutNames)
+        // the question is the session's, by the edit it answered with the lock-out
+        title: page.rules.lockoutTitle
+        plainSubtitle: page.rules.lockoutText
         dialogType: KirigamiDialogs.PromptDialog.Warning
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: Words.presetsSaveAnyway
+                text: page.rules.lockoutConfirm
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();

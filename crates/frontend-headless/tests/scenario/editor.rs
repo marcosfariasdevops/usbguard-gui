@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use usbguard_gui_core::editor::Edit;
+use usbguard_gui_core::editor::{Action, Edit};
 use usbguard_gui_core::rule::{Target, parse_rule};
+use usbguard_gui_core::text::{Message, pages};
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
     Answer, EditChange, EditRequest, Event, PresetAction, PresetRules, PresetsEvent, Problem,
@@ -204,6 +205,23 @@ fn blocking_the_only_keyboard_waits_for_the_confirmation() {
     assert_eq!(edited.answer.problem, Some(Problem::Lockout));
     assert_eq!(edited.names.len(), 1, "{:?}", edited.names);
     assert_eq!(editor.texts(), [KEYBOARD], "nothing was written");
+    // what a frontend asks before sending it again confirmed is the edit's own question
+    let question = block.lockout_question("the keyboard's rule", &edited.names);
+    assert_eq!(
+        question.title,
+        Message::lockout_change_title(Action::Target, false)
+    );
+    assert_eq!(
+        question.text,
+        Message::LockoutChange {
+            device: "the keyboard's rule".to_owned(),
+            names: edited.names.clone(),
+        }
+    );
+    assert_eq!(
+        question.confirm,
+        Message::Fixed(pages::Fixed::Presets(pages::presets::Fixed::ChangeAnyway))
+    );
 
     let edited = editor.edit(block, Some(0), true);
     assert!(edited.answer.is_done(), "{:?}", edited.answer);

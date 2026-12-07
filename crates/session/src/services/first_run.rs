@@ -27,6 +27,11 @@ pub(super) enum Next {
     CheckAndReconnect,
 }
 
+/// The label `ApplyRules` takes with a change of the first run's pages. Not shown: the Helper's
+/// password prompt says "rules that are not a saved preset" whatever the caller calls them
+/// (ADR 0020), so it is one fixed word of the app's, in no catalog.
+const LABEL: &str = "usbguard-gui";
+
 /// What follows a failure to list the devices or to review the choice.
 pub(super) const fn after_listing(failure: &Failure) -> Next {
     match failure {
@@ -467,7 +472,7 @@ impl Services {
         self.follow(next);
     }
 
-    pub(super) fn generate_policy(&mut self, chosen: Vec<DeviceHandle>, label: String) {
+    pub(super) fn generate_policy(&mut self, chosen: Vec<DeviceHandle>) {
         if self.first.busy {
             return;
         }
@@ -480,7 +485,7 @@ impl Services {
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
         let started = self.job(
             "usbguard-setup-generate",
-            move || jobs.generate(&ids, &journal, &label, &chosen),
+            move || jobs.generate(&ids, &journal, LABEL, &chosen),
             || Err(stopped(true)),
             Self::generated,
         );
@@ -580,7 +585,7 @@ impl Services {
         self.show_guide();
     }
 
-    pub(super) fn settle(&mut self, restore: bool, confirmed: bool, label: String) {
+    pub(super) fn settle(&mut self, restore: bool, confirmed: bool) {
         if self.first.busy {
             return;
         }
@@ -612,7 +617,7 @@ impl Services {
                 jobs.settle(
                     &ids,
                     &journal,
-                    (&label, preset.as_deref(), resolution, confirmed),
+                    (LABEL, preset.as_deref(), resolution, confirmed),
                 )
             },
             || Err(stopped(true)),

@@ -2104,11 +2104,6 @@ msgid "Write rules"
 msgstr "Gravar regras"
 
 #: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules for the devices you chose"
-msgstr "as regras para os dispositivos que você escolheu"
-
-#: crates/core/src/text/message/pages/guide.rs
 msgctxt "@info"
 msgid ""
 "USBGuard is running and has no rules yet, so it blocks every USB device. "
@@ -2319,16 +2314,6 @@ msgstr "Permitir a leitura para o usuário no computador"
 msgctxt "@title"
 msgid "Unfinished change"
 msgstr "Alteração inacabada"
-
-#: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules from before the unfinished change"
-msgstr "as regras de antes da alteração inacabada"
-
-#: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules of the unfinished change"
-msgstr "as regras da alteração inacabada"
 
 #: crates/core/src/text/message/pages/guide.rs
 #: crates/core/src/text/message/pages/presets.rs

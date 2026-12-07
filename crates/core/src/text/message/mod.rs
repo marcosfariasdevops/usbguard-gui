@@ -21,6 +21,7 @@ use crate::rule::Target;
 use crate::rules_view::Reach;
 use crate::store::Problem;
 pub use desktop::DeviceButton;
+pub use lockout::EditQuestion;
 use outcomes::AppFile;
 pub use outcomes::Fault;
 pub use rows::{RowText, RulePage};

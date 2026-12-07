@@ -746,6 +746,40 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
 }
 
 #[test]
+fn an_edit_knows_what_it_is_and_the_question_its_lock_out_asks() {
+    let handle = usbguard_gui_core::daemon::DeviceHandle(7);
+    for (change, action) in [
+        (EditChange::Rule(Edit::Delete { at: 0 }), Action::Delete),
+        (EditChange::Rule(Edit::moved(1, true)), Action::MoveUp),
+        (EditChange::Text("allow\n".to_owned()), Action::Text),
+        (EditChange::Add("allow".to_owned()), Action::Add),
+        (
+            EditChange::Device {
+                handle,
+                only_port: false,
+            },
+            Action::Add,
+        ),
+    ] {
+        assert_eq!(change.action(), action, "{change:?}");
+    }
+    let names = ["Keyboard".to_owned()];
+    // the question is core's, by the action; whether a rule is turned on is read from the edit
+    for enabled in [true, false] {
+        let change = EditChange::Rule(Edit::SetEnabled { at: 0, enabled });
+        assert_eq!(
+            change.lockout_question("the rule", &names),
+            Message::edit_lockout(Action::Enabled, enabled, "the rule", &names)
+        );
+    }
+    let text = EditChange::Text(String::new());
+    assert_eq!(
+        text.lockout_question("", &names),
+        Message::edit_lockout(Action::Text, false, "", &names)
+    );
+}
+
+#[test]
 fn an_interrupted_change_is_found_on_connecting_and_settled() {
     let bus = FakeBus::new(true, true);
     bus.bus().helper = Some(true);
@@ -768,8 +802,7 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
     assert_eq!((found.old, found.target), (0, 1));
 
     ui.mark();
-    ui.session
-        .settle_interrupted(true, false, "the old rules".to_owned());
+    ui.session.settle_interrupted(true, false);
     let answer = ui.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -803,8 +836,7 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
         .unwrap();
 
     ui.mark();
-    ui.session
-        .generate_policy(vec![keyboard], "the first policy".to_owned());
+    ui.session.generate_policy(vec![keyboard]);
     let (answer, warning) = ui.until("the answer", |event| match event {
         Event::FirstRun(FirstRunEvent::Generated {
             answer, warning, ..
@@ -914,8 +946,7 @@ fn after_a_refused_password_prompt_the_session_looks_again_at_what_is_left() {
     bus.fake
         .fail_next(Call::AppendRule, CallFailure::PolkitDenied);
     ui.mark();
-    ui.session
-        .settle_interrupted(false, false, "the new rules".to_owned());
+    ui.session.settle_interrupted(false, false);
     let answer = ui.until("the change not settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -1160,8 +1191,7 @@ fn finishing_an_interrupted_apply_of_a_saved_preset_applies_that_preset() {
     ui.guide(Guide::Interrupted);
 
     ui.mark();
-    ui.session
-        .settle_interrupted(false, false, "the new rules".to_owned());
+    ui.session.settle_interrupted(false, false);
     let answer = ui.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,

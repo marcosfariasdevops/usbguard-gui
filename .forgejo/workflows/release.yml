@@ -117,7 +117,7 @@ jobs:
           echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
           # why: the check job's rust step shares the target dir; the lock keeps the two from running each other's builds
           # why: the GNOME frontend's test builds its window, which needs a display (as in ci.yml's gnome job)
-          flock "$CARGO_TARGET_DIR.lock" env GSK_RENDERER=cairo xvfb-run -a sh scripts/check/rust.sh gnome
+          flock "$CARGO_TARGET_DIR.lock" env GSK_RENDERER=cairo xvfb-run -a -s "-nolisten tcp -nolisten local" sh scripts/check/rust.sh gnome
 
   # why: the SBOM needs cargo-cyclonedx, which the CI image has and the distro images do not; the files go to the cache volume like
   # the packages, and the upload job publishes them with the packages

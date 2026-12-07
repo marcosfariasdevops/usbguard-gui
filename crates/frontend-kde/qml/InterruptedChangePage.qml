@@ -29,16 +29,11 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    // What the helper's password prompt calls the change.
-    function promptLabel(restore) {
-        return restore ? Words.guideRestoreChange : Words.guideFinishChange;
-    }
-
     // When the way chosen would leave no keyboard or mouse the session refuses it and names them (settleDone with
     // "lockout"), and the question follows that answer.
     function ask(restore) {
         page.restoring = restore;
-        page.setup.settle(restore, false, page.promptLabel(restore));
+        page.setup.settle(restore, false);
     }
 
     function settled(result, text, names) {
@@ -109,7 +104,7 @@ Kirigami.ScrollablePage {
                 icon.name: "dialog-warning"
                 onTriggered: {
                     lockoutDialog.close();
-                    page.setup.settle(page.restoring, true, page.promptLabel(page.restoring));
+                    page.setup.settle(page.restoring, true);
                 }
             }
         ]

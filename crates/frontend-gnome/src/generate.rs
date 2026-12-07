@@ -343,8 +343,7 @@ impl GeneratePage {
         imp.applying.set(true);
         self.show_review();
         let chosen = imp.choice.borrow().chosen();
-        let label = words(guide::Fixed::GenerateChange);
-        session::with(|session| session.generate_policy(chosen, label));
+        session::with(|session| session.generate_policy(chosen));
     }
 }
 

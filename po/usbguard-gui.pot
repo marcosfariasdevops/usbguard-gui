@@ -1920,11 +1920,6 @@ msgid "Write rules"
 msgstr ""
 
 #: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules for the devices you chose"
-msgstr ""
-
-#: crates/core/src/text/message/pages/guide.rs
 msgctxt "@info"
 msgid ""
 "USBGuard is running and has no rules yet, so it blocks every USB device. "
@@ -2096,16 +2091,6 @@ msgstr ""
 #: crates/core/src/text/message/pages/guide.rs
 msgctxt "@title"
 msgid "Unfinished change"
-msgstr ""
-
-#: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules from before the unfinished change"
-msgstr ""
-
-#: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules of the unfinished change"
 msgstr ""
 
 #: crates/core/src/text/message/pages/guide.rs
