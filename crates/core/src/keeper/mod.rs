@@ -365,7 +365,19 @@ impl Keeper {
             self.wait = Wait::Clock;
             self.retry_after = now;
         }
+        // a Paused that began lets the devices in again: its state, which follows, drops the block
+        let paused = matches!(
+            update,
+            Update::Protected {
+                request: Request {
+                    wanted: Wanted::Paused,
+                    ..
+                },
+                outcome: protection::Outcome::Done,
+            }
+        );
         let block = ended
+            && !paused
             && self
                 .pending
                 .as_mut()
@@ -478,7 +490,10 @@ impl Keeper {
                 Vec::new()
             }
             BlockOutcome::Done(results) => {
-                self.pending = None;
+                if self.pending.take().is_none() {
+                    // a new Paused or a daemon out of reach dropped the block meanwhile
+                    return Vec::new();
+                }
                 vec![Notice::LetInBlocked(results.clone()), Notice::Settle]
             }
         }
@@ -756,14 +771,36 @@ impl Keeper {
     }
 }
 
-/// Whether `update` says a change the loop was doing is over: its answer, unless that is `Busy`,
-/// which is the answer to a change that never began.
-const fn ended_a_change(update: &Update) -> bool {
+/// Whether `update` says a change the loop was doing is over and the loop can take the next: its
+/// answer, unless that is `Busy`, which is the answer to a change that never began, or says the
+/// daemon is out of reach, when a request asked again would only fail and the clock decides as
+/// before.
+fn ended_a_change(update: &Update) -> bool {
+    const fn away(error: &Error) -> bool {
+        matches!(error, Error::NotRunning | Error::NotReady)
+    }
     match update {
-        Update::Finished { outcome, .. } => !matches!(outcome, devices::Outcome::Busy),
-        Update::Removed { outcome, .. } => !matches!(outcome, RemoveOutcome::Busy),
-        Update::Protected { outcome, .. } => !matches!(outcome, protection::Outcome::Busy),
-        Update::LetInBlocked(outcome) => !matches!(outcome, BlockOutcome::Busy),
+        Update::Finished { outcome, .. } => match outcome {
+            devices::Outcome::Busy => false,
+            devices::Outcome::Failed { error, .. } => !away(error),
+            _ => true,
+        },
+        Update::Removed { outcome, .. } => match outcome {
+            RemoveOutcome::Busy => false,
+            RemoveOutcome::Failed(error) => !away(error),
+            _ => true,
+        },
+        Update::Protected { outcome, .. } => match outcome {
+            protection::Outcome::Busy => false,
+            protection::Outcome::Failed(error) => !away(error),
+            _ => true,
+        },
+        Update::LetInBlocked(outcome) => match outcome {
+            BlockOutcome::Busy => false,
+            BlockOutcome::Done(results) => !results
+                .iter()
+                .any(|(_, let_in)| matches!(let_in, LetIn::Failed(error) if away(error))),
+        },
         _ => false,
     }
 }

@@ -552,6 +552,41 @@ fn a_block_answered_busy_is_asked_again_as_the_other_change_ends() {
 }
 
 #[test]
+fn a_block_that_met_a_new_paused_is_not_sent_again_as_that_paused_begins() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    let stick = let_in_then_end(&mut rig, stick());
+    rig.notices();
+    rig.wait(GRACE_SECONDS - 1);
+    // the user chooses Paused again, and its prompt is open as the grace period ends
+    rig.bus.fake.hold_next(crate::daemon::Call::SetParameter);
+    let answered = rig.outcomes.borrow().len();
+    rig.next_ticket += 1;
+    let command = rig
+        .keeper
+        .borrow_mut()
+        .pause(rig.next_ticket, 5)
+        .expect("Paused is offered");
+    rig.commands.unbounded_send(command).unwrap();
+    rig.wait(1);
+    assert_eq!(
+        rig.outcomes.borrow().len(),
+        answered,
+        "Paused still waits; the block met it"
+    );
+    rig.bus.fake.release();
+    rig.settle();
+    assert_eq!(rig.values(), paused_values());
+    assert_eq!(target(&rig, stick), Some(DeviceTarget::Allow));
+    assert!(
+        !rig.notices()
+            .iter()
+            .any(|n| matches!(n, Notice::LetInBlocked(_))),
+        "the new Paused dropped the block"
+    );
+    assert_eq!(rig.keeper.borrow().block_at(), None);
+}
+
+#[test]
 fn a_device_allowed_always_in_the_grace_period_stays() {
     let mut rig = Rig::start(&bus(Some(true)));
     let stick = let_in_then_end(&mut rig, stick());
@@ -935,7 +970,55 @@ fn the_end_of_another_change_does_not_shorten_the_wait_after_a_failed_switch() {
 }
 
 #[test]
+fn a_change_ended_by_the_daemon_going_away_leaves_the_lock_to_the_clock() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.notices();
+    rig.bus
+        .fake
+        .hold_next(crate::daemon::Call::ApplyDevicePolicy);
+    rig.occupy(stick);
+    rig.screen(true, true);
+    assert_eq!(rig.values(), Values::DEFAULT, "busy: nothing changed yet");
+    rig.bus.stop();
+    rig.settle();
+    // asked again as the device change ended, the lock would only have failed
+    assert!(
+        !rig.notices()
+            .iter()
+            .any(|n| matches!(n, Notice::ScreenFailed { .. }))
+    );
+    assert_ne!(rig.keeper.borrow().retry_at(), Some(START + RETRY_SECONDS));
+}
+
+#[test]
 fn an_unlock_answered_busy_is_tried_again() {
+    let mut rig = Rig::start(&bus(Some(true)));
+    let stick = rig.bus.fake.plug(stick());
+    rig.settle();
+    rig.screen(true, true);
+    assert_eq!(rig.values(), locked_values());
+    rig.notices();
+    rig.bus
+        .fake
+        .hold_next(crate::daemon::Call::ApplyDevicePolicy);
+    rig.occupy(stick);
+    rig.screen(false, true);
+    assert_eq!(rig.values(), locked_values(), "busy: nothing changed yet");
+    assert_eq!(rig.keeper.borrow().retry_at(), Some(START + 2));
+    rig.wait(2);
+    assert_eq!(rig.values(), locked_values(), "busy again: still nothing");
+    assert_eq!(rig.keeper.borrow().retry_at(), Some(START + 4));
+    rig.bus.fake.release();
+    rig.wait(2);
+    assert_eq!(rig.values(), Values::DEFAULT);
+    assert_eq!(rig.hold(), None);
+    assert_eq!(rig.keeper.borrow().retry_at(), None);
+}
+
+#[test]
+fn an_unlock_answered_busy_is_asked_again_as_the_other_change_ends() {
     let mut rig = Rig::start(&bus(Some(true)));
     let stick = rig.bus.fake.plug(stick());
     rig.settle();
