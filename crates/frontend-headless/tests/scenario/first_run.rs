@@ -210,10 +210,22 @@ fn a_section_shown_under_the_first_run_s_page_lists_the_devices_again() {
     reviewed(&mut app);
     // a device is plugged in while the user looks at the presets, which the page does not cover; back on a
     // section it covers, the frontend only says which section shows
+    app.ui.session().section_shown(Section::Presets);
     let _stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5567, "Cruzer"));
     app.ui.mark();
     app.ui.session().section_shown(Section::Devices);
     assert_eq!(listed(&mut app), 2);
+    reviewed(&mut app);
+    // from one section under the page to another the page stays up, and what the user ticked with it
+    let from = app.ui.seen().len();
+    app.ui.session().section_shown(Section::Rules);
+    app.ui.run_for(std::time::Duration::from_millis(200));
+    assert!(
+        !app.ui.seen()[from..]
+            .iter()
+            .any(|event| matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. }))),
+        "nothing is listed again"
+    );
 }
 
 #[test]

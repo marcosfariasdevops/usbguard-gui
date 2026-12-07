@@ -68,13 +68,36 @@ pub(super) enum Shown {
     ListRules,
 }
 
-/// What follows `section` being shown while the state calls for `guide`.
-pub(super) const fn after_showing(guide: Guide, section: Section) -> Shown {
+/// What follows `section` being shown while the state calls for `guide`; `last` is the section
+/// shown before it, if a frontend said one. The first run's devices are listed again only when its
+/// page comes up, not when the section shown before was under it too: a listing unticks what the
+/// user ticked.
+pub(super) const fn after_showing(guide: Guide, last: Option<Section>, section: Section) -> Shown {
     match (guide.over(section), section) {
-        (Guide::Generate, _) => Shown::ListCandidates,
+        (Guide::Generate, _) => match last {
+            Some(last) if matches!(guide.over(last), Guide::Generate) => Shown::Nothing,
+            _ => Shown::ListCandidates,
+        },
         (Guide::None, Section::Rules) => Shown::ListRules,
         _ => Shown::Nothing,
     }
+}
+
+/// The first-run job that runs, as far as a listing asked for meanwhile goes by it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Running {
+    Listing,
+    Generating,
+    /// A look for an interrupted change, or settling one.
+    #[default]
+    Other,
+}
+
+/// Whether a listing asked for while `running` runs is made once that ends. Not behind a listing,
+/// whose answer is as fresh, nor behind writing the policy: the page then leaves, or says why not
+/// with the ticks as the user left them.
+pub(super) const fn listed_after(running: Running) -> bool {
+    matches!(running, Running::Other)
 }
 
 /// What the first run tells the frontend.
@@ -209,6 +232,10 @@ pub(super) struct FirstRun {
     check_wanted: bool,
     /// The devices to choose from were asked for while a job ran.
     load_wanted: bool,
+    /// What the job that runs is, while `busy`.
+    running: Running,
+    /// The section a frontend last said its window shows.
+    shown: Option<Section>,
     link: Option<Link>,
     policy_empty: bool,
     /// The look for an interrupted change answered since the connection last changed.
@@ -250,6 +277,9 @@ impl Services {
     }
 
     fn set_first_busy(&mut self, busy: bool) {
+        if !busy {
+            self.first.running = Running::Other;
+        }
         if self.first.busy != busy {
             self.first.busy = busy;
             self.first_run(FirstRunEvent::Busy(busy));
@@ -285,7 +315,8 @@ impl Services {
 
     /// A frontend's window shows `section`: what its page needs is done ([`after_showing`]).
     pub(super) fn section_shown(&mut self, section: Section) {
-        match after_showing(self.guide(), section) {
+        let last = self.first.shown.replace(section);
+        match after_showing(self.guide(), last, section) {
             Shown::Nothing => {}
             Shown::ListCandidates => self.load(),
             Shown::ListRules => self.ask(run::Input::RefreshRules),
@@ -343,13 +374,14 @@ impl Services {
     }
 
     /// Lists the connected devices to choose from, while the policy is empty; after the job that
-    /// runs, if one does.
+    /// runs, if one does and a listing still has a point after it ([`listed_after`]).
     pub(super) fn load(&mut self) {
         if self.first.busy {
-            self.first.load_wanted = true;
+            self.first.load_wanted |= listed_after(self.first.running);
             return;
         }
         self.first.load_wanted = false;
+        self.first.running = Running::Listing;
         self.set_first_busy(true);
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
         let started = self.job(
@@ -458,6 +490,7 @@ impl Services {
             self.generated(Err(Failure::Journal(no_journal())));
             return;
         };
+        self.first.running = Running::Generating;
         self.set_first_busy(true);
         let (jobs, ids) = (Arc::clone(&self.jobs), Arc::clone(&self.ids));
         let started = self.job(

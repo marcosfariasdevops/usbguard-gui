@@ -27,8 +27,6 @@ Kirigami.ScrollablePage {
     property string lockoutNames: ""
     property bool lockoutCertain: false
 
-    readonly property bool windowActive: Window.window !== null && Window.window.active
-
     title: Words.devicesRulesTitle
 
     function targetIcon(key) {
@@ -86,25 +84,6 @@ Kirigami.ScrollablePage {
         function onRemovalFinished(ruleId, result, detail, names, text) {
             page.finished(ruleId, result, detail, names, text);
         }
-    }
-
-    Connections {
-        target: page.Window.window
-
-        function onActiveChanged() {
-            if (page.windowActive) {
-                page.rules.refresh();
-            }
-        }
-    }
-
-    // The daemon has no signal for rules, so a rule added with the usbguard command shows within this time even
-    // when the window keeps focus.
-    Timer {
-        interval: 10000
-        repeat: true
-        running: page.visible && page.windowActive && page.connection.connected
-        onTriggered: page.rules.refresh()
     }
 
     header: ColumnLayout {

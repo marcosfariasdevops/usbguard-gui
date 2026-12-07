@@ -376,7 +376,8 @@ impl Session {
         self.service(Services::read_store);
     }
 
-    /// Reads the preset files again, after they may have changed outside this session.
+    /// The user's Discard of what is typed in a preset's text: reads the preset files again, so
+    /// the text shown is the file's.
     pub fn reload_presets(&self) {
         self.service(Services::reload);
     }
@@ -390,8 +391,9 @@ impl Session {
 
     /// The window shows `section`, which the user chose. The session does what its page needs:
     /// the rules are listed again for Rules, since the daemon says nothing when they change, and
-    /// the devices to choose from are listed again when the first run's page covers the section
-    /// ([`Guide::over`]).
+    /// the devices to choose from are listed again when the first run's page comes up over the
+    /// section ([`Guide::over`]) and was not over the one shown before, so what the user ticked
+    /// stays while the page does.
     pub fn section_shown(&self, section: Section) {
         self.service(move |s| s.section_shown(section));
     }

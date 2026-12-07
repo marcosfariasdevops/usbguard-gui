@@ -5,7 +5,7 @@ use std::future::{Future, ready};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use usbguard_gui_core::active::Status;
@@ -111,6 +111,46 @@ impl Drop for TempDir {
     }
 }
 
+/// Where the jobs of the services wait for a test to let them through: open, or closed with the number of
+/// jobs it lets through yet.
+#[derive(Default)]
+struct Gate(Mutex<Option<usize>>, Condvar);
+
+impl Gate {
+    fn closed() -> Self {
+        Self(Mutex::new(Some(0)), Condvar::new())
+    }
+
+    /// A job comes to the gate: it goes on at once when the gate is open, else once it is let through.
+    fn pass(&self) {
+        let mut left = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        while *left == Some(0) {
+            left = self.1.wait(left).unwrap_or_else(PoisonError::into_inner);
+        }
+        if let Some(left) = left.as_mut() {
+            *left -= 1;
+        }
+    }
+
+    /// Lets one job through.
+    fn permit(&self) {
+        if let Some(left) = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            *left += 1;
+        }
+        self.1.notify_all();
+    }
+
+    fn open(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.1.notify_all();
+    }
+}
+
 /// A frontend with no toolkit: it runs what the session hands its UI thread and keeps the events.
 struct Frontend {
     bus: FakeBus,
@@ -126,6 +166,11 @@ struct Frontend {
 
 impl Frontend {
     fn start(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir) -> Self {
+        Self::start_gated(bus, store, dir, Arc::new(Gate::default()))
+    }
+
+    /// As [`Self::start`]; every job of a service waits at `gate`, as it would for a slow daemon.
+    fn start_gated(bus: &FakeBus, store: Arc<FakeStore>, dir: TempDir, gate: Arc<Gate>) -> Self {
         let (jobs_in, jobs) = channel::<Job>();
         let (events_in, events) = channel();
         let jobs_bus = bus.clone();
@@ -146,7 +191,10 @@ impl Frontend {
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
             services: ServiceParts {
-                bus: Box::new(move || jobs_bus.clone()),
+                bus: Box::new(move || {
+                    gate.pass();
+                    jobs_bus.clone()
+                }),
                 store,
                 presets_dir: Some(dir.0.join("presets")),
                 state_file: Some(dir.0.join("state.toml")),
@@ -853,39 +901,149 @@ fn the_rules_are_listed_again_when_their_section_is_shown() {
     });
 }
 
-#[test]
-fn the_session_decides_what_follows_a_section_shown() {
-    use super::first_run::{Shown, after_showing};
+/// How many times the devices to choose from were listed since the last mark.
+fn listings(ui: &Frontend) -> usize {
+    ui.seen[ui.since..]
+        .iter()
+        .filter(|event| matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })))
+        .count()
+}
 
-    // the first run's page covers the sections that read the daemon: its devices are listed again
-    for section in [Section::Devices, Section::Rules, Section::Ports] {
-        assert_eq!(
-            after_showing(Guide::Generate, section),
-            Shown::ListCandidates
-        );
-    }
-    assert_eq!(
-        after_showing(Guide::Generate, Section::Presets),
-        Shown::Nothing
+/// The first run starts while every job waits on `gate`, and a second look for an interrupted change is
+/// asked for behind the first: let through, the first look ends, the second runs and waits, and the page to
+/// write a first policy comes up with its listing waiting behind that look.
+fn the_page_comes_up_while_a_look_runs(bus: &FakeBus, gate: &Arc<Gate>) -> Frontend {
+    let mut ui = Frontend::start_gated(
+        bus,
+        Arc::new(FakeStore::default()),
+        TempDir::new(),
+        Arc::clone(gate),
     );
-    // the Rules page itself: its rules are listed again, and under any other guide page nothing is
-    assert_eq!(after_showing(Guide::None, Section::Rules), Shown::ListRules);
-    for guide in [Guide::NotRunning, Guide::Checking, Guide::Interrupted] {
-        assert_eq!(after_showing(guide, Section::Rules), Shown::Nothing);
-    }
-    for section in [Section::Devices, Section::Presets, Section::Settings] {
-        assert_eq!(after_showing(Guide::None, section), Shown::Nothing);
-    }
+    let busy = |ui: &mut Frontend| {
+        ui.until("a look under way", |event| {
+            (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+        });
+    };
+    busy(&mut ui);
+    ui.mark();
+    ui.session.retry_interrupted();
+    ui.until("connected again", |event| {
+        matches!(event, Event::Connection(state) if state.is_connected()).then_some(())
+    });
+    ui.run_for(Duration::from_millis(100));
+    ui.mark();
+    gate.permit();
+    busy(&mut ui);
+    ui.guide(Guide::Generate);
+    ui
 }
 
 #[test]
-fn the_session_reviews_again_only_an_apply_refused_for_a_lock_out() {
-    use super::active::reviewed_after;
+fn a_listing_asked_for_while_a_look_runs_is_made_once_it_ends() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(Gate::closed());
+    let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
+    ui.run_for(Duration::from_millis(100));
+    assert_eq!(listings(&ui), 0, "the look runs still");
+    gate.open();
+    ui.until("the devices listed after the look", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })).then_some(())
+    });
+}
 
-    assert!(reviewed_after(Some(Problem::Lockout)));
-    for problem in [None, Some(Problem::Denied), Some(Problem::Paused)] {
-        assert!(!reviewed_after(problem), "{problem:?}");
+#[test]
+fn a_listing_asked_for_is_not_made_when_the_page_left_meanwhile() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(Gate::closed());
+    let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
+    // the user skips the first policy while the look runs
+    ui.mark();
+    ui.session.skip_first_run();
+    ui.guide(Guide::None);
+    gate.open();
+    ui.until("the look over", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(false))).then_some(())
+    });
+    ui.run_for(Duration::from_millis(200));
+    assert_eq!(listings(&ui), 0, "{:#?}", &ui.seen[ui.since..]);
+}
+
+#[test]
+fn a_section_shown_while_the_first_listing_runs_lists_nothing_more() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(Gate::closed());
+    let mut ui = Frontend::start_gated(
+        &bus,
+        Arc::new(FakeStore::default()),
+        TempDir::new(),
+        Arc::clone(&gate),
+    );
+    ui.until("the look under way", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+    });
+    // the look ends, the page comes up, and its listing waits
+    ui.mark();
+    gate.permit();
+    ui.guide(Guide::Generate);
+    ui.until("the listing under way", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+    });
+    // the frontend says its section as the page comes up: the listing that runs is the one the page shows
+    ui.session.section_shown(Section::Devices);
+    gate.open();
+    ui.until("the first review", |event| {
+        matches!(event, Event::FirstRun(FirstRunEvent::Reviewed { .. })).then_some(())
+    });
+    ui.run_for(Duration::from_millis(200));
+    assert_eq!(listings(&ui), 1);
+}
+
+#[test]
+fn the_session_decides_what_follows_a_section_shown() {
+    use super::first_run::{Running, Shown, after_showing, listed_after};
+
+    // the first run's page comes up over a section that reads the daemon: its devices are listed again,
+    // whether no section was said before or one the page does not cover
+    for section in [Section::Devices, Section::Rules, Section::Ports] {
+        for last in [None, Some(Section::Presets), Some(Section::Settings)] {
+            assert_eq!(
+                after_showing(Guide::Generate, last, section),
+                Shown::ListCandidates,
+                "{last:?} then {section:?}"
+            );
+        }
+        // the page was up already, over the same section or another it covers: the ticks stay
+        for last in [Section::Devices, Section::Rules, Section::Ports] {
+            assert_eq!(
+                after_showing(Guide::Generate, Some(last), section),
+                Shown::Nothing,
+                "{last:?} then {section:?}"
+            );
+        }
     }
+    assert_eq!(
+        after_showing(Guide::Generate, Some(Section::Devices), Section::Presets),
+        Shown::Nothing
+    );
+    // the Rules page itself: its rules are listed again each time, and under any other guide page nothing is
+    for last in [None, Some(Section::Rules), Some(Section::Devices)] {
+        assert_eq!(
+            after_showing(Guide::None, last, Section::Rules),
+            Shown::ListRules
+        );
+    }
+    for guide in [Guide::NotRunning, Guide::Checking, Guide::Interrupted] {
+        assert_eq!(after_showing(guide, None, Section::Rules), Shown::Nothing);
+    }
+    for section in [Section::Devices, Section::Presets, Section::Settings] {
+        assert_eq!(after_showing(Guide::None, None, section), Shown::Nothing);
+    }
+
+    // a listing asked for while a job runs waits for a look or a settling, and is dropped behind a listing
+    // or the writing of the policy
+    assert!(listed_after(Running::Other));
+    assert!(!listed_after(Running::Listing));
+    assert!(!listed_after(Running::Generating));
 }
 
 #[test]

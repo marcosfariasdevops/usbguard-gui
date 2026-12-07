@@ -170,7 +170,7 @@ mod ffi {
 
         /// The window shows the section `section` (named as for `pageOver`), which the user chose: the session
         /// lists the rules again for the Rules page and the devices to choose from when the first run's page
-        /// covers the section. It lists those devices by itself when `guide` comes to `generate`.
+        /// comes up over the section, not when it was over the section shown before. It lists those devices by itself when `guide` comes to `generate`.
         #[qinvokable]
         fn section_shown(self: &PolicySetup, section: &QString);
 
