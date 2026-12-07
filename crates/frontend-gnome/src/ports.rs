@@ -9,15 +9,13 @@ use std::cell::{Cell, RefCell};
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::devices::{Action, Row as DeviceRow};
-use usbguard_gui_core::ports::templates::{Applied, Choice, Kind};
+use usbguard_gui_core::devices::Action;
+use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
-use usbguard_gui_core::rules_view::Row as RuleRow;
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
 use usbguard_gui_core::text::{Message, port_text};
 use usbguard_gui_session::{
-    ActiveView, Answer, DeviceHandle, DeviceTarget, EditChange, EditRequest, LayoutForm,
-    PortCorrection, PortsView, PresetsView, Problem, Session,
+    Answer, DeviceHandle, DeviceTarget, LayoutForm, PortCorrection, PortsView, Problem, Session,
 };
 
 use crate::session;
@@ -29,7 +27,7 @@ mod imp {
 
     use adw::subclass::prelude::*;
     use gtk::glib;
-    use usbguard_gui_session::{PortsView, PresetsView};
+    use usbguard_gui_session::PortsView;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/ports_page.ui")]
@@ -74,13 +72,9 @@ mod imp {
         pub hidden: TemplateChild<gtk::Label>,
         #[template_child]
         pub tree: TemplateChild<gtk::Box>,
-        /// The ports and layouts as the session sent them last.
+        /// The ports and layouts as the session sent them last, with what each port's dialog says.
         pub view: RefCell<Option<PortsView>>,
         pub tree_shown: Cell<bool>,
-        /// The presets, for the template a port has in the active preset.
-        pub presets: RefCell<Option<PresetsView>>,
-        /// The active preset's id and name, when there is one.
-        pub active: RefCell<Option<(String, String)>>,
         /// The port dialog, while it is open.
         pub open: RefCell<Option<super::PortDialog>>,
         /// The tag of the template edit that waits for its answer.
@@ -451,20 +445,6 @@ impl PortsPage {
     pub fn show_ports(&self, view: &PortsView) {
         self.imp().view.replace(Some(view.clone()));
         self.show();
-    }
-
-    /// The presets as they are now, for the template a port has.
-    pub fn set_presets(&self, view: &PresetsView) {
-        self.imp().presets.replace(Some(view.clone()));
-        self.refresh_dialog();
-    }
-
-    /// The active preset, which a template is written into.
-    pub fn set_active(&self, view: &ActiveView) {
-        self.imp()
-            .active
-            .replace(view.id.clone().map(|id| (id, view.name.clone())));
-        self.refresh_dialog();
     }
 
     /// A device request waits for its password prompt, or no longer does.
@@ -868,8 +848,11 @@ impl PortsPage {
         };
         drop(open);
         clear(&container);
-        let active = imp.active.borrow().clone();
-        let Some((active_id, active_name)) = active else {
+        let (active, applied) =
+            imp.view.borrow().as_ref().map_or_default(|view| {
+                (view.preset.clone(), view.template(&entry.port.id).cloned())
+            });
+        let Some(active_name) = active else {
             container.append(&wrapped(&words(ps::Fixed::NoActivePreset)));
             let go = gtk::Button::builder()
                 .label(show_words(ps::Fixed::GoToPresets))
@@ -880,12 +863,6 @@ impl PortsPage {
             container.append(&go);
             return;
         };
-        let via: Vec<String> = entry.port.via_ports().map(str::to_owned).collect();
-        let applied: Option<Applied> = imp
-            .presets
-            .borrow()
-            .as_ref()
-            .and_then(|view| view.port_template(&active_id, &entry.port.id, &via));
         container.append(&wrapped(&applied.as_ref().map_or_else(
             || words(ps::Fixed::NoTemplate),
             |applied| text::plain(&Message::template_sentence(applied)),
@@ -1031,21 +1008,19 @@ impl PortsPage {
         row
     }
 
-    /// The rules of the policy that name the port, from the Rules page's last listing.
+    /// The rules of the policy that name the port, as the session says them.
     fn show_rules(&self, entry: &Entry) {
         let imp = self.imp();
         let Some(container) = imp.open.borrow().as_ref().map(|open| open.rules.clone()) else {
             return;
         };
         clear(&container);
-        let rows: Vec<RuleRow> = self
-            .root()
-            .and_downcast::<Window>()
-            .map_or_default(|window| window.rule_rows());
-        let names = entry.via_names();
-        let lines: Vec<String> = rows
+        let lines: Vec<String> = imp
+            .view
+            .borrow()
+            .as_ref()
+            .map_or_default(|view| view.rules(&entry.port.id).to_vec())
             .iter()
-            .filter(|row| row.names_port(&names))
             .map(|row| {
                 page_words(ps::Page::RuleLine {
                     target: text::plain(&Message::rule_target(row.target)),
@@ -1063,7 +1038,7 @@ impl PortsPage {
         }
     }
 
-    /// Writes what the user chose for the open port into the active preset.
+    /// Asks the session to write what the user chose for the open port into the active preset.
     fn write_template(&self, choice: Choice, confirmed: bool) {
         let imp = self.imp();
         if imp.waiting.get().is_some() {
@@ -1072,24 +1047,14 @@ impl PortsPage {
         let Some(id) = imp.open.borrow().as_ref().map(|open| open.id.clone()) else {
             return;
         };
-        let (Some(entry), Some((active, _))) = (self.entry(&id), imp.active.borrow().clone())
-        else {
+        let Some(entry) = self.entry(&id) else {
             return;
         };
-        let expected = imp
-            .presets
-            .borrow()
-            .as_ref()
-            .map_or_default(|view| view.text_of(&active));
         imp.asked.replace(Some(choice.clone()));
-        let request = EditRequest::new(
-            active,
-            EditChange::port_template(&id, &entry.via_names(), choice),
-            expected,
-            confirmed,
-        );
-        imp.waiting.set(Some(request.tag));
-        session::with(|session| session.edit_preset(request));
+        session::with(|session| {
+            let tag = session.write_port_template(&entry, choice, confirmed);
+            imp.waiting.set(Some(tag));
+        });
         self.refresh_dialog();
     }
 
@@ -1107,10 +1072,11 @@ impl PortsPage {
         match answer.problem {
             None => {
                 let preset = imp
-                    .active
+                    .view
                     .borrow()
                     .as_ref()
-                    .map_or_default(|(_, name)| name.clone());
+                    .and_then(|view| view.preset.clone())
+                    .unwrap_or_default();
                 let toast = adw::Toast::builder()
                     .title(glib::markup_escape_text(&page_words(
                         ps::Page::TemplateWritten { preset },
@@ -1179,10 +1145,11 @@ impl PortsPage {
         let Some(entry) = self.entry(&id) else {
             return;
         };
-        let devices: Vec<DeviceRow> = self
-            .root()
-            .and_downcast::<Window>()
-            .map_or_default(|window| window.device_rows());
+        let devices = imp
+            .view
+            .borrow()
+            .as_ref()
+            .map_or_default(|view| view.devices.clone());
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
         extra.append(&wrapped(&words(ps::Fixed::OnlyDevicesExplained)));
         let mut checks = Vec::new();
@@ -1455,6 +1422,25 @@ impl PortsPage {
     pub fn open_for_test(&self, id: &str) -> bool {
         self.open_port(id);
         self.imp().open.borrow().is_some()
+    }
+
+    /// What the open port dialog says, as the text of its labels: of the port's template, and of the rules that
+    /// name the port. `None` while no dialog is open.
+    pub fn dialog_says(&self) -> Option<(Vec<String>, Vec<String>)> {
+        let labels = |container: &gtk::Box| {
+            let mut said = Vec::new();
+            let mut child = container.first_child();
+            while let Some(widget) = child {
+                if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                    said.push(label.label().to_string());
+                }
+                child = widget.next_sibling();
+            }
+            said
+        };
+        let open = self.imp().open.borrow();
+        let open = open.as_ref()?;
+        Some((labels(&open.template), labels(&open.rules)))
     }
 
     /// Shows every port as a tree, or the outline again.

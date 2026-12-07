@@ -829,15 +829,10 @@ impl Editor {
 
     /// Add rule: the rule Allow always writes for a connected device, or a typed one, added last.
     fn ask_add(&self) {
-        let devices = self
-            .page()
-            .and_then(|page| page.root())
-            .and_downcast::<Window>()
-            .map_or_default(|window| window.device_rows());
-        let connected = self
+        let (devices, connected) = self
             .page()
             .and_then(|page| page.view())
-            .is_some_and(|view| view.connected);
+            .map_or_default(|view| (view.devices, view.connected));
         let form = AddForm::build(&devices, connected);
         let dialog = alert(
             &words(Fixed::AddRuleTitle),

@@ -285,13 +285,11 @@ impl Window {
             } => self.imp().devices.finished(*handle, outcome, row.as_ref()),
             Event::Ports(view) => self.imp().ports.show_ports(view),
             Event::Presets(event) => {
-                match event {
-                    PresetsEvent::Library(view) => self.imp().ports.set_presets(view),
-                    PresetsEvent::Active(view) => self.imp().ports.set_active(view),
-                    PresetsEvent::Edited {
-                        tag, answer, names, ..
-                    } => self.imp().ports.edited(*tag, answer, names),
-                    _ => {}
+                if let PresetsEvent::Edited {
+                    tag, answer, names, ..
+                } = event
+                {
+                    self.imp().ports.edited(*tag, answer, names);
                 }
                 self.imp().presets.hear(event);
             }
@@ -331,16 +329,6 @@ impl Window {
     /// Says `toast` in passing, as it is built.
     pub fn add_toast(&self, toast: adw::Toast) {
         self.imp().toasts.add_toast(toast);
-    }
-
-    /// The policy's rules as the Rules page last listed them.
-    pub fn rule_rows(&self) -> Vec<usbguard_gui_core::rules_view::Row> {
-        self.imp().rules.rows()
-    }
-
-    /// The connected devices as the Devices page last showed them.
-    pub fn device_rows(&self) -> Vec<usbguard_gui_core::devices::Row> {
-        self.imp().devices.rows()
     }
 
     /// Allow always for a device of the Ports page: its question is asked on the Devices page.
