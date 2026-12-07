@@ -245,7 +245,7 @@ jobs:
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' }}
         # why: the GNOME frontend's tests create and draw its windows, under a virtual X display with GTK's software renderer (ADR 0030)
-        run: docker exec -e GSK_RENDERER=cairo box xvfb-run -a sh scripts/check/rust.sh gnome
+        run: docker exec -e GSK_RENDERER=cairo box xvfb-run -a -s "-nolisten tcp -nolisten local" sh scripts/check/rust.sh gnome
       # why: the counterpart of qmllint for the GNOME frontend's UI (ADR 0030)
       - name: blueprint
         if: ${{ steps.changes.outputs.run == 'true' }}
