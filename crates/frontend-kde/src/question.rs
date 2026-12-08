@@ -149,8 +149,8 @@ impl ffi::SessionQuestion {
         };
         self.as_mut().rust_mut().serial = serial;
         if self.rust().fallback {
-            // the pages hear the question after this object, whose listener Main made first: their turns are queued
-            // already, so a check queued now runs once each has heard it and could claim it
+            // every listener's turn was queued as the event was dispatched, before any ran: a check queued now runs
+            // once each page has heard the question and could claim it
             // why: a failed queue means the object is gone, and with it the window
             let object = self.qt_thread();
             object.queue(move |_| unclaimed(asking, serial)).ok();

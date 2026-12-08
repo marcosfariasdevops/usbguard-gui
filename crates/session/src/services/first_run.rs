@@ -305,8 +305,6 @@ impl Services {
 
     /// A frontend's window shows `section`: what its page needs is done ([`after_showing`]).
     pub(super) fn section_shown(&mut self, section: Section) {
-        // the page that asked an edit's or a template's question has left with the section it was in
-        self.drop_held_edits();
         let last = self.first.shown.replace(section);
         match after_showing(self.guide(), last, section) {
             Shown::Nothing => {}

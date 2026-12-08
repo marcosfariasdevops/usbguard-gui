@@ -1663,7 +1663,7 @@ fn desk_with_keyboard(ui: &mut Frontend) -> (String, impl Fn(u64) -> EditRequest
 }
 
 #[test]
-fn an_edit_waiting_for_its_answer_is_dropped_when_its_section_leaves() {
+fn an_edit_cancelled_ends_and_the_presets_can_be_edited_again() {
     let bus = bus_with_keyboard(false);
     let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
     let (_, block) = desk_with_keyboard(&mut ui);
@@ -1672,17 +1672,17 @@ fn an_edit_waiting_for_its_answer_is_dropped_when_its_section_leaves() {
     let (serial, _) = ui.asked(Asking::Edit);
     ui.library("an edit under way", |view| view.editing);
 
-    // the page that asked has left: the edit ends with nothing to tell, and the presets can be edited again
+    // the frontend cannot show it (its page has left), so it answers cancelled: the edit ends with nothing to tell,
+    // and the presets can be edited again
     ui.mark();
-    ui.session.section_shown(Section::Devices);
-    ui.withdrawn(Asking::Edit);
+    ui.session.answer(Asking::Edit, serial, false);
     let answer = ui.edited(1);
     assert_eq!(
         (answer.problem, answer.message),
         (Some(Problem::Lockout), None)
     );
     ui.library("no edit under way", |view| !view.editing);
-    // an answer to the dropped question does nothing
+    // a second answer to the same question does nothing
     ui.mark();
     ui.session.answer(Asking::Edit, serial, true);
     ui.run_for(Duration::from_millis(200));
@@ -1711,7 +1711,7 @@ fn an_edit_question_is_withdrawn_when_its_preset_goes() {
 }
 
 #[test]
-fn a_port_template_that_blocks_the_keyboard_is_asked_and_dropped_with_its_section() {
+fn a_port_template_that_blocks_the_keyboard_is_asked_and_ends_when_cancelled() {
     let bus = bus_with_keyboard(true);
     let store = Arc::new(FakeStore::with(&[(
         "saved-desk",
@@ -1735,7 +1735,7 @@ fn a_port_template_that_blocks_the_keyboard_is_asked_and_dropped_with_its_sectio
     let port = crate::ports_view::tests::entry("a", &["1-1"]);
     ui.mark();
     let tag = ui.session.write_port_template(&port, Choice::Block);
-    let (_, question) = ui.asked(Asking::Template);
+    let (serial, question) = ui.asked(Asking::Template);
     let Message::LockoutTemplate { names } = &question.text else {
         panic!("{question:?}");
     };
@@ -1751,9 +1751,13 @@ fn a_port_template_that_blocks_the_keyboard_is_asked_and_dropped_with_its_sectio
     assert!(question.risky);
 
     ui.mark();
-    ui.session.section_shown(Section::Devices);
-    ui.withdrawn(Asking::Template);
-    assert_eq!(ui.edited(tag).problem, Some(Problem::Lockout));
+    ui.session.answer(Asking::Template, serial, false);
+    let answer = ui.edited(tag);
+    assert_eq!(
+        (answer.problem, answer.message),
+        (Some(Problem::Lockout), None)
+    );
+    ui.library("no edit under way", |view| !view.editing);
     assert_eq!(
         ui.live_rules(),
         ["allow id 046d:c31c"],
@@ -1812,4 +1816,32 @@ fn a_settle_question_is_withdrawn_when_the_interrupted_change_s_page_leaves() {
     ui.mark();
     bus.stop();
     ui.withdrawn(Asking::Settle);
+}
+
+#[test]
+fn an_edit_waiting_for_its_answer_is_dropped_when_the_services_thread_recovers() {
+    let bus = bus_with_keyboard(false);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    let (_, block) = desk_with_keyboard(&mut ui);
+    ui.mark();
+    ui.session.edit_preset(block(1));
+    let (serial, _) = ui.asked(Asking::Edit);
+    ui.library("an edit under way", |view| view.editing);
+
+    ui.mark();
+    ui.session.service(|_| panic!("a bug in a service"));
+    ui.withdrawn(Asking::Edit);
+    assert_eq!(ui.edited(1).problem, Some(Problem::Lockout));
+    ui.library("no edit under way", |view| !view.editing);
+    // the dropped question takes no answer
+    ui.mark();
+    ui.session.answer(Asking::Edit, serial, true);
+    ui.run_for(Duration::from_millis(200));
+    let seen = &ui.seen[ui.since..];
+    assert!(
+        !seen
+            .iter()
+            .any(|event| matches!(event, Event::Presets(PresetsEvent::Edited { .. }))),
+        "{seen:?}"
+    );
 }

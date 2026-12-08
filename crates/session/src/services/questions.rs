@@ -80,8 +80,8 @@ impl Services {
         self.refresh_library();
     }
 
-    /// Drops the edit and the port template that wait for an answer, withdrawing their questions: the page that
-    /// asked them has left (the window shows another section), or the services thread recovers from a panic.
+    /// Drops the edit and the port template that wait for an answer, withdrawing their questions: the services thread
+    /// recovers from a panic.
     pub(super) fn drop_held_edits(&mut self) {
         for asking in [Asking::Edit, Asking::Template] {
             let held = if asking == Asking::Template {
