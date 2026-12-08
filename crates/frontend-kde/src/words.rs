@@ -37,8 +37,6 @@ mod ffi {
         #[qproperty(QString, app_main_menu, cxx_name = "appMainMenu", READ, CONSTANT)]
         #[qproperty(QString, app_about, cxx_name = "appAbout", READ, CONSTANT)]
         #[qproperty(QString, app_quit, cxx_name = "appQuit", READ, CONSTANT)]
-        #[qproperty(QString, app_locked_title, cxx_name = "appLockedTitle", READ, CONSTANT)]
-        #[qproperty(QString, app_lock_anyway, cxx_name = "appLockAnyway", READ, CONSTANT)]
         #[qproperty(QString, app_quit_title, cxx_name = "appQuitTitle", READ, CONSTANT)]
         #[qproperty(QString, app_quit_button, cxx_name = "appQuitButton", READ, CONSTANT)]
         #[qproperty(QString, app_cancel, cxx_name = "appCancel", READ, CONSTANT)]
@@ -62,7 +60,6 @@ mod ffi {
         // devices
         #[qproperty(QString, devices_devices_title, cxx_name = "devicesDevicesTitle", READ, CONSTANT)]
         #[qproperty(QString, devices_waiting_for_prompt, cxx_name = "devicesWaitingForPrompt", READ, CONSTANT)]
-        #[qproperty(QString, devices_block_anyway, cxx_name = "devicesBlockAnyway", READ, CONSTANT)]
         #[qproperty(QString, devices_always_title, cxx_name = "devicesAlwaysTitle", READ, CONSTANT)]
         #[qproperty(QString, devices_always_button, cxx_name = "devicesAlwaysButton", READ, CONSTANT)]
         #[qproperty(QString, devices_only_this_port, cxx_name = "devicesOnlyThisPort", READ, CONSTANT)]
@@ -79,7 +76,6 @@ mod ffi {
         #[qproperty(QString, devices_block, cxx_name = "devicesBlock", READ, CONSTANT)]
         #[qproperty(QString, devices_allow_always, cxx_name = "devicesAllowAlways", READ, CONSTANT)]
         #[qproperty(QString, devices_rules_title, cxx_name = "devicesRulesTitle", READ, CONSTANT)]
-        #[qproperty(QString, devices_delete_anyway, cxx_name = "devicesDeleteAnyway", READ, CONSTANT)]
         #[qproperty(QString, devices_rule_text, cxx_name = "devicesRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_show_rule_text, cxx_name = "devicesShowRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_hide_rule_text, cxx_name = "devicesHideRuleText", READ, CONSTANT)]
@@ -127,8 +123,6 @@ mod ffi {
         #[qproperty(QString, presets_rules_placeholder, cxx_name = "presetsRulesPlaceholder", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_accessible, cxx_name = "presetsRulesAccessible", READ, CONSTANT)]
         #[qproperty(QString, presets_nothing_to_write, cxx_name = "presetsNothingToWrite", READ, CONSTANT)]
-        #[qproperty(QString, presets_apply, cxx_name = "presetsApply", READ, CONSTANT)]
-        #[qproperty(QString, presets_apply_anyway, cxx_name = "presetsApplyAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_broad_before_apply, cxx_name = "presetsBroadBeforeApply", READ, CONSTANT)]
         #[qproperty(QString, presets_removes_everything, cxx_name = "presetsRemovesEverything", READ, CONSTANT)]
         #[qproperty(QString, presets_save_new, cxx_name = "presetsSaveNew", READ, CONSTANT)]
@@ -304,7 +298,6 @@ mod ffi {
         #[qproperty(QString, guide_rules_to_write_text, cxx_name = "guideRulesToWriteText", READ, CONSTANT)]
         #[qproperty(QString, guide_unfinished_title, cxx_name = "guideUnfinishedTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_working, cxx_name = "guideWorking", READ, CONSTANT)]
-        #[qproperty(QString, guide_continue_anyway, cxx_name = "guideContinueAnyway", READ, CONSTANT)]
         #[qproperty(QString, guide_unreadable, cxx_name = "guideUnreadable", READ, CONSTANT)]
         #[qproperty(QString, guide_not_finished, cxx_name = "guideNotFinished", READ, CONSTANT)]
         #[qproperty(QString, guide_still_old, cxx_name = "guideStillOld", READ, CONSTANT)]
@@ -336,8 +329,6 @@ pub struct WordsRust {
     app_main_menu: QString,
     app_about: QString,
     app_quit: QString,
-    app_locked_title: QString,
-    app_lock_anyway: QString,
     app_quit_title: QString,
     app_quit_button: QString,
     app_cancel: QString,
@@ -361,7 +352,6 @@ pub struct WordsRust {
     // devices
     devices_devices_title: QString,
     devices_waiting_for_prompt: QString,
-    devices_block_anyway: QString,
     devices_always_title: QString,
     devices_always_button: QString,
     devices_only_this_port: QString,
@@ -378,7 +368,6 @@ pub struct WordsRust {
     devices_block: QString,
     devices_allow_always: QString,
     devices_rules_title: QString,
-    devices_delete_anyway: QString,
     devices_rule_text: QString,
     devices_show_rule_text: QString,
     devices_hide_rule_text: QString,
@@ -426,8 +415,6 @@ pub struct WordsRust {
     presets_rules_placeholder: QString,
     presets_rules_accessible: QString,
     presets_nothing_to_write: QString,
-    presets_apply: QString,
-    presets_apply_anyway: QString,
     presets_broad_before_apply: QString,
     presets_removes_everything: QString,
     presets_save_new: QString,
@@ -603,7 +590,6 @@ pub struct WordsRust {
     guide_rules_to_write_text: QString,
     guide_unfinished_title: QString,
     guide_working: QString,
-    guide_continue_anyway: QString,
     guide_unreadable: QString,
     guide_not_finished: QString,
     guide_still_old: QString,
@@ -639,8 +625,6 @@ impl Default for WordsRust {
             app_main_menu: say(Fixed::App(pages::app::Fixed::MainMenu)),
             app_about: say(Fixed::App(pages::app::Fixed::About)),
             app_quit: say(Fixed::App(pages::app::Fixed::Quit)),
-            app_locked_title: say(Fixed::App(pages::app::Fixed::LockedTitle)),
-            app_lock_anyway: say(Fixed::App(pages::app::Fixed::LockAnyway)),
             app_quit_title: say(Fixed::App(pages::app::Fixed::QuitTitle)),
             app_quit_button: say(Fixed::App(pages::app::Fixed::QuitButton)),
             app_cancel: say(Fixed::App(pages::app::Fixed::Cancel)),
@@ -664,7 +648,6 @@ impl Default for WordsRust {
             // devices
             devices_devices_title: say(Fixed::Devices(pages::devices::Fixed::DevicesTitle)),
             devices_waiting_for_prompt: say(Fixed::Devices(pages::devices::Fixed::WaitingForPrompt)),
-            devices_block_anyway: say(Fixed::Devices(pages::devices::Fixed::BlockAnyway)),
             devices_always_title: say(Fixed::Devices(pages::devices::Fixed::AlwaysTitle)),
             devices_always_button: say(Fixed::Devices(pages::devices::Fixed::AlwaysButton)),
             devices_only_this_port: say(Fixed::Devices(pages::devices::Fixed::OnlyThisPort)),
@@ -681,7 +664,6 @@ impl Default for WordsRust {
             devices_block: say(Fixed::Devices(pages::devices::Fixed::Block)),
             devices_allow_always: say(Fixed::Devices(pages::devices::Fixed::AllowAlways)),
             devices_rules_title: say(Fixed::Devices(pages::devices::Fixed::RulesTitle)),
-            devices_delete_anyway: say(Fixed::Devices(pages::devices::Fixed::DeleteAnyway)),
             devices_rule_text: say(Fixed::Devices(pages::devices::Fixed::RuleText)),
             devices_show_rule_text: say(Fixed::Devices(pages::devices::Fixed::ShowRuleText)),
             devices_hide_rule_text: say(Fixed::Devices(pages::devices::Fixed::HideRuleText)),
@@ -729,8 +711,6 @@ impl Default for WordsRust {
             presets_rules_placeholder: say(Fixed::Presets(pages::presets::Fixed::RulesPlaceholder)),
             presets_rules_accessible: say(Fixed::Presets(pages::presets::Fixed::RulesAccessible)),
             presets_nothing_to_write: say(Fixed::Presets(pages::presets::Fixed::NothingToWrite)),
-            presets_apply: say(Fixed::Presets(pages::presets::Fixed::Apply)),
-            presets_apply_anyway: say(Fixed::Presets(pages::presets::Fixed::ApplyAnyway)),
             presets_broad_before_apply: say(Fixed::Presets(pages::presets::Fixed::BroadBeforeApply)),
             presets_removes_everything: say(Fixed::Presets(pages::presets::Fixed::RemovesEverything)),
             presets_save_new: say(Fixed::Presets(pages::presets::Fixed::SaveNew)),
@@ -906,7 +886,6 @@ impl Default for WordsRust {
             guide_rules_to_write_text: say(Fixed::Guide(pages::guide::Fixed::RulesToWriteText)),
             guide_unfinished_title: say(Fixed::Guide(pages::guide::Fixed::UnfinishedTitle)),
             guide_working: say(Fixed::Guide(pages::guide::Fixed::Working)),
-            guide_continue_anyway: say(Fixed::Guide(pages::guide::Fixed::ContinueAnyway)),
             guide_unreadable: say(Fixed::Guide(pages::guide::Fixed::Unreadable)),
             guide_not_finished: say(Fixed::Guide(pages::guide::Fixed::NotFinished)),
             guide_still_old: say(Fixed::Guide(pages::guide::Fixed::StillOld)),

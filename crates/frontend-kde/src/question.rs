@@ -1,13 +1,16 @@
 //! The session's questions (#365) for a page: before a change that may leave no keyboard or mouse, and Apply's review.
 //! Each comes finished from the session (`Event::Asked`, with core's words in KDE's form); this object hands the QML
 //! the one of its kind and forwards the user's answer. The session holds the change that waits and withdraws the
-//! question when it no longer applies (`Event::Withdrawn`).
+//! question when it no longer applies (`Event::Withdrawn`). A question no page claims, because the page that asked has
+//! left or another page holds the kind, is answered cancelled by the object Main keeps as its `fallback`, so the
+//! change does not wait for ever.
 
 #![expect(
     clippy::unnecessary_box_returns,
     reason = "cxx-qt generates the boxed Rust struct of the QObject"
 )]
 
+use core::cell::RefCell;
 use core::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
@@ -29,7 +32,8 @@ mod ffi {
     unsafe extern "RustQt" {
         /// The session's question of one kind, `asking`: `block`, `delete`, `lock`, `settle`, `apply`, `edit` or
         /// `template` (set it once, from QML). `title`, `text` and `confirm` (the word of the button that makes the
-        /// change) are the last one asked, finished; `risky` whether the change may leave no keyboard or mouse.
+        /// change) are the last one asked, finished; `risky` whether the change may leave no keyboard or mouse. A
+        /// `fallback` shows nothing: it answers cancel to a question of its kind no page claimed (`claim`).
         #[qobject]
         #[qml_element]
         #[qproperty(QString, asking)]
@@ -37,6 +41,7 @@ mod ffi {
         #[qproperty(QString, text)]
         #[qproperty(QString, confirm)]
         #[qproperty(bool, risky)]
+        #[qproperty(bool, fallback)]
         type SessionQuestion = super::SessionQuestionRust;
 
         /// The session asked a question of this kind; the properties hold it.
@@ -47,9 +52,14 @@ mod ffi {
         #[qsignal]
         fn withdrawn(self: Pin<&mut SessionQuestion>);
 
-        /// The user's answer: `confirm` makes the change, as asked; otherwise it is dropped.
+        /// The user's answer to the last question asked: `confirm` makes the change, as asked; otherwise it is
+        /// dropped. The session takes no answer to a question asked again or withdrawn since.
         #[qinvokable]
         fn answer(self: &SessionQuestion, confirm: bool);
+
+        /// The page shows the question just asked (from `asked`): the fallback leaves it to the page.
+        #[qinvokable]
+        fn claim(self: &SessionQuestion);
     }
 
     impl cxx_qt::Initialize for SessionQuestion {}
@@ -63,6 +73,24 @@ pub struct SessionQuestionRust {
     text: QString,
     confirm: QString,
     risky: bool,
+    fallback: bool,
+    /// The serial of the last question asked, which the answer gives back.
+    serial: u64,
+}
+
+thread_local! {
+    /// The questions a page claimed, by kind: the serial of the last one of each.
+    static CLAIMED: RefCell<Vec<(Asking, u64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Runs on the GUI thread once every page heard the question `serial` of `asking`: answers it cancelled when no page
+/// claimed it.
+fn unclaimed(asking: Asking, serial: u64) {
+    let shown = CLAIMED.with(|claimed| claimed.borrow().contains(&(asking, serial)));
+    if !shown {
+        log::info!("no page shows the {asking:?} question: answered cancelled");
+        session::with(|session| session.answer(asking, serial, false));
+    }
 }
 
 /// The kind of question named `name`, as the QML names it.
@@ -93,18 +121,41 @@ impl ffi::SessionQuestion {
             );
             return;
         };
-        session::with(|session| session.answer(asking, confirm));
+        let serial = self.rust().serial;
+        session::with(|session| session.answer(asking, serial, confirm));
     }
 
-    /// Runs on the GUI thread: one question asked or withdrawn.
-    fn hear(mut self: Pin<&mut Self>, asking: Asking, question: Option<&Question>) {
+    fn claim(&self) {
+        if let Some(asking) = self.kind() {
+            let serial = self.rust().serial;
+            CLAIMED.with(|claimed| {
+                let mut claimed = claimed.borrow_mut();
+                claimed.retain(|(kind, _)| *kind != asking);
+                claimed.push((asking, serial));
+            });
+        }
+    }
+
+    /// Runs on the GUI thread: one question asked (with its serial) or withdrawn.
+    fn hear(mut self: Pin<&mut Self>, asking: Asking, asked: Option<(u64, &Question)>) {
         if self.kind() != Some(asking) {
             return;
         }
-        let Some(question) = question else {
-            self.withdrawn();
+        let Some((serial, question)) = asked else {
+            if !self.rust().fallback {
+                self.withdrawn();
+            }
             return;
         };
+        self.as_mut().rust_mut().serial = serial;
+        if self.rust().fallback {
+            // the pages hear the question after this object, whose listener Main made first: their turns are queued
+            // already, so a check queued now runs once each has heard it and could claim it
+            // why: a failed queue means the object is gone, and with it the window
+            let object = self.qt_thread();
+            object.queue(move |_| unclaimed(asking, serial)).ok();
+            return;
+        }
         let say = |message| QString::from(words::show(message).as_str());
         self.as_mut().set_title(say(&question.title));
         self.as_mut().set_text(say(&question.text));
@@ -118,14 +169,20 @@ impl cxx_qt::Initialize for ffi::SessionQuestion {
     fn initialize(self: Pin<&mut Self>) {
         let object = self.qt_thread();
         session::listen(move |event| {
-            let (asking, question) = match event {
-                Event::Asked { asking, question } => (*asking, Some(question.clone())),
+            let (asking, asked) = match event {
+                Event::Asked {
+                    asking,
+                    serial,
+                    question,
+                } => (*asking, Some((*serial, question.clone()))),
                 Event::Withdrawn(asking) => (*asking, None),
                 _ => return,
             };
             // why: a failed queue means the object is gone, and nobody is left to ask
             object
-                .queue(move |object| object.hear(asking, question.as_ref()))
+                .queue(move |object| {
+                    object.hear(asking, asked.as_ref().map(|(serial, q)| (*serial, q)));
+                })
                 .ok();
         });
     }

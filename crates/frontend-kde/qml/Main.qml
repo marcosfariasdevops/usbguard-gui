@@ -179,6 +179,18 @@ Kirigami.ApplicationWindow {
         id: appSettings
     }
 
+    // an edit's or a port template's question whose page has left, or that no editor page sent, is answered
+    // cancelled, so the presets and the ports are not left waiting for it
+    SessionQuestion {
+        asking: "edit"
+        fallback: true
+    }
+
+    SessionQuestion {
+        asking: "template"
+        fallback: true
+    }
+
     Connections {
         target: appConnection
 

@@ -539,6 +539,7 @@ Kirigami.ScrollablePage {
 
             asking: "apply"
             onAsked: {
+                applyQuestion.claim();
                 applyDialog.settled = false;
                 if (!applyDialog.opened) {
                     applyDialog.open();

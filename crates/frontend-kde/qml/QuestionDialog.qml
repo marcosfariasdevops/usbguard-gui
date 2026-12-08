@@ -25,6 +25,7 @@ PlainPromptDialog {
             if (!dialog.mine) {
                 return;
             }
+            question.claim();
             dialog.settled = false;
             if (!dialog.opened) {
                 dialog.open();

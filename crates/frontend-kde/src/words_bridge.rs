@@ -16,13 +16,13 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 /// The words the shared code hands the QML finished, so no page names them and they have no property: a banner's text
 /// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), what the Rules
 /// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
-/// screen lock's option (`AppSettings.lockNote`), the word of the button that makes an edit of a preset or a port's
-/// template anyway (`PresetRules.lockoutConfirm`, `DaemonConnection.templateLockoutConfirm`), the facts in the line of
+/// screen lock's option (`AppSettings.lockNote`), the title and the word of the button of a question the session asks
+/// before a change (`SessionQuestion.title`, `SessionQuestion.confirm`), the facts in the line of
 /// a rule (`RulesModel`'s `details`) and of a port (`facts` of a port in `variant.rs`), the line of the list of layouts
 /// while there is none (`choices`), what the Presets page waits for (`PresetLibrary.busyText`), why a change of the
 /// protection state changed nothing (`DaemonConnection.protectFinished`), and what a saved rule text means for the rules
 /// in use (`PresetRules.edited`).
-const SAID_FINISHED: [Fixed; 59] = [
+const SAID_FINISHED: [Fixed; 66] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
@@ -82,6 +82,13 @@ const SAID_FINISHED: [Fixed; 59] = [
     Fixed::Presets(presets::Fixed::ChangeAnyway),
     Fixed::Presets(presets::Fixed::SaveAnyway),
     Fixed::PortsSettings(ports_settings::Fixed::WriteAnyway),
+    Fixed::App(app::Fixed::LockedTitle),
+    Fixed::App(app::Fixed::LockAnyway),
+    Fixed::Devices(devices::Fixed::BlockAnyway),
+    Fixed::Devices(devices::Fixed::DeleteAnyway),
+    Fixed::Guide(guide::Fixed::ContinueAnyway),
+    Fixed::Presets(presets::Fixed::Apply),
+    Fixed::Presets(presets::Fixed::ApplyAnyway),
 ];
 
 /// The words core says as what heads a row and as how a sentence names a device or a rule (`RowText`), which a model
