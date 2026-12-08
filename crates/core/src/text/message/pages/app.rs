@@ -122,6 +122,8 @@ pub enum Page {
     BroadRules { count: u64 },
     /// The broad rules not listed.
     BroadRulesMore { count: u64 },
+    /// Sentences, one after the other.
+    Sentences { parts: Vec<Message> },
 }
 
 const fn fixed(fixed: Fixed) -> Message {
@@ -185,6 +187,18 @@ impl Page {
                 "{count} broad rules",
                 *count,
             ),
+            Self::Sentences { parts } => match parts.as_slice() {
+                [] => tr("@info sentences, one after the other, or none", "{sentences}")
+                    .with("sentences", ""),
+                [only] => tr("@info sentences, one after the other, or none", "{sentences}")
+                    .with("sentences", only.clone()),
+                [first, rest @ ..] => then(
+                    first.clone(),
+                    Message::Page(super::Page::App(Self::Sentences {
+                        parts: rest.to_vec(),
+                    })),
+                ),
+            },
             Self::BroadRulesMore { count } => trn(
                 "@info {count} is a number of rules not listed",
                 "and {count} more broad rule",
@@ -230,6 +244,13 @@ pub(super) fn samples() -> Vec<Message> {
             Page::BroadRules { count: 1 },
             Page::BroadRules { count: 3 },
             Page::BroadRulesMore { count: 2 },
+            Page::Sentences { parts: vec![] },
+            Page::Sentences {
+                parts: vec![fixed(Fixed::BroadBare)],
+            },
+            Page::Sentences {
+                parts: vec![fixed(Fixed::BroadBare), fixed(Fixed::BroadNoId)],
+            },
         ]
         .into_iter()
         .map(page),

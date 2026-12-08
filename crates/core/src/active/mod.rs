@@ -46,9 +46,11 @@
 //! lock-out guard and what the rules decide are judged against the live `ImplicitPolicyTarget`,
 //! which is allow while Paused. Locked does not stop them.
 
+mod lines;
 #[cfg(test)]
 mod tests;
 
+pub use lines::{BroadLine, BroadLines, ChangeList, ReviewLines};
 use std::collections::{HashMap, VecDeque};
 
 use crate::apply::{self, Helper, Resolution, Store, Via};
