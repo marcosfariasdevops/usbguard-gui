@@ -195,24 +195,16 @@ impl DeviceRow {
     fn show(&self, row: &Row, busy: bool) {
         let imp = self.imp();
         imp.handle.set(row.handle.0);
-        let kind = row.kinds.first().copied().unwrap_or(Kind::Other);
-        imp.icon.set_icon_name(Some(&kind_icon(kind)));
+        imp.icon.set_icon_name(Some(&kind_icon(row.kind())));
         let title = text::row(&RowText::device_title(row));
         imp.title.set_label(&title);
         let second = text::row(&RowText::device_maker(row, true));
         imp.maker.set_label(&second);
         imp.maker.set_visible(!second.is_empty());
-        let kinds = text::plain(&Message::DeviceKinds {
-            kind,
-            also: row.kinds.iter().skip(1).copied().collect(),
-        });
-        let link = Message::link(&row.link).map_or_else(String::new, |link| text::plain(&link));
         imp.details
-            .set_label(&text::devices_page(Devices::KindLinkPort {
-                kind: kinds.clone(),
-                link: link.clone(),
-                port: row.port.clone(),
-            }));
+            .set_label(&text::plain(&Message::device_details(row)));
+        let kinds = text::plain(&Message::device_kinds(row));
+        let link = Message::link(&row.link).map_or_else(String::new, |link| text::plain(&link));
         let (icon, style) = state_icon(row.state);
         imp.state_icon.set_icon_name(Some(icon));
         imp.state_icon.set_css_classes(style.as_slice());

@@ -9,7 +9,6 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
-use usbguard_gui_core::devices::Kind;
 use usbguard_gui_core::first_run::{Candidate, Offer, Selection};
 use usbguard_gui_core::text::pages::{self, Page, app, guide};
 use usbguard_gui_core::text::{Message, RowText};
@@ -189,18 +188,14 @@ impl GeneratePage {
     /// A device of the list with its box to tick; a root hub is always allowed and not a choice.
     fn device_row(&self, at: usize, candidate: &Candidate, chosen: bool) -> adw::ActionRow {
         let device = &candidate.row;
-        let kind = device.kinds.first().copied().unwrap_or(Kind::Other);
-        let kind_name = text::plain(&Message::DeviceKind(kind));
+        let kind_name = text::plain(&Message::DeviceKind(device.kind()));
         let title = text::row(&RowText::candidate_title(candidate));
         let mut lines = Vec::new();
         let maker = text::row(&RowText::candidate_maker(candidate));
         if !maker.is_empty() {
             lines.push(maker);
         }
-        lines.push(text::page(Page::Guide(guide::Page::KindPort {
-            kind: kind_name.clone(),
-            port: device.port.clone(),
-        })));
+        lines.push(text::plain(&Message::candidate_details(candidate)));
         let said = call_out(candidate);
         if let Some((words, _)) = &said {
             lines.push(words.clone());
@@ -211,7 +206,7 @@ impl GeneratePage {
             .use_markup(false)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name(&crate::devices::kind_icon(
-            kind,
+            device.kind(),
         )));
         if let Some((_, warning)) = said {
             let icon = gtk::Image::from_icon_name(if warning {

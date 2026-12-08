@@ -6,7 +6,7 @@ Shell for what the build tool does not do: the dev box, checks, CI and git hooks
 | Folder | What | Scripts |
 | --- | --- | --- |
 | `scripts/dev` | A dev machine | `setup.sh` (tea and its login, the hooks, the image and the toolbox), `box` (runs a command in the toolbox) |
-| `scripts/check` | Checks CI runs | `commits.sh` and `commit-header.sh` (Conventional Commits), `lint.sh` (ShellCheck, actionlint, zizmor, hadolint, codespell over the repo's own files), `docs.sh` (links and paths in the docs), `adr-index.sh` (prints `docs/adr/README.md`), `rust.sh` (fmt, clippy, tests, rustdoc, qmlformat, qmllint) |
+| `scripts/check` | Checks CI runs | `commits.sh` and `commit-header.sh` (Conventional Commits), `lint.sh` (ShellCheck, actionlint, zizmor, hadolint, codespell over the repo's own files), `docs.sh` (links and paths in the docs), `reuse.sh` (REUSE licence compliance), `adr-index.sh` (prints `docs/adr/README.md`), `rust.sh` (fmt, clippy, tests, rustdoc, qmlformat, qmllint) |
 | `scripts/check` | A check CI runs | `blueprint.sh` (the GNOME frontend's UI lint: `blueprint-compiler format` and a compile of every `.blp` file) |
 | `scripts/ci` | The CI runner's host | `image.sh` (builds the CI images, one per stage of `.forgejo/ci.Containerfile`, and the toolbox's), `changes.sh` (whether a pull request concerns a frontend's job) |
 | `scripts/hooks` | Git hooks (`core.hooksPath`) | `commit-msg`, `pre-commit` |

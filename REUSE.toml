@@ -1,0 +1,26 @@
+version = 1
+SPDX-PackageName = "usbguard-gui"
+SPDX-PackageDownloadLocation = "https://github.com/marcosfariasdevops/usbguard-gui"
+
+# why: one annotation covers the project's own files (code, docs, icons, screenshots, translations, fuzz corpus, the generated crate list)
+# instead of a header in every file; later annotations name the exceptions: the files copied from USBGuard, and the metainfo files
+# (CC0-1.0, their metadata_license). The submodule third_party/usbguard keeps its own licence and is skipped by reuse.
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Marcos Farias"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# why: copied from USBGuard 1.1.4 (crates/core/tests/data/NOTICE), the test rules and the D-Bus interface description
+[[annotations]]
+path = ["crates/core/tests/data/test-rules.good", "crates/core/tests/data/test-rules.bad", "crates/core/tests/data/test-rules.file", "crates/core/src/daemon/usbguard1.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "Red Hat, Inc. and the USBGuard contributors"
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+# why: AppStream's metadata_license of each frontend's metainfo
+[[annotations]]
+path = "packaging/*.metainfo.xml"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Marcos Farias"
+SPDX-License-Identifier = "CC0-1.0"

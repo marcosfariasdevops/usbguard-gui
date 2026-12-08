@@ -208,19 +208,57 @@ impl RowText {
     }
 }
 
+/// The fact that says a device or a rule is in `port`.
+fn port_fact(port: &str) -> Value {
+    Message::Page(Page::Devices(devices::Page::Port {
+        port: port.to_owned(),
+    }))
+    .into()
+}
+
 impl Message {
+    /// What a connected device's kinds are called: its [`Device::kind`], and the others it also is.
+    #[must_use]
+    pub fn device_kinds(row: &Device) -> Self {
+        Self::DeviceKinds {
+            kind: row.kind(),
+            also: row.kinds.iter().skip(1).copied().collect(),
+        }
+    }
+
+    /// What a device's row on the Devices page says under its name, in one line: its kinds, how it is connected
+    /// when the daemon says, and its port when it has one.
+    #[must_use]
+    pub fn device_details(row: &Device) -> Self {
+        let mut parts: Vec<Value> = vec![Self::device_kinds(row).into()];
+        if let Some(link) = Self::link(&row.link) {
+            parts.push(link.into());
+        }
+        if !row.port.is_empty() {
+            parts.push(port_fact(&row.port));
+        }
+        Self::Facts(parts)
+    }
+
+    /// What a device of the first run's list says under its name besides its maker, in one line: its kind and its
+    /// port when it has one.
+    #[must_use]
+    pub fn candidate_details(candidate: &Candidate) -> Self {
+        let row = &candidate.row;
+        let mut parts: Vec<Value> = vec![Self::DeviceKind(row.kind()).into()];
+        if !row.port.is_empty() {
+            parts.push(port_fact(&row.port));
+        }
+        Self::Facts(parts)
+    }
+
     /// What a rule's row on the Rules page says besides its decision, in one line: the port it names, the kinds of
     /// device it is for, that a condition decides it, and its comment. `None` when it has none of them.
     #[must_use]
     pub fn rule_details(row: &Rule) -> Option<Self> {
         let mut parts: Vec<Value> = Vec::new();
         if !row.port.is_empty() {
-            parts.push(
-                Self::Page(Page::Devices(devices::Page::Port {
-                    port: row.port.clone(),
-                }))
-                .into(),
-            );
+            parts.push(port_fact(&row.port));
         }
         if !row.kinds.is_empty() {
             parts.push(Value::List(
@@ -242,12 +280,7 @@ impl Message {
     pub fn activity_details(port: &str, time: &str) -> Self {
         let mut parts: Vec<Value> = Vec::new();
         if !port.is_empty() {
-            parts.push(
-                Self::Page(Page::Devices(devices::Page::Port {
-                    port: port.to_owned(),
-                }))
-                .into(),
-            );
+            parts.push(port_fact(port));
         }
         if !time.is_empty() {
             parts.push(time.into());
@@ -570,6 +603,41 @@ mod tests {
             RowText::rule_decision(&unreadable),
             own("unknown attribute"),
             "the parser's words, as they are"
+        );
+    }
+
+    #[test]
+    fn a_devices_row_says_its_kinds_how_it_is_connected_and_its_port_in_one_line() {
+        let mut row = device("Keyboard", "", "", "046d:c31c");
+        row.kinds = vec![Kind::Keyboard, Kind::Storage];
+        row.link = Link::Hub("Dock".into());
+        assert_eq!(
+            english(&Message::device_details(&row)),
+            "Keyboard, also Storage · Behind hub “Dock” · Port 1-2"
+        );
+        row.link = Link::Unknown;
+        row.port.clear();
+        assert_eq!(
+            english(&Message::device_details(&row)),
+            "Keyboard, also Storage"
+        );
+        row.kinds.clear();
+        assert_eq!(english(&Message::device_details(&row)), "Other device");
+    }
+
+    #[test]
+    fn a_first_run_device_says_its_kind_and_its_port_in_one_line() {
+        let mut row = device("Keyboard", "", "", "046d:c31c");
+        row.kinds = vec![Kind::Keyboard, Kind::Storage];
+        assert_eq!(
+            english(&Message::candidate_details(&candidate(row.clone()))),
+            "Keyboard · Port 1-2"
+        );
+        row.kinds.clear();
+        row.port.clear();
+        assert_eq!(
+            english(&Message::candidate_details(&candidate(row))),
+            "Other device"
         );
     }
 

@@ -42,15 +42,6 @@ mod ffi {
             state: &QString,
         ) -> QString;
 
-        /// A device's kind, how it is connected (`link`, or empty) and its port, in one line.
-        #[qinvokable]
-        fn kind_link_port(
-            self: &DevicesText,
-            kind: &QString,
-            link: &QString,
-            port: &QString,
-        ) -> QString;
-
         /// What an entry of the activity says under what happened, in one line: its `port`, when it has one, and
         /// `time`, when it was, as the page writes it.
         #[qinvokable]
@@ -85,14 +76,6 @@ impl ffi::DevicesText {
             port: port.to_string(),
             state: state.to_string(),
         })))
-    }
-
-    fn kind_link_port(&self, kind: &QString, link: &QString, port: &QString) -> QString {
-        devices(Devices::KindLinkPort {
-            kind: kind.to_string(),
-            link: link.to_string(),
-            port: port.to_string(),
-        })
     }
 
     fn activity_details(&self, port: &QString, time: &QString) -> QString {

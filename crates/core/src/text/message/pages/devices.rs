@@ -97,12 +97,6 @@ pub enum Page {
     DeviceAccessible(Box<Device>),
     /// The vendor and product from the USB ID database (`maker`) with the USB ID.
     MakerAndId { maker: String, id: String },
-    /// A device's kind, how it is connected (`link`, empty when the daemon does not say) and its port, in one line.
-    KindLinkPort {
-        kind: String,
-        link: String,
-        port: String,
-    },
     /// A port, by its name.
     Port { port: String },
     /// What a rule does: its `target` (Allow, Block or Reject) and its `reach`, which devices.
@@ -159,19 +153,6 @@ impl Page {
             )
             .with("maker", maker.as_str())
             .with("id", id.as_str()),
-            Self::KindLinkPort { kind, link, port } if link.is_empty() => tr(
-                "@info {kind} is the kind of device, {port} the port",
-                "{kind} · port {port}",
-            )
-            .with("kind", kind.as_str())
-            .with("port", port.as_str()),
-            Self::KindLinkPort { kind, link, port } => tr(
-                "@info {kind} is the kind of device, {link} how it is connected, {port} the port",
-                "{kind} · {link} · port {port}",
-            )
-            .with("kind", kind.as_str())
-            .with("link", link.as_str())
-            .with("port", port.as_str()),
             Self::Port { port } => {
                 tr("@info {port} is a port name", "Port {port}").with("port", port.as_str())
             }
@@ -245,11 +226,6 @@ pub(super) fn samples() -> Vec<Message> {
             state: "Allowed".into(),
         }))
     };
-    let line = |link: &str| Page::KindLinkPort {
-        kind: "Storage".into(),
-        link: link.into(),
-        port: "1-2".into(),
-    };
     [
         Page::NotBlocked {
             device: Box::new(RowText::Own("Keyboard".into())),
@@ -270,8 +246,6 @@ pub(super) fn samples() -> Vec<Message> {
             maker: "Logitech USB Receiver".into(),
             id: "046d:c52b".into(),
         },
-        line(""),
-        line("Behind a hub"),
         Page::Port { port: "1-2".into() },
         Page::RuleDecision {
             target: Some(Target::Allow),
@@ -320,15 +294,6 @@ mod tests {
             device("Built in"),
             "Keyboard, Input, Built in, port 1-2, Allowed"
         );
-        let line = |link: &str| {
-            english(Page::KindLinkPort {
-                kind: "Input".into(),
-                link: link.into(),
-                port: "3".into(),
-            })
-        };
-        assert_eq!(line(""), "Input · port 3");
-        assert_eq!(line("Behind a hub"), "Input · Behind a hub · port 3");
     }
 
     #[test]

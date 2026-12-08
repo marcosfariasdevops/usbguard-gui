@@ -682,3 +682,14 @@ fn an_outcome_names_the_devices_only_when_it_asks() {
     assert_eq!(asks.names(), ["Keyboard"]);
     assert_eq!(Outcome::Gone.names(), [] as [String; 0]);
 }
+
+#[test]
+fn a_row_says_the_first_of_its_kinds_and_other_when_it_has_none() {
+    let daemon = FakeDaemon::new();
+    let _handle = daemon.plug(PluggedDevice::new(0x046d, 0xc31c, "USB Keyboard"));
+    let mut row = rows(&listed(&daemon), &UsbIds::parse("")).remove(0);
+    row.kinds = vec![Kind::Mouse, Kind::Storage];
+    assert_eq!(row.kind(), Kind::Mouse);
+    row.kinds.clear();
+    assert_eq!(row.kind(), Kind::Other);
+}

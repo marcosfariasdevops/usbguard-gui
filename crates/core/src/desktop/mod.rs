@@ -104,7 +104,7 @@ pub fn describe_row(row: &Row) -> DeviceSummary {
         label: row.label().to_owned(),
         vendor: row.vendor.clone(),
         port: row.port.clone(),
-        kind: row.kinds.first().copied().unwrap_or(Kind::Other),
+        kind: row.kind(),
         scope: row.scope,
         state: row.state,
         input: row.input,

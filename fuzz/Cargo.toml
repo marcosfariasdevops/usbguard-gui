@@ -3,6 +3,7 @@ name = "usbguard-gui-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 
 # why: cargo-fuzz needs a nightly toolchain, so this crate is not a member of the workspace (see the exclude in the root
 # Cargo.toml) and has a lock file of its own that is not versioned; cargo deny and the Flatpak crate list read the workspace only
