@@ -11,6 +11,9 @@ use usbguard_gui_session::{Event, QuitReason};
 
 use crate::common::{Frontend, Home, bus};
 
+/// The key of the notification that tells a change of the state when no status icon shows it (the session's own).
+const STATE_KEY: &str = "protection";
+
 #[test]
 fn a_frontend_with_no_status_icon_closes_notifies_and_quits() {
     let bus = bus(true, &[]);
@@ -49,13 +52,9 @@ fn a_frontend_with_no_status_icon_closes_notifies_and_quits() {
         Event::Protection(view) if view.shown == Some(Protection::Paused) => Some(()),
         _ => None,
     });
-    app.shown(from, |shown| matches!(shown, Shown::Notification(..)));
-    assert!(
-        !app.desktop
-            .shown()
-            .iter()
-            .any(|shown| matches!(shown, Shown::StatusIcon(..))),
-        "no status icon is shown"
+    app.shown(
+        from,
+        |shown| matches!(shown, Shown::Notification(key, _) if key == STATE_KEY),
     );
 
     // Quit asks first, then quits
@@ -77,4 +76,27 @@ fn a_frontend_with_no_status_icon_closes_notifies_and_quits() {
         matches!(event, Event::Window(_)).then_some(())
     });
     assert_eq!(app.ui.window().exit, Some(0));
+}
+
+#[test]
+fn with_a_status_icon_a_change_of_the_state_is_not_a_notification() {
+    let bus = bus(true, &[]);
+    let home = Home::new();
+    let mut app = Frontend::start(&home, &bus, Arc::new(FakeStore::default()));
+    app.until("Protected", |event| match event {
+        Event::Protection(view) if view.shown == Some(Protection::Protected) => Some(()),
+        _ => None,
+    });
+    app.ui.session().pause(15);
+    app.until("Paused to be done", |event| {
+        matches!(event, Event::Protected { .. }).then_some(())
+    });
+    assert!(
+        !app.desktop
+            .shown()
+            .iter()
+            .any(|shown| matches!(shown, Shown::Notification(key, _) if key == STATE_KEY)),
+        "the icon shows the state: {:#?}",
+        app.desktop.shown()
+    );
 }

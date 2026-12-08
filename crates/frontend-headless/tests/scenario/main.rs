@@ -9,8 +9,8 @@
 //! The scenario calls every command of the session's that a frontend with a toolkit calls:
 //! `scripts/check/boundary.sh` fails on one that no step here does. Beside the areas above: the library of presets
 //! (`library`), the active preset against the live rules (`active`), the window's own controls (`window`) and the
-//! page of an interrupted change whose record cannot be read (`interrupted`). The first scenario's window close, notification
-//! and Quit run again with no status icon, as the GNOME frontend starts (`without_icon`).
+//! page of an interrupted change whose record cannot be read (`interrupted`). A frontend with no status icon, as the
+//! GNOME one starts, closes its window, notifies and quits in `without_icon`.
 
 // why: the helpers below fail the test the way a #[test] does (clippy holds unwrap and panic to that)
 #![cfg(test)]

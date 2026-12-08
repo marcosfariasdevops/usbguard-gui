@@ -382,10 +382,15 @@ if command -v cargo >/dev/null; then
   breach crates/frontend-kde/src/text.rs 'pub async fn bus() { let _ = zbus::Connection::session().await; }'
   expect 'boundary: a D-Bus call in the frontend' fail 'a D-Bus call' sh scripts/check/boundary.sh "$ws"
   for gtk in 'gio::File::for_path(p)' 'glib::timeout_add_local(d, f)' 'glib::spawn_future_local(f)' 'glib::MainContext::default().spawn_local(f)' \
+    'glib::MainContext::default()\n        .spawn_local(f)' \
     'glib::user_config_dir()' 'gio::Settings::new(s)' 'gio::Notification::new(s)' 'gio::DBusConnection::new(s)'; do
-    breach crates/frontend-kde/src/text.rs "pub fn gtk() { let _ = $gtk; }"
+    breach crates/frontend-kde/src/text.rs "$(printf 'pub fn gtk() { let _ = %b; }' "$gtk")"
     expect "boundary: $gtk in the frontend" fail 'a GTK way around the session' sh scripts/check/boundary.sh "$ws"
   done
+  breach crates/frontend-kde/src/text.rs 'use gio::File;'
+  expect 'boundary: gio::File imported in the frontend' fail 'a GTK way around the session' sh scripts/check/boundary.sh "$ws"
+  breach crates/frontend-kde/src/text.rs 'pub fn info(i: gio::FileInfo, f: gio::SettingsBindFlags) { let _ = (i, f); }'
+  expect 'boundary: gio::FileInfo is not gio::File' ok '' sh scripts/check/boundary.sh "$ws"
   breach crates/frontend-kde/Cargo.toml 'zbus.workspace = true'
   expect 'boundary: zbus in the frontend'"'"'s dependencies' fail 'usbguard-gui-kde depends on zbus' sh scripts/check/boundary.sh "$ws"
   breach crates/core/Cargo.toml 'cxx-qt.workspace = true'
