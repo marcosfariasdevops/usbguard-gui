@@ -30,7 +30,7 @@ const USER_ROLE: i32 = 0x0100;
 const TICKABLE_ROLE: i32 = USER_ROLE + 9;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 12] = [
+const ROLES: [&str; 13] = [
     "handle",
     "title",
     "maker",
@@ -43,6 +43,7 @@ const ROLES: [&str; 12] = [
     "tickable",
     "chosen",
     "rule",
+    "details",
 ];
 
 #[cxx_qt::bridge]
@@ -290,8 +291,8 @@ impl ffi::PolicySetup {
             1 => text(&words::row(&RowText::candidate_title(c))),
             2 => text(&c.maker()),
             3 => text(&words::row(&RowText::candidate_maker(c))),
-            4 => text(&words::show(&Message::DeviceKind(c.row.kinds[0]))),
-            5 => text(c.row.kinds[0].icon()),
+            4 => text(&words::show(&Message::DeviceKind(c.row.kind()))),
+            5 => text(c.row.kind().icon()),
             6 => text(&c.row.port),
             7 => text(
                 &c.call_out()
@@ -301,6 +302,7 @@ impl ffi::PolicySetup {
             9 => QVariant::from(&self.offer().may_tick(c)),
             10 => QVariant::from(checked),
             11 => text(&c.rule),
+            12 => text(&words::show(&Message::candidate_details(c))),
             _ => QVariant::default(),
         }
     }

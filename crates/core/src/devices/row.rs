@@ -151,6 +151,12 @@ impl Place {
 }
 
 impl Row {
+    /// The kind it is shown as: the first of `kinds`, `Other` when the list is empty.
+    #[must_use]
+    pub fn kind(&self) -> Kind {
+        self.kinds.first().copied().unwrap_or(Kind::Other)
+    }
+
     #[must_use]
     pub fn new(device: &Device, ids: &UsbIds) -> Self {
         let (mut name, mut id, mut port) = (String::new(), None, String::new());

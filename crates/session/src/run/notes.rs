@@ -55,12 +55,8 @@ const fn button_key(button: DeviceButton) -> &'static str {
     }
 }
 
-fn kind_of(row: &Row) -> Kind {
-    row.kinds.first().copied().unwrap_or(Kind::Other)
-}
-
 fn device_icon(row: &Row) -> &'static str {
-    if kind_of(row) == Kind::Keyboard {
+    if row.kind() == Kind::Keyboard {
         "input-keyboard"
     } else {
         "drive-removable-media-usb"
@@ -93,7 +89,7 @@ impl Inner {
         Message::NoteDevice {
             device: self.device_name(row.label()),
             vendor: row.vendor.clone(),
-            kind: kind_of(row),
+            kind: row.kind(),
             port: row.port.clone(),
         }
     }
@@ -293,7 +289,7 @@ impl Inner {
                         body: self.say(&Message::NoteKept {
                             device: Box::new(device),
                         }),
-                        icon: if kind_of(&row) == Kind::Keyboard {
+                        icon: if row.kind() == Kind::Keyboard {
                             "input-keyboard"
                         } else {
                             "input-mouse"
