@@ -37,9 +37,10 @@ fn a_frontend_with_no_status_icon_closes_notifies_and_quits() {
     // a device blocked is told by a notification, and so is a change of the state, which an icon would show
     let from = app.desktop.shown().len();
     app.ui.mark();
-    bus.fake.plug(PluggedDevice::new(0x0781, 0x5567, "Cruzer"));
-    app.until("the device blocked", |event| {
-        matches!(event, Event::DeviceBlocked { .. }).then_some(())
+    let stick = bus.fake.plug(PluggedDevice::new(0x0781, 0x5567, "Cruzer"));
+    app.until("the device blocked", |event| match event {
+        Event::DeviceBlocked { handle, .. } if *handle == stick => Some(()),
+        _ => None,
     });
     app.shown(from, |shown| matches!(shown, Shown::Notification(..)));
     let from = app.desktop.shown().len();

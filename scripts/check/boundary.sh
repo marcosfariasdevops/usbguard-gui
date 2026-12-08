@@ -53,6 +53,7 @@ for manifest in crates/frontend-*/Cargo.toml; do
       /usbguard_gui_core::daemon/ { print file ":" NR ": the daemon client; the session talks to the daemon (its types are re-exported by usbguard_gui_session)" }
       /(^|[^A-Za-z_])thread::|QThread|QtConcurrent|std::async|std::jthread/ { print file ":" NR ": a thread; the session owns the threads" }
       /futures_executor|block_on|tokio|async_std/ { print file ":" NR ": an executor; the session runs its own" }
+      /gio::File|glib::timeout_add|glib::spawn_future|MainContext.*spawn|glib::user_[a-z_]*dir|gio::Settings|gio::Notification|gio::DBus/ { print file ":" NR ": a GTK way around the session (a file, a clock, a task, a user directory, a setting, a notification or D-Bus); the session owns them" }
       /std::fs|(^|[^A-Za-z_])fs::|File::(open|create)|read_to_string|XDG_(CONFIG|DATA|STATE|CACHE)_HOME|Dirs::|QStandardPaths|QFile|QSettings/ { print file ":" NR ": a file of the user'"'"'s; the session reads and writes them" }
     ' "$file"
   done >> "$misses"
