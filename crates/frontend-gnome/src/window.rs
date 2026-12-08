@@ -429,10 +429,18 @@ impl Window {
                 .as_ref(),
         );
         self.show_page();
-        // the session does what the section's page needs: the rules or the first run's devices listed again
-        let section = SECTIONS.get(index).unwrap_or(&SECTIONS[0]).section;
-        session::with(|session| session.section_shown(section));
+        self.say_section();
         imp.split.set_show_content(true);
+    }
+
+    /// Tells the session which section shows, once it starts and on each change, so that it does what the section's
+    /// page needs: the rules or the first run's devices listed again.
+    pub fn say_section(&self) {
+        let section = SECTIONS
+            .get(self.imp().section.get())
+            .unwrap_or(&SECTIONS[0])
+            .section;
+        session::with(|session| session.section_shown(section));
     }
 
     /// Shows the device `handle` on the Devices page and asks there what `ask` says; `raise`: the session wants

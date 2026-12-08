@@ -1,8 +1,9 @@
 //! The Devices, Rules and Activity pages. See [`super`] for how a group declares its words.
 
+use crate::activity::Event;
 use crate::rule::Target;
 use crate::rules_view::Reach;
-use crate::text::{Entry, Message, tr};
+use crate::text::{Entry, Message, Value, tr};
 
 fixed! {
     // the Devices page
@@ -109,18 +110,19 @@ pub enum Page {
         target: Option<Target>,
         reach: Reach,
     },
-    /// The accessible name of a rule: its `position` in the policy from 1, the devices it is about (`rule`) and what it
-    /// does (`decision`).
+    /// The accessible name of a rule: its `position` in the policy from 1, what heads its row (`title`) and what it does
+    /// (`decision`); [`Message::rule_accessible`] builds it from the row.
     RuleAccessible {
         position: u64,
-        rule: String,
-        decision: String,
+        title: Value,
+        decision: Value,
     },
-    /// The accessible name of an activity entry: the device, what happened (`outcome`), its port and time (`details`).
+    /// The accessible name of an activity entry: what heads it (`title`), what happened (`event`) and its port and time
+    /// (`details`); [`Message::activity_accessible`] builds it from the entry.
     ActivityAccessible {
-        device: String,
-        outcome: String,
-        details: String,
+        title: Value,
+        event: Event,
+        details: Value,
     },
 }
 
@@ -186,26 +188,26 @@ impl Page {
             .with("reach", Message::RuleReach(*reach)),
             Self::RuleAccessible {
                 position,
-                rule,
+                title,
                 decision,
             } => tr(
                 "@info:accessible the name of a rule: {position} its position, {rule} the devices it is about, {decision} what it does",
                 "Rule {position}, {rule}, {decision}",
             )
             .with("position", position.to_string())
-            .with("rule", rule.as_str())
-            .with("decision", decision.as_str()),
+            .with("rule", title.clone())
+            .with("decision", decision.clone()),
             Self::ActivityAccessible {
-                device,
-                outcome,
+                title,
+                event,
                 details,
             } => tr(
                 "@info:accessible the name of an activity entry: {device} the device, {outcome} what happened, {details} its port and time",
                 "{device}, {outcome}, {details}",
             )
-            .with("device", device.as_str())
-            .with("outcome", outcome.as_str())
-            .with("details", details.as_str()),
+            .with("device", title.clone())
+            .with("outcome", Message::ActivityEvent(*event))
+            .with("details", details.clone()),
         }
     }
 }
@@ -277,12 +279,12 @@ pub(super) fn samples() -> Vec<Message> {
         },
         Page::RuleAccessible {
             position: 3,
-            rule: "Keyboard".into(),
+            title: "Keyboard".into(),
             decision: "Allow this device".into(),
         },
         Page::ActivityAccessible {
-            device: "Keyboard".into(),
-            outcome: "Allowed when plugged in".into(),
+            title: "Keyboard".into(),
+            event: Event::Allow,
             details: "Port 1-2 · 12/3/26 10:00".into(),
         },
     ]
@@ -334,7 +336,7 @@ mod tests {
         assert_eq!(
             english(Page::RuleAccessible {
                 position: 2,
-                rule: "Every device".into(),
+                title: "Every device".into(),
                 decision: "Block every device".into(),
             }),
             "Rule 2, Every device, Block every device"

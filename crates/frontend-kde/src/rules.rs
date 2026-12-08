@@ -25,12 +25,16 @@ use usbguard_gui_session::{Error, Event, RuleId, Rules, RulesOffer, Session};
 
 use crate::keys;
 use crate::session;
+use crate::variant::changed_span;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
+/// The role of a rule's accessible name, which holds its place in the list.
+const ACCESSIBLE_ROLE: i32 = USER_ROLE + 10;
+
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 10] = [
+const ROLES: [&str; 11] = [
     "ruleId",
     "ruleText",
     "target",
@@ -41,6 +45,7 @@ const ROLES: [&str; 10] = [
     "details",
     "sentenceName",
     "readable",
+    "accessibleName",
 ];
 
 #[cxx_qt::bridge]
@@ -67,7 +72,8 @@ mod ffi {
         /// listing failed, in words in `problem_text`. `busy` is true while a delete
         /// waits for its password prompt, and `canDelete` says whether Delete takes a click now: both as the session
         /// says them (`RulesOffer`). Each row says what its rule does (`decision`) and its facts in one line
-        /// (`details`, empty for none), as core says them. `statusText` is what the page says in place of the list when there is
+        /// (`details`, empty for none), and its accessible name with its place in the list (`accessibleName`), as core
+        /// says them. `statusText` is what the page says in place of the list when there is
         /// none to show (not connected, loading, no rules), as core says, with `statusExplained` below it; both
         /// empty while the list shows.
         #[qobject]
@@ -231,6 +237,11 @@ impl ffi::RulesModel {
                 RulePage::Rules,
             ))),
             9 => QVariant::from(&row.readable()),
+            // the rule's place is part of its name: from 1, as the list counts
+            10 => text(&words::show(&Message::rule_accessible(
+                row,
+                usize::try_from(index.row()).map_or(0, |at| at + 1),
+            ))),
             _ => QVariant::default(),
         }
     }
@@ -354,6 +365,9 @@ impl ffi::RulesModel {
     /// Plays `changes`, which turn the rows now into `new`, one bracketed edit at a time.
     fn play(mut self: Pin<&mut Self>, changes: Vec<Change>, new: &[Row]) {
         let no_parent = QModelIndex::default();
+        let moved = changes
+            .iter()
+            .any(|change| matches!(change, Change::Remove(_) | Change::Insert(_)));
         for change in changes {
             match change {
                 Change::Remove(at) => {
@@ -381,6 +395,15 @@ impl ffi::RulesModel {
                         .data_changed(&index, &index, &QList::<i32>::default());
                 }
             }
+        }
+        // a row put in or taken out moves the rules after it, and a rule's place is in its accessible name
+        if moved
+            && let Some((first, last, roles)) =
+                changed_span(self.rust().rows.len(), &[ACCESSIBLE_ROLE])
+        {
+            let first = self.index(first, 0, &no_parent);
+            let last = self.index(last, 0, &no_parent);
+            self.as_mut().data_changed(&first, &last, &roles);
         }
     }
 

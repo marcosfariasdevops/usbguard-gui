@@ -131,16 +131,6 @@ mod ffi {
         #[qinvokable]
         fn delete_rule_text(self: &PresetsText, device: &QString) -> QString;
 
-        /// The accessible name of the rule at `position` (from 1).
-        #[qinvokable]
-        fn rule_accessible(
-            self: &PresetsText,
-            position: i32,
-            title: &QString,
-            decision: &QString,
-            disabled: bool,
-        ) -> QString;
-
         /// A rule's place in the order, from 1.
         #[qinvokable]
         fn position(self: &PresetsText, position: i32) -> QString;
@@ -307,21 +297,6 @@ impl ffi::PresetsText {
     fn delete_rule_text(&self, device: &QString) -> QString {
         presets(Presets::DeleteRuleText {
             device: device.to_string(),
-        })
-    }
-
-    fn rule_accessible(
-        &self,
-        position: i32,
-        title: &QString,
-        decision: &QString,
-        disabled: bool,
-    ) -> QString {
-        presets(Presets::RuleAccessible {
-            position: count(position),
-            title: title.to_string(),
-            decision: decision.to_string(),
-            disabled,
         })
     }
 

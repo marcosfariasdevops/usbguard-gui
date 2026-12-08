@@ -29,6 +29,16 @@ pub enum RulePage {
     Preset,
 }
 
+impl From<RowText> for Value {
+    /// The device's or the rule's own text as it is, the catalog's words finished in the same language.
+    fn from(text: RowText) -> Self {
+        match text {
+            RowText::Own(text) => Self::Plain(text),
+            RowText::Words(message) => message.into(),
+        }
+    }
+}
+
 impl RowText {
     /// The line as text: its own as it is, its words through `show`, the frontend's form of a message.
     #[must_use]
@@ -284,6 +294,40 @@ impl Message {
             parts.push(row.comment.as_str().into());
         }
         (!parts.is_empty()).then_some(Self::Facts(parts))
+    }
+
+    /// The accessible name of a rule's row on the Rules page, the rule at `position` in the policy (from 1): its
+    /// place, what heads the row ([`RowText::rule_title`]) and what the rule does ([`RowText::rule_decision`]).
+    #[must_use]
+    pub fn rule_accessible(row: &Rule, position: usize) -> Self {
+        Self::Page(Page::Devices(devices::Page::RuleAccessible {
+            position: u64::try_from(position).unwrap_or(u64::MAX),
+            title: RowText::rule_title(row, RulePage::Rules).into(),
+            decision: RowText::rule_decision(row).into(),
+        }))
+    }
+
+    /// The accessible name of a rule's row in a preset's list, the rule at `position` in its order (from 1): its
+    /// place, what heads the row, what the rule does ([`Message::preset_rule_decision`]) and that it is `disabled`.
+    #[must_use]
+    pub fn preset_rule_accessible(row: &Rule, position: usize, disabled: bool) -> Self {
+        Self::Page(Page::Presets(presets::Page::RuleAccessible {
+            position: u64::try_from(position).unwrap_or(u64::MAX),
+            title: RowText::rule_title(row, RulePage::Preset).into(),
+            decision: Self::preset_rule_decision(row).into(),
+            disabled,
+        }))
+    }
+
+    /// The accessible name of an entry of the activity: what heads it ([`RowText::activity_title`]), what happened,
+    /// and its line ([`Message::activity_details`]), with `time` as the frontend writes a date and a clock time.
+    #[must_use]
+    pub fn activity_accessible(entry: &Entry, time: &str) -> Self {
+        Self::Page(Page::Devices(devices::Page::ActivityAccessible {
+            title: RowText::activity_title(entry).into(),
+            event: entry.event,
+            details: Self::activity_details(&entry.port, time).into(),
+        }))
     }
 
     /// What Allow always's question says of the rule it writes for the device of `row`, which a sentence names
@@ -709,6 +753,48 @@ mod tests {
             RowText::activity_title(&entry),
             fixed(Fixed::Devices(devices::Fixed::UnnamedDevice))
         );
+    }
+
+    #[test]
+    fn a_rules_accessible_name_is_built_from_its_row() {
+        let mut every = rule("", "", "", "", Reach::EveryDevice);
+        every.target = Some(Target::Block);
+        assert_eq!(
+            english(&Message::rule_accessible(&every, 2)),
+            "Rule 2, Every device, Block every device"
+        );
+        let mut unreadable = rule("", "", "", "", Reach::EveryDevice);
+        unreadable.target = None;
+        unreadable.problem = "unknown keyword".into();
+        assert_eq!(
+            english(&Message::rule_accessible(&unreadable, 1)),
+            "Rule 1, Rule not understood, unknown keyword"
+        );
+        let named = rule("Stick", "", "", "", Reach::ThisUnit);
+        assert_eq!(
+            english(&Message::preset_rule_accessible(&named, 3, false)),
+            "Rule 3, Stick, Allow this device only"
+        );
+        assert_eq!(
+            english(&Message::preset_rule_accessible(&named, 3, true)),
+            "Rule 3, Stick, Allow this device only, disabled"
+        );
+    }
+
+    #[test]
+    fn an_activity_entry_s_accessible_name_is_built_from_the_entry() {
+        let mut entry = Entry {
+            time: 0,
+            device: String::new(),
+            port: "1-2".into(),
+            event: crate::activity::Event::Block,
+        };
+        let named = english(&Message::activity_accessible(&entry, "10:00"));
+        assert!(named.starts_with("Unnamed device, "), "{named}");
+        assert!(named.ends_with(", Port 1-2 · 10:00"), "{named}");
+        entry.port.clear();
+        let unplaced = english(&Message::activity_accessible(&entry, "10:00"));
+        assert!(unplaced.ends_with(", 10:00"), "{unplaced}");
     }
 
     #[test]

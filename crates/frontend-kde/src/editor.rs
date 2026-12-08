@@ -26,7 +26,7 @@ use crate::variant::text;
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 10] = [
+const ROLES: [&str; 11] = [
     "ruleText",
     "rawText",
     "target",
@@ -37,6 +37,7 @@ const ROLES: [&str; 10] = [
     "disabled",
     "decision",
     "details",
+    "accessibleName",
 ];
 
 #[cxx_qt::bridge]
@@ -284,6 +285,12 @@ impl ffi::PresetRules {
                     .as_ref()
                     .map_or_else(String::new, words::show),
             ),
+            // the rule's place in the order is part of its name, from 1; a move resets the model
+            10 => text(&words::show(&Message::preset_rule_accessible(
+                row,
+                usize::try_from(index.row()).map_or(0, |at| at + 1),
+                *disabled,
+            ))),
             _ => QVariant::default(),
         }
     }

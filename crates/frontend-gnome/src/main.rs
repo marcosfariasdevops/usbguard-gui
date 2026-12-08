@@ -54,6 +54,7 @@ fn main() -> glib::ExitCode {
         if let Some(started) = started.take() {
             let window = window::Window::new(app);
             session::start(started, &window);
+            window.say_section();
             held.set(Some(app.hold()));
         }
     });

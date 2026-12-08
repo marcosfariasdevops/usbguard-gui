@@ -7,7 +7,7 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::activity::{Entry, Event};
 use usbguard_gui_core::text::pages::app;
-use usbguard_gui_core::text::pages::devices::{Fixed, Page as Devices};
+use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{ActivityView, Session};
 
@@ -90,10 +90,8 @@ fn entry_row(entry: &Entry) -> adw::ActionRow {
     let name = text::row(&RowText::activity_title(entry));
     let outcome = text::plain(&Message::ActivityEvent(entry.event));
     // the line is core's; only how the time reads is the toolkit's
-    let details = text::plain(&Message::activity_details(
-        &entry.port,
-        &time_label(entry.time),
-    ));
+    let time = time_label(entry.time);
+    let details = text::plain(&Message::activity_details(&entry.port, &time));
     let row = adw::ActionRow::builder()
         .use_markup(false)
         .title(&name)
@@ -106,12 +104,8 @@ fn entry_row(entry: &Entry) -> adw::ActionRow {
         .build();
     row.add_prefix(&icon);
     row.upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(&text::devices_page(
-            Devices::ActivityAccessible {
-                device: name,
-                outcome,
-                details,
-            },
+        .update_property(&[gtk::accessible::Property::Label(&text::plain(
+            &Message::activity_accessible(entry, &time),
         ))]);
     row
 }

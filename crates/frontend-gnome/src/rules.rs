@@ -14,7 +14,7 @@ use usbguard_gui_core::devices::Change;
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status};
 use usbguard_gui_core::text::pages::app;
-use usbguard_gui_core::text::pages::devices::{Fixed, Page as Devices};
+use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{RuleId, Rules, RulesOffer, Session};
 
@@ -211,11 +211,9 @@ impl RuleRow {
         imp.rule_text
             .set_visible(imp.show_text.is_active() || !row.readable());
         self.update_property(&[
-            gtk::accessible::Property::Label(&text::devices_page(Devices::RuleAccessible {
-                position: u64::try_from(position).unwrap_or(u64::MAX),
-                rule: title,
-                decision,
-            })),
+            gtk::accessible::Property::Label(&text::plain(&Message::rule_accessible(
+                row, position,
+            ))),
             gtk::accessible::Property::Description(&row.maker()),
         ]);
     }
