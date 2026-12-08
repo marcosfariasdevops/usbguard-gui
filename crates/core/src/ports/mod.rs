@@ -38,6 +38,7 @@
 //! [`crate::devices::text::sanitize`].
 
 mod corrections;
+pub mod dialog;
 mod outline;
 mod scan;
 pub mod templates;

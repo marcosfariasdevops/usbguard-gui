@@ -8,8 +8,9 @@
 
 use super::Message;
 use crate::ports::templates::{Applied, Kind, Shape};
-use crate::ports::{Contents, Entry, Layouts, Title};
+use crate::ports::{Contents, Entry, Layouts, Side, Title};
 use crate::presets::{ApplyHint, Busy, ListRow};
+use crate::rules_view;
 use crate::text::Value;
 use crate::text::pages::{self, Page, ports_settings, presets as presets_text};
 use crate::text::{Text, current};
@@ -259,6 +260,59 @@ impl Message {
         }
     }
 
+    /// The first choice of the side list: the side the firmware gives the port, or that it gives none.
+    #[must_use]
+    pub fn firmware_side(side: Option<Side>) -> Self {
+        Self::firmware_side_in(current(), side)
+    }
+
+    /// [`Message::firmware_side`] with the words in `text`.
+    #[must_use]
+    pub fn firmware_side_in(text: &Text, side: Option<Side>) -> Self {
+        side.map_or_else(
+            || fixed(ports_settings::Fixed::NoFirmwareSide),
+            |side| {
+                page(ports_settings::Page::FirmwareSide {
+                    side: text.show(&Self::PortSide(side)).text,
+                })
+            },
+        )
+    }
+
+    /// A rule of the policy that names the port, as its dialog lists it: what it does and the device or its text.
+    #[must_use]
+    pub fn port_rule_line(row: &rules_view::Row) -> Self {
+        Self::port_rule_line_in(current(), row)
+    }
+
+    /// [`Message::port_rule_line`] with the words in `text`.
+    #[must_use]
+    pub fn port_rule_line_in(text: &Text, row: &rules_view::Row) -> Self {
+        page(ports_settings::Page::RuleLine {
+            target: text.show(&Self::rule_target(row.target)).text,
+            rule: row.line_label().to_owned(),
+        })
+    }
+
+    /// The heading of the ports the outline does not list by side: the other ports when it places some, else the
+    /// ports.
+    #[must_use]
+    pub const fn unplaced_ports(placed: bool) -> Self {
+        fixed(if placed {
+            ports_settings::Fixed::OtherPorts
+        } else {
+            ports_settings::Fixed::Ports
+        })
+    }
+
+    /// How many ports are hidden from the outline.
+    #[must_use]
+    pub fn hidden_ports(count: usize) -> Self {
+        page(ports_settings::Page::HiddenPorts {
+            count: u64::try_from(count).unwrap_or(u64::MAX),
+        })
+    }
+
     /// Why Apply is off or comes with a catch.
     #[must_use]
     pub const fn apply_hint(hint: ApplyHint) -> Self {
@@ -471,6 +525,21 @@ mod tests {
             sentence(&applied(Shape::Custom, None, 0)),
             "This port's template rules were changed by hand."
         );
+    }
+
+    #[test]
+    fn the_headings_and_the_first_side_choice_say_what_the_ports_are() {
+        assert_eq!(said(&Message::unplaced_ports(true)), "Other ports");
+        assert_eq!(said(&Message::unplaced_ports(false)), "Ports");
+        assert_eq!(
+            said(&Message::hidden_ports(1)),
+            "1 port is hidden. Show as Tree to see it."
+        );
+        assert_eq!(
+            said(&Message::firmware_side_in(&english(), None)),
+            "As the firmware says (none)"
+        );
+        assert!(said(&Message::firmware_side_in(&english(), Some(Side::Left))).contains("Left"));
     }
 
     #[test]
