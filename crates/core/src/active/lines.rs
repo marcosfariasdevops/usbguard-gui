@@ -49,7 +49,7 @@ pub struct ReviewLines {
     pub broad: Option<BroadLines>,
     /// The lists of rules the change adds, removes and moves, the ones that are not empty.
     pub changes: Vec<ChangeList>,
-    /// The note that every rule USBGuard has that the preset lacks goes, when the change removes rules.
+    /// The note that every rule `USBGuard` has that the preset lacks goes, when the change removes rules.
     pub removes_everything: Option<Message>,
 }
 
@@ -128,7 +128,7 @@ impl BroadLines {
                     rule: rule.rule.clone(),
                     in_policy: rule
                         .live
-                        .then(|| Message::Fixed(Fixed::App(AppFixed::BroadInPolicy))),
+                        .then_some(Message::Fixed(Fixed::App(AppFixed::BroadInPolicy))),
                     why: app_page(AppPage::Sentences {
                         parts: rule.kinds.iter().copied().map(reason).collect(),
                     }),
@@ -140,6 +140,14 @@ impl BroadLines {
                 })
             }),
         })
+    }
+}
+
+impl BroadLines {
+    /// The broad rules of a preset just imported: the first few, the rest counted.
+    #[must_use]
+    pub fn imported(rules: &[BroadRule]) -> Option<Self> {
+        Self::of(rules, PresetsFixed::ImportedBroad, 5)
     }
 }
 
