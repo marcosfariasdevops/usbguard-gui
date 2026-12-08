@@ -4,6 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [features]
 # why: the reader of the gettext catalogs (ADR 0026); the Helper shows no text and builds without it

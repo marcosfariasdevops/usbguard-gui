@@ -10,6 +10,7 @@ edition = "2024"
 # test of this version, and scripts/check/scripts.sh keeps the two equal. CXX-Qt needs 1.88 at least, which nothing here builds with.
 rust-version = "1.98.1"
 publish = false
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 cxx = "1.0"

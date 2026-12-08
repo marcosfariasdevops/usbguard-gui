@@ -101,6 +101,8 @@ jobs:
         run: docker exec box sh scripts/check/lint.sh
       - name: docs
         run: docker exec box sh scripts/check/docs.sh
+      - name: reuse
+        run: docker exec box sh scripts/check/reuse.sh
       # why: a change to the documentation alone builds nothing (scripts/ci/changes.sh), as on Forgejo
       - name: changes
         id: changes

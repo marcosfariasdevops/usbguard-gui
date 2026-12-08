@@ -21,6 +21,8 @@ RUN curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/rel
  && echo 'zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151' \
       | pip install --quiet --no-cache-dir --no-deps --break-system-packages --require-hashes -r /dev/stdin
 # standard:end base
+# why: reuse lints the licensing of every tracked file against REUSE.toml (scripts/check/lint.sh)
+RUN dnf install -y --setopt=install_weak_deps=False reuse && dnf clean all
 # standard:begin rust
 RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gcc mold && dnf clean all
 # why: sccache, the compiler cache CI's jobs share on the runner's cache volume (RUSTC_WRAPPER in .forgejo/workflows/ci.yml): it keys

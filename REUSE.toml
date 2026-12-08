@@ -1,0 +1,11 @@
+version = 1
+SPDX-PackageName = "usbguard-gui"
+SPDX-PackageDownloadLocation = "https://github.com/marcosfariasdevops/usbguard-gui"
+
+# why: one annotation covers the whole tree instead of a header in every file (the project's own code, docs, icons, screenshots,
+# translations, fuzz corpus and generated crate list). The submodule third_party/usbguard keeps its own licence and is skipped by reuse.
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Marcos Farias"
+SPDX-License-Identifier = "GPL-3.0-or-later"
