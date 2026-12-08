@@ -957,7 +957,7 @@ fn a_frontend_without_a_status_icon_is_told_a_change_of_state_by_a_notification(
     protection(&mut ui, Protection::Protected);
     ui.run_for(Duration::from_millis(100));
     assert_eq!(notes(&desktop, 0), [], "the first state is no news");
-    ui.session.protect(Wanted::Locked, false, false);
+    ui.session.protect(Wanted::Locked, false);
     protection(&mut ui, Protection::Locked);
     assert_eq!(
         note(&mut ui, &desktop, 0, "protection"),
@@ -978,7 +978,7 @@ fn a_frontend_with_a_status_icon_shows_a_change_of_state_on_it_only() {
     let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
     ui.connected();
     protection(&mut ui, Protection::Protected);
-    ui.session.protect(Wanted::Locked, false, false);
+    ui.session.protect(Wanted::Locked, false);
     protection(&mut ui, Protection::Locked);
     icon(&mut ui, &desktop, 0, |look, _| look.icon == "object-locked");
     assert_eq!(notes(&desktop, 0), []);

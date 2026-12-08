@@ -142,11 +142,11 @@ pub enum FirstRunEvent {
         answer: Answer,
         interrupted: Option<Interrupted>,
     },
-    /// Settling an interrupted change ended; `names`: the devices that would stop working, for
-    /// [`Problem::Lockout`], which waits for the user's confirmation. Once it is settled the
-    /// session looks for the record again and connects again by itself, so the guide moves on;
-    /// after a password prompt that was refused it looks again at what is left.
-    Settled { answer: Answer, names: Vec<String> },
+    /// Settling an interrupted change ended. After [`Problem::Lockout`] the session asks
+    /// [`crate::Asking::Settle`]'s question and holds the way out for the answer. Once it is
+    /// settled the session looks for the record again and connects again by itself, so the guide
+    /// moves on; after a password prompt that was refused it looks again at what is left.
+    Settled { answer: Answer },
 }
 
 /// The first-run page the state calls for, or none when the pages of the window apply.
@@ -296,6 +296,7 @@ impl Services {
         if self.first.guide != Some(guide) {
             self.first.guide = Some(guide);
             self.emit(Event::Guide(guide));
+            self.withdraw_gone(Some(guide), None);
             if guide == Guide::Generate {
                 self.load();
             }
@@ -636,27 +637,30 @@ impl Services {
         result: Result<Outcome, Failure>,
     ) {
         self.finish_first_job();
-        let (answer, names) = match result {
+        let (answer, lockout) = match result {
             Ok(outcome) => {
                 log::info!("the interrupted rule change was settled");
                 // with nothing to write the Helper was not called, and is told the active preset
                 self.change_settled(resolution, through_preset && !outcome.wrote_nothing());
-                (Answer::done(None), Vec::new())
+                (Answer::done(None), None)
             }
             Err(failure) => {
                 log::warn!("settling failed: {}: {}", failure.key(), failure.raw());
-                let names = match &failure {
-                    Failure::Lockout(names) => names.clone(),
-                    _ => Vec::new(),
+                let lockout = match &failure {
+                    Failure::Lockout(names) => Some(names.clone()),
+                    _ => None,
                 };
                 (
                     Answer::failed(&failure, Message::settle_failed_because(&failure)),
-                    names,
+                    lockout,
                 )
             }
         };
         let next = after_settling(answer.problem);
-        self.first_run(FirstRunEvent::Settled { answer, names });
+        self.first_run(FirstRunEvent::Settled { answer });
+        if let Some(names) = lockout {
+            self.ask_settle(resolution == Resolution::RestoreOld, &names);
+        }
         self.follow(next);
     }
 }

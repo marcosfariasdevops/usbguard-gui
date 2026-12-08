@@ -21,14 +21,14 @@ use usbguard_gui_core::presets::{Busy, StoreError};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::rule::{Rule, Target, parse_rule};
 use usbguard_gui_core::store::{File, State};
-use usbguard_gui_core::text::{Message, Tone};
+use usbguard_gui_core::text::{Message, Question, RowText, Tone};
 
 use super::{
     ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, PresetAction, PresetsEvent,
     PresetsView, Problem, ServiceParts, StoreState,
 };
 use crate::fake::FakeStore;
-use crate::{Changes, Clock, Event, HelperLink, Job, Parts, Rules, Section, Session};
+use crate::{Asking, Changes, Clock, Event, HelperLink, Job, Parts, Rules, Section, Session};
 
 /// How long a test waits for what it awaits: a guard against a hang, never the rule under test.
 const WAIT: Duration = Duration::from_secs(60);
@@ -343,23 +343,29 @@ impl Frontend {
         })
     }
 
-    fn applied(&mut self) -> (Answer, Vec<String>) {
+    fn applied(&mut self) -> Answer {
         self.until("the apply's end", |event| match event {
-            Event::Presets(PresetsEvent::Applied { answer, names, .. }) => {
-                Some((answer.clone(), names.clone()))
-            }
+            Event::Presets(PresetsEvent::Applied { answer, .. }) => Some(answer.clone()),
             _ => None,
         })
     }
 
-    fn edited(&mut self, tag: u64) -> (Answer, Vec<String>) {
+    fn edited(&mut self, tag: u64) -> Answer {
         self.until("the edit's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
-                tag: done,
-                answer,
-                names,
-                ..
-            }) if *done == tag => Some((answer.clone(), names.clone())),
+                tag: done, answer, ..
+            }) if *done == tag => Some(answer.clone()),
+            _ => None,
+        })
+    }
+
+    /// The question of `asking` the session asks.
+    fn asked(&mut self, asking: Asking) -> Question {
+        self.until(&format!("{asking:?}'s question"), |event| match event {
+            Event::Asked {
+                asking: asked,
+                question,
+            } if *asked == asking => Some(question.clone()),
             _ => None,
         })
     }
@@ -410,10 +416,9 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
     });
 
     ui.mark();
-    ui.session.apply_preset("saved-stick".to_owned(), false);
-    let (answer, names) = ui.applied();
+    ui.session.apply_preset("saved-stick".to_owned());
+    let answer = ui.applied();
     assert_eq!(answer.problem, Some(Problem::Lockout));
-    assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
     assert_eq!(
         ui.live_rules(),
         ["allow id 046d:c31c"],
@@ -429,7 +434,13 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
         _ => None,
     });
     assert_eq!(id, "saved-stick");
-    assert_eq!(review.lockout, Some(names));
+    let names = review.lockout.expect("the keyboard would stop working");
+    assert_eq!(names.len(), 1, "{names:?}");
+    // Apply's question follows the review, finished, and the session holds the apply for the answer
+    assert_eq!(
+        ui.asked(Asking::Apply),
+        Message::apply_question("Stick only".to_owned(), review.prompts, true)
+    );
     ui.run_for(Duration::from_millis(200));
     assert!(
         ui.named.lock().unwrap().is_empty(),
@@ -437,8 +448,8 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
     );
 
     ui.mark();
-    ui.session.apply_preset("saved-stick".to_owned(), true);
-    let (answer, _) = ui.applied();
+    ui.session.answer(Asking::Apply, true);
+    let answer = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
     assert_eq!(
         answer.message,
@@ -465,8 +476,8 @@ fn saving_the_text_of_the_active_preset_says_what_it_means_for_the_rules_in_use(
     });
     ui.helper_known();
     ui.mark();
-    ui.session.apply_preset("saved-desk".to_owned(), false);
-    let (answer, _) = ui.applied();
+    ui.session.apply_preset("saved-desk".to_owned());
+    let answer = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
     ui.active("the preset active", |view| {
         view.id.as_deref() == Some("saved-desk") && view.status == Status::Active
@@ -478,9 +489,9 @@ fn saving_the_text_of_the_active_preset_says_what_it_means_for_the_rules_in_use(
         preset: "saved-desk".to_owned(),
         change: EditChange::Text(format!("{text}block id 1234:5678\n")),
         expected: text.to_owned(),
-        confirmed: false,
+        label: String::new(),
     });
-    let (answer, _) = ui.edited(1);
+    let answer = ui.edited(1);
     assert_eq!(
         (answer.message, answer.tone),
         (Some(Message::text_saved(true)), Tone::Positive)
@@ -502,8 +513,8 @@ fn applying_a_preset_equal_to_the_live_rules_makes_it_active() {
     ui.helper_known();
 
     ui.mark();
-    ui.session.apply_preset("saved-desk".to_owned(), false);
-    let (answer, _) = ui.applied();
+    ui.session.apply_preset("saved-desk".to_owned());
+    let answer = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
     assert_eq!(ui.live_rules(), ["allow id 046d:c31c"]);
     // nothing was written, so the Helper was not asked to apply: the session names the preset
@@ -536,8 +547,8 @@ fn without_the_helper_applying_a_preset_equal_to_the_live_rules_names_nothing() 
     });
 
     ui.mark();
-    ui.session.apply_preset("saved-desk".to_owned(), false);
-    let (answer, _) = ui.applied();
+    ui.session.apply_preset("saved-desk".to_owned());
+    let answer = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
     ui.run_for(Duration::from_millis(200));
     assert!(
@@ -565,8 +576,8 @@ fn the_presets_are_shown_against_the_connection_the_protection_and_the_active_pr
 
     // the preset that equals the live rules becomes the active one, in effect: its row says so
     ui.mark();
-    ui.session.apply_preset("saved-desk".to_owned(), false);
-    let (answer, _) = ui.applied();
+    ui.session.apply_preset("saved-desk".to_owned());
+    let answer = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
     // in effect once the live rules are listed: until then it is not known whether they still equal it
     let view = ui.library("the active preset in effect in its row", |view| {
@@ -627,8 +638,8 @@ fn the_presets_are_shown_against_the_connection_the_protection_and_the_active_pr
     assert_eq!(answer.problem, Some(Problem::Paused));
     assert_eq!(answer.message, Some(Message::ApplyPaused));
     ui.mark();
-    ui.session.apply_preset("saved-stick".to_owned(), false);
-    let (answer, _) = ui.applied();
+    ui.session.apply_preset("saved-stick".to_owned());
+    let answer = ui.applied();
     assert_eq!(answer.problem, Some(Problem::Paused));
     assert_eq!(ui.live_rules().len(), 2, "nothing was written");
 }
@@ -648,8 +659,8 @@ fn nothing_is_reviewed_or_applied_while_the_daemon_is_not_reached() {
     });
     assert!(!view.connected && !view.can_apply);
     ui.mark();
-    ui.session.apply_preset("saved-desk".to_owned(), false);
-    let (answer, _) = ui.applied();
+    ui.session.apply_preset("saved-desk".to_owned());
+    let answer = ui.applied();
     assert_eq!(answer.problem, Some(Problem::NotRunning));
     assert_eq!(answer.message, Some(Message::ApplyNotRunning));
 }
@@ -745,7 +756,7 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
     let rules = view.rules(&id).expect("the preset is listed");
     let expected = rules.rows[0].0.raw.clone();
 
-    let block = |tag, confirmed| EditRequest {
+    let block = |tag| EditRequest {
         tag,
         preset: id.clone(),
         change: EditChange::Rule(Edit::SetTarget {
@@ -753,23 +764,46 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
             target: Target::Block,
         }),
         expected: expected.clone(),
-        confirmed,
+        label: "Keyboard".to_owned(),
     };
     ui.mark();
-    ui.session.edit_preset(block(1, false));
-    let (answer, names) = ui.edited(1);
-    assert_eq!(answer.problem, Some(Problem::Lockout));
+    ui.session.edit_preset(block(1));
+    // the edit waits for the answer to its question, which names the rule by its label
+    let question = ui.asked(Asking::Edit);
+    let Message::LockoutChange { names, .. } = &question.text else {
+        panic!("{question:?}");
+    };
     assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
+    assert_eq!(
+        question,
+        Message::edit_lockout(
+            Action::Target,
+            false,
+            RowText::Own("Keyboard".to_owned()),
+            names
+        )
+    );
     let view = ui.library("the preset again", |_| true);
     assert_eq!(
         view.rules(&id).unwrap().rows[0].0.raw,
         expected,
         "the rule was not changed"
     );
+    // cancelled, the edit ends with nothing to tell
+    ui.session.answer(Asking::Edit, false);
+    let answer = ui.edited(1);
+    assert_eq!(
+        (answer.problem, answer.message),
+        (Some(Problem::Lockout), None)
+    );
+    // an answer to a question no longer open does nothing
+    ui.session.answer(Asking::Edit, true);
 
     ui.mark();
-    ui.session.edit_preset(block(2, true));
-    let (answer, _) = ui.edited(2);
+    ui.session.edit_preset(block(2));
+    ui.asked(Asking::Edit);
+    ui.session.answer(Asking::Edit, true);
+    let answer = ui.edited(2);
     assert!(answer.is_done(), "{answer:?}");
     // why: the view is sent again when what the presets are shown against changes, so the edit is waited for
     ui.library("the edited preset", |view| {
@@ -779,7 +813,7 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
 }
 
 #[test]
-fn an_edit_knows_what_it_is_and_the_question_its_lock_out_asks() {
+fn an_edit_knows_what_it_is() {
     let handle = usbguard_gui_core::daemon::DeviceHandle(7);
     for (change, action) in [
         (EditChange::Rule(Edit::Delete { at: 0 }), Action::Delete),
@@ -796,20 +830,6 @@ fn an_edit_knows_what_it_is_and_the_question_its_lock_out_asks() {
     ] {
         assert_eq!(change.action(), action, "{change:?}");
     }
-    let names = ["Keyboard".to_owned()];
-    // the question is core's, by the action; whether a rule is turned on is read from the edit
-    for enabled in [true, false] {
-        let change = EditChange::Rule(Edit::SetEnabled { at: 0, enabled });
-        assert_eq!(
-            change.lockout_question("the rule", &names),
-            Message::edit_lockout(Action::Enabled, enabled, "the rule", &names)
-        );
-    }
-    let text = EditChange::Text(String::new());
-    assert_eq!(
-        text.lockout_question("", &names),
-        Message::edit_lockout(Action::Text, false, "", &names)
-    );
 }
 
 #[test]
@@ -835,7 +855,7 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
     assert_eq!((found.old, found.target), (0, 1));
 
     ui.mark();
-    ui.session.settle_interrupted(true, false);
+    ui.session.settle_interrupted(true);
     let answer = ui.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -977,7 +997,7 @@ fn after_a_refused_password_prompt_the_session_looks_again_at_what_is_left() {
     bus.fake
         .fail_next(Call::AppendRule, CallFailure::PolkitDenied);
     ui.mark();
-    ui.session.settle_interrupted(false, false);
+    ui.session.settle_interrupted(false);
     let answer = ui.until("the change not settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -1222,7 +1242,7 @@ fn finishing_an_interrupted_apply_of_a_saved_preset_applies_that_preset() {
     ui.guide(Guide::Interrupted);
 
     ui.mark();
-    ui.session.settle_interrupted(false, false);
+    ui.session.settle_interrupted(false);
     let answer = ui.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -1421,7 +1441,7 @@ fn an_edit_request_takes_a_tag_of_its_own() {
             "p".to_owned(),
             EditChange::Add(String::new()),
             String::new(),
-            false,
+            String::new(),
         )
     };
     assert_ne!(make().tag, make().tag);
@@ -1444,10 +1464,8 @@ fn a_port_template_goes_into_the_active_preset_which_the_ports_name() {
 
     // no active preset: there is nothing to write a template into
     ui.mark();
-    let tag = ui
-        .session
-        .write_port_template(&socket, Choice::Block, false);
-    let (answer, _) = ui.edited(tag);
+    let tag = ui.session.write_port_template(&socket, Choice::Block);
+    let answer = ui.edited(tag);
     assert_eq!(answer.problem, Some(Problem::NotFound));
     // the answer is the finished sentence: that it was not written, and why
     assert_eq!(
@@ -1459,8 +1477,8 @@ fn a_port_template_goes_into_the_active_preset_which_the_ports_name() {
     );
 
     ui.mark();
-    ui.session.apply_preset("saved-desk".to_owned(), false);
-    let (answer, _) = ui.applied();
+    ui.session.apply_preset("saved-desk".to_owned());
+    let answer = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
     // the ports say which preset a template is written into
     ui.until("the ports with the active preset", |event| match event {
@@ -1470,9 +1488,7 @@ fn a_port_template_goes_into_the_active_preset_which_the_ports_name() {
 
     // the session names the preset and makes the edit from its rules as they are
     ui.mark();
-    let tag = ui
-        .session
-        .write_port_template(&socket, Choice::Block, false);
+    let tag = ui.session.write_port_template(&socket, Choice::Block);
     let action = ui.until("the template's end", |event| match event {
         Event::Presets(PresetsEvent::Edited {
             tag: done,
@@ -1516,7 +1532,7 @@ fn the_ports_are_not_sent_again_when_a_listing_or_the_presets_change_nothing_of_
         view.can_apply && view.presets.is_saved("saved-desk")
     });
     ui.helper_known();
-    ui.session.apply_preset("saved-desk".to_owned(), false);
+    ui.session.apply_preset("saved-desk".to_owned());
     ui.until("the ports with the active preset", |event| match event {
         Event::Ports(view) if view.preset.as_deref() == Some("Desk") => Some(()),
         _ => None,

@@ -231,7 +231,7 @@ fn a_lock_asked_for_while_another_change_runs_is_carried_out_when_that_one_ends(
     });
     // a device change waits, as for its password
     bus.fake.hold_next(Call::ApplyDevicePolicy);
-    ui.session.act(stick, Action::Allow, false);
+    ui.session.act(stick, Action::Allow);
     ui.until("busy", |event| (*event == Event::Busy(true)).then_some(()));
     ui.mark();
     // the setting turned on with the screen locked asks for Locked at once

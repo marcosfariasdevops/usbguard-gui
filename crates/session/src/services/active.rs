@@ -245,11 +245,21 @@ impl Services {
                 )
             }
         };
+        let asked = review.as_ref().map(|review| {
+            let locked_out = review
+                .lockout
+                .as_ref()
+                .is_some_and(|names| !names.is_empty());
+            (review.prompts, locked_out)
+        });
         self.emit(Event::Presets(PresetsEvent::Reviewed {
-            id,
+            id: id.clone(),
             answer,
             review,
         }));
+        if let Some((prompts, locked_out)) = asked {
+            self.ask_apply(id, prompts, locked_out);
+        }
     }
 
     pub(super) fn apply(&mut self, id: String, confirmed: bool) {
@@ -261,7 +271,6 @@ impl Services {
             self.emit(Event::Presets(PresetsEvent::Applied {
                 id,
                 answer: Answer::failed(&failure, Message::apply_failure(&failure)),
-                names: Vec::new(),
                 unfinished: false,
             }));
             return;
@@ -272,7 +281,6 @@ impl Services {
                 self.emit(Event::Presets(PresetsEvent::Applied {
                     id,
                     answer: Answer::failed(problem, Some(message)),
-                    names: Vec::new(),
                     unfinished: false,
                 }));
                 return;
@@ -316,7 +324,7 @@ impl Services {
             Ok(_) => self.ask(run::Input::ReadHelper),
             Err(_) => {}
         }
-        let (answer, names, unfinished) = match result {
+        let (answer, unfinished) = match result {
             Ok(outcome) => {
                 log::info!(
                     "preset applied: {} rules added, {} removed, {} devices changed",
@@ -325,11 +333,7 @@ impl Services {
                     outcome.devices_updated
                 );
                 let preset = self.name_of(&id);
-                (
-                    Answer::done(Some(Message::Applied { preset })),
-                    Vec::new(),
-                    false,
-                )
+                (Answer::done(Some(Message::Applied { preset })), false)
             }
             Err(failure) => {
                 log::warn!(
@@ -339,7 +343,6 @@ impl Services {
                 );
                 (
                     Answer::failed(failure, Message::apply_failure(failure)),
-                    failure.names(),
                     failure.unfinished(),
                 )
             }
@@ -350,7 +353,6 @@ impl Services {
         self.emit(Event::Presets(PresetsEvent::Applied {
             id: id.clone(),
             answer,
-            names,
             unfinished,
         }));
         if unfinished {

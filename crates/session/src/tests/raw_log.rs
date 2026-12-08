@@ -54,7 +54,7 @@ fn a_failed_device_action_logs_its_raw_text_once() {
     ui.connected();
     bus.fake.fail_next(Call::ApplyDevicePolicy, Failure::Fails);
     ui.mark();
-    ui.session.act(stick, Action::Allow, false);
+    ui.session.act(stick, Action::Allow);
     let outcome = ui.until("Allow to end", |event| match event {
         Event::DeviceFinished { outcome, .. } => Some(outcome.clone()),
         _ => None,
@@ -79,7 +79,7 @@ fn a_failed_removal_logs_its_raw_text_once() {
     let mut ui = Frontend::start(&bus);
     ui.connected();
     ui.session
-        .act(stick, Action::AllowAlways { only_port: false }, false);
+        .act(stick, Action::AllowAlways { only_port: false });
     ui.until("Allow always ended", |event| {
         (*event == Event::AllowAlwaysEnded { changed: true }).then_some(())
     });
@@ -89,7 +89,7 @@ fn a_failed_removal_logs_its_raw_text_once() {
     });
     bus.fake.fail_next(Call::RemoveRule, Failure::Fails);
     ui.mark();
-    ui.session.remove_rule(id, false);
+    ui.session.remove_rule(id);
     let outcome = ui.until("the removal to end", |event| match event {
         Event::RuleRemoved { outcome, .. } => Some(outcome.clone()),
         _ => None,

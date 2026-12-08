@@ -207,7 +207,7 @@ fn a_lock_out_question_shows_the_window_first() {
 
     // Block from a notification, with the window hidden
     ui.mark();
-    ui.session.act(keyboard, Action::Block, false);
+    ui.session.act(keyboard, Action::Block);
     let outcome = ui.until("the question", |event| match event {
         Event::DeviceFinished { outcome, .. } => Some(outcome.clone()),
         _ => None,
@@ -220,7 +220,7 @@ fn a_lock_out_question_shows_the_window_first() {
 
     // Locked from the status icon
     ui.mark();
-    ui.session.protect(Wanted::Locked, false, false);
+    ui.session.protect(Wanted::Locked, false);
     let outcome = ui.until("the question", |event| match event {
         Event::Protected { outcome, .. } => Some(outcome.clone()),
         _ => None,

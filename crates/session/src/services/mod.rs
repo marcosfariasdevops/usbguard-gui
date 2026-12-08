@@ -15,6 +15,7 @@ mod editor;
 mod first_run;
 mod jobs;
 mod library;
+mod questions;
 mod store;
 #[cfg(test)]
 pub mod tests;
@@ -91,31 +92,31 @@ pub enum PresetsEvent {
     Active(ActiveView),
     /// A review of applying the preset `id` ended: what applying it would do, or why not. It answers
     /// [`Session::review_preset`], and follows by itself an apply that was refused for a lock-out.
+    /// One that went through is followed by Apply's question ([`crate::Asking::Apply`]).
     Reviewed {
         id: String,
         answer: Answer,
         review: Option<Box<usbguard_gui_core::active::Review>>,
     },
-    /// Applying the preset `id` ended. `names`: the input devices that would stop working, for
-    /// [`Problem::Lockout`], after which the session reviews the preset again by itself, so the
-    /// question is asked from the [`PresetsEvent::Reviewed`] that follows; `unfinished`: some
-    /// writes went through and the change is left to settle.
+    /// Applying the preset `id` ended. After [`Problem::Lockout`] the session reviews the preset
+    /// again by itself, and Apply's question follows that review; `unfinished`: some writes went
+    /// through and the change is left to settle.
     Applied {
         id: String,
         answer: Answer,
-        names: Vec<String>,
         unfinished: bool,
     },
     /// Save into preset (`into`) or the live rules saved as a preset ended.
     ActiveSaved { into: bool, answer: Answer },
     /// An edit of the rule editor ended. `tag` is the request's; `action` is what the edit was;
-    /// `names` are the input devices a lock-out would stop; `position` is the rule's place after
-    /// the edit.
+    /// `position` is the rule's place after the edit. An edit that would leave no keyboard or
+    /// mouse waits for the answer to its question ([`crate::Asking::Edit`], or
+    /// [`crate::Asking::Template`] for a port's template) and ends after it; cancelled, it ends
+    /// as [`Problem::Lockout`] with nothing to tell.
     Edited {
         tag: u64,
         action: Action,
         answer: Answer,
-        names: Vec<String>,
         position: Option<usize>,
     },
 }
@@ -183,6 +184,8 @@ pub struct Services {
     first: first_run::FirstRun,
     /// The edits waited for, by tag, with the action each answer names.
     editing: Vec<(u64, Action)>,
+    /// The changes that wait for the answer to their question.
+    held: questions::Held,
 }
 
 /// Runs the services thread until the session is stopped. A panic in what it runs is logged and
@@ -231,6 +234,7 @@ impl Services {
             active,
             first: first_run::FirstRun::default(),
             editing: Vec::new(),
+            held: questions::Held::default(),
         }
     }
 
@@ -287,6 +291,7 @@ impl Services {
             Event::Connection(state) => {
                 self.connection(&state);
                 self.library_connected(state.is_connected());
+                self.withdraw_gone(None, Some(state.is_connected()));
             }
             Event::PolicyEmpty(empty) => self.policy_empty(empty),
             Event::Devices { rows, .. } => self.library_devices(rows),
@@ -304,12 +309,13 @@ impl Services {
         self.check_marks();
         self.show_library();
         self.show_active();
+        self.withdraw_gone(None, None);
     }
 }
 
 /// The preset library, the active preset, the rule editor and the first run (#233).
 impl Session {
-    fn service(&self, work: impl FnOnce(&mut Services) + Send + 'static) {
+    pub(crate) fn service(&self, work: impl FnOnce(&mut Services) + Send + 'static) {
         // why: a failed send means the services thread has ended, and there is nothing left to ask
         self.services.send(Input::Do(Box::new(work))).ok();
     }
@@ -403,15 +409,18 @@ impl Session {
     }
 
     /// What applying the preset `id` would do, from reads only; answered by
-    /// [`PresetsEvent::Reviewed`].
+    /// [`PresetsEvent::Reviewed`] and, when it could be reviewed, Apply's question
+    /// ([`crate::Asking::Apply`]), which the session holds the apply for.
     pub fn review_preset(&self, id: String) {
         self.preset_action(move |s| s.review(id));
     }
 
-    /// Moves the live policy to the preset `id`; `confirmed`: the user saw the lock-out. Answered
-    /// by [`PresetsEvent::Applied`].
-    pub fn apply_preset(&self, id: String, confirmed: bool) {
-        self.preset_action(move |s| s.apply(id, confirmed));
+    /// Moves the live policy to the preset `id` without its review; answered by
+    /// [`PresetsEvent::Applied`]. One that would leave no keyboard or mouse is refused, and the
+    /// review that follows asks Apply's question. A frontend asks for the review first
+    /// ([`Session::review_preset`]) and answers that question.
+    pub fn apply_preset(&self, id: String) {
+        self.preset_action(move |s| s.apply(id, false));
     }
 
     /// Save into preset: the active preset's rules become the live ones. Answered by
@@ -425,22 +434,24 @@ impl Session {
         self.preset_action(move |s| s.save_live_as(&name));
     }
 
-    /// An edit of a preset's rules; answered by [`PresetsEvent::Edited`].
+    /// An edit of a preset's rules; answered by [`PresetsEvent::Edited`], after
+    /// [`crate::Asking::Edit`]'s question when it would leave no keyboard or mouse.
     pub fn edit_preset(&self, request: EditRequest) {
         self.preset_action(move |s| s.edit(request));
     }
 
     /// Writes a rule template for `port`, a port of the last [`crate::PortsView`], at the top of the active
-    /// preset in place of the port's old one (#21); `confirmed`: the user saw the lock-out. The session names
-    /// the preset and makes the edit from its rules as they are now. Answered by [`PresetsEvent::Edited`] with
-    /// the tag this returns and [`Action::PortTemplate`], then by [`Event::Ports`] with the port's template.
-    pub fn write_port_template(&self, port: &Entry, choice: Choice, confirmed: bool) -> u64 {
+    /// preset in place of the port's old one (#21). The session names the preset and makes the edit from its
+    /// rules as they are now. Answered by [`PresetsEvent::Edited`] with the tag this returns and
+    /// [`Action::PortTemplate`], then by [`Event::Ports`] with the port's template; one that would leave no
+    /// keyboard or mouse asks [`crate::Asking::Template`]'s question first.
+    pub fn write_port_template(&self, port: &Entry, choice: Choice) -> u64 {
         let tag = editor::next_tag();
         let named = (
             port.port.id.clone(),
             port.port.via_ports().map(str::to_owned).collect(),
         );
-        self.preset_action(move |s| s.port_template(tag, named, choice, confirmed));
+        self.preset_action(move |s| s.port_template(tag, named, choice));
         tag
     }
 
@@ -460,10 +471,10 @@ impl Session {
         self.service(|s| s.follow(first_run::Next::CheckAndReconnect));
     }
 
-    /// Settles an interrupted change: `restore` the old rules, or finish it. `confirmed`: the user
-    /// saw the lock-out.
-    pub fn settle_interrupted(&self, restore: bool, confirmed: bool) {
-        self.service(move |s| s.settle(restore, confirmed));
+    /// Settles an interrupted change: `restore` the old rules, or finish it. One that would leave
+    /// no keyboard or mouse asks [`crate::Asking::Settle`]'s question first.
+    pub fn settle_interrupted(&self, restore: bool) {
+        self.service(move |s| s.settle(restore, false));
     }
 
     /// The user skipped writing a first policy: the guide leaves that page until the next

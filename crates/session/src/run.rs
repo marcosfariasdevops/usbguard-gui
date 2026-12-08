@@ -6,6 +6,7 @@
 mod action;
 mod desktop;
 mod notes;
+mod questions;
 mod tray;
 
 pub use desktop::Outside;
@@ -32,6 +33,7 @@ use usbguard_gui_core::text::{Fault, Message};
 use crate::desktop::Heard;
 use crate::helper::Ask;
 use crate::ports_view::{self, TemplatePreset};
+use crate::question::Asking;
 use crate::services;
 use crate::settings::Setting;
 use crate::window::{Order, Window};
@@ -78,6 +80,8 @@ pub enum Input {
     WindowClosed,
     Quit,
     QuitConfirmed,
+    /// The user's answer to the session thread's question of this kind.
+    Answer(Asking, bool),
     Stop,
 }
 
@@ -170,6 +174,8 @@ pub struct Inner {
     removing: String,
     /// The lock-out check in flight, if one is.
     lock_look: LockLook,
+    /// The changes that wait for the answer to their question.
+    held: questions::Held,
     /// What the loop last said beside the state.
     reported: Reported,
     /// The protection state last sent.
@@ -242,6 +248,7 @@ impl Inner {
             rules_busy: false,
             removing: String::new(),
             lock_look: LockLook::None,
+            held: questions::Held::default(),
             reported: Reported {
                 helper: false,
                 guarded: true,
@@ -378,6 +385,7 @@ impl Inner {
                 let order = self.outside.window.quit();
                 self.order(order);
             }
+            Input::Answer(asking, confirm) => self.answer(asking, confirm),
             Input::QuitConfirmed => {
                 log::info!("quitting; the USBGuard service keeps protecting");
                 self.order(Window::quit_confirmed());
@@ -419,11 +427,20 @@ impl Inner {
                 self.rules_busy = false;
                 self.emit_rules_offer();
                 let label = std::mem::take(&mut self.removing);
+                let asked = match &outcome {
+                    rules_view::RemoveOutcome::NeedsConfirmation { lockout, names } => {
+                        Some((removal.id, label.clone(), lockout.certainty, names.clone()))
+                    }
+                    _ => None,
+                };
                 self.emit(Event::RuleRemoved {
                     removal,
                     outcome,
                     label,
                 });
+                if let Some((id, label, certainty, names)) = asked {
+                    self.ask_delete(id, &label, certainty, &names);
+                }
             }
             Update::Finished { request, outcome } => self.finish(&request, outcome),
             Update::Protection {
@@ -482,6 +499,7 @@ impl Inner {
         if !self.connected {
             self.rule_rows.clear();
             self.emit(Event::Rules(Rules::Cleared));
+            self.withdraw_gone();
         }
         self.next_listing = self.connected.then(|| Instant::now() + self.listing_every);
         // the daemon restarting or another tool setting the parameters back ends a failure without
@@ -504,6 +522,7 @@ impl Inner {
             rows: self.rows.clone(),
             changes,
         });
+        self.withdraw_gone();
         self.reconcile_notes();
         self.refresh_ports();
     }
@@ -523,6 +542,7 @@ impl Inner {
                     rows: new,
                     changes,
                 }));
+                self.withdraw_gone();
                 if differs {
                     // the rules that name a port may be others now
                     self.show_ports(false);
@@ -609,12 +629,25 @@ impl Inner {
         }
         self.set_busy(false);
         self.note_finished(request.device, &outcome, row.as_ref());
+        let asked = match &outcome {
+            Outcome::NeedsConfirmation { lockout, names } => {
+                let label = row
+                    .as_ref()
+                    .or_else(|| self.rows.iter().find(|row| row.handle == request.device))
+                    .map_or_else(String::new, |row| row.label().to_owned());
+                Some((label, lockout.certainty, names.clone()))
+            }
+            _ => None,
+        };
         self.emit(Event::DeviceFinished {
             handle: request.device,
             action: request.action,
             outcome,
             row,
         });
+        if let Some((label, certainty, names)) = asked {
+            self.ask_block((request.device, request.action, label), certainty, &names);
+        }
     }
 
     fn protect(&mut self, wanted: Wanted, confirmed: bool, unattended: bool) {
@@ -691,15 +724,22 @@ impl Inner {
                 error.for_log()
             );
         }
-        if matches!(outcome, protection::Outcome::NeedsConfirmation { .. }) {
-            // asked for from the status icon with the window hidden: the question needs it
-            self.order(Order::Show);
-        }
+        let asked = match &outcome {
+            protection::Outcome::NeedsConfirmation { names, .. } => {
+                // asked for from the status icon with the window hidden: the question needs it
+                self.order(Order::Show);
+                Some(names.clone())
+            }
+            _ => None,
+        };
         self.protect_ended(request.wanted, &outcome);
         self.emit(Event::Protected {
             wanted: request.wanted,
             outcome,
         });
+        if let Some(names) = asked {
+            self.ask_lock(&names);
+        }
     }
 
     /// Takes in what the Helper's `ReadState` answered.
