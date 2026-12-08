@@ -647,6 +647,11 @@ impl Editor {
         self.refresh();
     }
 
+    /// Whether the editor sent an edit and waits for its end.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.get().is_some()
+    }
+
     /// An edit of a preset ended: the editor's, when it is the one it waits for.
     pub fn edited(&self, tag: u64, action: Action, answer: &Answer) {
         if self.waiting.get() != Some(tag) {
@@ -671,7 +676,7 @@ impl Editor {
 
     /// The session's question before the edit sent, which would leave no keyboard or mouse, over the dialog the
     /// edit was made in.
-    pub fn ask_lockout(&self, question: &Question) {
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
         crate::question::close(&self.question);
         let text = self
             .sent
@@ -680,7 +685,7 @@ impl Editor {
             .is_some_and(|change| change.action() == Action::Text);
         let parent = if text { self.over_text() } else { self.over() };
         let me = self.me.clone();
-        let open = crate::question::dialog(Asking::Edit, question, move || {
+        let open = crate::question::dialog(Asking::Edit, serial, question, move || {
             if let Some(editor) = me.upgrade() {
                 editor.question.take();
             }

@@ -133,12 +133,12 @@ impl Window {
     }
 
     /// The session's question before Locked when it would leave no keyboard or mouse that works.
-    pub(crate) fn ask_lock(&self, question: &Question) {
+    pub(crate) fn ask_lock(&self, serial: u64, question: &Question) {
         self.present();
         let imp = self.imp();
         crate::question::close(&imp.locked);
         let window = self.downgrade();
-        let open = crate::question::dialog(Asking::Lock, question, move || {
+        let open = crate::question::dialog(Asking::Lock, serial, question, move || {
             if let Some(window) = window.upgrade() {
                 window.imp().locked.take();
             }

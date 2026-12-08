@@ -407,11 +407,11 @@ impl DevicesPage {
     }
 
     /// The session's question before a Block that may leave the computer without a keyboard or mouse.
-    pub fn ask_lockout(&self, question: &Question) {
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
         let imp = self.imp();
         crate::question::close(&imp.lockout);
         let page = self.downgrade();
-        let open = crate::question::dialog(Asking::Block, question, move || {
+        let open = crate::question::dialog(Asking::Block, serial, question, move || {
             if let Some(page) = page.upgrade() {
                 page.imp().lockout.take();
             }

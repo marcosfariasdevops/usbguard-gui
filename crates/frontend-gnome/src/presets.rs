@@ -558,11 +558,11 @@ impl PresetsPage {
 
     /// The session's question of Apply, after its review: what applying the preset does and the devices it would
     /// stop, under the question's title and text, and its button.
-    pub fn ask_apply(&self, question: &Question) {
+    pub fn ask_apply(&self, serial: u64, question: &Question) {
         let imp = self.imp();
         crate::question::close(&imp.apply);
         let page = self.downgrade();
-        let open = crate::question::dialog(Asking::Apply, question, move || {
+        let open = crate::question::dialog(Asking::Apply, serial, question, move || {
             if let Some(page) = page.upgrade() {
                 page.imp().apply.take();
             }
@@ -582,13 +582,14 @@ impl PresetsPage {
         crate::question::close(&self.imp().apply);
     }
 
-    /// The session's question before an edit that would leave no keyboard or mouse: the editor asks it, over the
-    /// dialog the edit was made in. With no editor open there is nowhere to ask, and the edit is dropped.
-    pub fn ask_edit(&self, question: &Question) {
+    /// The session's question before an edit that would leave no keyboard or mouse: the editor that sent the edit
+    /// asks it, over the dialog the edit was made in. With no editor open, or one that sent no edit, there is nowhere
+    /// to ask, and the edit is dropped.
+    pub fn ask_edit(&self, serial: u64, question: &Question) {
         let editor = self.imp().editor.borrow().clone();
         match editor {
-            Some(editor) => editor.ask_lockout(question),
-            None => session::with(|session| session.answer(Asking::Edit, false)),
+            Some(editor) if editor.is_waiting() => editor.ask_lockout(serial, question),
+            _ => session::with(|session| session.answer(Asking::Edit, serial, false)),
         }
     }
 

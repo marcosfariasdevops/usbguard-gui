@@ -1085,11 +1085,11 @@ impl PortsPage {
 
     /// The session's question before a template that would leave no keyboard or mouse; the template waits for the
     /// answer.
-    pub fn ask_lockout(&self, question: &Question) {
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
         let imp = self.imp();
         crate::question::close(&imp.question);
         let page = self.downgrade();
-        let open = crate::question::dialog(Asking::Template, question, move || {
+        let open = crate::question::dialog(Asking::Template, serial, question, move || {
             if let Some(page) = page.upgrade() {
                 page.imp().question.take();
             }

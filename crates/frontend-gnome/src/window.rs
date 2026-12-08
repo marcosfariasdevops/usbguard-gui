@@ -304,7 +304,11 @@ impl Window {
                 }
                 self.imp().presets.hear(event);
             }
-            Event::Asked { asking, question } => self.ask(*asking, question),
+            Event::Asked {
+                asking,
+                serial,
+                question,
+            } => self.ask(*asking, *serial, question),
             Event::Withdrawn(asking) => self.withdraw(*asking),
             Event::Activity(view) => {
                 self.imp().activity.show(view);
@@ -315,16 +319,16 @@ impl Window {
     }
 
     /// The session's question of `asking`, on the page the change was asked from.
-    fn ask(&self, asking: Asking, question: &Question) {
+    fn ask(&self, asking: Asking, serial: u64, question: &Question) {
         let imp = self.imp();
         match asking {
-            Asking::Block => imp.devices.ask_lockout(question),
-            Asking::Delete => imp.rules.ask_lockout(question),
-            Asking::Lock => self.ask_lock(question),
-            Asking::Settle => imp.interrupted.ask_lockout(question),
-            Asking::Apply => imp.presets.ask_apply(question),
-            Asking::Edit => imp.presets.ask_edit(question),
-            Asking::Template => imp.ports.ask_lockout(question),
+            Asking::Block => imp.devices.ask_lockout(serial, question),
+            Asking::Delete => imp.rules.ask_lockout(serial, question),
+            Asking::Lock => self.ask_lock(serial, question),
+            Asking::Settle => imp.interrupted.ask_lockout(serial, question),
+            Asking::Apply => imp.presets.ask_apply(serial, question),
+            Asking::Edit => imp.presets.ask_edit(serial, question),
+            Asking::Template => imp.ports.ask_lockout(serial, question),
         }
     }
 

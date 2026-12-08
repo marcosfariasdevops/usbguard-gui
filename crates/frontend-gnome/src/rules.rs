@@ -359,11 +359,11 @@ impl RulesPage {
     }
 
     /// The session's question before a delete without which no keyboard or mouse may work.
-    pub fn ask_lockout(&self, question: &Question) {
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
         let imp = self.imp();
         crate::question::close(&imp.lockout);
         let page = self.downgrade();
-        let open = crate::question::dialog(Asking::Delete, question, move || {
+        let open = crate::question::dialog(Asking::Delete, serial, question, move || {
             if let Some(page) = page.upgrade() {
                 page.imp().lockout.take();
             }

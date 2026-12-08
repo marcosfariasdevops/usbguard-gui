@@ -241,6 +241,7 @@ fn block_question(window: &Window, keyboard: &Row) {
     assert_eq!(pages.devices.open_state(), (false, true, false));
     window.handle(&Event::Asked {
         asking: Asking::Block,
+        serial: 1,
         question: usbguard_gui_core::text::Message::block_lockout(
             Certainty::Certain,
             usbguard_gui_core::text::RowText::device_in_sentence(keyboard.label()),
@@ -356,6 +357,7 @@ fn protection(window: &Window) {
     assert!(window.visible_dialog().is_none(), "the question follows");
     window.handle(&Event::Asked {
         asking: Asking::Lock,
+        serial: 1,
         question: usbguard_gui_core::text::Message::lock_lockout(&["Receiver".into()]),
     });
     let dialog = window.visible_dialog().expect("the warning before Locked");
@@ -489,6 +491,7 @@ fn rules(window: &Window) {
     assert!(!page.open_state().3, "the session's question follows");
     window.handle(&Event::Asked {
         asking: Asking::Delete,
+        serial: 1,
         question: usbguard_gui_core::text::Message::delete_lockout(
             Certainty::Certain,
             usbguard_gui_core::text::RowText::Own("Mouse".into()),
@@ -551,6 +554,7 @@ fn interrupted(window: &Window) {
     assert!(!page.open_state().2, "the session's question follows");
     window.handle(&Event::Asked {
         asking: Asking::Settle,
+        serial: 1,
         question: usbguard_gui_core::text::Message::settle_lockout(false, &["Keyboard".into()]),
     });
     assert!(page.open_state().2);

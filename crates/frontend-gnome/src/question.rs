@@ -27,10 +27,15 @@ pub fn close(slot: &RefCell<Option<Open>>) {
     }
 }
 
-/// The dialog of `question`, which the session asked as `asking`: a risky change is the destructive choice and Cancel
+/// The dialog of `question`, which the session asked as `asking` with `serial`: a risky change is the destructive choice and Cancel
 /// the default, any other the suggested default. The user's pick is the session's answer; `answered` runs first, so
 /// the page can forget the dialog. A dialog the page closed ([`close`]) answers nothing.
-pub fn dialog(asking: Asking, question: &Question, answered: impl Fn() + 'static) -> Open {
+pub fn dialog(
+    asking: Asking,
+    serial: u64,
+    question: &Question,
+    answered: impl Fn() + 'static,
+) -> Open {
     let dialog = alert(
         &text::plain(&question.title),
         Some(&text::plain(&question.text)),
@@ -46,7 +51,7 @@ pub fn dialog(asking: Asking, question: &Question, answered: impl Fn() + 'static
         }
         answered();
         let confirm = response == "confirm";
-        session::with(|session| session.answer(asking, confirm));
+        session::with(|session| session.answer(asking, serial, confirm));
     });
     Open { dialog, closed }
 }

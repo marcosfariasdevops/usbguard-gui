@@ -206,11 +206,11 @@ impl InterruptedPage {
     }
 
     /// The session's question before a way out that would leave no keyboard or mouse.
-    pub fn ask_lockout(&self, question: &Question) {
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
         let imp = self.imp();
         crate::question::close(&imp.dialog);
         let page = self.downgrade();
-        let open = crate::question::dialog(Asking::Settle, question, move || {
+        let open = crate::question::dialog(Asking::Settle, serial, question, move || {
             if let Some(page) = page.upgrade() {
                 page.imp().dialog.take();
             }
