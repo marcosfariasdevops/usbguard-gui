@@ -360,7 +360,7 @@ fi
 
 # boundary.sh: passes on the tree, and fails on a copy of the workspace with one breach each: a thread and a D-Bus call in the KDE
 # frontend, zbus among its dependencies, a Qt crate in a shared crate, the session in the Helper's tree, a command of the session's
-# that a frontend calls and the headless scenario does not
+# that a frontend calls and the headless scenario does not, and each GTK way around the session (gio::File, glib timeouts and tasks, ...)
 if command -v cargo >/dev/null; then
   expect 'boundary: the tree holds it' ok '' sh scripts/check/boundary.sh
   # a copy of the workspace with <text> added to <file> (to a manifest's [dependencies]), its lock file brought up to date
@@ -381,6 +381,16 @@ if command -v cargo >/dev/null; then
   expect 'boundary: a thread in the frontend' fail 'a thread; the session owns the threads' sh scripts/check/boundary.sh "$ws"
   breach crates/frontend-kde/src/text.rs 'pub async fn bus() { let _ = zbus::Connection::session().await; }'
   expect 'boundary: a D-Bus call in the frontend' fail 'a D-Bus call' sh scripts/check/boundary.sh "$ws"
+  for gtk in 'gio::File::for_path(p)' 'glib::timeout_add_local(d, f)' 'glib::spawn_future_local(f)' 'glib::MainContext::default().spawn_local(f)' \
+    'glib::MainContext::default()\n        .spawn_local(f)' \
+    'glib::user_config_dir()' 'gio::Settings::new(s)' 'gio::Notification::new(s)' 'gio::DBusConnection::new(s)'; do
+    breach crates/frontend-kde/src/text.rs "$(printf 'pub fn gtk() { let _ = %b; }' "$gtk")"
+    expect "boundary: $gtk in the frontend" fail 'a GTK way around the session' sh scripts/check/boundary.sh "$ws"
+  done
+  breach crates/frontend-kde/src/text.rs 'use gio::File;'
+  expect 'boundary: gio::File imported in the frontend' fail 'a GTK way around the session' sh scripts/check/boundary.sh "$ws"
+  breach crates/frontend-kde/src/text.rs 'pub fn info(i: gio::FileInfo, f: gio::SettingsBindFlags) { let _ = (i, f); }'
+  expect 'boundary: gio::FileInfo is not gio::File' ok '' sh scripts/check/boundary.sh "$ws"
   breach crates/frontend-kde/Cargo.toml 'zbus.workspace = true'
   expect 'boundary: zbus in the frontend'"'"'s dependencies' fail 'usbguard-gui-kde depends on zbus' sh scripts/check/boundary.sh "$ws"
   breach crates/core/Cargo.toml 'cxx-qt.workspace = true'
