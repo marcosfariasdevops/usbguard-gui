@@ -4,6 +4,7 @@
 //! tells it of, so a frontend's Ports page reads no other page's values.
 
 use usbguard_gui_core::devices::Row;
+use usbguard_gui_core::ports::dialog::TemplateView;
 use usbguard_gui_core::ports::templates::{self, Applied};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId};
 use usbguard_gui_core::rule::Document;
@@ -47,6 +48,13 @@ impl PortsView {
     #[must_use]
     pub fn template(&self, id: &PortId) -> Option<&Applied> {
         self.detail(id)?.template.as_ref()
+    }
+
+    /// What the dialog of the port `id` says of its template and offers: there is no template to write without an
+    /// active preset; `idle` is whether no template waits for its answer.
+    #[must_use]
+    pub fn template_view(&self, id: &PortId, idle: bool) -> TemplateView {
+        TemplateView::of(self.preset.as_deref(), self.template(id), idle)
     }
 
     /// The rules of the policy that name the port `id`.
