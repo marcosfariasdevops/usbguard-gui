@@ -310,9 +310,7 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     });
     app.helper_known();
     app.ui.mark();
-    app.ui
-        .session()
-        .apply_preset("saved-desk".to_owned(), false);
+    app.ui.session().apply_preset("saved-desk".to_owned());
     app.until("the preset active", |event| match event {
         Event::Presets(PresetsEvent::Active(view))
             if view.id.as_deref() == Some("saved-desk") && view.status == Status::Active =>
@@ -340,7 +338,7 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     // the frontend names the port and what the user chose; the session names the preset and makes the edit
     let template = |app: &mut Frontend, choice: Choice| {
         app.ui.mark();
-        let tag = app.ui.session().write_port_template(&entry, choice, false);
+        let tag = app.ui.session().write_port_template(&entry, choice);
         app.until("the template's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done,

@@ -10,10 +10,11 @@ use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    EditChange, EditRequest, Event, PresetAction, PresetsEvent, Problem, StoreState,
+    Asking, EditChange, EditRequest, Event, PresetAction, PresetsEvent, Problem, StoreState,
 };
 
 use crate::common::{Frontend, Home, bus};
+use crate::questions::{asked, reply};
 
 const KEYBOARD: &str = "allow id 046d:c31c";
 const STICK: &str = "allow id 0781:5567";
@@ -44,13 +45,11 @@ fn an_apply_refused_for_a_lock_out_is_reviewed_again_by_the_session() {
 
     // the frontend sends the apply the user chose, and no review after its answer
     app.ui.mark();
-    app.ui
-        .session()
-        .apply_preset("saved-stick".to_owned(), false);
-    let names = app.until("the apply refused", |event| match event {
-        Event::Presets(PresetsEvent::Applied { answer, names, .. }) => {
+    app.ui.session().apply_preset("saved-stick".to_owned());
+    app.until("the apply refused", |event| match event {
+        Event::Presets(PresetsEvent::Applied { answer, .. }) => {
             assert_eq!(answer.problem, Some(Problem::Lockout));
-            Some(names.clone())
+            Some(())
         }
         _ => None,
     });
@@ -62,8 +61,27 @@ fn an_apply_refused_for_a_lock_out_is_reviewed_again_by_the_session() {
         }) if id == "saved-stick" => Some(review.clone()),
         _ => None,
     });
-    assert_eq!(review.lockout, Some(names));
+    let names = review.lockout.clone().unwrap_or_default();
+    assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
+    // Apply's question follows the review, finished: it says Apply anyway, and the session holds the apply
+    let question = asked(&mut app, Asking::Apply);
+    assert_eq!(
+        question,
+        Message::apply_question("Stick only".to_owned(), review.prompts, true)
+    );
+    assert_eq!(
+        Message::apply_warning(review.lockout.as_deref()),
+        Some(Message::LockoutApply { names })
+    );
     assert_eq!(app.live_rules(), [KEYBOARD], "nothing was written");
+
+    // the user confirms: the session applies it, confirmed
+    reply(&mut app, Asking::Apply, true);
+    let applied = app.until("the apply", |event| match event {
+        Event::Presets(PresetsEvent::Applied { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert!(applied.is_done(), "{applied:?}");
 }
 
 #[test]
@@ -179,7 +197,7 @@ fn an_edit_of_a_saved_preset_is_a_draft_that_is_saved_or_discarded() {
             "saved-desk".to_owned(),
             EditChange::Add(rule.to_owned()),
             String::new(),
-            false,
+            String::new(),
         );
         let tag = request.tag;
         app.ui.mark();
@@ -313,7 +331,7 @@ fn without_the_helper_there_is_no_store_and_the_presets_are_files() {
             target: Target::Reject,
         }),
         KEYBOARD.to_owned(),
-        true,
+        String::new(),
     );
     let tag = request.tag;
     app.ui.mark();

@@ -9,10 +9,12 @@ use usbguard_gui_core::apply::{Journal, Store};
 use usbguard_gui_core::daemon::PluggedDevice;
 use usbguard_gui_core::first_run::Selection;
 use usbguard_gui_core::rule::parse_rule;
+use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
-use usbguard_gui_session::{Event, FirstRunEvent, Guide, Problem, Section};
+use usbguard_gui_session::{Asking, Event, FirstRunEvent, Guide, Problem, Section};
 
 use crate::common::{Frontend, Home, bus};
+use crate::questions::{asked, reply};
 
 #[test]
 fn the_policy_is_generated_from_the_connected_devices() {
@@ -164,7 +166,7 @@ fn a_first_policy_stopped_by_an_interrupted_change_is_settled_and_the_guide_move
     // the old rules are put back: the session looks again and connects again, and with nothing
     // left to settle and the policy still empty the first-run page is back
     app.ui.mark();
-    app.ui.session().settle_interrupted(true, false);
+    app.ui.session().settle_interrupted(true);
     let answer = app.until("the change settled", |event| match event {
         Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
         _ => None,
@@ -240,25 +242,29 @@ fn a_way_out_of_an_interrupted_change_that_locks_out_is_asked_from_the_session_s
         (*event == Event::Guide(Guide::Interrupted)).then_some(())
     });
 
-    // the frontend sends the way the user chose, unconfirmed: putting the old rules back would leave nothing to
-    // type on, so the session refuses it and names the keyboard, and the question is asked from that answer
-    let settled = |app: &mut Frontend, confirmed| {
-        app.ui.mark();
-        app.ui.session().settle_interrupted(true, confirmed);
+    // the frontend sends the way the user chose: putting the old rules back would leave nothing to type on, so the
+    // session refuses it and asks its question, finished, holding the way out for the answer
+    let settled = |app: &mut Frontend| {
         app.until("the answer", |event| match event {
-            Event::FirstRun(FirstRunEvent::Settled { answer, names }) => {
-                Some((answer.clone(), names.clone()))
-            }
+            Event::FirstRun(FirstRunEvent::Settled { answer }) => Some(answer.clone()),
             _ => None,
         })
     };
-    let (answer, names) = settled(&mut app, false);
+    app.ui.mark();
+    app.ui.session().settle_interrupted(true);
+    let answer = settled(&mut app);
     assert_eq!(answer.problem, Some(Problem::Lockout));
+    let question = asked(&mut app, Asking::Settle);
+    let Message::LockoutSettle { names } = &question.text else {
+        panic!("{question:?}");
+    };
     assert_eq!(names.len(), 1, "{names:?}");
+    assert_eq!(question, Message::settle_lockout(true, names));
     assert_eq!(app.live_rules().len(), 1, "nothing was written");
 
-    // confirmed, it goes through
-    let (answer, _) = settled(&mut app, true);
+    // confirmed in the dialog, it goes through
+    reply(&mut app, Asking::Settle, true);
+    let answer = settled(&mut app);
     assert!(answer.is_done(), "{answer:?}");
     assert_eq!(app.live_rules().len(), 0, "the old rules are back");
 }

@@ -22,6 +22,7 @@ mod interrupted;
 mod library;
 mod ports;
 mod presets;
+mod questions;
 mod rules;
 mod settings;
 mod window;
@@ -78,7 +79,7 @@ fn connects_and_allows(app: &mut Frontend, bus: &FakeBus) -> DeviceHandle {
     app.shown(from, |shown| matches!(shown, Shown::Notification(..)));
 
     app.ui.mark();
-    app.ui.session().act(stick, Action::Allow, false);
+    app.ui.session().act(stick, Action::Allow);
     // one prompt at a time: while the request waits the Rules page offers no Delete, and says of itself that
     // nothing waits
     app.until("Delete to be off", |event| {
@@ -126,9 +127,7 @@ fn applies_a_preset(app: &mut Frontend, stick: DeviceHandle) {
         app.until("the saved preset", saved);
     }
     app.ui.mark();
-    app.ui
-        .session()
-        .apply_preset("saved-desk".to_owned(), false);
+    app.ui.session().apply_preset("saved-desk".to_owned());
     let answer = app.until("the apply to end", |event| match event {
         Event::Presets(PresetsEvent::Applied { answer, .. }) => Some(answer.clone()),
         _ => None,
