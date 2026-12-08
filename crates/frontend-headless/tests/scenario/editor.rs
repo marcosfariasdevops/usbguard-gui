@@ -237,7 +237,7 @@ fn blocking_the_only_keyboard_waits_for_the_confirmation() {
     // the edit waits for the answer to its own question, which the session asks finished and names the rule in
     let label = editor.rules().rows[0].0.label().to_owned();
     let tag = editor.send(block.clone(), Some(0));
-    let question = asked(&mut editor.app, Asking::Edit);
+    let (serial, question) = asked(&mut editor.app, Asking::Edit);
     assert_eq!(
         question.title,
         Message::lockout_change_title(Action::Target, false)
@@ -258,7 +258,7 @@ fn blocking_the_only_keyboard_waits_for_the_confirmation() {
     assert_eq!(editor.texts(), [KEYBOARD], "nothing was written");
 
     // cancelled, the edit ends with nothing to tell and nothing written
-    reply(&mut editor.app, Asking::Edit, false);
+    reply(&mut editor.app, Asking::Edit, serial, false);
     let edited = editor.ended(tag);
     assert_eq!(edited.answer.problem, Some(Problem::Lockout));
     assert_eq!(edited.answer.message, None);
@@ -266,8 +266,8 @@ fn blocking_the_only_keyboard_waits_for_the_confirmation() {
 
     // confirmed, the session makes the edit it held
     let tag = editor.send(block, Some(0));
-    asked(&mut editor.app, Asking::Edit);
-    reply(&mut editor.app, Asking::Edit, true);
+    let (serial, _) = asked(&mut editor.app, Asking::Edit);
+    reply(&mut editor.app, Asking::Edit, serial, true);
     let edited = editor.ended(tag);
     assert!(edited.answer.is_done(), "{:?}", edited.answer);
     assert_eq!(editor.rules().rows[0].0.target, Some(Target::Block));

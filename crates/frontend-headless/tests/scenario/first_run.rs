@@ -254,7 +254,7 @@ fn a_way_out_of_an_interrupted_change_that_locks_out_is_asked_from_the_session_s
     app.ui.session().settle_interrupted(true);
     let answer = settled(&mut app);
     assert_eq!(answer.problem, Some(Problem::Lockout));
-    let question = asked(&mut app, Asking::Settle);
+    let (serial, question) = asked(&mut app, Asking::Settle);
     let Message::LockoutSettle { names } = &question.text else {
         panic!("{question:?}");
     };
@@ -263,7 +263,7 @@ fn a_way_out_of_an_interrupted_change_that_locks_out_is_asked_from_the_session_s
     assert_eq!(app.live_rules().len(), 1, "nothing was written");
 
     // confirmed in the dialog, it goes through
-    reply(&mut app, Asking::Settle, true);
+    reply(&mut app, Asking::Settle, serial, true);
     let answer = settled(&mut app);
     assert!(answer.is_done(), "{answer:?}");
     assert_eq!(app.live_rules().len(), 0, "the old rules are back");

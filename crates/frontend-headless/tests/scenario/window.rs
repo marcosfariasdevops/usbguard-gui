@@ -98,10 +98,11 @@ fn locked_asks_before_it_stops_the_only_keyboard_and_the_banner_leads_back_to_pr
         panic!("no question: {outcome:?}");
     };
     assert_eq!(names.len(), 1, "{names:?}");
-    assert_eq!(asked(&mut app, Asking::Lock), Message::lock_lockout(&names));
+    let (serial, question) = asked(&mut app, Asking::Lock);
+    assert_eq!(question, Message::lock_lockout(&names));
 
     // the user confirms in the dialog: the session makes the change it held
-    reply(&mut app, Asking::Lock, true);
+    reply(&mut app, Asking::Lock, serial, true);
     let outcome = app.until("Locked", |event| match event {
         Event::Protected {
             wanted: Wanted::Locked,

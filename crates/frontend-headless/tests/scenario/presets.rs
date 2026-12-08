@@ -64,7 +64,7 @@ fn an_apply_refused_for_a_lock_out_is_reviewed_again_by_the_session() {
     let names = review.lockout.clone().unwrap_or_default();
     assert_eq!(names.len(), 1, "the keyboard would stop working: {names:?}");
     // Apply's question follows the review, finished: it says Apply anyway, and the session holds the apply
-    let question = asked(&mut app, Asking::Apply);
+    let (serial, question) = asked(&mut app, Asking::Apply);
     assert_eq!(
         question,
         Message::apply_question("Stick only".to_owned(), review.prompts, true)
@@ -76,7 +76,7 @@ fn an_apply_refused_for_a_lock_out_is_reviewed_again_by_the_session() {
     assert_eq!(app.live_rules(), [KEYBOARD], "nothing was written");
 
     // the user confirms: the session applies it, confirmed
-    reply(&mut app, Asking::Apply, true);
+    reply(&mut app, Asking::Apply, serial, true);
     let applied = app.until("the apply", |event| match event {
         Event::Presets(PresetsEvent::Applied { answer, .. }) => Some(answer.clone()),
         _ => None,
