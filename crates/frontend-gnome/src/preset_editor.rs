@@ -501,12 +501,11 @@ impl Editor {
         ))]);
         widget.add_row(&rule_text);
         widget.upcast_ref::<gtk::Widget>().update_property(&[
-            gtk::accessible::Property::Label(&page_words(Presets::RuleAccessible {
-                position: count(at + 1),
-                title,
-                decision,
+            gtk::accessible::Property::Label(&text::plain(&Message::preset_rule_accessible(
+                row,
+                at + 1,
                 disabled,
-            })),
+            ))),
             gtk::accessible::Property::Description(&row.maker()),
         ]);
         let from = Origin {

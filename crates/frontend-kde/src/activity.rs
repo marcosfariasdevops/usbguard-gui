@@ -12,6 +12,7 @@ use core::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QVariant};
+use usbguard_gui_core::activity::Entry;
 use usbguard_gui_core::text::Message as Words;
 use usbguard_gui_session::{ActivityView, Event, Session};
 
@@ -46,6 +47,10 @@ mod ffi {
         /// Forgets every entry.
         #[qinvokable]
         fn clear(self: &ActivityLog);
+
+        /// The accessible name of the entry at `index` of `entries`, with `time` as the page writes when it was.
+        #[qinvokable]
+        fn accessible_name(self: &ActivityLog, index: i32, time: &QString) -> QString;
     }
 
     impl cxx_qt::Initialize for ActivityLog {}
@@ -54,6 +59,8 @@ mod ffi {
 
 pub struct ActivityLogRust {
     entries: QVariant,
+    /// The entries as `entries` lists them, newest first, for their accessible names.
+    shown: Vec<Entry>,
     count: i32,
     problem: QString,
     problem_text: QString,
@@ -63,6 +70,7 @@ impl Default for ActivityLogRust {
     fn default() -> Self {
         Self {
             entries: list(std::iter::empty()),
+            shown: Vec::new(),
             count: 0,
             problem: QString::default(),
             problem_text: QString::default(),
@@ -80,6 +88,17 @@ impl ffi::ActivityLog {
         session::with(Session::clear_activity);
     }
 
+    fn accessible_name(&self, index: i32, time: &QString) -> QString {
+        usize::try_from(index)
+            .ok()
+            .and_then(|at| self.rust().shown.get(at))
+            .map_or_else(QString::default, |entry| {
+                QString::from(
+                    words::show(&Words::activity_accessible(entry, &time.to_string())).as_str(),
+                )
+            })
+    }
+
     /// Shows the log as the session has it.
     fn show(mut self: Pin<&mut Self>, view: &ActivityView) {
         let path = view
@@ -94,6 +113,7 @@ impl ffi::ActivityLog {
         });
         let mut rust = self.as_mut().rust_mut();
         rust.entries = list_of(view.entries.iter().rev());
+        rust.shown = view.entries.iter().rev().cloned().collect();
         rust.count = i32::try_from(view.entries.len()).unwrap_or(i32::MAX);
         rust.problem = QString::from(problem.as_str());
         rust.problem_text = QString::from(problem_text.as_str());

@@ -113,6 +113,7 @@ Kirigami.ScrollablePage {
         delegate: QQC2.ItemDelegate {
             id: row
 
+            required property int index
             required property var modelData
 
             readonly property string name: modelData.title
@@ -129,7 +130,7 @@ Kirigami.ScrollablePage {
             // the ring, and a screen reader reads each entry by its name
             Accessible.role: Accessible.ListItem
             Accessible.focusable: true
-            Accessible.name: DevicesText.activityAccessible(name, outcome, details)
+            Accessible.name: page.log.accessibleName(index, page.timeLabel(modelData.time))
 
             contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing

@@ -278,14 +278,15 @@ pub enum Page {
     Port { port: String },
     /// The accessible name of a rule: its place in the order (from 1), its title, what it does, and whether it is
     /// disabled.
+    /// [`Message::preset_rule_accessible`] builds it from the row.
     RuleAccessible {
         position: u64,
-        title: String,
-        decision: String,
+        title: Value,
+        decision: Value,
         disabled: bool,
     },
     /// What a disabled rule does, in its accessible name.
-    DisabledDecision { decision: String },
+    DisabledDecision { decision: Value },
     /// A rule's place in the order, from 1.
     Position { position: u64 },
     /// The maker and product a rule names, from the USB ID database, and its USB ID.
@@ -433,7 +434,7 @@ impl Page {
                 decision,
                 disabled,
             } => rule_accessible(*position, title, decision, *disabled),
-            Self::DisabledDecision { decision } => disabled_decision(decision),
+            Self::DisabledDecision { decision } => disabled_decision(decision.clone()),
             Self::Position { position } => tr(
                 "@info the place of a rule in the order, {position} a number",
                 "{position}.",
@@ -742,25 +743,25 @@ fn delete_rule_text(device: &str) -> Entry {
     .with("device", device)
 }
 
-fn rule_accessible(position: u64, title: &str, decision: &str, disabled: bool) -> Entry {
+fn rule_accessible(position: u64, title: &Value, decision: &Value, disabled: bool) -> Entry {
     let decision: Value = if disabled {
         page(Page::DisabledDecision {
-            decision: decision.to_owned(),
+            decision: decision.clone(),
         })
         .into()
     } else {
-        decision.into()
+        decision.clone()
     };
     tr(
         "@info:accessible the name of a rule, {position} its place in the order, {title} its device, {decision} what it does",
         "Rule {position}, {title}, {decision}",
     )
     .with("position", position.to_string())
-    .with("title", title)
+    .with("title", title.clone())
     .with("decision", decision)
 }
 
-fn disabled_decision(decision: &str) -> Entry {
+fn disabled_decision(decision: Value) -> Entry {
     tr(
         "@info {decision} is what the rule does, the rule is disabled",
         "{decision}, disabled",
@@ -784,7 +785,9 @@ pub(super) fn samples() -> Vec<Message> {
         |preset| Page::ChangedActive { preset },
         |device| Page::DeleteRuleText { device },
         |port| Page::Port { port },
-        |decision| Page::DisabledDecision { decision },
+        |decision| Page::DisabledDecision {
+            decision: decision.into(),
+        },
     ];
     let counted: [fn(u64) -> Page; 11] = [
         |count| Page::RulesAdded { count },

@@ -382,6 +382,8 @@ Kirigami.ScrollablePage {
             // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
             required property string sentenceName
             required property bool disabled
+            // its place, what heads it, what it does and that it is disabled, as core says them
+            required property string accessibleName
 
             property bool expanded: false
 
@@ -391,7 +393,7 @@ Kirigami.ScrollablePage {
             highlighted: ListView.isCurrentItem
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: PresetsText.ruleAccessible(index + 1, title, decision, disabled)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {
