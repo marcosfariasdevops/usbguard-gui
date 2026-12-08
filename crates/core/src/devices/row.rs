@@ -157,12 +157,6 @@ impl Row {
         self.kinds.first().copied().unwrap_or(Kind::Other)
     }
 
-    /// The kinds it is shown with after [`Self::kind`].
-    #[must_use]
-    pub fn also_kinds(&self) -> Vec<Kind> {
-        self.kinds.iter().skip(1).copied().collect()
-    }
-
     #[must_use]
     pub fn new(device: &Device, ids: &UsbIds) -> Self {
         let (mut name, mut id, mut port) = (String::new(), None, String::new());

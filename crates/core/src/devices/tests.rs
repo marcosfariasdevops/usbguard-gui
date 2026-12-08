@@ -690,8 +690,6 @@ fn a_row_says_the_first_of_its_kinds_and_other_when_it_has_none() {
     let mut row = rows(&listed(&daemon), &UsbIds::parse("")).remove(0);
     row.kinds = vec![Kind::Mouse, Kind::Storage];
     assert_eq!(row.kind(), Kind::Mouse);
-    assert_eq!(row.also_kinds(), [Kind::Storage]);
     row.kinds.clear();
     assert_eq!(row.kind(), Kind::Other);
-    assert_eq!(row.also_kinds(), []);
 }

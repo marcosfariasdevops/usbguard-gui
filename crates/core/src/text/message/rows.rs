@@ -208,13 +208,21 @@ impl RowText {
     }
 }
 
+/// The fact that says a device or a rule is in `port`.
+fn port_fact(port: &str) -> Value {
+    Message::Page(Page::Devices(devices::Page::Port {
+        port: port.to_owned(),
+    }))
+    .into()
+}
+
 impl Message {
     /// What a connected device's kinds are called: its [`Device::kind`], and the others it also is.
     #[must_use]
     pub fn device_kinds(row: &Device) -> Self {
         Self::DeviceKinds {
             kind: row.kind(),
-            also: row.also_kinds(),
+            also: row.kinds.iter().skip(1).copied().collect(),
         }
     }
 
@@ -227,12 +235,7 @@ impl Message {
             parts.push(link.into());
         }
         if !row.port.is_empty() {
-            parts.push(
-                Self::Page(Page::Devices(devices::Page::Port {
-                    port: row.port.clone(),
-                }))
-                .into(),
-            );
+            parts.push(port_fact(&row.port));
         }
         Self::Facts(parts)
     }
@@ -244,12 +247,7 @@ impl Message {
         let row = &candidate.row;
         let mut parts: Vec<Value> = vec![Self::DeviceKind(row.kind()).into()];
         if !row.port.is_empty() {
-            parts.push(
-                Self::Page(Page::Devices(devices::Page::Port {
-                    port: row.port.clone(),
-                }))
-                .into(),
-            );
+            parts.push(port_fact(&row.port));
         }
         Self::Facts(parts)
     }
@@ -260,12 +258,7 @@ impl Message {
     pub fn rule_details(row: &Rule) -> Option<Self> {
         let mut parts: Vec<Value> = Vec::new();
         if !row.port.is_empty() {
-            parts.push(
-                Self::Page(Page::Devices(devices::Page::Port {
-                    port: row.port.clone(),
-                }))
-                .into(),
-            );
+            parts.push(port_fact(&row.port));
         }
         if !row.kinds.is_empty() {
             parts.push(Value::List(
@@ -287,12 +280,7 @@ impl Message {
     pub fn activity_details(port: &str, time: &str) -> Self {
         let mut parts: Vec<Value> = Vec::new();
         if !port.is_empty() {
-            parts.push(
-                Self::Page(Page::Devices(devices::Page::Port {
-                    port: port.to_owned(),
-                }))
-                .into(),
-            );
+            parts.push(port_fact(port));
         }
         if !time.is_empty() {
             parts.push(time.into());
