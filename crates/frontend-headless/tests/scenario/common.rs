@@ -90,8 +90,24 @@ impl Frontend {
 
     /// As [`Frontend::start`], with the ports read from the sysfs tree at `sys`.
     pub fn start_on(home: &Home, bus: &FakeBus, store: Arc<FakeStore>, sys: Option<&Path>) -> Self {
+        Self::start_with(home, bus, store, sys, true)
+    }
+
+    /// As [`Frontend::start`] for a frontend that runs with no status icon, as the GNOME one does:
+    /// the desktop has none and the launch says so.
+    pub fn start_without_icon(home: &Home, bus: &FakeBus, store: Arc<FakeStore>) -> Self {
+        Self::start_with(home, bus, store, None, false)
+    }
+
+    fn start_with(
+        home: &Home,
+        bus: &FakeBus,
+        store: Arc<FakeStore>,
+        sys: Option<&Path>,
+        icon: bool,
+    ) -> Self {
         let desktop = FakeDesktop::default();
-        let StartUp::Run(started) = start_up(&IDENTITY, desktop.desktop(true), false) else {
+        let StartUp::Run(started) = start_up(&IDENTITY, desktop.desktop(icon), !icon) else {
             panic!("start-up did not run");
         };
         let (mut parts, _state_changed) =
