@@ -155,10 +155,9 @@ pub fn broad(rules: &[BroadRule], intro: &str, limit: usize) -> Option<gtk::Box>
 /// they are, the broad rules, and the rules it adds, removes and moves.
 pub fn apply_extra(review: &Review) -> gtk::Box {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    if let Some(names) = review.lockout.as_ref().filter(|names| !names.is_empty()) {
-        let lockout = wrapped(&text::plain(&Message::LockoutApply {
-            names: names.clone(),
-        }));
+    // whether it warns, and of what, is core's
+    if let Some(warning) = Message::apply_warning(review.lockout.as_deref()) {
+        let lockout = wrapped(&text::plain(&warning));
         lockout.add_css_class("error");
         content.append(&lockout);
     }

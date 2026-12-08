@@ -4,19 +4,16 @@
 //! focus, every few minutes, after every change the app makes, and when this page is shown) and works out the changes
 //! between two listings; the page plays them. A rule's words about a device are plain text, which core has cleaned.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::Change;
 use usbguard_gui_core::rule::Target;
-use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status};
+use usbguard_gui_core::rules_view::{RemoveOutcome, Row, Status};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::Fixed;
-use usbguard_gui_core::text::{Message, RowText, RulePage};
-use usbguard_gui_session::{RuleId, Rules, RulesOffer, Session};
+use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
+use usbguard_gui_session::{Asking, RuleId, Rules, RulesOffer, Session};
 
 use crate::session;
 use crate::text;
@@ -28,13 +25,6 @@ mod imp {
     use adw::subclass::prelude::*;
     use gtk::glib;
     use usbguard_gui_core::rules_view::Row;
-
-    /// The warning open before a delete; `closed` once the page has closed it, so that its response does nothing.
-    pub struct Open {
-        pub id: u32,
-        pub dialog: adw::AlertDialog,
-        pub closed: std::rc::Rc<std::cell::Cell<bool>>,
-    }
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/rules_page.ui")]
@@ -57,7 +47,8 @@ mod imp {
         /// A delete, or a device request, waits for its password prompt.
         /// Delete takes no click now, as the session said last.
         pub delete_off: Cell<bool>,
-        pub lockout: RefCell<Option<Open>>,
+        /// The session's question before a delete that may leave no keyboard or mouse.
+        pub lockout: RefCell<Option<crate::question::Open>>,
     }
 
     #[glib::object_subclass]
@@ -182,7 +173,7 @@ impl RuleRow {
         imp.delete.connect_clicked(glib::clone!(
             #[weak(rename_to = row)]
             this,
-            move |_| delete(row.imp().id.get(), false)
+            move |_| delete(row.imp().id.get())
         ));
         this
     }
@@ -235,13 +226,9 @@ impl RulesPage {
         self.show_status();
     }
 
-    /// The daemon is reached, or no longer is: without it, an open question has nothing to act on.
+    /// The daemon is reached, or no longer is.
     pub fn set_connected(&self, connected: bool) {
-        let imp = self.imp();
-        imp.connected.set(connected);
-        if !connected {
-            close(&imp.lockout);
-        }
+        self.imp().connected.set(connected);
         self.show_status();
     }
 
@@ -291,15 +278,6 @@ impl RulesPage {
             }
         }
         imp.rows.replace(rows.to_vec());
-        // a warning for a rule that is not in the list any more has nothing to act on
-        let gone = imp
-            .lockout
-            .borrow()
-            .as_ref()
-            .is_some_and(|open| !rows.iter().any(|row| row.id.0 == open.id));
-        if gone {
-            close(&imp.lockout);
-        }
     }
 
     /// Plays one change of the rows into the list; an update is shown with the rest.
@@ -359,16 +337,10 @@ impl RulesPage {
     }
 
     /// What came of a delete; `label` names the rule as the listing it was deleted from showed it.
-    pub fn removed(&self, removal: &Removal, outcome: &RemoveOutcome, label: &str) {
+    pub fn removed(&self, outcome: &RemoveOutcome, label: &str) {
         match outcome {
-            RemoveOutcome::Done | RemoveOutcome::Busy => {}
-            RemoveOutcome::NeedsConfirmation { lockout, names } => {
-                self.ask_lockout(
-                    removal.id.0,
-                    &text::row(&RowText::rule_in_sentence(label, RulePage::Rules)),
-                    lockout.certainty,
-                    names,
-                );
+            // one that needs confirmation is the session's question, which follows
+            RemoveOutcome::Done | RemoveOutcome::Busy | RemoveOutcome::NeedsConfirmation { .. } => {
             }
             _ => self.say_removed(outcome, label),
         }
@@ -386,66 +358,29 @@ impl RulesPage {
         window.tell(&text::plain(&message), outcome.tone());
     }
 
-    /// Asks before deleting a rule without which no keyboard or mouse may work.
-    fn ask_lockout(
-        &self,
-        id: u32,
-        rule: &str,
-        certainty: usbguard_gui_core::guard::Certainty,
-        names: &[String],
-    ) {
+    /// The session's question before a delete without which no keyboard or mouse may work.
+    pub fn ask_lockout(&self, question: &Question) {
         let imp = self.imp();
-        close(&imp.lockout);
-        let dialog = adw::AlertDialog::new(
-            Some(&text::plain(&Message::LockoutDeleteTitle(certainty))),
-            Some(&text::plain(&Message::LockoutDelete {
-                certainty,
-                device: rule.to_owned(),
-                names: names.to_vec(),
-            })),
-        );
-        dialog.add_responses(&[
-            ("cancel", &text::show_fixed(app::Fixed::Cancel)),
-            ("delete", &text::show_devices(Fixed::DeleteAnyway)),
-        ]);
-        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
-        let closed = Rc::new(Cell::new(false));
-        dialog.connect_response(
-            None,
-            glib::clone!(
-                #[weak(rename_to = page)]
-                self,
-                #[strong]
-                closed,
-                move |_, response| {
-                    if closed.get() {
-                        return;
-                    }
-                    page.imp().lockout.take();
-                    if response == "delete" {
-                        delete(id, true);
-                    }
-                }
-            ),
-        );
-        dialog.present(self.root().as_ref());
-        imp.lockout.replace(Some(imp::Open { id, dialog, closed }));
+        crate::question::close(&imp.lockout);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Delete, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().lockout.take();
+            }
+        });
+        open.dialog.present(self.root().as_ref());
+        imp.lockout.replace(Some(open));
+    }
+
+    /// The session withdrew its question before a delete.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.imp().lockout);
     }
 }
 
-/// Asks the session to delete the rule `id`; `confirmed`: the user has seen the lock-out warning.
-fn delete(id: u32, confirmed: bool) {
-    session::with(|session| session.remove_rule(RuleId(id), confirmed));
-}
-
-/// Closes the warning in `slot`, if one is open, so that it does nothing.
-fn close(slot: &RefCell<Option<imp::Open>>) {
-    if let Some(open) = slot.take() {
-        open.closed.set(true);
-        open.dialog.force_close();
-    }
+/// Asks the session to delete the rule `id`.
+fn delete(id: u32) {
+    session::with(|session| session.remove_rule(RuleId(id)));
 }
 
 fn index(at: usize) -> i32 {

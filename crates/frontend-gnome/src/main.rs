@@ -20,6 +20,7 @@ mod preset_editor;
 mod preset_review;
 mod presets;
 mod protection;
+mod question;
 mod rules;
 mod session;
 mod settings;

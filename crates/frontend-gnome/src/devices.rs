@@ -12,8 +12,8 @@ use gtk::glib;
 use usbguard_gui_core::devices::{Action, Change, Kind, Offer, Outcome, Row};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::{Device, Fixed, Page as Devices};
-use usbguard_gui_core::text::{Message, RowText};
-use usbguard_gui_session::{DeviceAsk, DeviceHandle, DeviceTarget};
+use usbguard_gui_core::text::{Message, Question, RowText};
+use usbguard_gui_session::{Asking, DeviceAsk, DeviceHandle, DeviceTarget};
 
 use crate::session;
 use crate::text;
@@ -50,7 +50,8 @@ mod imp {
         /// A device request waits for its password prompt.
         pub waiting: Cell<bool>,
         pub always: RefCell<Option<Open>>,
-        pub lockout: RefCell<Option<Open>>,
+        /// The session's question before a Block that may leave no keyboard or mouse.
+        pub lockout: RefCell<Option<crate::question::Open>>,
     }
 
     #[glib::object_subclass]
@@ -170,12 +171,12 @@ impl DeviceRow {
         };
         imp.allow.connect_clicked(move |button| {
             if let Some(handle) = handle(button) {
-                act(handle, Action::Allow, false);
+                act(handle, Action::Allow);
             }
         });
         imp.block.connect_clicked(move |button| {
             if let Some(handle) = handle(button) {
-                act(handle, Action::Block, false);
+                act(handle, Action::Block);
             }
         });
         imp.always.connect_clicked(glib::clone!(
@@ -283,15 +284,14 @@ impl DevicesPage {
         imp.rows.replace(rows.to_vec());
         imp.stack
             .set_visible_child_name(if rows.is_empty() { "empty" } else { "list" });
-        // a dialog for a device that is not in the list any more has nothing to act on
-        for open in [&imp.always, &imp.lockout] {
-            let gone = open
-                .borrow()
-                .as_ref()
-                .is_some_and(|open| !rows.iter().any(|row| row.handle == open.handle));
-            if gone {
-                close(open);
-            }
+        // a dialog for a device that is not in the list any more has nothing to act on; the session withdraws its own
+        let gone = imp
+            .always
+            .borrow()
+            .as_ref()
+            .is_some_and(|open| !rows.iter().any(|row| row.handle == open.handle));
+        if gone {
+            close(&imp.always);
         }
     }
 
@@ -307,12 +307,10 @@ impl DevicesPage {
         }
     }
 
-    /// The app is connected to the daemon, or no longer is: without it, an open question has nothing to act on.
+    /// The app is connected to the daemon, or no longer is: without it, Allow always's question has nothing to act on.
     pub fn set_connected(&self, connected: bool) {
         if !connected {
-            let imp = self.imp();
-            close(&imp.always);
-            close(&imp.lockout);
+            close(&self.imp().always);
         }
     }
 
@@ -408,7 +406,6 @@ impl DevicesPage {
                             Action::AllowAlways {
                                 only_port: only_port.is_active(),
                             },
-                            false,
                         );
                     }
                 }
@@ -417,53 +414,23 @@ impl DevicesPage {
         self.open(&imp.always, handle, dialog, closed);
     }
 
-    /// Asks before a Block that may leave the computer without a keyboard or mouse.
-    fn ask_lockout(&self, handle: DeviceHandle, device: &str, outcome: &Outcome) {
-        let Outcome::NeedsConfirmation { lockout, names } = outcome else {
-            return;
-        };
+    /// The session's question before a Block that may leave the computer without a keyboard or mouse.
+    pub fn ask_lockout(&self, question: &Question) {
         let imp = self.imp();
-        close(&imp.lockout);
-        let dialog = adw::AlertDialog::new(
-            Some(&text::plain(&Message::LockoutBlockTitle(lockout.certainty))),
-            Some(&text::plain(&Message::LockoutBlock {
-                certainty: lockout.certainty,
-                device: device.to_owned(),
-                names: names.clone(),
-            })),
-        );
-        dialog.add_responses(&[
-            ("cancel", &text::show_fixed(app::Fixed::Cancel)),
-            ("block", &text::show_devices(Fixed::BlockAnyway)),
-        ]);
-        dialog.set_response_appearance("block", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
-        let device = device.to_owned();
-        let closed = Rc::new(Cell::new(false));
-        dialog.connect_response(
-            None,
-            glib::clone!(
-                #[weak(rename_to = page)]
-                self,
-                #[strong]
-                closed,
-                move |_, response| {
-                    if closed.get() {
-                        return;
-                    }
-                    page.imp().lockout.take();
-                    if response == "block" {
-                        act(handle, Action::Block, true);
-                    } else {
-                        page.say(&text::devices_page(Devices::NotBlocked {
-                            device: device.clone(),
-                        }));
-                    }
-                }
-            ),
-        );
-        self.open(&imp.lockout, handle, dialog, closed);
+        crate::question::close(&imp.lockout);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Block, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().lockout.take();
+            }
+        });
+        open.dialog.present(self.root().as_ref());
+        imp.lockout.replace(Some(open));
+    }
+
+    /// The session withdrew its question before a Block.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.imp().lockout);
     }
 
     /// Presents `dialog` for `handle`, kept in `slot` so that the page can close it.
@@ -489,20 +456,13 @@ impl DevicesPage {
             .or_else(|| self.row(handle).map(|row| row.label().to_owned()))
             .unwrap_or_default();
         let device = text::row(&RowText::device_in_sentence(&label));
-        if matches!(outcome, Outcome::NeedsConfirmation { .. }) {
-            self.ask_lockout(handle, &device, outcome);
-        } else if let (Some(message), Some(window)) = (
+        // a Block that needs confirmation is the session's question, which follows
+        if let (Some(message), Some(window)) = (
             Message::device_outcome(&device, outcome),
             self.root().and_downcast::<Window>(),
         ) {
             // what came of it and how it is told are core's
             window.tell(&text::plain(&message), outcome.tone());
-        }
-    }
-
-    fn say(&self, words: &str) {
-        if let Some(window) = self.root().and_downcast::<Window>() {
-            window.toast(words);
         }
     }
 }
@@ -515,9 +475,9 @@ fn close(slot: &RefCell<Option<imp::Open>>) {
     }
 }
 
-/// Asks the session for `action` on `handle`; `confirmed`: the user has seen the lock-out warning.
-fn act(handle: DeviceHandle, action: Action, confirmed: bool) {
-    session::with(|session| session.act(handle, action, confirmed));
+/// Asks the session for `action` on `handle`.
+fn act(handle: DeviceHandle, action: Action) {
+    session::with(|session| session.act(handle, action));
 }
 
 fn index(at: usize) -> i32 {

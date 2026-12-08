@@ -10,14 +10,13 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::devices::Action;
-use usbguard_gui_core::editor;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
-use usbguard_gui_core::text::{Message, port_text};
+use usbguard_gui_core::text::{Message, Question, port_text};
 use usbguard_gui_session::{
-    Answer, DeviceChoice, DeviceHandle, DeviceTarget, LayoutForm, PortCorrection, PortsView,
-    Problem, Session,
+    Answer, Asking, DeviceChoice, DeviceHandle, DeviceTarget, LayoutForm, PortCorrection,
+    PortsView, Problem, Session,
 };
 
 use crate::session;
@@ -81,8 +80,8 @@ mod imp {
         pub open: RefCell<Option<super::PortDialog>>,
         /// The tag of the template edit that waits for its answer.
         pub waiting: Cell<Option<u64>>,
-        /// The last template asked for, to send again once the lock-out warning is confirmed.
-        pub asked: RefCell<Option<super::Choice>>,
+        /// The session's question before a template that would leave no keyboard or mouse.
+        pub question: RefCell<Option<crate::question::Open>>,
         /// A device request waits for its password prompt.
         pub busy: Cell<bool>,
         /// The page's own actions, the menu's.
@@ -873,7 +872,7 @@ impl PortsPage {
             regenerate.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
                 self,
-                move |_| page.write_template(Choice::Regenerate, false)
+                move |_| page.write_template(Choice::Regenerate)
             ));
             container.append(&regenerate);
         }
@@ -895,7 +894,7 @@ impl PortsPage {
         button(ps::Fixed::BlockEverything).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_| page.write_template(Choice::Block, false)
+            move |_| page.write_template(Choice::Block)
         ));
         button(ps::Fixed::OnlyDevices).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
@@ -912,7 +911,7 @@ impl PortsPage {
         remove.connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_| page.write_template(Choice::Remove, false)
+            move |_| page.write_template(Choice::Remove)
         ));
         container.append(&buttons);
         let first = wrapped(&page_words(ps::Page::WrittenFirst {
@@ -1035,7 +1034,7 @@ impl PortsPage {
     }
 
     /// Asks the session to write what the user chose for the open port into the active preset.
-    fn write_template(&self, choice: Choice, confirmed: bool) {
+    fn write_template(&self, choice: Choice) {
         let imp = self.imp();
         if imp.waiting.get().is_some() {
             return;
@@ -1047,15 +1046,14 @@ impl PortsPage {
             return;
         };
         session::with(|session| {
-            imp.asked.replace(Some(choice.clone()));
-            let tag = session.write_port_template(&entry, choice, confirmed);
+            let tag = session.write_port_template(&entry, choice);
             imp.waiting.set(Some(tag));
         });
         self.refresh_dialog();
     }
 
     /// An edit of a preset ended: the page's template, when it is the one it waits for.
-    pub fn edited(&self, tag: u64, answer: &Answer, names: &[String]) {
+    pub fn edited(&self, tag: u64, answer: &Answer) {
         let imp = self.imp();
         if imp.waiting.get() != Some(tag) {
             return;
@@ -1076,7 +1074,8 @@ impl PortsPage {
                     .build();
                 window.add_toast(toast);
             }
-            Some(Problem::Lockout) => self.ask_lockout(names),
+            // the user cancelled the session's question: nothing to tell
+            Some(Problem::Lockout) => {}
             Some(_) => window.tell(
                 &answer.message.as_ref().map_or_default(text::plain),
                 answer.tone,
@@ -1084,35 +1083,24 @@ impl PortsPage {
         }
     }
 
-    /// Asks before a template that would leave no keyboard or mouse.
-    fn ask_lockout(&self, names: &[String]) {
-        // the question is core's, the one of an edit that writes a port's template
-        let question = Message::edit_lockout(editor::Action::PortTemplate, false, "", names);
-        let dialog = adw::AlertDialog::new(
-            Some(&text::plain(&question.title)),
-            Some(&text::plain(&question.text)),
-        );
-        dialog.add_responses(&[
-            ("cancel", &text::show_fixed(app::Fixed::Cancel)),
-            ("write", &text::show(&question.confirm)),
-        ]);
-        dialog.set_response_appearance("write", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
-        dialog.connect_response(
-            Some("write"),
-            glib::clone!(
-                #[weak(rename_to = page)]
-                self,
-                move |_, _| {
-                    let asked = page.imp().asked.borrow().clone();
-                    if let Some(choice) = asked {
-                        page.write_template(choice, true);
-                    }
-                }
-            ),
-        );
-        self.present_over(&dialog);
+    /// The session's question before a template that would leave no keyboard or mouse; the template waits for the
+    /// answer.
+    pub fn ask_lockout(&self, question: &Question) {
+        let imp = self.imp();
+        crate::question::close(&imp.question);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Template, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().question.take();
+            }
+        });
+        self.present_over(&open.dialog);
+        imp.question.replace(Some(open));
+    }
+
+    /// The session withdrew its question before a template.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.imp().question);
     }
 
     /// Presents `dialog` over the port dialog when it is open, else over the window.
@@ -1188,7 +1176,7 @@ impl PortsPage {
                         .filter(|(_, check)| check.is_active())
                         .map(|(handle, _)| DeviceHandle(*handle))
                         .collect();
-                    page.write_template(Choice::Devices(handles), false);
+                    page.write_template(Choice::Devices(handles));
                 }
             ),
         );
@@ -1245,7 +1233,7 @@ impl PortsPage {
                     if let Some(kind) =
                         Kind::ALL.get(usize::try_from(kinds.selected()).unwrap_or_default())
                     {
-                        page.write_template(Choice::Kind(*kind), false);
+                        page.write_template(Choice::Kind(*kind));
                     }
                 }
             ),
@@ -1369,7 +1357,7 @@ enum LayoutMode {
 
 /// Asks the session to allow or block a device; a Block that would lock the user out comes back to the Devices page.
 fn act(handle: DeviceHandle, action: Action) {
-    session::with(|session| session.act(handle, action, false));
+    session::with(|session| session.act(handle, action));
 }
 
 /// Hands a correction of the ports to the session, which saves it and reads the ports again.
