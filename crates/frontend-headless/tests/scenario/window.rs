@@ -11,10 +11,11 @@ use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::text::{self, Message};
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    DeviceAsk, DeviceChoice, Event, ProtectionView, Rules, connection_banner,
+    Asking, DeviceAsk, DeviceChoice, Event, ProtectionView, Rules, connection_banner,
 };
 
 use crate::common::{Frontend, Home, bus};
+use crate::questions::{asked, reply};
 
 const KEYBOARD: &str = "allow id 046d:c31c";
 
@@ -62,9 +63,9 @@ fn retry_on_the_banner_connects_again_now() {
 }
 
 /// Asks for the state `wanted` as the menu and the banner do, and waits for how it ended.
-fn protect(app: &mut Frontend, wanted: Wanted, confirmed: bool) -> protection::Outcome {
+fn protect(app: &mut Frontend, wanted: Wanted) -> protection::Outcome {
     app.ui.mark();
-    app.ui.session().protect(wanted, confirmed, false);
+    app.ui.session().protect(wanted, false);
     app.until("the change of state to end", |event| match event {
         Event::Protected {
             wanted: done,
@@ -91,18 +92,25 @@ fn locked_asks_before_it_stops_the_only_keyboard_and_the_banner_leads_back_to_pr
     let view = state(&mut app, Protection::Protected);
     assert_eq!(view.banner(said), None, "nothing to say while Protected");
 
-    // Locked from the menu: nothing is changed, and the answer names what would stop working
-    let outcome = protect(&mut app, Wanted::Locked, false);
+    // Locked from the menu: nothing is changed, and the session asks its question, which names what would stop
+    let outcome = protect(&mut app, Wanted::Locked);
     let protection::Outcome::NeedsConfirmation { names, .. } = outcome else {
         panic!("no question: {outcome:?}");
     };
     assert_eq!(names.len(), 1, "{names:?}");
+    let (serial, question) = asked(&mut app, Asking::Lock);
+    assert_eq!(question, Message::lock_lockout(&names));
 
-    // the user confirms in the dialog
-    assert_eq!(
-        protect(&mut app, Wanted::Locked, true),
-        protection::Outcome::Done
-    );
+    // the user confirms in the dialog: the session makes the change it held
+    reply(&mut app, Asking::Lock, serial, true);
+    let outcome = app.until("Locked", |event| match event {
+        Event::Protected {
+            wanted: Wanted::Locked,
+            outcome,
+        } => Some(outcome.clone()),
+        _ => None,
+    });
+    assert_eq!(outcome, protection::Outcome::Done);
     let view = state(&mut app, Protection::Locked);
     let checked = view.choices().map(|choice| choice.checked);
     assert_eq!(checked, [false, true, false]);
@@ -114,7 +122,7 @@ fn locked_asks_before_it_stops_the_only_keyboard_and_the_banner_leads_back_to_pr
 
     // Back to Protected on the banner
     assert_eq!(
-        protect(&mut app, Wanted::Protected, false),
+        protect(&mut app, Wanted::Protected),
         protection::Outcome::Done
     );
     let view = state(&mut app, Protection::Protected);

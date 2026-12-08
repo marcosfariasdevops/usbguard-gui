@@ -21,7 +21,7 @@ use crate::rule::Target;
 use crate::rules_view::Reach;
 use crate::store::Problem;
 pub use desktop::DeviceButton;
-pub use lockout::EditQuestion;
+pub use lockout::Question;
 use outcomes::AppFile;
 pub use outcomes::Fault;
 pub use rows::{RowText, RulePage};
@@ -101,34 +101,37 @@ pub enum Message {
     // The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
     /// The title of the question before blocking a device that may be the last keyboard or mouse.
     LockoutBlockTitle(crate::guard::Certainty),
-    /// Why blocking a device is risky.
+    /// Why blocking a device is risky: `device` is how a sentence names it.
     LockoutBlockWhy {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
     },
     /// The question before blocking: why, and the devices that would stop working.
     LockoutBlock {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
         names: Vec<String>,
     },
     /// The title of the question before deleting the rule of a device that may be the last keyboard or mouse.
     LockoutDeleteTitle(crate::guard::Certainty),
-    /// Why deleting a device's rule is risky.
+    /// Why deleting a device's rule is risky: `device` is how a sentence names the rule.
     LockoutDeleteWhy {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
     },
     /// The question before deleting a rule: why, and the devices that would stop working.
     LockoutDelete {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
         names: Vec<String>,
     },
     /// The title of the question before a change to a preset's rule that leaves no keyboard or mouse.
     LockoutChangeTitle(lockout::RuleChange),
-    /// The question before a change to the rule for a device in a preset.
-    LockoutChange { device: String, names: Vec<String> },
+    /// The question before a change to the rule for a device in a preset: `device` is how a sentence names the rule.
+    LockoutChange {
+        device: Box<RowText>,
+        names: Vec<String>,
+    },
     /// The title of the question before saving the text of a preset that leaves no keyboard or mouse.
     LockoutPresetTextTitle,
     /// The question before saving the text of a preset.

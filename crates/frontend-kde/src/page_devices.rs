@@ -31,10 +31,6 @@ mod ffi {
         #[qml_singleton]
         type DevicesText = super::DevicesTextRust;
 
-        /// A Block was cancelled: `device` is the device's name.
-        #[qinvokable]
-        fn not_blocked(self: &DevicesText, device: &QString) -> QString;
-
         /// The accessible name of a device in the list; `link` is empty when the daemon does not say how it is connected.
         #[qinvokable]
         fn device_accessible(
@@ -65,12 +61,6 @@ fn devices(page: Devices) -> QString {
     reason = "a Qt invokable has to take self; the words are core's and need no state"
 )]
 impl ffi::DevicesText {
-    fn not_blocked(&self, device: &QString) -> QString {
-        devices(Devices::NotBlocked {
-            device: device.to_string(),
-        })
-    }
-
     fn device_accessible(
         &self,
         name: &QString,

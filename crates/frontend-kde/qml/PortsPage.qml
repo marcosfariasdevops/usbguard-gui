@@ -45,9 +45,6 @@ Kirigami.ScrollablePage {
     // The user wants the Presets page, to apply the preset a template was written into.
     signal showPresets
 
-    // The last template asked for, to send again once a lock-out warning is confirmed.
-    property string templateChoice: ""
-    property string templateHandles: ""
     // The port's template in the active preset, as the session says it; null for none.
     readonly property var template: page.detail === null ? null : (page.detail.template ?? null)
     // The rules of the policy that name the chosen port, each a line in words.
@@ -56,11 +53,10 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.connection
 
-        function onPortTemplateWritten(key, names, text, tone) {
-            // what was written and where, or why not, is the session's, with its tone
-            if (key === "lockout")
-                templateLockoutDialog.open();
-            else
+        // what was written and where, or why not, is the session's, with its tone; a template that would leave no
+        // keyboard or mouse waits for the session's question (templateLockoutDialog), and a cancel says nothing
+        function onPortTemplateWritten(key, text, tone) {
+            if (key !== "lockout")
                 templateMessage.tell(tone, text);
         }
     }
@@ -148,11 +144,9 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function writeTemplate(choice, handles, confirmed) {
-        page.templateChoice = choice;
-        page.templateHandles = handles;
+    function writeTemplate(choice, handles) {
         templateMessage.visible = false;
-        page.connection.writePortTemplate(page.chosenId, choice, handles, confirmed);
+        page.connection.writePortTemplate(page.chosenId, choice, handles);
     }
 
     function chosenName() {
@@ -499,7 +493,7 @@ Kirigami.ScrollablePage {
                 onTriggered: {
                     const handles = devicesDialog.picked().join(",");
                     devicesDialog.close();
-                    page.writeTemplate("devices", handles, false);
+                    page.writeTemplate("devices", handles);
                 }
             }
         ]
@@ -574,7 +568,7 @@ Kirigami.ScrollablePage {
                 icon.name: "dialog-ok-apply"
                 onTriggered: {
                     kindDialog.close();
-                    page.writeTemplate("kind:" + kindDialog.picked, "", false);
+                    page.writeTemplate("kind:" + kindDialog.picked, "");
                 }
             }
         ]
@@ -605,24 +599,11 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: templateLockoutDialog
 
-        // the question is the session's, of the template it answered with the lock-out
-        title: page.connection.templateLockoutTitle
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: page.connection.templateLockoutText
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: page.connection.templateLockoutConfirm
-                icon.name: "dialog-warning"
-                onTriggered: {
-                    templateLockoutDialog.close();
-                    page.writeTemplate(page.templateChoice, page.templateHandles, true);
-                }
-            }
-        ]
+        asking: "template"
+        confirmIcon: "dialog-warning"
     }
 
     KirigamiDialogs.Dialog {
@@ -812,7 +793,7 @@ Kirigami.ScrollablePage {
                         text: Words.portsSettingsRegenerate
                         icon.name: "view-refresh"
                         enabled: !page.connection.templateBusy
-                        onTriggered: page.writeTemplate("regenerate", "", false)
+                        onTriggered: page.writeTemplate("regenerate", "")
                     }
                 ]
             }
@@ -826,7 +807,7 @@ Kirigami.ScrollablePage {
                 QQC2.Button {
                     text: Words.portsSettingsBlockEverything
                     icon.name: "dialog-cancel"
-                    onClicked: page.writeTemplate("block", "", false)
+                    onClicked: page.writeTemplate("block", "")
                 }
 
                 QQC2.Button {
@@ -845,7 +826,7 @@ Kirigami.ScrollablePage {
                     text: Words.portsSettingsRemoveTemplate
                     icon.name: "edit-delete"
                     enabled: page.template !== null
-                    onClicked: page.writeTemplate("remove", "", false)
+                    onClicked: page.writeTemplate("remove", "")
                 }
             }
 

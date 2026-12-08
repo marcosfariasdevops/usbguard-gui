@@ -17,13 +17,6 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
 
-    // The devices actions were begun for, by handle: {label}. The messages and dialogs
-    // that follow an action name the device of its own handle, not the last one begun.
-    property var known: ({})
-    // The input devices a confirmed Block would stop, one per line, and how sure that is.
-    property string lockoutNames: ""
-    property bool lockoutCertain: false
-
     title: Words.devicesDevicesTitle
 
     // The list as columns once it has room for them, and more of them the wider it is (#205): 0 the
@@ -59,22 +52,16 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // Closes the dialogs without their answer being taken as a Cancel.
+    // Closes the dialogs. A Block that would leave no keyboard or mouse is the session's question (Main.qml), which it
+    // withdraws by itself.
     function closeDialogs() {
-        lockoutDialog.answered = true;
-        lockoutDialog.close();
         alwaysDialog.close();
     }
 
-    // An action starts for this device, named as a sentence names it: a dialog still open for another one is closed first.
-    function begin(handle, label) {
+    // An action starts for a device: a dialog still open for another one is closed first.
+    function begin() {
         page.closeDialogs();
         message.visible = false;
-        const devices = page.known;
-        devices[handle] = {
-            label: label
-        };
-        page.known = devices;
     }
 
     // Allow Always for the device begin() named, as from its button.
@@ -83,15 +70,10 @@ Kirigami.ScrollablePage {
         alwaysDialog.open();
     }
 
-    // Closes a dialog whose device is not in the list any more.
+    // Closes Allow always's dialog when its device is not in the list any more.
     function closeGoneDialogs() {
-        for (const dialog of [lockoutDialog, alwaysDialog]) {
-            if (dialog.opened && page.connection.describe(dialog.handle).label === undefined) {
-                if (dialog === lockoutDialog) {
-                    lockoutDialog.answered = true;
-                }
-                dialog.close();
-            }
+        if (alwaysDialog.opened && page.connection.describe(alwaysDialog.handle).label === undefined) {
+            alwaysDialog.close();
         }
     }
 
@@ -101,20 +83,14 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    // What came of an action: its words and how they are shown (tone) are core's.
-    function finished(handle, result, tone, names, text) {
-        const device = page.known[handle] === undefined ? "" : page.known[handle].label;
+    // What came of an action: its words and how they are shown (tone) are core's. A Block that would leave no keyboard
+    // or mouse ("asked") is the session's question.
+    function finished(handle, result, tone, text) {
         switch (result) {
         case "done":
             message.visible = false;
             break;
-        case "confirmCertain":
-        case "confirmPossible":
-            page.lockoutCertain = result === "confirmCertain";
-            page.lockoutNames = names;
-            lockoutDialog.handle = handle;
-            lockoutDialog.label = device;
-            lockoutDialog.open();
+        case "asked":
             break;
         default:
             if (text.length > 0) {
@@ -126,8 +102,8 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.connection
 
-        function onActionFinished(handle, result, tone, names, text) {
-            page.finished(handle, result, tone, names, text);
+        function onActionFinished(handle, result, tone, text) {
+            page.finished(handle, result, tone, text);
         }
 
         function onRowsRemoved() {
@@ -159,39 +135,6 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: false
             showCloseButton: true
-        }
-    }
-
-    PlainPromptDialog {
-        id: lockoutDialog
-
-        // The device this dialog was opened for, and whether it was answered with Block Anyway (or
-        // closed by the page); a close without either is a Cancel.
-        property int handle: -1
-        property string label: ""
-        property bool answered: false
-
-        title: LockoutText.blockTitle(page.lockoutCertain)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: LockoutText.blockText(page.lockoutCertain, lockoutDialog.label, page.lockoutNames)
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.devicesBlockAnyway
-                icon.name: "dialog-cancel"
-                onTriggered: {
-                    const handle = lockoutDialog.handle;
-                    lockoutDialog.answered = true;
-                    lockoutDialog.close();
-                    page.connection.block(handle, true);
-                }
-            }
-        ]
-        onAboutToShow: answered = false
-        onClosed: {
-            if (!answered) {
-                page.show(Kirigami.MessageType.Information, DevicesText.notBlocked(label));
-            }
         }
     }
 
@@ -528,7 +471,7 @@ Kirigami.ScrollablePage {
                             icon.name: "dialog-ok-apply"
                             enabled: row.canAllow
                             onTriggered: {
-                                page.begin(row.handle, row.sentenceName);
+                                page.begin();
                                 page.connection.allow(row.handle);
                             }
                         },
@@ -537,8 +480,8 @@ Kirigami.ScrollablePage {
                             icon.name: "dialog-cancel"
                             enabled: row.canBlock
                             onTriggered: {
-                                page.begin(row.handle, row.sentenceName);
-                                page.connection.block(row.handle, false);
+                                page.begin();
+                                page.connection.block(row.handle);
                             }
                         },
                         Kirigami.Action {
@@ -547,7 +490,7 @@ Kirigami.ScrollablePage {
                             visible: row.offersAllowAlways
                             enabled: row.canAllowAlways
                             onTriggered: {
-                                page.begin(row.handle, row.sentenceName);
+                                page.begin();
                                 page.askAlways(row.handle);
                             }
                         }

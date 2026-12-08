@@ -5,6 +5,7 @@
 mod action;
 mod desktop;
 mod outside;
+mod questions;
 mod raw_log;
 mod window;
 
@@ -290,7 +291,7 @@ fn blocked_then_allowed(ui: &mut Frontend, bus: &FakeBus) -> DeviceHandle {
 
     // Allow
     ui.mark();
-    ui.session.act(stick, Action::Allow, false);
+    ui.session.act(stick, Action::Allow);
     ui.until("busy", |event| (*event == Event::Busy(true)).then_some(()));
     // one prompt at a time: no rule is deleted while the device request waits, and the Rules page says nothing waits
     ui.until("Delete to be off", |event| {
@@ -491,9 +492,9 @@ fn a_second_device_request_while_one_waits_is_busy() {
     ui.connected();
     bus.fake
         .hold_next(usbguard_gui_core::daemon::Call::ApplyDevicePolicy);
-    ui.session.act(stick, Action::Allow, false);
+    ui.session.act(stick, Action::Allow);
     ui.until("busy", |event| (*event == Event::Busy(true)).then_some(()));
-    ui.session.act(stick, Action::Block, false);
+    ui.session.act(stick, Action::Block);
     let outcome = ui.until("the second to be refused", |event| match event {
         Event::DeviceFinished {
             action: Action::Block,
@@ -537,7 +538,7 @@ fn the_rules_are_listed_on_focus_and_a_removal_is_answered() {
     let mut ui = Frontend::start(&bus);
     ui.connected();
     ui.session
-        .act(stick, Action::AllowAlways { only_port: false }, false);
+        .act(stick, Action::AllowAlways { only_port: false });
     ui.until("Allow always started", |event| {
         (*event == Event::AllowAlwaysStarted).then_some(())
     });
@@ -551,7 +552,7 @@ fn the_rules_are_listed_on_focus_and_a_removal_is_answered() {
         _ => None,
     });
     ui.mark();
-    ui.session.remove_rule(id, false);
+    ui.session.remove_rule(id);
     ui.until("the removal busy", |event| {
         (*event == Event::RulesBusy(RulesOffer::of(true, false))).then_some(())
     });

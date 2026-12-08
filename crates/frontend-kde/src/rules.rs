@@ -139,9 +139,9 @@ mod ffi {
         );
 
         /// A delete ended. `result` is `done`, `denied`, `notRunning`, `error`, `changed` (the rule
-        /// is no longer what the list showed; nothing was removed), `busy`, or `confirmCertain` and
-        /// `confirmPossible` when removing it would lock the user out (nothing was changed; `names`
-        /// are the input devices that would stop working, one per line). `text` says in words what
+        /// is no longer what the list showed; nothing was removed), `busy`, or `asked` when removing it
+        /// would lock the user out: nothing was changed, and the session asks (`SessionQuestion` of `delete`). `text`
+        /// says in words what
         /// happened, for the outcomes that have a sentence; empty for the others. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn removal_finished(
@@ -149,7 +149,6 @@ mod ffi {
             rule_id: i32,
             result: &QString,
             tone: &QString,
-            names: &QString,
             text: &QString,
         );
 
@@ -157,9 +156,9 @@ mod ffi {
         #[qinvokable]
         fn refresh(self: &RulesModel);
 
-        /// Delete the rule with this id. `confirmed`: the user has seen the lock-out warning.
+        /// Delete the rule with this id.
         #[qinvokable]
-        fn remove_rule(self: &RulesModel, rule_id: i32, confirmed: bool);
+        fn remove_rule(self: &RulesModel, rule_id: i32);
     }
 
     impl cxx_qt::Threading for RulesModel {}
@@ -277,9 +276,9 @@ impl ffi::RulesModel {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it asks is the frontend's one"
     )]
-    fn remove_rule(&self, rule_id: i32, confirmed: bool) {
+    fn remove_rule(&self, rule_id: i32) {
         if let Ok(id) = u32::try_from(rule_id) {
-            session::with(|session| session.remove_rule(RuleId(id), confirmed));
+            session::with(|session| session.remove_rule(RuleId(id)));
         }
     }
 
@@ -408,10 +407,6 @@ impl ffi::RulesModel {
     }
 
     fn finish(self: Pin<&mut Self>, removal: &Removal, outcome: &RemoveOutcome, label: &str) {
-        let names = match outcome {
-            RemoveOutcome::NeedsConfirmation { names, .. } => names.join("\n"),
-            _ => String::new(),
-        };
         let rule = words::row(&RowText::rule_in_outcome(label));
         let text = Message::removal_outcome(&rule, outcome)
             .map_or_else(String::new, |message| words::show(&message));
@@ -419,7 +414,6 @@ impl ffi::RulesModel {
             i32::try_from(removal.id.0).unwrap_or(i32::MAX),
             &QString::from(keys::remove_outcome(outcome)),
             &QString::from(keys::tone(outcome.tone())),
-            &QString::from(names.as_str()),
             &QString::from(text.as_str()),
         );
     }

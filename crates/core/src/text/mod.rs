@@ -22,7 +22,7 @@ mod tone;
 pub use tone::Tone;
 
 pub use message::{
-    DeviceButton, EditQuestion, Fault, Message, RowText, RulePage, pages, ports as port_text,
+    DeviceButton, Fault, Message, Question, RowText, RulePage, pages, ports as port_text,
 };
 
 #[cfg(feature = "catalog")]

@@ -26,10 +26,6 @@ mod ffi {
         #[qml_singleton]
         type AppText = super::AppTextRust;
 
-        /// What Locked would stop: `names` the input devices, one per line.
-        #[qinvokable]
-        fn locked(self: &AppText, names: &QString) -> QString;
-
         /// A command to copy, by what it is for.
         #[qinvokable]
         fn command(self: &AppText, label: &QString) -> QString;
@@ -56,12 +52,6 @@ fn app(page: App) -> QString {
     reason = "a Qt invokable has to take self; the words are core's and need no state"
 )]
 impl ffi::AppText {
-    fn locked(&self, names: &QString) -> QString {
-        app(App::Locked {
-            names: names.to_string(),
-        })
-    }
-
     fn command(&self, label: &QString) -> QString {
         app(App::Command {
             label: label.to_string(),

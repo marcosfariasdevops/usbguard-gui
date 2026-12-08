@@ -18,11 +18,11 @@ Kirigami.Page {
     required property PresetRules rules
 
     // Apply the preset: the Presets page shows what changes and applies it.
-    signal applyRequested(string id, string name)
+    signal applyRequested(string id)
 
     // The text as saved when the page loaded it or saved it last: what a save expects to replace.
     property string original: ""
-    // The text was saved with a lock-out confirmed, or is being saved.
+    // The text is being saved: a lock-out question asked meanwhile is this page's.
     property bool saving: false
 
     readonly property bool changed: textArea.text !== page.original
@@ -40,10 +40,11 @@ Kirigami.Page {
         page.rules.checkText(textArea.text);
     }
 
-    function save(confirmed) {
+    // Saves the text. Text that would leave no keyboard or mouse waits for the session's question (lockoutDialog).
+    function save() {
         message.visible = false;
         page.saving = true;
-        page.rules.saveText(textArea.text, page.original, confirmed);
+        page.rules.saveText(textArea.text, page.original);
     }
 
     // Puts the cursor where the parser stopped.
@@ -91,7 +92,7 @@ Kirigami.Page {
                 message.tell(tone, text);
                 break;
             case "lockout":
-                lockoutDialog.open();
+                // the user cancelled the lock-out question
                 break;
             default:
                 message.tell(tone, text);
@@ -106,7 +107,7 @@ Kirigami.Page {
             enabled: page.canSave
             shortcut: StandardKey.Save
             tooltip: Words.presetsSaveTextHint
-            onTriggered: page.save(false)
+            onTriggered: page.save()
         },
         Kirigami.Action {
             text: Words.presetsDiscardChangesNow
@@ -125,28 +126,16 @@ Kirigami.Page {
             visible: page.rules.modified
             enabled: !page.changed && page.rules.canApply
             tooltip: page.changed ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
-            onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
+            onTriggered: page.applyRequested(page.rules.presetId)
         }
     ]
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        // the question is the session's, by the edit it answered with the lock-out
-        title: page.rules.lockoutTitle
-        plainSubtitle: page.rules.lockoutText
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: page.rules.lockoutConfirm
-                icon.name: "dialog-warning"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.save(true);
-                }
-            }
-        ]
+        asking: "edit"
+        mine: page.saving
+        confirmIcon: "dialog-warning"
     }
 
     KirigamiDialogs.PromptDialog {

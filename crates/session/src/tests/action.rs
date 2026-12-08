@@ -327,7 +327,7 @@ fn the_app_that_runs_in_the_background_shows_the_state_as_its_status() {
     let mut ui = without_icon(&bus, &desktop, None);
     ui.connected();
     state(&mut ui, Protection::Protected);
-    ui.session.protect(Wanted::Locked, false, false);
+    ui.session.protect(Wanted::Locked, false);
     state(&mut ui, Protection::Locked);
     ui.settle("the status", || {
         desktop.statuses() == ["Not connected", "Protected", "Locked"]

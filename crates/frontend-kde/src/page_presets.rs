@@ -41,10 +41,6 @@ mod ffi {
         #[qinvokable]
         fn rules_moved(self: &PresetsText, n: i32) -> QString;
 
-        /// What Apply does, and how many password prompts (`prompts`) it takes.
-        #[qinvokable]
-        fn apply_intro(self: &PresetsText, prompts: i32) -> QString;
-
         /// The active preset `preset` no longer matches the rules USBGuard has.
         #[qinvokable]
         fn active_modified(self: &PresetsText, preset: &QString) -> QString;
@@ -52,10 +48,6 @@ mod ffi {
         /// The name a copy of `preset` is given first.
         #[qinvokable]
         fn copy_name(self: &PresetsText, preset: &QString) -> QString;
-
-        /// The title of the Apply review of `preset`.
-        #[qinvokable]
-        fn apply_title(self: &PresetsText, preset: &QString) -> QString;
 
         /// The `count` devices Apply leaves blocked because their hub is not allowed: `names`, one per line.
         #[qinvokable]
@@ -170,12 +162,6 @@ impl ffi::PresetsText {
         presets(Presets::RulesMoved { count: count(n) })
     }
 
-    fn apply_intro(&self, prompts: i32) -> QString {
-        presets(Presets::ApplyIntro {
-            prompts: count(prompts),
-        })
-    }
-
     fn active_modified(&self, preset: &QString) -> QString {
         presets(Presets::ActiveModified {
             preset: preset.to_string(),
@@ -184,12 +170,6 @@ impl ffi::PresetsText {
 
     fn copy_name(&self, preset: &QString) -> QString {
         presets(Presets::CopyName {
-            preset: preset.to_string(),
-        })
-    }
-
-    fn apply_title(&self, preset: &QString) -> QString {
-        presets(Presets::ApplyTitle {
             preset: preset.to_string(),
         })
     }

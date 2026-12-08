@@ -162,8 +162,8 @@ mod ffi {
         #[qsignal]
         fn pending_checked(self: Pin<&mut PolicySetup>, result: &QString, text: &QString);
 
-        /// Settling an interrupted change ended; `result` is as for `generateDone`, `names` are the
-        /// devices that would stop working for `lockout`, one per line, and `text` says in words what the
+        /// Settling an interrupted change ended; `result` is as for `generateDone` (`lockout`: the way would leave no
+        /// keyboard or mouse, and the session asks, `SessionQuestion` of `settle`), and `text` says in words what the
         /// page tells the user, empty when it tells nothing, with `tone` as for `loadDone`. Once the change is
         /// settled the session looks again and reads the policy again by itself.
         #[qsignal]
@@ -171,7 +171,6 @@ mod ffi {
             self: Pin<&mut PolicySetup>,
             result: &QString,
             text: &QString,
-            names: &QString,
             tone: &QString,
         );
 
@@ -193,10 +192,9 @@ mod ffi {
         #[qinvokable]
         fn retry(self: Pin<&mut PolicySetup>);
 
-        /// Settle the journal: `restore` the old rules or finish the change. `confirmed`: the user saw
-        /// the lock-out.
+        /// Settle the journal: `restore` the old rules or finish the change.
         #[qinvokable]
-        fn settle(self: Pin<&mut PolicySetup>, restore: bool, confirmed: bool);
+        fn settle(self: Pin<&mut PolicySetup>, restore: bool);
 
         /// The user skipped writing a first policy: the guide leaves that page until the next
         /// connection.
@@ -274,8 +272,14 @@ fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-fn lines(names: &[String]) -> QString {
-    QString::from(names.join("\n").as_str())
+/// The warning beside a way out of an interrupted change that would leave no keyboard or mouse, finished; empty
+/// when it would not.
+fn warning(lockout: Option<&[String]>) -> QString {
+    QString::from(
+        Message::settle_warning(lockout)
+            .map_or_else(String::new, |message| words::show(&message))
+            .as_str(),
+    )
 }
 
 impl ffi::PolicySetup {
@@ -384,8 +388,8 @@ impl ffi::PolicySetup {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn settle(self: Pin<&mut Self>, restore: bool, confirmed: bool) {
-        session::with(|session| session.settle_interrupted(restore, confirmed));
+    fn settle(self: Pin<&mut Self>, restore: bool) {
+        session::with(|session| session.settle_interrupted(restore));
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -457,16 +461,15 @@ impl ffi::PolicySetup {
             self.as_mut().set_pending(QString::default());
             return;
         };
-        let none = Vec::new();
         self.as_mut().set_pending_old(count(left.old));
         self.as_mut().set_pending_target(count(left.target));
         self.as_mut()
             .set_restore_prompts(count(left.restore.prompts));
         self.as_mut().set_finish_prompts(count(left.finish.prompts));
         self.as_mut()
-            .set_restore_lockout(lines(left.restore.lockout.as_ref().unwrap_or(&none)));
+            .set_restore_lockout(warning(left.restore.lockout.as_deref()));
         self.as_mut()
-            .set_finish_lockout(lines(left.finish.lockout.as_ref().unwrap_or(&none)));
+            .set_finish_lockout(warning(left.finish.lockout.as_deref()));
         self.set_pending(QString::from(keys::live(left.live)));
     }
 
@@ -506,11 +509,10 @@ impl ffi::PolicySetup {
                     .set_journal_error(QString::from(journal.as_str()));
                 self.pending_checked(&QString::from(keys::answer(&answer, "ok")), &said(&answer));
             }
-            FirstRunEvent::Settled { answer, names } => {
+            FirstRunEvent::Settled { answer } => {
                 self.settle_done(
                     &QString::from(keys::answer(&answer, "done")),
                     &said(&answer),
-                    &lines(&names),
                     &tone(&answer),
                 );
             }

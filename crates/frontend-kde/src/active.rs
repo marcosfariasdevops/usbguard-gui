@@ -7,6 +7,7 @@ use core::pin::Pin;
 use cxx_qt::Threading;
 use cxx_qt_lib::{QString, QVariant};
 use usbguard_gui_core::active::Review;
+use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{ActiveView, Answer, Event, PresetsEvent};
 
 use crate::keys;
@@ -32,7 +33,7 @@ mod ffi {
         ///
         /// The last review (`reviewDone`): `added`, `removed` and `moved` are rules, one per line,
         /// with their counts; `prompts` is how many password prompts applying costs (one with the
-        /// helper); `lockout` names the input devices that would stop working, one per line;
+        /// helper); `lockout` is the finished warning that it would leave no keyboard or mouse, empty when it would not;
         /// `heldHub`, `heldCondition` and `heldUnapplicable` name the devices the change leaves as
         /// they are, one per line, by reason (with `...Count`).
         ///
@@ -97,14 +98,10 @@ mod ffi {
             tone: &QString,
         );
 
-        /// What applying the preset would do, from reads only; answered by `reviewDone`.
+        /// What applying the preset would do, from reads only; answered by `reviewDone` and, when it can be applied,
+        /// by the session's question (`SessionQuestion` of `apply`), whose confirm applies it (`applyDone`).
         #[qinvokable]
         fn review(self: Pin<&mut ActivePreset>, id: &QString);
-
-        /// Moves the live policy to the preset; `confirmed`: the user saw the lock-out. Answered by
-        /// `applyDone`.
-        #[qinvokable]
-        fn apply(self: Pin<&mut ActivePreset>, id: &QString, confirmed: bool);
 
         /// Save into preset: the active preset's rules become the live ones.
         #[qinvokable]
@@ -211,8 +208,9 @@ impl ffi::ActivePreset {
             self.as_mut().set_moved_count(count(diff.moved.len()));
             self.as_mut().set_prompts(count(review.prompts));
             self.as_mut().set_broad(list_of(&review.broad));
-            self.as_mut()
-                .set_lockout(lines(review.lockout.as_deref().unwrap_or_default()));
+            let warning = Message::apply_warning(review.lockout.as_deref())
+                .map_or_else(String::new, |message| words::show(&message));
+            self.as_mut().set_lockout(QString::from(warning.as_str()));
             let held = &review.held_back;
             self.as_mut().set_held_hub(lines(&held.hub));
             self.as_mut().set_held_hub_count(count(held.hub.len()));
@@ -230,16 +228,6 @@ impl ffi::ActivePreset {
             &said(answer),
             &QString::from(keys::tone(answer.tone)),
         );
-    }
-
-    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
-    #[expect(
-        clippy::unused_self,
-        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn apply(self: Pin<&mut Self>, id: &QString, confirmed: bool) {
-        let id = id.to_string();
-        session::with(|session| session.apply_preset(id, confirmed));
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one

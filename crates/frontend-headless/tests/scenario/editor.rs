@@ -5,13 +5,15 @@ use std::sync::Arc;
 
 use usbguard_gui_core::editor::{Action, Edit};
 use usbguard_gui_core::rule::{Target, parse_rule};
-use usbguard_gui_core::text::{Message, Tone, pages};
+use usbguard_gui_core::text::{Message, RowText, RulePage, Tone, pages};
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    Answer, EditChange, EditRequest, Event, PresetAction, PresetRules, PresetsEvent, Problem,
+    Answer, Asking, EditChange, EditRequest, Event, PresetAction, PresetRules, PresetsEvent,
+    Problem,
 };
 
 use crate::common::{Frontend, Home, bus};
+use crate::questions::{asked, reply};
 
 const KEYBOARD: &str = "allow id 046d:c31c";
 const STICK: &str = "allow id 0781:5567";
@@ -61,35 +63,52 @@ impl Editor {
             .collect()
     }
 
-    /// Makes an edit; `from` is the rule it is made from, which the edit names as the list showed it.
-    fn edit(&mut self, change: EditChange, from: Option<usize>, confirmed: bool) -> Edited {
+    /// Sends an edit; `from` is the rule it is made from, which the edit names as the list showed it, and whose
+    /// label names the rule in a question. Returns its tag.
+    fn send(&mut self, change: EditChange, from: Option<usize>) -> u64 {
         // an edit of one rule names it as the list showed it, one of the whole text names that
-        let expected = match (&change, from) {
-            (EditChange::Text(_), _) => self.text(),
-            (_, from) => from.map_or_else(String::new, |at| self.texts()[at].clone()),
+        let (expected, label) = match (&change, from) {
+            (EditChange::Text(_), _) => (self.text(), String::new()),
+            (_, Some(at)) => self
+                .rules()
+                .rows
+                .get(at)
+                .map_or_else(Default::default, |(row, _)| {
+                    (row.raw.clone(), row.label().to_owned())
+                }),
+            (_, None) => (String::new(), String::new()),
         };
-        let request = EditRequest::new(self.id.clone(), change, expected, confirmed);
+        let request = EditRequest::new(self.id.clone(), change, expected, label);
         let tag = request.tag;
         self.app.ui.mark();
         self.app.ui.session().edit_preset(request);
+        tag
+    }
+
+    /// The end of the edit `tag`.
+    fn ended(&mut self, tag: u64) -> Edited {
         self.app.until("the edit's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done,
                 answer,
-                names,
                 position,
                 ..
             }) if *done == tag => Some(Edited {
                 answer: answer.clone(),
-                names: names.clone(),
                 position: *position,
             }),
             _ => None,
         })
     }
 
+    /// Makes an edit; `from` is the rule it is made from.
+    fn edit(&mut self, change: EditChange, from: Option<usize>) -> Edited {
+        let tag = self.send(change, from);
+        self.ended(tag)
+    }
+
     fn ok(&mut self, change: EditChange, from: Option<usize>) -> Edited {
-        let edited = self.edit(change, from, false);
+        let edited = self.edit(change, from);
         assert!(edited.answer.is_done(), "{:?}", edited.answer);
         edited
     }
@@ -97,7 +116,6 @@ impl Editor {
 
 struct Edited {
     answer: Answer,
-    names: Vec<String>,
     position: Option<usize>,
 }
 
@@ -161,7 +179,7 @@ fn a_rule_is_added_changed_enabled_moved_and_deleted() {
     assert_eq!(edited.position, Some(2));
     assert_eq!(editor.texts()[2], moved);
     // the first rule cannot go up
-    let edited = editor.edit(EditChange::Rule(Edit::MoveUp { at: 0 }), Some(0), false);
+    let edited = editor.edit(EditChange::Rule(Edit::MoveUp { at: 0 }), Some(0));
     assert_eq!(edited.answer.problem, Some(Problem::AtEdge));
     assert_eq!(edited.answer.tone, Tone::Information, "nothing failed");
     assert!(edited.answer.message.is_some());
@@ -186,7 +204,7 @@ fn an_edit_that_cannot_be_made_says_why_and_changes_nothing() {
             Problem::NotOneRule,
         ),
     ] {
-        let edited = editor.edit(EditChange::Add(text.to_owned()), None, false);
+        let edited = editor.edit(EditChange::Add(text.to_owned()), None);
         assert_eq!(edited.answer.problem, Some(problem), "{text:?}");
         assert!(edited.answer.message.is_some(), "{text:?}");
     }
@@ -197,13 +215,12 @@ fn an_edit_that_cannot_be_made_says_why_and_changes_nothing() {
             target: Target::Match,
         }),
         Some(1),
-        false,
     );
     assert_eq!(edited.answer.problem, Some(Problem::NotDeciding));
     // a list that is out of date
-    let edited = editor.edit(EditChange::Rule(Edit::Delete { at: 1 }), None, false);
+    let edited = editor.edit(EditChange::Rule(Edit::Delete { at: 1 }), None);
     assert_eq!(edited.answer.problem, Some(Problem::Changed));
-    let edited = editor.edit(EditChange::Rule(Edit::Delete { at: 9 }), Some(1), false);
+    let edited = editor.edit(EditChange::Rule(Edit::Delete { at: 9 }), Some(1));
     assert_eq!(edited.answer.problem, Some(Problem::Changed));
     assert_eq!(editor.texts(), before, "nothing was changed");
 }
@@ -217,29 +234,41 @@ fn blocking_the_only_keyboard_waits_for_the_confirmation() {
         target: Target::Block,
     });
 
-    let edited = editor.edit(block.clone(), Some(0), false);
-    assert_eq!(edited.answer.problem, Some(Problem::Lockout));
-    assert_eq!(edited.names.len(), 1, "{:?}", edited.names);
-    assert_eq!(editor.texts(), [KEYBOARD], "nothing was written");
-    // what a frontend asks before sending it again confirmed is the edit's own question
-    let question = block.lockout_question("the keyboard's rule", &edited.names);
+    // the edit waits for the answer to its own question, which the session asks finished and names the rule in
+    let label = editor.rules().rows[0].0.label().to_owned();
+    let tag = editor.send(block.clone(), Some(0));
+    let (serial, question) = asked(&mut editor.app, Asking::Edit);
     assert_eq!(
         question.title,
         Message::lockout_change_title(Action::Target, false)
     );
+    let Message::LockoutChange { device, names } = &question.text else {
+        panic!("{question:?}");
+    };
     assert_eq!(
-        question.text,
-        Message::LockoutChange {
-            device: "the keyboard's rule".to_owned(),
-            names: edited.names.clone(),
-        }
+        **device,
+        RowText::rule_in_sentence(&label, RulePage::Preset)
     );
+    assert_eq!(names.len(), 1, "{names:?}");
     assert_eq!(
         question.confirm,
         Message::Fixed(pages::Fixed::Presets(pages::presets::Fixed::ChangeAnyway))
     );
+    assert!(question.risky);
+    assert_eq!(editor.texts(), [KEYBOARD], "nothing was written");
 
-    let edited = editor.edit(block, Some(0), true);
+    // cancelled, the edit ends with nothing to tell and nothing written
+    reply(&mut editor.app, Asking::Edit, serial, false);
+    let edited = editor.ended(tag);
+    assert_eq!(edited.answer.problem, Some(Problem::Lockout));
+    assert_eq!(edited.answer.message, None);
+    assert_eq!(editor.texts(), [KEYBOARD], "nothing was written");
+
+    // confirmed, the session makes the edit it held
+    let tag = editor.send(block, Some(0));
+    let (serial, _) = asked(&mut editor.app, Asking::Edit);
+    reply(&mut editor.app, Asking::Edit, serial, true);
+    let edited = editor.ended(tag);
     assert!(edited.answer.is_done(), "{:?}", edited.answer);
     assert_eq!(editor.rules().rows[0].0.target, Some(Target::Block));
 }
@@ -253,7 +282,6 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
     let edited = editor.edit(
         EditChange::Text(format!("{KEYBOARD}\nthis is no rule\n")),
         None,
-        false,
     );
     assert_eq!(edited.answer.problem, Some(Problem::InvalidRule));
     assert!(edited.answer.message.is_some());
@@ -261,7 +289,7 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
         edited.answer.tone.stays(),
         "a failure stays until dismissed"
     );
-    let edited = editor.edit(EditChange::Text("allow id 1:2\0\n".to_owned()), None, false);
+    let edited = editor.edit(EditChange::Text("allow id 1:2\0\n".to_owned()), None);
     assert_eq!(edited.answer.problem, Some(Problem::Nul));
     assert_eq!(editor.texts(), before, "nothing was changed");
 
@@ -293,7 +321,7 @@ fn the_text_page_checks_as_the_session_will_save() {
     let problem =
         usbguard_gui_core::editor::text_problem(&bad).expect("the second line is no rule");
     assert_eq!(problem.line, 2);
-    let edited = editor.edit(EditChange::Text(bad), None, false);
+    let edited = editor.edit(EditChange::Text(bad), None);
     assert_eq!(edited.answer.problem, Some(Problem::from(&problem.error)));
     assert_eq!(editor.texts(), [KEYBOARD], "nothing was changed");
     // and a text the check accepts is saved

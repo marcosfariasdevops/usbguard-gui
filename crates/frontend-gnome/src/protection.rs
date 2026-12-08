@@ -6,9 +6,9 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::protection::{Outcome, PAUSE_CHOICES, PAUSE_DEFAULT, Wanted};
-use usbguard_gui_core::text::Message;
-use usbguard_gui_core::text::pages::{Page, app};
-use usbguard_gui_session::{ProtectionView, StateIcon};
+use usbguard_gui_core::text::pages::app;
+use usbguard_gui_core::text::{Message, Question};
+use usbguard_gui_session::{Asking, ProtectionView, StateIcon};
 
 use crate::session;
 use crate::text;
@@ -72,7 +72,7 @@ impl Window {
         imp.protection_button.set_menu_model(Some(&menu));
         let back = gio::ActionEntry::builder("back-to-protected")
             .activate(|_: &Self, _, _| {
-                session::with(|session| session.protect(Wanted::Protected, false, false));
+                session::with(|session| session.protect(Wanted::Protected, false));
             })
             .build();
         self.add_action_entries([back]);
@@ -84,7 +84,7 @@ impl Window {
         if wanted == Wanted::Paused {
             self.ask_pause();
         } else {
-            session::with(|session| session.protect(wanted, false, false));
+            session::with(|session| session.protect(wanted, false));
         }
     }
 
@@ -123,36 +123,33 @@ impl Window {
             .set_title(&banner.map_or_else(String::new, |banner| text::plain(&banner.words)));
     }
 
-    /// A change of state ended, whoever asked for it: the warning before Locked, or why nothing changed.
+    /// A change of state ended, whoever asked for it: why nothing changed. One that needs confirmation is the
+    /// session's question, which follows.
     pub(crate) fn protected(&self, outcome: &Outcome) {
-        if let Outcome::NeedsConfirmation { names, .. } = outcome {
-            self.ask_lock(names);
-        } else if let Some(message) = Message::protect_outcome(outcome) {
+        if let Some(message) = Message::protect_outcome(outcome) {
             // why nothing changed and how it is told are core's
             self.tell(&text::plain(&message), outcome.tone());
         }
     }
 
-    /// Asks before Locked when it would leave no keyboard or mouse that works: `names` are the ones it would stop.
-    fn ask_lock(&self, names: &[String]) {
+    /// The session's question before Locked when it would leave no keyboard or mouse that works.
+    pub(crate) fn ask_lock(&self, serial: u64, question: &Question) {
         self.present();
-        let dialog = adw::AlertDialog::new(
-            Some(&text::app(app::Fixed::LockedTitle)),
-            Some(&text::page(Page::App(app::Page::Locked {
-                names: names.join("\n"),
-            }))),
-        );
-        dialog.add_responses(&[
-            ("cancel", &text::show_fixed(app::Fixed::Cancel)),
-            ("lock", &text::show_fixed(app::Fixed::LockAnyway)),
-        ]);
-        dialog.set_response_appearance("lock", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
-        dialog.connect_response(Some("lock"), |_, _| {
-            session::with(|session| session.protect(Wanted::Locked, true, false));
+        let imp = self.imp();
+        crate::question::close(&imp.locked);
+        let window = self.downgrade();
+        let open = crate::question::dialog(Asking::Lock, serial, question, move || {
+            if let Some(window) = window.upgrade() {
+                window.imp().locked.take();
+            }
         });
-        dialog.present(Some(self));
+        open.dialog.present(Some(self));
+        imp.locked.replace(Some(open));
+    }
+
+    /// The session withdrew its question before Locked.
+    pub(crate) fn withdraw_lock(&self) {
+        crate::question::close(&self.imp().locked);
     }
 
     /// Asks how long Paused lasts, 15 minutes unless the user picks another, and says what it does.

@@ -16,8 +16,8 @@ use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::{self, Reach, Removal, RemoveOutcome};
 use usbguard_gui_core::store;
 use usbguard_gui_session::{
-    ActivityView, Answer, DeviceAsk, DeviceHandle, DeviceTarget, Error, Event, FirstRunEvent,
-    Guide, Order, Problem, ProtectionView, RuleId, Rules, RulesOffer,
+    ActivityView, Answer, Asking, DeviceAsk, DeviceHandle, DeviceTarget, Error, Event,
+    FirstRunEvent, Guide, Order, Problem, ProtectionView, RuleId, Rules, RulesOffer,
 };
 
 use crate::window::Window;
@@ -212,6 +212,19 @@ fn devices(window: &Window) {
             &usbguard_gui_core::text::Message::always_question(&stick, &device, false)
         ))
     );
+    block_question(window, &keyboard);
+    window.handle(&Event::Connection(State::NotRunning));
+    window.handle(&Event::Devices {
+        rows: vec![],
+        changes: vec![Change::Remove(0)],
+    });
+    assert_eq!(pages.devices.titles(), Vec::<String>::new());
+}
+
+/// A Block that needs confirmation asks nothing by itself: the session's question follows, finished, and the session
+/// withdraws it; a device that goes takes Allow always's question with it.
+fn block_question(window: &Window, keyboard: &Row) {
+    let pages = window.pages();
     window.handle(&Event::DeviceFinished {
         handle: DeviceHandle(1),
         action: Action::Block,
@@ -225,20 +238,24 @@ fn devices(window: &Window) {
         },
         row: Some(keyboard.clone()),
     });
+    assert_eq!(pages.devices.open_state(), (false, true, false));
+    window.handle(&Event::Asked {
+        asking: Asking::Block,
+        serial: 1,
+        question: usbguard_gui_core::text::Message::block_lockout(
+            Certainty::Certain,
+            usbguard_gui_core::text::RowText::device_in_sentence(keyboard.label()),
+            &["Unifying receiver".into()],
+        ),
+    });
     assert_eq!(pages.devices.open_state(), (false, true, true));
-    // a device that goes takes its question with it; a lost connection takes them all
     window.handle(&Event::Devices {
         rows: vec![keyboard.clone()],
         changes: vec![Change::Remove(1)],
     });
     assert_eq!(pages.devices.open_state(), (false, false, true));
-    window.handle(&Event::Connection(State::NotRunning));
+    window.handle(&Event::Withdrawn(Asking::Block));
     assert_eq!(pages.devices.open_state(), (false, false, false));
-    window.handle(&Event::Devices {
-        rows: vec![],
-        changes: vec![Change::Remove(0)],
-    });
-    assert_eq!(pages.devices.titles(), Vec::<String>::new());
 }
 
 /// The Activity page lists the newest first.
@@ -336,6 +353,12 @@ fn protection(window: &Window) {
             },
             names: vec!["Receiver".into()],
         },
+    });
+    assert!(window.visible_dialog().is_none(), "the question follows");
+    window.handle(&Event::Asked {
+        asking: Asking::Lock,
+        serial: 1,
+        question: usbguard_gui_core::text::Message::lock_lockout(&["Receiver".into()]),
     });
     let dialog = window.visible_dialog().expect("the warning before Locked");
     dialog.force_close();
@@ -465,13 +488,24 @@ fn rules(window: &Window) {
         },
         label: "Mouse".into(),
     });
+    assert!(!page.open_state().3, "the session's question follows");
+    window.handle(&Event::Asked {
+        asking: Asking::Delete,
+        serial: 1,
+        question: usbguard_gui_core::text::Message::delete_lockout(
+            Certainty::Certain,
+            usbguard_gui_core::text::RowText::Own("Mouse".into()),
+            &["Mouse".into()],
+        ),
+    });
     assert!(page.open_state().3);
-    // the rule is gone since: the warning goes with it
+    // the rule is gone since: the session withdraws the warning
     window.handle(&Event::Rules(Rules::Listed {
         lines: vec![],
         rows: vec![every],
         changes: Some(vec![Change::Remove(0)]),
     }));
+    window.handle(&Event::Withdrawn(Asking::Delete));
     assert!(!page.open_state().3);
     window.handle(&Event::Rules(Rules::Listed {
         lines: vec![],
@@ -516,8 +550,13 @@ fn interrupted(window: &Window) {
     assert!(!page.open_state().2);
     window.handle(&Event::FirstRun(FirstRunEvent::Settled {
         answer: Answer::failed(Problem::Lockout, None),
-        names: vec!["Keyboard".into()],
     }));
+    assert!(!page.open_state().2, "the session's question follows");
+    window.handle(&Event::Asked {
+        asking: Asking::Settle,
+        serial: 1,
+        question: usbguard_gui_core::text::Message::settle_lockout(false, &["Keyboard".into()]),
+    });
     assert!(page.open_state().2);
     window.handle(&Event::FirstRun(FirstRunEvent::Checked {
         answer: Answer::failed(

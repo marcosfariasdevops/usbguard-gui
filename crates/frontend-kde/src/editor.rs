@@ -10,12 +10,10 @@ use usbguard_gui_core::text::{Message, RowText, RulePage};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::devices::Row as DeviceRow;
 use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
-    Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Problem,
-    Session,
+    Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
 };
 
 use crate::keys;
@@ -65,9 +63,8 @@ mod ffi {
         /// All four are the session's. `textProblem` and `textProblemText` are
         /// what `checkText` found, as `edited`'s keys and the words for them; empty when the text can be
         /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
-        /// 1, the column in characters), else 0. `lockoutTitle`, `lockoutText` and `lockoutConfirm` are the
-        /// title of the question, what it says and the word of its button for the edit `edited` last answered with
-        /// `lockout`.
+        /// 1, the column in characters), else 0. An edit that would leave no keyboard or mouse waits for the session's
+        /// question (`SessionQuestion` of `edit`) before `edited` answers it.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -84,9 +81,6 @@ mod ffi {
         #[qproperty(QString, text_problem_text)]
         #[qproperty(i32, text_problem_line)]
         #[qproperty(i32, text_problem_column)]
-        #[qproperty(QString, lockout_title)]
-        #[qproperty(QString, lockout_text)]
-        #[qproperty(QString, lockout_confirm)]
         type PresetRules = super::PresetRulesRust;
 
         #[cxx_override]
@@ -105,8 +99,8 @@ mod ffi {
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
 
         /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`
-        /// or `text`; `key` is empty when it was saved, else `lockout` (send it again confirmed, after the question
-        /// `lockoutTitle`, `lockoutText` and `lockoutConfirm` hold by then), `notFound`, `changed`, `atEdge`,
+        /// or `text`; `key` is empty when it was saved, else `lockout` (the user cancelled the session's question),
+        /// `notFound`, `changed`, `atEdge`,
         /// `empty`, `notOneRule`, `invalidRule`, `nul`, `notDeciding`,
         /// `gone`, `tooLarge`, `tooManyRules` or `unwritable` (`text` says why,
         /// in a sentence, empty for a lock-out).
@@ -154,33 +148,26 @@ mod ffi {
         fn check_text(self: Pin<&mut PresetRules>, text: &QString);
 
         /// Makes `text` the whole preset. `expected` is the text the page started from (`text()`),
-        /// so a preset changed meanwhile is not overwritten; `confirmed`: the user saw the
-        /// lock-out.
+        /// so a preset changed meanwhile is not overwritten.
         #[qinvokable]
-        fn save_text(
-            self: Pin<&mut PresetRules>,
-            text: &QString,
-            expected: &QString,
-            confirmed: bool,
-        );
+        fn save_text(self: Pin<&mut PresetRules>, text: &QString, expected: &QString);
 
         /// Adds a typed rule after the last one.
         #[qinvokable]
-        fn add_rule(self: Pin<&mut PresetRules>, text: &QString, confirmed: bool);
+        fn add_rule(self: Pin<&mut PresetRules>, text: &QString);
 
         /// Adds the rule Allow always writes for a connected device, in any port unless `only_port`.
         #[qinvokable]
-        fn add_device(self: Pin<&mut PresetRules>, handle: i32, only_port: bool, confirmed: bool);
+        fn add_device(self: Pin<&mut PresetRules>, handle: i32, only_port: bool);
 
         /// Gives the rule at `position` the target `allow`, `block` or `reject`. `expected` is
-        /// its `rawText` (the rule as stored), so an old list changes nothing; `confirmed`: the user saw the lock-out.
+        /// its `rawText` (the rule as stored), so an old list changes nothing.
         #[qinvokable]
         fn set_target(
             self: Pin<&mut PresetRules>,
             position: i32,
             expected: &QString,
             target: &QString,
-            confirmed: bool,
         );
 
         /// Enables or disables the rule at `position` (a disabled rule stays in the preset and is not
@@ -191,27 +178,15 @@ mod ffi {
             position: i32,
             expected: &QString,
             enabled: bool,
-            confirmed: bool,
         );
 
         /// Deletes the rule at `position`, as `setTarget` names it.
         #[qinvokable]
-        fn remove_rule(
-            self: Pin<&mut PresetRules>,
-            position: i32,
-            expected: &QString,
-            confirmed: bool,
-        );
+        fn remove_rule(self: Pin<&mut PresetRules>, position: i32, expected: &QString);
 
         /// Moves the rule at `position` one place up (`up`) or down.
         #[qinvokable]
-        fn move_rule(
-            self: Pin<&mut PresetRules>,
-            position: i32,
-            expected: &QString,
-            up: bool,
-            confirmed: bool,
-        );
+        fn move_rule(self: Pin<&mut PresetRules>, position: i32, expected: &QString, up: bool);
     }
 
     impl cxx_qt::Threading for PresetRules {}
@@ -238,20 +213,12 @@ pub struct PresetRulesRust {
     text_problem_text: QString,
     text_problem_line: i32,
     text_problem_column: i32,
-    lockout_title: QString,
-    lockout_text: QString,
-    lockout_confirm: QString,
     /// The presets as the session last gave them.
     view: Option<PresetsView>,
-    /// The edit this list waits for: its tag, what it changes, and how a sentence names the rule it changes.
-    waiting: Option<(u64, EditChange, String)>,
+    /// The tag of the edit this list waits for.
+    waiting: Option<u64>,
     /// Each rule with whether it is disabled.
     rows: Vec<(Row, bool)>,
-}
-
-/// How a sentence names the rule of the device `label`.
-fn rule_named(label: &str) -> String {
-    words::row(&RowText::rule_in_sentence(label, RulePage::Preset))
 }
 
 fn index_of(value: usize) -> i32 {
@@ -409,76 +376,58 @@ impl ffi::PresetRules {
         self.set_text_problem_column(column);
     }
 
-    /// How a sentence names the rule at `at`, as the list shows it; the rule of no device when the list has none there.
+    /// The label of the rule at `at`, as its row shows it; empty when the list has none there.
     fn rule_at(&self, at: usize) -> String {
-        rule_named(self.rust().rows.get(at).map_or("", |(row, _)| row.label()))
+        self.rust()
+            .rows
+            .get(at)
+            .map_or_else(String::new, |(row, _)| row.label().to_owned())
     }
 
-    /// Hands the edit to the session, with how a sentence names the rule it changes (`rule`), for the question a
-    /// lock-out asks; one at a time for each list.
-    fn start(
-        mut self: Pin<&mut Self>,
-        change: EditChange,
-        expected: String,
-        rule: String,
-        confirmed: bool,
-    ) {
+    /// Hands the edit to the session, with the label of the rule it changes (`rule`), for the question a lock-out
+    /// asks; one at a time for each list.
+    fn start(mut self: Pin<&mut Self>, change: EditChange, expected: String, rule: String) {
         if self.rust().waiting.is_some() {
             return;
         }
-        let request = EditRequest::new(
-            self.preset_id().to_string(),
-            change.clone(),
-            expected,
-            confirmed,
-        );
-        self.as_mut().rust_mut().waiting = Some((request.tag, change, rule));
+        let request = EditRequest::new(self.preset_id().to_string(), change, expected, rule);
+        self.as_mut().rust_mut().waiting = Some(request.tag);
         session::with(|session| session.edit_preset(request));
     }
 
-    fn save_text(self: Pin<&mut Self>, text: &QString, expected: &QString, confirmed: bool) {
+    fn save_text(self: Pin<&mut Self>, text: &QString, expected: &QString) {
         self.start(
             EditChange::Text(text.to_string()),
             expected.to_string(),
             String::new(),
-            confirmed,
         );
     }
 
-    fn add_rule(self: Pin<&mut Self>, text: &QString, confirmed: bool) {
+    fn add_rule(self: Pin<&mut Self>, text: &QString) {
         self.start(
             EditChange::Add(text.to_string()),
             String::new(),
-            rule_named(""),
-            confirmed,
+            String::new(),
         );
     }
 
-    fn add_device(self: Pin<&mut Self>, handle: i32, only_port: bool, confirmed: bool) {
+    fn add_device(self: Pin<&mut Self>, handle: i32, only_port: bool) {
         let handle = DeviceHandle(u32::try_from(handle).unwrap_or(u32::MAX));
         // the rule is named after the device it is for, as the session's view lists it
-        let rule = rule_named(
-            self.rust()
-                .view
-                .as_ref()
-                .and_then(|view| view.devices.iter().find(|device| device.handle == handle))
-                .map_or("", DeviceRow::label),
-        );
+        let rule = self
+            .rust()
+            .view
+            .as_ref()
+            .and_then(|view| view.devices.iter().find(|device| device.handle == handle))
+            .map_or_else(String::new, |device| device.label().to_owned());
         self.start(
             EditChange::Device { handle, only_port },
             String::new(),
             rule,
-            confirmed,
         );
     }
 
-    fn set_target(
-        self: Pin<&mut Self>,
-        position: i32,
-        expected: &QString,
-        target: &QString,
-        confirmed: bool,
-    ) {
+    fn set_target(self: Pin<&mut Self>, position: i32, expected: &QString, target: &QString) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         let rule = self.rule_at(at);
         self.start(
@@ -488,72 +437,42 @@ impl ffi::PresetRules {
             }),
             expected.to_string(),
             rule,
-            confirmed,
         );
     }
 
-    fn set_enabled(
-        self: Pin<&mut Self>,
-        position: i32,
-        expected: &QString,
-        enabled: bool,
-        confirmed: bool,
-    ) {
+    fn set_enabled(self: Pin<&mut Self>, position: i32, expected: &QString, enabled: bool) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         let rule = self.rule_at(at);
         self.start(
             EditChange::Rule(Edit::SetEnabled { at, enabled }),
             expected.to_string(),
             rule,
-            confirmed,
         );
     }
 
-    fn remove_rule(self: Pin<&mut Self>, position: i32, expected: &QString, confirmed: bool) {
+    fn remove_rule(self: Pin<&mut Self>, position: i32, expected: &QString) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         let rule = self.rule_at(at);
         self.start(
             EditChange::Rule(Edit::Delete { at }),
             expected.to_string(),
             rule,
-            confirmed,
         );
     }
 
-    fn move_rule(
-        self: Pin<&mut Self>,
-        position: i32,
-        expected: &QString,
-        up: bool,
-        confirmed: bool,
-    ) {
+    fn move_rule(self: Pin<&mut Self>, position: i32, expected: &QString, up: bool) {
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         let rule = self.rule_at(at);
         self.start(
             EditChange::Rule(Edit::moved(at, up)),
             expected.to_string(),
             rule,
-            confirmed,
         );
     }
 
     /// Tells the page how its edit ended.
-    fn finish(
-        mut self: Pin<&mut Self>,
-        action: Action,
-        answer: &Answer,
-        names: &[String],
-        position: Option<usize>,
-    ) {
-        let sent = self.as_mut().rust_mut().waiting.take();
-        if let (Some(Problem::Lockout), Some((_, change, rule))) = (answer.problem, sent) {
-            let [title, text, confirm] = words::question(&change.lockout_question(&rule, names));
-            self.as_mut()
-                .set_lockout_title(QString::from(title.as_str()));
-            self.as_mut().set_lockout_text(QString::from(text.as_str()));
-            self.as_mut()
-                .set_lockout_confirm(QString::from(confirm.as_str()));
-        }
+    fn finish(mut self: Pin<&mut Self>, action: Action, answer: &Answer, position: Option<usize>) {
+        self.as_mut().rust_mut().waiting = None;
         let text = answer
             .message
             .as_ref()
@@ -578,15 +497,9 @@ impl ffi::PresetRules {
                 tag,
                 action,
                 answer,
-                names,
                 position,
-            } if self
-                .rust()
-                .waiting
-                .as_ref()
-                .is_some_and(|(waiting, _, _)| *waiting == tag) =>
-            {
-                self.finish(action, &answer, &names, position);
+            } if self.rust().waiting == Some(tag) => {
+                self.finish(action, &answer, position);
             }
             _ => {}
         }
@@ -606,53 +519,5 @@ impl cxx_qt::Initialize for ffi::PresetRules {
                 object.queue(move |object| object.hear(event)).ok();
             }
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use usbguard_gui_core::text::pages::{Fixed, presets};
-
-    use super::*;
-
-    fn word(fixed: presets::Fixed) -> String {
-        words::show(&Message::Fixed(Fixed::Presets(fixed)))
-    }
-
-    /// What the bridge hands the page as `lockoutTitle`, `lockoutText` and `lockoutConfirm`.
-    fn asked(change: &EditChange, rule: &str) -> [String; 3] {
-        words::question(&change.lockout_question(rule, &["USB Keyboard".to_owned()]))
-    }
-
-    #[test]
-    fn a_lock_out_asks_the_question_of_the_edit_that_was_sent() {
-        let rule = rule_named("Receiver");
-        let [title, text, confirm] = asked(&EditChange::Rule(Edit::Delete { at: 0 }), &rule);
-        assert_eq!(
-            title,
-            words::show(&Message::lockout_change_title(Action::Delete, false))
-        );
-        assert!(
-            text.contains(&rule) && text.contains("USB Keyboard"),
-            "{text}"
-        );
-        assert_eq!(confirm, word(presets::Fixed::DeleteAnyway));
-
-        let enable = EditChange::Rule(Edit::SetEnabled {
-            at: 0,
-            enabled: true,
-        });
-        let [title, _, confirm] = asked(&enable, &rule);
-        assert_eq!(
-            title,
-            words::show(&Message::lockout_change_title(Action::Enabled, true))
-        );
-        assert_eq!(confirm, word(presets::Fixed::EnableAnyway));
-
-        // the whole text is asked about as itself, and names no rule
-        let [title, text, confirm] = asked(&EditChange::Text(String::new()), "");
-        assert_eq!(title, words::show(&Message::LockoutPresetTextTitle));
-        assert!(text.contains("USB Keyboard"), "{text}");
-        assert_eq!(confirm, word(presets::Fixed::SaveAnyway));
     }
 }

@@ -11,10 +11,12 @@ use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::active::Review;
 use usbguard_gui_core::presets::{ListRow, export_file_name};
-use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
-use usbguard_gui_session::{Answer, PresetAction, PresetsEvent, PresetsView, Session, StoreState};
+use usbguard_gui_core::text::{Message, Question};
+use usbguard_gui_session::{
+    Answer, Asking, PresetAction, PresetsEvent, PresetsView, Session, StoreState,
+};
 
 use crate::preset_editor::Editor;
 use crate::preset_review::{
@@ -62,8 +64,12 @@ mod imp {
         pub empty_new: TemplateChild<gtk::Button>,
         /// The presets as the session sent them last, with everything the page says and offers of them.
         pub view: RefCell<Option<PresetsView>>,
-        /// The preset a review or an apply is for, and its name.
-        pub applying: RefCell<Option<(String, String)>>,
+        /// The preset a review or an apply is for.
+        pub applying: RefCell<Option<String>>,
+        /// The last review of applying a preset that went through, which Apply's question shows.
+        pub review: RefCell<Option<(String, usbguard_gui_core::active::Review)>>,
+        /// The session's question of Apply, while it is open.
+        pub apply: RefCell<Option<crate::question::Open>>,
         /// The editor of a preset's rules and text, while it is open.
         pub editor: RefCell<Option<Rc<crate::preset_editor::Editor>>>,
     }
@@ -208,12 +214,11 @@ impl PresetsPage {
                 tag,
                 action,
                 answer,
-                names,
                 ..
             } => {
                 let editor = imp.editor.borrow().clone();
                 if let Some(editor) = editor {
-                    editor.edited(*tag, *action, answer, names);
+                    editor.edited(*tag, *action, answer);
                 }
             }
         }
@@ -314,11 +319,11 @@ impl PresetsPage {
                 Some(&words(Fixed::ReapplyHint)),
             );
             reapply.set_sensitive(view.is_some_and(|view| view.can_apply));
-            let (id, name) = (modified.id.clone(), modified.name.clone());
+            let id = modified.id.clone();
             reapply.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
                 self,
-                move |_| page.ask_apply(&id, &name)
+                move |_| page.start_apply(&id)
             ));
             row.add_suffix(&save);
             row.add_suffix(&reapply);
@@ -433,11 +438,11 @@ impl PresetsPage {
             hint.as_deref(),
         );
         apply.set_sensitive(row.apply.enabled);
-        let (id, name) = (row.id.clone(), row.name.clone());
+        let id = row.id.clone();
         apply.connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_| page.ask_apply(&id, &name)
+            move |_| page.start_apply(&id)
         ));
         widget.add_suffix(&apply);
     }
@@ -533,57 +538,67 @@ impl PresetsPage {
         self.said(answer);
     }
 
-    /// Apply: what changes is read first, and the review follows the answer.
-    pub fn ask_apply(&self, id: &str, name: &str) {
-        self.imp()
-            .applying
-            .replace(Some((id.to_owned(), name.to_owned())));
+    /// Apply: what changes is read first; the session's question follows the review.
+    pub fn start_apply(&self, id: &str) {
+        self.imp().applying.replace(Some(id.to_owned()));
         let id = id.to_owned();
         session::with(|session| session.review_preset(id));
     }
 
     fn reviewed(&self, id: &str, answer: &Answer, review: Option<&Review>) {
-        let Some((applying, name)) = self.imp().applying.borrow().clone() else {
-            return;
-        };
-        if applying != id {
-            return;
-        }
+        let imp = self.imp();
         match review {
-            Some(review) if answer.is_done() => self.present_apply(id, &name, review),
-            _ => self.said(answer),
+            Some(review) if answer.is_done() => {
+                imp.review.replace(Some((id.to_owned(), review.clone())));
+            }
+            _ if imp.applying.borrow().as_deref() == Some(id) => self.said(answer),
+            _ => {}
         }
     }
 
-    /// The Apply review: what applying the preset does, the devices it would stop, and Apply.
-    fn present_apply(&self, id: &str, name: &str, review: &Review) {
-        let locked_out = review
-            .lockout
-            .as_ref()
-            .is_some_and(|names| !names.is_empty());
-        let dialog = alert(
-            &page_words(Presets::ApplyTitle {
-                preset: name.to_owned(),
-            }),
-            Some(&page_words(Presets::ApplyIntro {
-                prompts: count(review.prompts),
-            })),
-            "apply",
-            &show_words(if locked_out {
-                Fixed::ApplyAnyway
-            } else {
-                Fixed::Apply
-            }),
-            !locked_out,
-        );
-        dialog.set_extra_child(Some(&scrolled(&apply_extra(review))));
-        dialog.set_response_enabled("apply", self.can_apply());
-        let id = id.to_owned();
-        dialog.connect_response(Some("apply"), move |_, _| {
-            let id = id.clone();
-            session::with(|session| session.apply_preset(id, locked_out));
+    /// The session's question of Apply, after its review: what applying the preset does and the devices it would
+    /// stop, under the question's title and text, and its button.
+    pub fn ask_apply(&self, serial: u64, question: &Question) {
+        let imp = self.imp();
+        crate::question::close(&imp.apply);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Apply, serial, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().apply.take();
+            }
         });
-        dialog.present(self.root().as_ref());
+        if let Some((_, review)) = imp.review.borrow().as_ref() {
+            open.dialog
+                .set_extra_child(Some(&scrolled(&apply_extra(review))));
+        }
+        open.dialog
+            .set_response_enabled("confirm", self.can_apply());
+        open.dialog.present(self.root().as_ref());
+        imp.apply.replace(Some(open));
+    }
+
+    /// The session withdrew its question of Apply.
+    pub fn withdraw_apply(&self) {
+        crate::question::close(&self.imp().apply);
+    }
+
+    /// The session's question before an edit that would leave no keyboard or mouse: the editor that sent the edit
+    /// asks it, over the dialog the edit was made in. With no editor open, or one that sent no edit, there is nowhere
+    /// to ask, and the edit is dropped.
+    pub fn ask_edit(&self, serial: u64, question: &Question) {
+        let editor = self.imp().editor.borrow().clone();
+        match editor {
+            Some(editor) if editor.is_waiting() => editor.ask_lockout(serial, question),
+            _ => session::with(|session| session.answer(Asking::Edit, serial, false)),
+        }
+    }
+
+    /// The session withdrew its question before an edit.
+    pub fn withdraw_edit(&self) {
+        let editor = self.imp().editor.borrow().clone();
+        if let Some(editor) = editor {
+            editor.withdraw_lockout();
+        }
     }
 
     /// An apply ended: what it tells is said. One refused for a lock-out tells nothing: the session reviews the

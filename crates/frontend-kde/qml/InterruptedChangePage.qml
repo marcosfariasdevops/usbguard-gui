@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
 // An earlier change to the rules (writing a policy, restoring one) did not end: a record of it is kept so
@@ -14,23 +13,22 @@ Kirigami.ScrollablePage {
 
     // What is said when the record itself cannot be read; empty otherwise.
     property string unreadable: ""
-    // The way the user chose, to carry on after the lock-out question.
+    // The way the user chose, to say which once it is settled.
     property bool restoring: false
-    property string lockoutNames: ""
 
     // The change was settled: `restored` the old rules, else finished.
     signal changeSettled(bool restored)
 
     title: Words.guideUnfinishedTitle
 
-    // When the way chosen would leave no keyboard or mouse the session refuses it and names them (settleDone with
-    // "lockout"), and the question follows that answer.
+    // When the way chosen would leave no keyboard or mouse the session holds it (settleDone with "lockout") and asks
+    // (lockoutDialog); a confirm settles it as chosen.
     function ask(restore) {
         page.restoring = restore;
-        page.setup.settle(restore, false);
+        page.setup.settle(restore);
     }
 
-    function settled(result, text, names, tone) {
+    function settled(result, text, tone) {
         switch (result) {
         case "done":
             // the session looks again and reads the policy again: the window moves on by itself
@@ -38,8 +36,6 @@ Kirigami.ScrollablePage {
             page.changeSettled(page.restoring);
             break;
         case "lockout":
-            page.lockoutNames = names;
-            lockoutDialog.open();
             break;
         default:
             // a refused password prompt, a stopped service and any other failure, shown as the session says
@@ -50,8 +46,8 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.setup
 
-        function onSettleDone(result, text, names, tone) {
-            page.settled(result, text, names, tone);
+        function onSettleDone(result, text, tone) {
+            page.settled(result, text, tone);
         }
     }
 
@@ -85,23 +81,11 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        title: LockoutText.settleTitle(page.restoring)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: LockoutText.settleText(page.lockoutNames)
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.guideContinueAnyway
-                icon.name: "dialog-warning"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.setup.settle(page.restoring, true);
-                }
-            }
-        ]
+        asking: "settle"
+        confirmIcon: "dialog-warning"
     }
 
     ColumnLayout {
@@ -155,7 +139,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.restoreLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: LockoutText.nextRestart()
+                    text: page.setup.restoreLockout
                 }
 
                 QQC2.Button {
@@ -190,7 +174,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.finishLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: LockoutText.nextRestart()
+                    text: page.setup.finishLockout
                 }
 
                 QQC2.Button {

@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
 // why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
@@ -19,13 +18,6 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
     required property RulesModel rules
-
-    // The rule the last Delete was for, to name it in the message and the dialog that follow.
-    property int actingId: -1
-    property string actingLabel: ""
-    // The input devices that deleting it would stop, one per line, and how sure that is.
-    property string lockoutNames: ""
-    property bool lockoutCertain: false
 
     title: Words.devicesRulesTitle
 
@@ -44,23 +36,14 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function begin(ruleId, label) {
-        message.visible = false;
-        page.actingId = ruleId;
-        page.actingLabel = label;
-    }
-
-    // What came of a delete: its words and how they are shown (tone) are core's.
-    function finished(ruleId, result, tone, names, text) {
+    // What came of a delete: its words and how they are shown (tone) are core's. A delete that would leave no keyboard
+    // or mouse ("asked") is the session's question (lockoutDialog).
+    function finished(ruleId, result, tone, text) {
         switch (result) {
         case "done":
             message.visible = false;
             break;
-        case "confirmCertain":
-        case "confirmPossible":
-            page.lockoutCertain = result === "confirmCertain";
-            page.lockoutNames = names;
-            lockoutDialog.open();
+        case "asked":
             break;
         default:
             if (text.length > 0) {
@@ -72,8 +55,8 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.rules
 
-        function onRemovalFinished(ruleId, result, tone, names, text) {
-            page.finished(ruleId, result, tone, names, text);
+        function onRemovalFinished(ruleId, result, tone, text) {
+            page.finished(ruleId, result, tone, text);
         }
     }
 
@@ -114,23 +97,11 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        title: LockoutText.deleteTitle(page.lockoutCertain)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: LockoutText.deleteText(page.lockoutCertain, page.actingLabel, page.lockoutNames)
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.devicesDeleteAnyway
-                icon.name: "edit-delete"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.rules.removeRule(page.actingId, true);
-                }
-            }
-        ]
+        asking: "delete"
+        confirmIcon: "edit-delete"
     }
 
     ListView {
@@ -261,8 +232,8 @@ Kirigami.ScrollablePage {
                             icon.name: "edit-delete"
                             enabled: page.rules.canDelete
                             onTriggered: {
-                                page.begin(row.ruleId, row.sentenceName);
-                                page.rules.removeRule(row.ruleId, false);
+                                message.visible = false;
+                                page.rules.removeRule(row.ruleId);
                             }
                         }
                     ]

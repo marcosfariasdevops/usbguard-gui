@@ -31,6 +31,7 @@ mod helper;
 mod identity;
 mod logging;
 mod ports_view;
+mod question;
 mod run;
 mod section;
 mod services;
@@ -67,6 +68,7 @@ use desktop::{Desktop, Heard, Report};
 pub use helper::{Changes, HelperLink, SystemHelper};
 pub use identity::Identity;
 pub use ports_view::{PortDetail, PortsView};
+pub use question::Asking;
 use run::{Inner, Input};
 pub use section::Section;
 pub use services::{
@@ -359,6 +361,16 @@ pub enum Event {
     StatusIcon(bool),
     /// Whether the screen is locked now; the keeper has it already.
     ScreenLocked(bool),
+    /// A question before a change, finished (#365): the session holds the change until the frontend answers it
+    /// ([`Session::answer`]) with this `serial`. It takes the place of an open question of the same `asking`. A
+    /// frontend that cannot show it (no page of its own is there to ask) answers it cancelled.
+    Asked {
+        asking: Asking,
+        serial: u64,
+        question: usbguard_gui_core::text::Question,
+    },
+    /// The question of this kind no longer applies: the frontend closes it, and an answer to it does nothing.
+    Withdrawn(Asking),
     /// What to do with the window or the app (ADR 0024): the answer to what the frontend reported,
     /// or the session's own rule at the start, after the wait for a status icon, on a raise asked
     /// for by another launch, and before a lock-out question that needs the window.
@@ -623,25 +635,30 @@ impl Session {
     }
 
     /// Allow, Block or Allow always for a device; answered by [`Event::DeviceFinished`], at once
-    /// with [`Outcome::Busy`] while another device request waits. `confirmed`: the user has seen
-    /// the lock-out warning of a Block.
-    pub fn act(&self, handle: DeviceHandle, action: Action, confirmed: bool) {
-        self.send(Input::Act {
-            handle,
-            action,
-            confirmed,
-        });
+    /// with [`Outcome::Busy`] while another device request waits. A Block that may leave no
+    /// keyboard or mouse ends as [`Outcome::NeedsConfirmation`] and asks [`Asking::Block`]'s
+    /// question.
+    pub fn act(&self, handle: DeviceHandle, action: Action) {
+        self.send(Input::Act { handle, action });
     }
 
-    /// Move to Protected or Locked, or Paused for its default length. `confirmed`: the user has
-    /// seen the lock-out warning; `unattended`: nobody can answer a password prompt. Answered by
-    /// [`Event::Protected`].
-    pub fn protect(&self, wanted: Wanted, confirmed: bool, unattended: bool) {
-        self.send(Input::Protect {
-            wanted,
-            confirmed,
-            unattended,
-        });
+    /// Move to Protected or Locked, or Paused for its default length. `unattended`: nobody can
+    /// answer a password prompt. Answered by [`Event::Protected`]; a Locked that would leave no
+    /// keyboard or mouse asks [`Asking::Lock`]'s question.
+    pub fn protect(&self, wanted: Wanted, unattended: bool) {
+        self.send(Input::Protect { wanted, unattended });
+    }
+
+    /// The user's answer to the question of `asking` asked with `serial` ([`Event::Asked`]):
+    /// `confirm` makes the change it waits on, as asked; otherwise the change is dropped. Nothing
+    /// happens when that question is no longer open: withdrawn ([`Event::Withdrawn`]), answered,
+    /// or replaced by a newer one of its kind.
+    pub fn answer(&self, asking: Asking, serial: u64, confirm: bool) {
+        if asking.on_services() {
+            self.service(move |s| s.answer(asking, serial, confirm));
+        } else {
+            self.send(Input::Answer(asking, serial, confirm));
+        }
     }
 
     /// Paused for `minutes` (5, 15 or 60; anything else is 15) through the Helper's password
@@ -711,10 +728,11 @@ impl Session {
         self.send(Input::WindowActive(active));
     }
 
-    /// Deletes the rule `id` as the last listing showed it; answered by [`Event::RuleRemoved`].
-    /// Nothing happens while another removal waits, or for a rule the listing did not have.
-    pub fn remove_rule(&self, id: RuleId, confirmed: bool) {
-        self.send(Input::RemoveRule { id, confirmed });
+    /// Deletes the rule `id` as the last listing showed it; answered by [`Event::RuleRemoved`], and
+    /// by [`Asking::Delete`]'s question when that may leave no keyboard or mouse. Nothing happens
+    /// while another removal waits, or for a rule the listing did not have.
+    pub fn remove_rule(&self, id: RuleId) {
+        self.send(Input::RemoveRule(id));
     }
 
     /// Reads the ports again, for a page that opens with no device event to go by.

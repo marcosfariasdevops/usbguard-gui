@@ -198,7 +198,7 @@ fn an_imported_preset_is_not_reviewed_until_it_is_applied() {
 
     // applied, it is reviewed
     app.ui.mark();
-    app.ui.session().apply_preset(id.clone(), false);
+    app.ui.session().apply_preset(id.clone());
     let answer = app.until("the apply to end", |event| match event {
         Event::Presets(PresetsEvent::Applied { answer, .. }) => Some(answer.clone()),
         _ => None,

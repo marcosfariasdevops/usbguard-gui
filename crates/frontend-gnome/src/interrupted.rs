@@ -8,16 +8,16 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::apply::Live;
-use usbguard_gui_core::text::Message;
 use usbguard_gui_core::text::pages::{Page, app, guide};
-use usbguard_gui_session::{FirstRunEvent, Problem, Session};
+use usbguard_gui_core::text::{Message, Question};
+use usbguard_gui_session::{Asking, FirstRunEvent, Problem, Session};
 
 use crate::session;
 use crate::text;
 use crate::window::Window;
 
 mod imp {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     use adw::subclass::prelude::*;
     use gtk::glib;
@@ -50,9 +50,8 @@ mod imp {
         pub left: RefCell<Option<Interrupted>>,
         /// Why the record cannot be read, in words; empty when it can.
         pub unreadable: RefCell<String>,
-        /// The way the user chose, to carry on after the lock-out question.
-        pub restoring: Cell<bool>,
-        pub dialog: RefCell<Option<adw::AlertDialog>>,
+        /// The session's question before a way out that would leave no keyboard or mouse.
+        pub dialog: RefCell<Option<crate::question::Open>>,
     }
 
     #[glib::object_subclass]
@@ -110,19 +109,8 @@ impl InterruptedPage {
             usbguard_gui_core::text::pages::Fixed::Guide(guide::Fixed::FinishButton),
         )));
         imp.retry.set_label(&text::show_fixed(app::Fixed::Retry));
-        let warning = text::plain(&Message::LockoutNextRestart);
-        imp.restore_lockout.set_label(&warning);
-        imp.finish_lockout.set_label(&warning);
-        imp.restore.connect_clicked(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |_| page.ask(true)
-        ));
-        imp.finish.connect_clicked(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |_| page.ask(false)
-        ));
+        imp.restore.connect_clicked(|_| settle(true));
+        imp.finish.connect_clicked(|_| settle(false));
         imp.retry.connect_clicked(|_| {
             session::with(Session::retry_interrupted);
         });
@@ -151,10 +139,9 @@ impl InterruptedPage {
                 );
                 self.show();
             }
-            FirstRunEvent::Settled { answer, names } => {
-                if answer.problem == Some(Problem::Lockout) {
-                    self.ask_lockout(names);
-                } else if let (Some(message), Some(window)) =
+            // a lock-out is the session's question, which follows
+            FirstRunEvent::Settled { answer } if answer.problem != Some(Problem::Lockout) => {
+                if let (Some(message), Some(window)) =
                     (&answer.message, self.root().and_downcast::<Window>())
                 {
                     window.tell(&text::plain(message), answer.tone);
@@ -206,73 +193,42 @@ impl InterruptedPage {
                     prompts: count(left.finish.prompts),
                 },
             )))));
-        imp.restore_lockout.set_visible(
-            left.restore
-                .lockout
-                .as_ref()
-                .is_some_and(|names| !names.is_empty()),
-        );
-        imp.finish_lockout.set_visible(
-            left.finish
-                .lockout
-                .as_ref()
-                .is_some_and(|names| !names.is_empty()),
-        );
+        // whether each way warns, and of what, is core's
+        for (label, way) in [
+            (&imp.restore_lockout, &left.restore),
+            (&imp.finish_lockout, &left.finish),
+        ] {
+            let warning = Message::settle_warning(way.lockout.as_deref());
+            label.set_label(&warning.as_ref().map_or_else(String::new, text::plain));
+            label.set_visible(warning.is_some());
+        }
         imp.ways.set_visible(true);
     }
 
-    /// Settles the change the way the user chose. When that would leave no keyboard or mouse the session refuses
-    /// it and names them, and the question follows its answer.
-    fn ask(&self, restore: bool) {
-        self.imp().restoring.set(restore);
-        settle(restore, false);
+    /// The session's question before a way out that would leave no keyboard or mouse.
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
+        let imp = self.imp();
+        crate::question::close(&imp.dialog);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Settle, serial, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().dialog.take();
+            }
+        });
+        open.dialog.present(self.root().as_ref());
+        imp.dialog.replace(Some(open));
     }
 
-    fn ask_lockout(&self, names: &[String]) {
-        let imp = self.imp();
-        if let Some(open) = imp.dialog.take() {
-            open.force_close();
-        }
-        let restore = imp.restoring.get();
-        let dialog = adw::AlertDialog::new(
-            Some(&text::plain(&Message::LockoutSettleTitle { restore })),
-            Some(&text::plain(&Message::LockoutSettle {
-                names: names.to_vec(),
-            })),
-        );
-        dialog.add_responses(&[
-            ("cancel", &text::show_fixed(app::Fixed::Cancel)),
-            (
-                "continue",
-                &text::show(&Message::Fixed(
-                    usbguard_gui_core::text::pages::Fixed::Guide(guide::Fixed::ContinueAnyway),
-                )),
-            ),
-        ]);
-        dialog.set_response_appearance("continue", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
-        dialog.connect_response(
-            None,
-            glib::clone!(
-                #[weak(rename_to = page)]
-                self,
-                move |_, response| {
-                    page.imp().dialog.take();
-                    if response == "continue" {
-                        settle(restore, true);
-                    }
-                }
-            ),
-        );
-        dialog.present(self.root().as_ref());
-        imp.dialog.replace(Some(dialog));
+    /// The session withdrew its question before a way out.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.imp().dialog);
     }
 }
 
-/// Asks the session to settle the change: `restore` the old rules, or finish it; `confirmed`: the user saw the warning.
-fn settle(restore: bool, confirmed: bool) {
-    session::with(|session| session.settle_interrupted(restore, confirmed));
+/// Settles the change the way the user chose: `restore` the old rules, or finish it. When that would leave no keyboard
+/// or mouse the session refuses it and asks its question.
+fn settle(restore: bool) {
+    session::with(|session| session.settle_interrupted(restore));
 }
 
 #[cfg(test)]

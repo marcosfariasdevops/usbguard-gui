@@ -14,8 +14,8 @@ use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
-use usbguard_gui_core::text::{Message, RowText, RulePage};
-use usbguard_gui_session::{Answer, DeviceHandle, EditChange, EditRequest, Problem};
+use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
+use usbguard_gui_session::{Answer, Asking, DeviceHandle, EditChange, EditRequest};
 
 use crate::preset_review::{
     alert, count, escaped, more_button, page_words, show_words, words, wrapped,
@@ -26,10 +26,12 @@ use crate::text;
 use crate::window::Window;
 
 /// What an edit is made from: the rule as it was stored (the whole text for an edit of the text, nothing for a rule
-/// that is added), and how a sentence names the rule.
+/// that is added), the rule's own label as its row has it (the device's for a rule that is added, none for the text),
+/// which the session names the rule by in its question, and how a sentence names the rule.
 #[derive(Clone, Debug)]
 struct Origin {
     expected: String,
+    rule: String,
     label: String,
 }
 
@@ -39,16 +41,10 @@ impl Origin {
     fn added(device: &str) -> Self {
         Self {
             expected: String::new(),
+            rule: device.to_owned(),
             label: name_of(device),
         }
     }
-}
-
-/// The last edit sent, kept to send again once the user confirmed a lock-out.
-#[derive(Clone, Debug)]
-struct Sent {
-    change: EditChange,
-    from: Origin,
 }
 
 /// The targets Change to offers, which are the ones a rule of a preset may decide by.
@@ -101,7 +97,10 @@ pub struct Editor {
     text: RefCell<Option<TextDialog>>,
     /// The tag of the edit this editor waits for.
     waiting: Cell<Option<u64>>,
-    sent: RefCell<Option<Sent>>,
+    /// The last edit sent.
+    sent: RefCell<Option<EditChange>>,
+    /// The session's question before an edit that would leave no keyboard or mouse, while it is open.
+    question: RefCell<Option<crate::question::Open>>,
 }
 
 /// The icon of what a rule does, which its words go with: it is never told by the icon alone.
@@ -168,6 +167,7 @@ impl Editor {
             text: RefCell::new(None),
             waiting: Cell::new(None),
             sent: RefCell::new(None),
+            question: RefCell::new(None),
         })
     }
 
@@ -192,24 +192,11 @@ impl Editor {
         self.page.upgrade()
     }
 
-    /// The preset's name now, empty when it is gone.
-    fn name(&self) -> String {
-        self.page()
-            .and_then(|page| page.view())
-            .and_then(|view| {
-                view.presets
-                    .get(&self.id)
-                    .map(|preset| preset.name().to_owned())
-            })
-            .unwrap_or_default()
-    }
-
     /// Leaves the editor and asks to apply the preset.
     fn apply(&self) {
-        let name = self.name();
         self.close();
         if let Some(page) = self.page() {
-            page.ask_apply(&self.id, &name);
+            page.start_apply(&self.id);
         }
     }
 
@@ -510,6 +497,7 @@ impl Editor {
         ]);
         let from = Origin {
             expected: row.raw.clone(),
+            rule: row.label().to_owned(),
             label: name_of(row.label()),
         };
         self.add_rule_controls(&widget, &from, disabled, at, rules, can_edit, row.target);
@@ -551,11 +539,7 @@ impl Editor {
         switch.connect_active_notify(move |switch| {
             if let Some(editor) = me.upgrade() {
                 let enabled = switch.is_active();
-                editor.send(
-                    EditChange::Rule(Edit::SetEnabled { at, enabled }),
-                    &edit,
-                    false,
-                );
+                editor.send(EditChange::Rule(Edit::SetEnabled { at, enabled }), &edit);
             }
         });
         widget.add_suffix(&switch);
@@ -581,7 +565,7 @@ impl Editor {
             let edit = from.clone();
             button.connect_clicked(move |_| {
                 if let Some(editor) = me.upgrade() {
-                    editor.send(EditChange::Rule(Edit::moved(at, up)), &edit, false);
+                    editor.send(EditChange::Rule(Edit::moved(at, up)), &edit);
                 }
             });
             widget.add_suffix(&button);
@@ -616,11 +600,7 @@ impl Editor {
                 .and_then(Target::from_keyword)
                 .filter(|target| TARGETS.iter().any(|(_, offered)| offered == target));
             if let (Some(editor), Some(target)) = (me.upgrade(), target) {
-                editor.send(
-                    EditChange::Rule(Edit::SetTarget { at, target }),
-                    &edit,
-                    false,
-                );
+                editor.send(EditChange::Rule(Edit::SetTarget { at, target }), &edit);
             }
         });
         group.add_action(&change);
@@ -648,30 +628,32 @@ impl Editor {
         more_button(&menu)
     }
 
-    /// Sends `change`, made from what `from` says; one edit at a time.
-    fn send(&self, change: EditChange, from: &Origin, confirmed: bool) {
+    /// Sends `change`, made from what `from` says; one edit at a time. One that would leave no keyboard or mouse
+    /// waits for the answer to the session's question.
+    fn send(&self, change: EditChange, from: &Origin) {
         if self.waiting.get().is_some() {
             self.refresh();
             return;
         }
-        let sent = Sent {
-            change,
-            from: from.clone(),
-        };
         let request = EditRequest::new(
             self.id.clone(),
-            sent.change.clone(),
-            sent.from.expected.clone(),
-            confirmed,
+            change.clone(),
+            from.expected.clone(),
+            from.rule.clone(),
         );
         self.waiting.set(Some(request.tag));
-        self.sent.replace(Some(sent));
+        self.sent.replace(Some(change));
         session::with(|session| session.edit_preset(request));
         self.refresh();
     }
 
+    /// Whether the editor sent an edit and waits for its end.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.get().is_some()
+    }
+
     /// An edit of a preset ended: the editor's, when it is the one it waits for.
-    pub fn edited(&self, tag: u64, action: Action, answer: &Answer, names: &[String]) {
+    pub fn edited(&self, tag: u64, action: Action, answer: &Answer) {
         if self.waiting.get() != Some(tag) {
             return;
         }
@@ -685,40 +667,36 @@ impl Editor {
             self.load_text();
             self.refresh_text();
         }
-        if answer.problem == Some(Problem::Lockout) {
-            self.ask_lockout(names);
-        } else if let (Some(window), Some(message)) = (window, answer.message.as_ref()) {
+        // one the user cancelled at the session's question has nothing to tell
+        if let (Some(window), Some(message)) = (window, answer.message.as_ref()) {
             // what the edit ended with and how it is told are the session's
             window.tell(&text::plain(message), answer.tone);
         }
     }
 
-    /// Asks before an edit that would leave no keyboard or mouse, and sends it again confirmed. The question is
-    /// the edit's own; the dialog it is asked over is the one the edit was made in.
-    fn ask_lockout(&self, names: &[String]) {
-        let Some(sent) = self.sent.borrow().clone() else {
-            return;
-        };
-        let question = sent.change.lockout_question(&sent.from.label, names);
-        let parent = if sent.change.action() == Action::Text {
-            self.over_text()
-        } else {
-            self.over()
-        };
-        let dialog = alert(
-            &text::plain(&question.title),
-            Some(&text::plain(&question.text)),
-            "confirm",
-            &text::show(&question.confirm),
-            false,
-        );
+    /// The session's question before the edit sent, which would leave no keyboard or mouse, over the dialog the
+    /// edit was made in.
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
+        crate::question::close(&self.question);
+        let text = self
+            .sent
+            .borrow()
+            .as_ref()
+            .is_some_and(|change| change.action() == Action::Text);
+        let parent = if text { self.over_text() } else { self.over() };
         let me = self.me.clone();
-        dialog.connect_response(Some("confirm"), move |_, _| {
+        let open = crate::question::dialog(Asking::Edit, serial, question, move || {
             if let Some(editor) = me.upgrade() {
-                editor.send(sent.change.clone(), &sent.from, true);
+                editor.question.take();
             }
         });
-        dialog.present(parent.as_ref());
+        open.dialog.present(parent.as_ref());
+        self.question.replace(Some(open));
+    }
+
+    /// The session withdrew its question before an edit.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.question);
     }
 
     /// Asks before deleting the rule at `at`, which `from` names.
@@ -736,7 +714,7 @@ impl Editor {
         let from = from.clone();
         dialog.connect_response(Some("delete"), move |_, _| {
             if let Some(editor) = me.upgrade() {
-                editor.send(EditChange::Rule(Edit::Delete { at }), &from, false);
+                editor.send(EditChange::Rule(Edit::Delete { at }), &from);
             }
         });
         dialog.present(self.over().as_ref());
@@ -782,7 +760,7 @@ impl Editor {
             };
             if form.typed.is_active() {
                 let change = EditChange::Add(form.rule.text().to_string());
-                editor.send(change, &Origin::added(""), false);
+                editor.send(change, &Origin::added(""));
             } else if let Some((handle, label)) =
                 handles.get(usize::try_from(form.devices.selected()).unwrap_or(usize::MAX))
             {
@@ -790,7 +768,7 @@ impl Editor {
                     handle: *handle,
                     only_port: form.only_port.is_active(),
                 };
-                editor.send(change, &Origin::added(label), false);
+                editor.send(change, &Origin::added(label));
             }
         });
         dialog.present(self.over().as_ref());
@@ -863,7 +841,7 @@ impl Editor {
                 }
             }
         };
-        let save = on(|editor| editor.save_text(false));
+        let save = on(Self::save_text);
         text.save.connect_clicked(move |_| save());
         let changed = on(Self::refresh_text);
         text.view.buffer().connect_changed(move |_| changed());
@@ -975,8 +953,8 @@ impl Editor {
         set_enabled(&dialog.actions, "apply", !changed && can_apply);
     }
 
-    /// Saves the typed text in the preset; `confirmed`: the user saw the lock-out.
-    fn save_text(&self, confirmed: bool) {
+    /// Saves the typed text in the preset.
+    fn save_text(&self) {
         let Some((typed, original)) = self
             .text
             .borrow()
@@ -987,9 +965,10 @@ impl Editor {
         };
         let from = Origin {
             expected: original,
+            rule: String::new(),
             label: String::new(),
         };
-        self.send(EditChange::Text(typed), &from, confirmed);
+        self.send(EditChange::Text(typed), &from);
     }
 
     /// Puts the cursor where the parser stopped.
@@ -1188,7 +1167,7 @@ impl Editor {
     /// The edit the editor waits for the answer to.
     pub fn waiting(&self) -> Option<EditChange> {
         self.waiting.get()?;
-        self.sent.borrow().as_ref().map(|sent| sent.change.clone())
+        self.sent.borrow().clone()
     }
 
     /// Types `words` as the whole text.

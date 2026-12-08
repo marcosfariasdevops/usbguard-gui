@@ -93,7 +93,7 @@ fn the_live_rules_are_saved_as_a_preset_and_a_change_of_them_into_it() {
         _ => None,
     });
     app.ui.mark();
-    app.ui.session().remove_rule(rule, false);
+    app.ui.session().remove_rule(rule);
     let outcome = app.until("the removal to end", |event| match event {
         Event::RuleRemoved { outcome, .. } => Some(outcome.clone()),
         _ => None,

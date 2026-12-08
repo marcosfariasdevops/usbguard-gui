@@ -27,7 +27,6 @@ Kirigami.ScrollablePage {
 
     // The preset a review or an apply is for, and its name.
     property string applyId: ""
-    property string applyName: ""
     // The preset Save reviews, its name, and what it changes (from PresetLibrary.saveReview).
     property string saveId: ""
     property string saveName: ""
@@ -170,15 +169,14 @@ Kirigami.ScrollablePage {
     }
 
     // Leaves the editors and asks to apply.
-    function applyFromEditor(id, name) {
+    function applyFromEditor(id) {
         applicationWindow().pageStack.pop(page);
-        page.askApply(id, name);
+        page.askApply(id);
     }
 
-    // Apply: read what changes first, the dialog follows the answer.
-    function askApply(id, name) {
+    // Apply: read what changes first; the session asks after the review (applyDialog).
+    function askApply(id) {
         page.applyId = id;
-        page.applyName = name;
         message.visible = false;
         page.active.review(id);
     }
@@ -296,9 +294,7 @@ Kirigami.ScrollablePage {
             if (id !== page.applyId) {
                 return;
             }
-            if (key === "ok") {
-                applyDialog.open();
-            } else {
+            if (key !== "ok") {
                 message.tell(tone, text);
             }
         }
@@ -375,7 +371,7 @@ Kirigami.ScrollablePage {
                     icon.name: "view-refresh"
                     tooltip: Words.presetsReapplyHint
                     enabled: page.library.canApply
-                    onTriggered: page.askApply(page.library.modifiedId, page.library.modifiedName)
+                    onTriggered: page.askApply(page.library.modifiedId)
                 }
             ]
         }
@@ -429,7 +425,7 @@ Kirigami.ScrollablePage {
         PresetRulesPage {
             connection: page.connection
             rules: page.presetRules
-            onApplyRequested: (id, name) => page.applyFromEditor(id, name)
+            onApplyRequested: id => page.applyFromEditor(id)
             onTextRequested: applicationWindow().pageStack.push(textEditor)
         }
     }
@@ -439,7 +435,7 @@ Kirigami.ScrollablePage {
 
         PresetTextPage {
             rules: page.presetRules
-            onApplyRequested: (id, name) => page.applyFromEditor(id, name)
+            onApplyRequested: id => page.applyFromEditor(id)
         }
     }
 
@@ -521,26 +517,56 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // The session's question after a review, with what the review found; the session holds the apply, and a close
+    // without Apply cancels it.
     KirigamiDialogs.Dialog {
         id: applyDialog
 
-        readonly property bool lockedOut: page.active.lockout.length > 0
+        // The question was answered or withdrawn: a close then answers nothing.
+        property bool settled: true
 
-        title: PresetsText.applyTitle(page.applyName)
+        function answer(confirm) {
+            if (applyDialog.settled) {
+                return;
+            }
+            applyDialog.settled = true;
+            applyDialog.close();
+            applyQuestion.answer(confirm);
+        }
+
+        readonly property SessionQuestion question: SessionQuestion {
+            id: applyQuestion
+
+            asking: "apply"
+            onAsked: {
+                applyQuestion.claim();
+                applyDialog.settled = false;
+                if (!applyDialog.opened) {
+                    applyDialog.open();
+                }
+            }
+            onWithdrawn: {
+                applyDialog.settled = true;
+                applyDialog.close();
+            }
+        }
+
+        title: applyQuestion.title
         padding: Kirigami.Units.largeSpacing
         standardButtons: KirigamiDialogs.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: applyDialog.lockedOut ? Words.presetsApplyAnyway : Words.presetsApply
-                icon.name: applyDialog.lockedOut ? "dialog-warning" : "dialog-ok-apply"
+                text: applyQuestion.confirm
+                icon.name: applyQuestion.risky ? "dialog-warning" : "dialog-ok-apply"
                 enabled: page.library.canApply
                 onTriggered: {
-                    applyDialog.close();
                     message.visible = false;
-                    page.active.apply(page.applyId, applyDialog.lockedOut);
+                    applyDialog.answer(true);
                 }
             }
         ]
+        onClosed: applyDialog.answer(false)
+        Component.onDestruction: applyDialog.answer(false)
 
         ColumnLayout {
             spacing: Kirigami.Units.largeSpacing
@@ -549,16 +575,16 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 30
                 wrapMode: Text.Wrap
-                text: PresetsText.applyIntro(page.active.prompts)
+                text: applyQuestion.text
             }
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: applyDialog.lockedOut
+                visible: page.active.lockout.length > 0
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.negativeTextColor
                 textFormat: Text.PlainText
-                text: LockoutText.applyText(page.active.lockout)
+                text: page.active.lockout
             }
 
             QQC2.Label {
@@ -875,7 +901,7 @@ Kirigami.ScrollablePage {
                             // with the store only the saved copy is applied: a draft never saved cannot be
                             enabled: row.applyEnabled
                             tooltip: row.applyTooltip
-                            onTriggered: page.askApply(row.presetId, row.name)
+                            onTriggered: page.askApply(row.presetId)
                         },
                         Kirigami.Action {
                             text: Words.presetsDiscardChanges

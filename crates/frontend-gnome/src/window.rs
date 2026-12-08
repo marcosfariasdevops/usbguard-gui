@@ -5,11 +5,11 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::text::Tone;
 use usbguard_gui_core::text::pages::{app, devices};
+use usbguard_gui_core::text::{Question, Tone};
 use usbguard_gui_session::{
-    DeviceAsk, DeviceHandle, Event, Guide, Order, PresetsEvent, QuitReason, Section, Session,
-    connection_banner,
+    Asking, DeviceAsk, DeviceHandle, Event, Guide, Order, PresetsEvent, QuitReason, Section,
+    Session, connection_banner,
 };
 
 use crate::session;
@@ -127,6 +127,8 @@ mod imp {
         pub guide_state: Cell<Guide>,
         /// The Settings dialog, while it is open.
         pub settings: RefCell<Option<glib::WeakRef<crate::settings::SettingsDialog>>>,
+        /// The session's question before Locked.
+        pub locked: RefCell<Option<crate::question::Open>>,
     }
 
     #[glib::object_subclass]
@@ -288,11 +290,7 @@ impl Window {
             }
             Event::Rules(rules) => self.imp().rules.show_rules(rules),
             Event::RulesBusy(offer) => self.imp().rules.set_offer(*offer),
-            Event::RuleRemoved {
-                removal,
-                outcome,
-                label,
-            } => self.imp().rules.removed(removal, outcome, label),
+            Event::RuleRemoved { outcome, label, .. } => self.imp().rules.removed(outcome, label),
             Event::DeviceFinished {
                 handle,
                 outcome,
@@ -301,19 +299,50 @@ impl Window {
             } => self.imp().devices.finished(*handle, outcome, row.as_ref()),
             Event::Ports(view) => self.imp().ports.show_ports(view),
             Event::Presets(event) => {
-                if let PresetsEvent::Edited {
-                    tag, answer, names, ..
-                } = event
-                {
-                    self.imp().ports.edited(*tag, answer, names);
+                if let PresetsEvent::Edited { tag, answer, .. } = event {
+                    self.imp().ports.edited(*tag, answer);
                 }
                 self.imp().presets.hear(event);
             }
+            Event::Asked {
+                asking,
+                serial,
+                question,
+            } => self.ask(*asking, *serial, question),
+            Event::Withdrawn(asking) => self.withdraw(*asking),
             Event::Activity(view) => {
                 self.imp().activity.show(view);
                 self.action_set_enabled("clear-activity", self.imp().activity.has_entries());
             }
             _ => {}
+        }
+    }
+
+    /// The session's question of `asking`, on the page the change was asked from.
+    fn ask(&self, asking: Asking, serial: u64, question: &Question) {
+        let imp = self.imp();
+        match asking {
+            Asking::Block => imp.devices.ask_lockout(serial, question),
+            Asking::Delete => imp.rules.ask_lockout(serial, question),
+            Asking::Lock => self.ask_lock(serial, question),
+            Asking::Settle => imp.interrupted.ask_lockout(serial, question),
+            Asking::Apply => imp.presets.ask_apply(serial, question),
+            Asking::Edit => imp.presets.ask_edit(serial, question),
+            Asking::Template => imp.ports.ask_lockout(serial, question),
+        }
+    }
+
+    /// The session withdrew its question of `asking`: the page closes it.
+    fn withdraw(&self, asking: Asking) {
+        let imp = self.imp();
+        match asking {
+            Asking::Block => imp.devices.withdraw_lockout(),
+            Asking::Delete => imp.rules.withdraw_lockout(),
+            Asking::Lock => self.withdraw_lock(),
+            Asking::Settle => imp.interrupted.withdraw_lockout(),
+            Asking::Apply => imp.presets.withdraw_apply(),
+            Asking::Edit => imp.presets.withdraw_edit(),
+            Asking::Template => imp.ports.withdraw_lockout(),
         }
     }
 
