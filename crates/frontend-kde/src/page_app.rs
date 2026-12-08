@@ -9,7 +9,7 @@
 use cxx_qt_lib::QString;
 use usbguard_gui_core::text::pages::{Page, app::Page as App};
 
-use crate::text::{count, say_page as say};
+use crate::text::say_page as say;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -29,14 +29,6 @@ mod ffi {
         /// A command to copy, by what it is for.
         #[qinvokable]
         fn command(self: &AppText, label: &QString) -> QString;
-
-        /// The heading over `count` broad rules.
-        #[qinvokable]
-        fn broad_rules(self: &AppText, count: i32) -> QString;
-
-        /// The `count` broad rules not listed.
-        #[qinvokable]
-        fn broad_rules_more(self: &AppText, count: i32) -> QString;
     }
 }
 
@@ -56,13 +48,5 @@ impl ffi::AppText {
         app(App::Command {
             label: label.to_string(),
         })
-    }
-
-    fn broad_rules(&self, n: i32) -> QString {
-        app(App::BroadRules { count: count(n) })
-    }
-
-    fn broad_rules_more(&self, n: i32) -> QString {
-        app(App::BroadRulesMore { count: count(n) })
     }
 }

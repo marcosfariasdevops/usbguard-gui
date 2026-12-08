@@ -21,9 +21,21 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 /// a rule (`RulesModel`'s `details`) and of a port (`facts` of a port in `variant.rs`), the line of the list of layouts
 /// while there is none (`choices`), what the Presets page waits for (`PresetLibrary.busyText`), why a change of the
 /// protection state changed nothing (`DaemonConnection.protectFinished`), and what a saved rule text means for the rules
-/// in use (`PresetRules.edited`).
-const SAID_FINISHED: [Fixed; 66] = [
+/// in use (`PresetRules.edited`), and the lines of the Apply and Save reviews and of the broad rules (`ActivePreset.reviewLines`,
+/// `PresetLibrary.saveReview`, `saveAllReview` and `importedBroad`).
+const SAID_FINISHED: [Fixed; 77] = [
     Fixed::App(app::Fixed::NoProtected),
+    Fixed::App(app::Fixed::BroadBare),
+    Fixed::App(app::Fixed::BroadInterfaceOnly),
+    Fixed::App(app::Fixed::BroadNoId),
+    Fixed::App(app::Fixed::BroadCondition),
+    Fixed::App(app::Fixed::BroadUnappliable),
+    Fixed::App(app::Fixed::BroadInPolicy),
+    Fixed::Presets(presets::Fixed::ImportedBroad),
+    Fixed::Presets(presets::Fixed::BroadBeforeApply),
+    Fixed::Presets(presets::Fixed::RemovesEverything),
+    Fixed::Presets(presets::Fixed::SaveNew),
+    Fixed::Presets(presets::Fixed::SaveChanged),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
     Fixed::App(app::Fixed::PausedNoHelper),

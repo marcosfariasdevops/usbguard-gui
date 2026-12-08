@@ -27,12 +27,12 @@ Kirigami.ScrollablePage {
 
     // The preset a review or an apply is for, and its name.
     property string applyId: ""
-    // The preset Save reviews, its name, and what it changes (from PresetLibrary.saveReview).
+    // The preset Save reviews, its name, and what the review shows (from PresetLibrary.saveReview).
     property string saveId: ""
     property string saveName: ""
     property var saveChanges: ({})
-    // What Save All saves (from PresetLibrary.saveAllReview).
-    property var saveAllChanges: []
+    // What the Save All review shows (from PresetLibrary.saveAllReview).
+    property var saveAllChanges: ({})
 
     // What the open dialog does: "new", "generate", "rename", or "duplicate"; and to which preset.
     property string mode: ""
@@ -41,37 +41,17 @@ Kirigami.ScrollablePage {
 
     title: Words.presetsTitle
 
-    // The rules a change adds, removes and moves, one list each, as the Apply and Save reviews show them.
+    // The rules a change adds, removes and moves, one list each under its heading, as the Apply and Save reviews show
+    // them: `changes` is the list the shared code gives, [{heading, rules}], with the lists that are not empty.
     component RuleChanges: ColumnLayout {
         id: changes
 
-        property string added: ""
-        property int addedCount: 0
-        property string removed: ""
-        property int removedCount: 0
-        property string moved: ""
-        property int movedCount: 0
+        property var lists: []
 
         spacing: Kirigami.Units.largeSpacing
 
         Repeater {
-            model: [
-                {
-                    "title": PresetsText.rulesAdded(changes.addedCount),
-                    "rules": changes.added,
-                    "count": changes.addedCount
-                },
-                {
-                    "title": PresetsText.rulesRemoved(changes.removedCount),
-                    "rules": changes.removed,
-                    "count": changes.removedCount
-                },
-                {
-                    "title": PresetsText.rulesMoved(changes.movedCount),
-                    "rules": changes.moved,
-                    "count": changes.movedCount
-                }
-            ]
+            model: changes.lists
 
             delegate: ColumnLayout {
                 id: section
@@ -79,22 +59,29 @@ Kirigami.ScrollablePage {
                 required property var modelData
 
                 Layout.fillWidth: true
-                visible: section.modelData.count > 0
                 spacing: Kirigami.Units.smallSpacing
 
                 Kirigami.Heading {
                     level: 4
-                    text: section.modelData.title
+                    text: section.modelData.heading
                 }
 
                 QQC2.ScrollView {
                     Layout.fillWidth: true
                     Layout.maximumHeight: Kirigami.Units.gridUnit * 8
 
-                    QQC2.Label {
-                        text: section.modelData.rules
-                        textFormat: Text.PlainText
-                        font: Kirigami.Theme.fixedWidthFont
+                    ColumnLayout {
+                        Repeater {
+                            model: section.modelData.rules
+
+                            delegate: QQC2.Label {
+                                required property string modelData
+
+                                text: modelData
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.fixedWidthFont
+                            }
+                        }
                     }
                 }
             }
@@ -412,10 +399,8 @@ Kirigami.ScrollablePage {
         BroadRules {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.largeSpacing
-            visible: message.visible && entries.length > 0
-            rules: page.library.importedBroad
-            limit: 5
-            intro: Words.presetsImportedBroad
+            visible: message.visible && entries.length > 0 && page.library.importedBroad.shown === true
+            lines: page.library.importedBroad
         }
     }
 
@@ -580,67 +565,48 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: page.active.lockout.length > 0
+                visible: page.active.reviewLines.lockout?.shown === true
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.negativeTextColor
                 textFormat: Text.PlainText
-                text: page.active.lockout
+                text: page.active.reviewLines.lockout?.text ?? ""
             }
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.active.heldHubCount > 0
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: PresetsText.heldHub(page.active.heldHubCount, page.active.heldHub)
-            }
+            Repeater {
+                model: page.active.reviewLines.held ?? []
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.active.heldConditionCount > 0
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: PresetsText.heldCondition(page.active.heldConditionCount, page.active.heldCondition)
-            }
+                delegate: QQC2.Label {
+                    required property string modelData
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.active.heldUnapplicableCount > 0
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: PresetsText.heldUnapplicable(page.active.heldUnapplicableCount, page.active.heldUnapplicable)
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: modelData
+                }
             }
 
             BroadRules {
                 Layout.fillWidth: true
-                rules: page.active.broad
-                intro: Words.presetsBroadBeforeApply
+                lines: page.active.reviewLines.broad ?? ({})
             }
 
             RuleChanges {
                 Layout.fillWidth: true
-                added: page.active.added
-                addedCount: page.active.addedCount
-                removed: page.active.removed
-                removedCount: page.active.removedCount
-                moved: page.active.moved
-                movedCount: page.active.movedCount
+                lists: page.active.reviewLines.changes ?? []
             }
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: page.active.removedCount > 0
+                visible: page.active.reviewLines.removesEverything?.shown === true
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.disabledTextColor
-                text: Words.presetsRemovesEverything
+                text: page.active.reviewLines.removesEverything?.text ?? ""
             }
         }
     }
 
     KirigamiDialogs.Dialog {
         id: saveDialog
-
-        readonly property bool isNew: page.saveChanges.saved === false
 
         title: PresetsText.saveTitle(page.saveName)
         padding: Kirigami.Units.largeSpacing
@@ -664,17 +630,12 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 30
                 wrapMode: Text.Wrap
-                text: saveDialog.isNew ? Words.presetsSaveNew : Words.presetsSaveChanged
+                text: page.saveChanges.intro ?? ""
             }
 
             RuleChanges {
                 Layout.fillWidth: true
-                added: page.saveChanges.added ?? ""
-                addedCount: page.saveChanges.addedCount ?? 0
-                removed: page.saveChanges.removed ?? ""
-                removedCount: page.saveChanges.removedCount ?? 0
-                moved: page.saveChanges.moved ?? ""
-                movedCount: page.saveChanges.movedCount ?? 0
+                lists: page.saveChanges.changes ?? []
             }
         }
     }
@@ -704,21 +665,21 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 30
                 wrapMode: Text.Wrap
-                text: PresetsText.saveAllIntro(page.saveAllChanges.length)
+                text: page.saveAllChanges.intro ?? ""
             }
 
             Repeater {
-                model: page.saveAllChanges
+                model: page.saveAllChanges.presets ?? []
 
                 delegate: QQC2.Label {
                     id: summary
 
-                    required property var modelData
+                    required property string modelData
 
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
-                    text: summary.modelData.saved ? PresetsText.saveAllSaved(summary.modelData.name, summary.modelData.added, summary.modelData.removed, summary.modelData.moved) : PresetsText.saveAllNew(summary.modelData.name, summary.modelData.added)
+                    text: summary.modelData
                 }
             }
         }

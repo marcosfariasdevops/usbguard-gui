@@ -233,7 +233,7 @@ mod tests {
                 ("1 rule moved".to_owned(), 1)
             ]
         );
-        assert!(Diff::default().lists().is_empty());
+        assert_eq!(Diff::default().lists(), []);
     }
 
     #[test]
@@ -282,7 +282,7 @@ mod tests {
             say(&lines[0]).ends_with("blocked: the hub it is plugged into is not allowed:\nStick")
         );
         assert!(say(&lines[1]).ends_with("decides these devices, which USBGuard cannot apply, so Apply leaves them as they are:\nA\nB"));
-        assert!(HeldBack::default().lines().is_empty());
+        assert_eq!(HeldBack::default().lines(), []);
     }
 
     #[test]
