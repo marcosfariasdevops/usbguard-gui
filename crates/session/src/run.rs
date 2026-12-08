@@ -50,11 +50,9 @@ pub enum Input {
     Act {
         handle: DeviceHandle,
         action: Action,
-        confirmed: bool,
     },
     Protect {
         wanted: Wanted,
-        confirmed: bool,
         unattended: bool,
     },
     Pause(u64),
@@ -65,10 +63,7 @@ pub enum Input {
     Setting(Setting, bool),
     RefreshRules,
     WindowActive(bool),
-    RemoveRule {
-        id: RuleId,
-        confirmed: bool,
-    },
+    RemoveRule(RuleId),
     RefreshPorts,
     CorrectPorts(PortCorrection),
     /// The active preset as the services thread has it now, for the template each port has in it.
@@ -81,7 +76,7 @@ pub enum Input {
     Quit,
     QuitConfirmed,
     /// The user's answer to the session thread's question of this kind.
-    Answer(Asking, bool),
+    Answer(Asking, u64, bool),
     Stop,
 }
 
@@ -332,16 +327,8 @@ impl Inner {
             Input::Retry => {
                 self.send(Command::Retry);
             }
-            Input::Act {
-                handle,
-                action,
-                confirmed,
-            } => self.act(handle, action, confirmed),
-            Input::Protect {
-                wanted,
-                confirmed,
-                unattended,
-            } => self.protect(wanted, confirmed, unattended),
+            Input::Act { handle, action } => self.act(handle, action, false),
+            Input::Protect { wanted, unattended } => self.protect(wanted, false, unattended),
             Input::Pause(minutes) => self.pause(minutes),
             Input::SettingsOpened => self.look_at_lock_out(),
             Input::Desktop(heard) => self.heard(heard),
@@ -357,7 +344,7 @@ impl Inner {
                     self.send(Command::Refresh);
                 }
             }
-            Input::RemoveRule { id, confirmed } => self.remove_rule(id, confirmed),
+            Input::RemoveRule(id) => self.remove_rule(id, false),
             Input::RefreshPorts => self.refresh_ports(),
             Input::CorrectPorts(correction) => self.correct_ports(&correction),
             Input::TemplatePreset(preset) => {
@@ -385,7 +372,7 @@ impl Inner {
                 let order = self.outside.window.quit();
                 self.order(order);
             }
-            Input::Answer(asking, confirm) => self.answer(asking, confirm),
+            Input::Answer(asking, serial, confirm) => self.answer(asking, serial, confirm),
             Input::QuitConfirmed => {
                 log::info!("quitting; the USBGuard service keeps protecting");
                 self.order(Window::quit_confirmed());

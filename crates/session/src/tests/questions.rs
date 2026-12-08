@@ -31,13 +31,14 @@ fn only_keyboard() -> (FakeBus, DeviceHandle) {
 }
 
 impl Frontend {
-    /// The question of `asking` the session asks.
-    fn asked(&mut self, asking: Asking) -> Question {
+    /// The question of `asking` the session asks, with the serial its answer gives back.
+    fn asked(&mut self, asking: Asking) -> (u64, Question) {
         self.until(&format!("{asking:?}'s question"), |event| match event {
             Event::Asked {
                 asking: asked,
+                serial,
                 question,
-            } if *asked == asking => Some(question.clone()),
+            } if *asked == asking => Some((*serial, question.clone())),
             _ => None,
         })
     }
@@ -64,7 +65,7 @@ fn a_block_of_the_only_keyboard_is_asked_and_made_once_confirmed() {
 
     ui.mark();
     ui.session.act(keyboard, Action::Block);
-    let question = ui.asked(Asking::Block);
+    let (serial, question) = ui.asked(Asking::Block);
     let Message::LockoutBlock { names, .. } = &question.text else {
         panic!("{question:?}");
     };
@@ -80,7 +81,7 @@ fn a_block_of_the_only_keyboard_is_asked_and_made_once_confirmed() {
 
     // cancelled: the device stays allowed, and the session says so in passing
     ui.mark();
-    ui.session.answer(Asking::Block, false);
+    ui.session.answer(Asking::Block, serial, false);
     let said = ui.until("the cancel said", |event| match event {
         Event::Window(Order::Say(message)) => Some(message.clone()),
         _ => None,
@@ -92,13 +93,13 @@ fn a_block_of_the_only_keyboard_is_asked_and_made_once_confirmed() {
         }))
     );
     // an answer to a question no longer open does nothing
-    ui.session.answer(Asking::Block, true);
+    ui.session.answer(Asking::Block, serial, true);
 
     ui.mark();
     ui.session.act(keyboard, Action::Block);
-    ui.asked(Asking::Block);
+    let (serial, _) = ui.asked(Asking::Block);
     ui.mark();
-    ui.session.answer(Asking::Block, true);
+    ui.session.answer(Asking::Block, serial, true);
     assert_eq!(ui.device_finished(), Outcome::Done);
 }
 
@@ -130,7 +131,7 @@ fn deleting_the_only_keyboards_rule_is_asked_and_withdrawn_when_the_rule_goes() 
 
     ui.mark();
     ui.session.remove_rule(id);
-    let question = ui.asked(Asking::Delete);
+    let (_, question) = ui.asked(Asking::Delete);
     let Message::LockoutDelete {
         certainty, names, ..
     } = &question.text
@@ -164,7 +165,7 @@ fn locked_that_would_stop_the_only_keyboard_is_asked_and_made_once_confirmed() {
 
     ui.mark();
     ui.session.protect(Wanted::Locked, false);
-    let question = ui.asked(Asking::Lock);
+    let (serial, question) = ui.asked(Asking::Lock);
     let Message::Page(usbguard_gui_core::text::pages::Page::App(
         usbguard_gui_core::text::pages::app::Page::Locked { names },
     )) = &question.text
@@ -174,10 +175,64 @@ fn locked_that_would_stop_the_only_keyboard_is_asked_and_made_once_confirmed() {
     assert_eq!(question, Message::lock_lockout(names));
 
     ui.mark();
-    ui.session.answer(Asking::Lock, true);
+    ui.session.answer(Asking::Lock, serial, true);
     let outcome = ui.until("Locked", |event| match event {
         Event::Protected { outcome, .. } => Some(outcome.clone()),
         _ => None,
     });
     assert_eq!(outcome, protection::Outcome::Done);
+}
+
+#[test]
+fn an_answer_to_a_question_asked_again_since_does_nothing() {
+    let (bus, keyboard) = only_keyboard();
+    let mut ui = Frontend::start(&bus);
+    ui.connected();
+    ui.mark();
+    ui.session.act(keyboard, Action::Block);
+    let (first, _) = ui.asked(Asking::Block);
+    // asked again, as from the tray while the first dialog is still open: the newer question is the open one
+    ui.mark();
+    ui.session.act(keyboard, Action::Block);
+    let (second, _) = ui.asked(Asking::Block);
+    assert_ne!(first, second);
+
+    ui.mark();
+    ui.session.answer(Asking::Block, first, true);
+    let seen = ui.run_for(std::time::Duration::from_millis(200));
+    assert!(
+        !seen
+            .iter()
+            .any(|event| matches!(event, Event::DeviceFinished { .. })),
+        "the first question's answer made no change: {seen:?}"
+    );
+    ui.mark();
+    ui.session.answer(Asking::Block, second, true);
+    assert_eq!(ui.device_finished(), Outcome::Done);
+}
+
+#[test]
+fn a_lock_question_is_withdrawn_when_the_daemon_goes() {
+    let (bus, _) = only_keyboard();
+    let mut ui = Frontend::start(&bus);
+    ui.connected();
+    ui.protection("Protected", |view| {
+        view.shown == Some(Protection::Protected)
+    });
+    ui.mark();
+    ui.session.protect(Wanted::Locked, false);
+    let (serial, _) = ui.asked(Asking::Lock);
+    ui.mark();
+    bus.stop();
+    ui.withdrawn(Asking::Lock);
+    // an answer to it now makes no change
+    ui.mark();
+    ui.session.answer(Asking::Lock, serial, true);
+    let seen = ui.run_for(std::time::Duration::from_millis(200));
+    assert!(
+        !seen
+            .iter()
+            .any(|event| matches!(event, Event::Protected { .. })),
+        "{seen:?}"
+    );
 }

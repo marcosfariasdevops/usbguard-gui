@@ -403,7 +403,8 @@ impl Session {
     /// the rules are listed again for Rules, since the daemon says nothing when they change, and
     /// the devices to choose from are listed again when the first run's page comes up over the
     /// section ([`Guide::over`]) and was not over the one shown before, so what the user ticked
-    /// stays while the page does.
+    /// stays while the page does. An edit or a port template that waits for the answer to its
+    /// question is dropped with it ([`Event::Withdrawn`]): the page that asked has left.
     pub fn section_shown(&self, section: Section) {
         self.service(move |s| s.section_shown(section));
     }

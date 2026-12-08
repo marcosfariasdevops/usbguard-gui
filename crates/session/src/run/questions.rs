@@ -11,7 +11,7 @@ use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
 
 use super::Inner;
 use crate::Event;
-use crate::question::Asking;
+use crate::question::{Asking, Serials};
 use crate::window::Order;
 
 /// The changes that wait for the answer to their question.
@@ -23,14 +23,21 @@ pub struct Held {
     delete: Option<RuleId>,
     /// Locked.
     lock: bool,
+    serials: Serials,
 }
 
 impl Inner {
-    fn ask_question(&self, asking: Asking, question: Question) {
-        self.emit(Event::Asked { asking, question });
+    fn ask_question(&mut self, asking: Asking, question: Question) {
+        let serial = self.held.serials.ask(asking);
+        self.emit(Event::Asked {
+            asking,
+            serial,
+            question,
+        });
     }
 
-    fn withdraw_question(&self, asking: Asking) {
+    fn withdraw_question(&mut self, asking: Asking) {
+        self.held.serials.close(asking);
         self.emit(Event::Withdrawn(asking));
     }
 
@@ -70,9 +77,13 @@ impl Inner {
         self.ask_question(Asking::Lock, Message::lock_lockout(names));
     }
 
-    /// The user answered the question of `asking`: `confirm` makes the change it held, confirmed; a Block cancelled
-    /// is said in passing, since the device stays as it was.
-    pub(super) fn answer(&mut self, asking: Asking, confirm: bool) {
+    /// The user answered the question of `asking` asked with `serial`: `confirm` makes the change it held, confirmed;
+    /// a Block cancelled is said in passing, since the device stays as it was. An answer to a question that is no
+    /// longer open does nothing.
+    pub(super) fn answer(&mut self, asking: Asking, serial: u64, confirm: bool) {
+        if !self.held.serials.answers(asking, serial) {
+            return;
+        }
         match asking {
             Asking::Block => {
                 let Some((handle, action, label)) = self.held.block.take() else {

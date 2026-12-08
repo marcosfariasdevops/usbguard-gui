@@ -338,8 +338,10 @@ impl Services {
         );
     }
 
-    /// After a panic on the services thread: each edit waited for ends as a failure.
+    /// After a panic on the services thread: the edits that wait for an answer are dropped and their questions
+    /// withdrawn, and each edit waited for ends as a failure.
     pub(super) fn editor_recover(&mut self) {
+        self.drop_held_edits();
         for (tag, action) in std::mem::take(&mut self.editing) {
             let stopped = EditError::Unwritable("the change stopped unexpectedly".to_owned());
             self.edited(tag, action, None, &Err(stopped), None);

@@ -37,3 +37,34 @@ impl Asking {
         )
     }
 }
+
+/// The number of the next question, unique among every kind's on either thread.
+static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// The serial of the open question of each kind a thread holds, so that an answer to a question that was replaced
+/// meanwhile does not make the newer one's change.
+#[derive(Default)]
+pub(crate) struct Serials(std::collections::HashMap<Asking, u64>);
+
+impl Serials {
+    /// A new question of `asking`: its serial, which takes the place of the one before.
+    pub(crate) fn ask(&mut self, asking: Asking) -> u64 {
+        let serial = NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.0.insert(asking, serial);
+        serial
+    }
+
+    /// Whether an answer with `serial` answers the open question of `asking`; if so the question is closed.
+    pub(crate) fn answers(&mut self, asking: Asking, serial: u64) -> bool {
+        let open = self.0.get(&asking) == Some(&serial);
+        if open {
+            self.0.remove(&asking);
+        }
+        open
+    }
+
+    /// The question of `asking` is withdrawn: no answer is taken for it.
+    pub(crate) fn close(&mut self, asking: Asking) {
+        self.0.remove(&asking);
+    }
+}

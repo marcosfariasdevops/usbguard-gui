@@ -6,7 +6,7 @@ use usbguard_gui_core::text::{Message, Question};
 
 use super::editor::Waiting;
 use super::{Answer, PresetsEvent, Problem, Services};
-use crate::question::Asking;
+use crate::question::{Asking, Serials};
 use crate::{Event, Guide};
 
 /// The changes that wait for the answer to their question.
@@ -20,11 +20,22 @@ pub struct Held {
     edit: Option<Waiting>,
     /// The port's rule template.
     template: Option<Waiting>,
+    serials: Serials,
 }
 
 impl Services {
-    fn ask_question(&self, asking: Asking, question: Question) {
-        self.emit(Event::Asked { asking, question });
+    fn ask_question(&mut self, asking: Asking, question: Question) {
+        let serial = self.held.serials.ask(asking);
+        self.emit(Event::Asked {
+            asking,
+            serial,
+            question,
+        });
+    }
+
+    fn withdraw_question(&mut self, asking: Asking) {
+        self.held.serials.close(asking);
+        self.emit(Event::Withdrawn(asking));
     }
 
     /// Settling the interrupted change the way `restore` says would leave `names` without a keyboard or mouse.
@@ -56,7 +67,8 @@ impl Services {
         self.ask_question(asking, question);
     }
 
-    /// An edit that waited for an answer is dropped: its request ends, telling nothing.
+    /// An edit that waited for an answer is dropped: its request ends, telling nothing, and the presets can be
+    /// edited again.
     fn edit_dropped(&mut self, waiting: &Waiting) {
         self.editing.retain(|(tag, _)| *tag != waiting.tag);
         self.emit(Event::Presets(PresetsEvent::Edited {
@@ -65,10 +77,31 @@ impl Services {
             answer: Answer::failed(Problem::Lockout, None),
             position: None,
         }));
+        self.refresh_library();
     }
 
-    /// The user answered the question of `asking`: `confirm` makes the change it held, confirmed.
-    pub(crate) fn answer(&mut self, asking: Asking, confirm: bool) {
+    /// Drops the edit and the port template that wait for an answer, withdrawing their questions: the page that
+    /// asked them has left (the window shows another section), or the services thread recovers from a panic.
+    pub(super) fn drop_held_edits(&mut self) {
+        for asking in [Asking::Edit, Asking::Template] {
+            let held = if asking == Asking::Template {
+                self.held.template.take()
+            } else {
+                self.held.edit.take()
+            };
+            if let Some(waiting) = held {
+                self.withdraw_question(asking);
+                self.edit_dropped(&waiting);
+            }
+        }
+    }
+
+    /// The user answered the question of `asking` asked with `serial`: `confirm` makes the change it held,
+    /// confirmed. An answer to a question that is no longer open does nothing.
+    pub(crate) fn answer(&mut self, asking: Asking, serial: u64, confirm: bool) {
+        if !self.held.serials.answers(asking, serial) {
+            return;
+        }
         match asking {
             Asking::Settle => {
                 if let Some(restore) = self.held.settle.take()
@@ -114,7 +147,7 @@ impl Services {
         if guide.is_some_and(|guide| guide != Guide::Interrupted)
             && self.held.settle.take().is_some()
         {
-            self.emit(Event::Withdrawn(Asking::Settle));
+            self.withdraw_question(Asking::Settle);
         }
         let presets = &self.library.presets;
         let apply_gone = self
@@ -124,7 +157,7 @@ impl Services {
             .is_some_and(|(id, _)| connected == Some(false) || presets.get(id).is_none());
         if apply_gone {
             self.held.apply = None;
-            self.emit(Event::Withdrawn(Asking::Apply));
+            self.withdraw_question(Asking::Apply);
         }
         for asking in [Asking::Edit, Asking::Template] {
             let presets = &self.library.presets;
@@ -134,7 +167,7 @@ impl Services {
                 &mut self.held.edit
             };
             if let Some(waiting) = slot.take_if(|waiting| presets.get(&waiting.preset).is_none()) {
-                self.emit(Event::Withdrawn(asking));
+                self.withdraw_question(asking);
                 self.edit_dropped(&waiting);
             }
         }

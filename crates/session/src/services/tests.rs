@@ -359,13 +359,14 @@ impl Frontend {
         })
     }
 
-    /// The question of `asking` the session asks.
-    fn asked(&mut self, asking: Asking) -> Question {
+    /// The question of `asking` the session asks, with the serial its answer gives back.
+    fn asked(&mut self, asking: Asking) -> (u64, Question) {
         self.until(&format!("{asking:?}'s question"), |event| match event {
             Event::Asked {
                 asking: asked,
+                serial,
                 question,
-            } if *asked == asking => Some(question.clone()),
+            } if *asked == asking => Some((*serial, question.clone())),
             _ => None,
         })
     }
@@ -437,8 +438,9 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
     let names = review.lockout.expect("the keyboard would stop working");
     assert_eq!(names.len(), 1, "{names:?}");
     // Apply's question follows the review, finished, and the session holds the apply for the answer
+    let (serial, question) = ui.asked(Asking::Apply);
     assert_eq!(
-        ui.asked(Asking::Apply),
+        question,
         Message::apply_question("Stick only".to_owned(), review.prompts, true)
     );
     ui.run_for(Duration::from_millis(200));
@@ -448,7 +450,7 @@ fn applying_a_preset_that_locks_out_the_keyboard_waits_for_the_confirmation() {
     );
 
     ui.mark();
-    ui.session.answer(Asking::Apply, true);
+    ui.session.answer(Asking::Apply, serial, true);
     let answer = ui.applied();
     assert!(answer.is_done(), "{answer:?}");
     assert_eq!(
@@ -769,7 +771,7 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
     ui.mark();
     ui.session.edit_preset(block(1));
     // the edit waits for the answer to its question, which names the rule by its label
-    let question = ui.asked(Asking::Edit);
+    let (serial, question) = ui.asked(Asking::Edit);
     let Message::LockoutChange { names, .. } = &question.text else {
         panic!("{question:?}");
     };
@@ -790,19 +792,19 @@ fn an_edit_the_guard_refuses_is_not_saved_until_confirmed() {
         "the rule was not changed"
     );
     // cancelled, the edit ends with nothing to tell
-    ui.session.answer(Asking::Edit, false);
+    ui.session.answer(Asking::Edit, serial, false);
     let answer = ui.edited(1);
     assert_eq!(
         (answer.problem, answer.message),
         (Some(Problem::Lockout), None)
     );
     // an answer to a question no longer open does nothing
-    ui.session.answer(Asking::Edit, true);
+    ui.session.answer(Asking::Edit, serial, true);
 
     ui.mark();
     ui.session.edit_preset(block(2));
-    ui.asked(Asking::Edit);
-    ui.session.answer(Asking::Edit, true);
+    let (serial, _) = ui.asked(Asking::Edit);
+    ui.session.answer(Asking::Edit, serial, true);
     let answer = ui.edited(2);
     assert!(answer.is_done(), "{answer:?}");
     // why: the view is sent again when what the presets are shown against changes, so the edit is waited for
@@ -1624,4 +1626,190 @@ fn a_refusal_of_the_store_is_told_by_its_name() {
     assert_eq!(refused("something new"), Problem::Error);
     assert_eq!(Problem::of_helper(&Error::NotAuthorized), Problem::Denied);
     assert_eq!(Problem::of_helper(&Error::NotRunning), Problem::NoHelper);
+}
+
+impl Frontend {
+    fn withdrawn(&mut self, asking: Asking) {
+        self.until(&format!("{asking:?} withdrawn"), |event| {
+            (*event == Event::Withdrawn(asking)).then_some(())
+        });
+    }
+}
+
+/// A draft preset "Desk" that allows the one keyboard, with the edit that would block it, ready to send.
+fn desk_with_keyboard(ui: &mut Frontend) -> (String, impl Fn(u64) -> EditRequest + use<>) {
+    ui.library("the presets", |view| view.store == StoreState::Known);
+    ui.mark();
+    ui.session
+        .create_preset("Desk".to_owned(), "allow id 046d:c31c\n".to_owned());
+    let (id, _) = ui.done(PresetAction::Create);
+    let view = ui.library("the preset", |view| view.presets.get(&id).is_some());
+    let expected = view.rules(&id).expect("the preset is listed").rows[0]
+        .0
+        .raw
+        .clone();
+    let preset = id.clone();
+    let block = move |tag| EditRequest {
+        tag,
+        preset: preset.clone(),
+        change: EditChange::Rule(Edit::SetTarget {
+            at: 0,
+            target: Target::Block,
+        }),
+        expected: expected.clone(),
+        label: "Keyboard".to_owned(),
+    };
+    (id, block)
+}
+
+#[test]
+fn an_edit_waiting_for_its_answer_is_dropped_when_its_section_leaves() {
+    let bus = bus_with_keyboard(false);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    let (_, block) = desk_with_keyboard(&mut ui);
+    ui.mark();
+    ui.session.edit_preset(block(1));
+    let (serial, _) = ui.asked(Asking::Edit);
+    ui.library("an edit under way", |view| view.editing);
+
+    // the page that asked has left: the edit ends with nothing to tell, and the presets can be edited again
+    ui.mark();
+    ui.session.section_shown(Section::Devices);
+    ui.withdrawn(Asking::Edit);
+    let answer = ui.edited(1);
+    assert_eq!(
+        (answer.problem, answer.message),
+        (Some(Problem::Lockout), None)
+    );
+    ui.library("no edit under way", |view| !view.editing);
+    // an answer to the dropped question does nothing
+    ui.mark();
+    ui.session.answer(Asking::Edit, serial, true);
+    ui.run_for(Duration::from_millis(200));
+    let seen = &ui.seen[ui.since..];
+    assert!(
+        !seen
+            .iter()
+            .any(|event| matches!(event, Event::Presets(PresetsEvent::Edited { .. }))),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn an_edit_question_is_withdrawn_when_its_preset_goes() {
+    let bus = bus_with_keyboard(false);
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), TempDir::new());
+    let (id, block) = desk_with_keyboard(&mut ui);
+    ui.mark();
+    ui.session.edit_preset(block(1));
+    ui.asked(Asking::Edit);
+    ui.mark();
+    ui.session.remove_preset(id);
+    ui.withdrawn(Asking::Edit);
+    assert_eq!(ui.edited(1).problem, Some(Problem::Lockout));
+    ui.library("no edit under way", |view| !view.editing);
+}
+
+#[test]
+fn a_port_template_that_blocks_the_keyboard_is_asked_and_dropped_with_its_section() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-desk",
+        "Desk",
+        "allow id 046d:c31c\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
+    });
+    ui.helper_known();
+    ui.mark();
+    ui.session.apply_preset("saved-desk".to_owned());
+    assert!(ui.applied().is_done());
+    ui.until("the ports with the active preset", |event| match event {
+        Event::Ports(view) if view.preset.as_deref() == Some("Desk") => Some(()),
+        _ => None,
+    });
+
+    // the keyboard's port: a block template there leaves no keyboard
+    let port = crate::ports_view::tests::entry("a", &["1-1"]);
+    ui.mark();
+    let tag = ui.session.write_port_template(&port, Choice::Block);
+    let (_, question) = ui.asked(Asking::Template);
+    let Message::LockoutTemplate { names } = &question.text else {
+        panic!("{question:?}");
+    };
+    assert_eq!(
+        question,
+        Message::edit_lockout(
+            Action::PortTemplate,
+            false,
+            RowText::Own(String::new()),
+            names
+        )
+    );
+    assert!(question.risky);
+
+    ui.mark();
+    ui.session.section_shown(Section::Devices);
+    ui.withdrawn(Asking::Template);
+    assert_eq!(ui.edited(tag).problem, Some(Problem::Lockout));
+    assert_eq!(
+        ui.live_rules(),
+        ["allow id 046d:c31c"],
+        "nothing was written"
+    );
+}
+
+#[test]
+fn an_apply_question_is_withdrawn_when_the_daemon_goes_or_the_preset_goes() {
+    let bus = bus_with_keyboard(true);
+    let store = Arc::new(FakeStore::with(&[(
+        "saved-stick",
+        "Stick only",
+        "allow id 0781:5567\n",
+    )]));
+    let mut ui = Frontend::start(&bus, store, TempDir::new());
+    ui.library("the saved presets, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-stick")
+    });
+    ui.mark();
+    ui.session.review_preset("saved-stick".to_owned());
+    ui.asked(Asking::Apply);
+    ui.mark();
+    bus.stop();
+    ui.withdrawn(Asking::Apply);
+
+    ui.library("the daemon lost", |view| !view.connected);
+    ui.mark();
+    bus.start();
+    ui.library("Apply again", |view| view.connected && view.can_apply);
+    ui.mark();
+    ui.session.review_preset("saved-stick".to_owned());
+    ui.asked(Asking::Apply);
+    ui.mark();
+    ui.session.remove_preset("saved-stick".to_owned());
+    ui.withdrawn(Asking::Apply);
+}
+
+#[test]
+fn a_settle_question_is_withdrawn_when_the_interrupted_change_s_page_leaves() {
+    let bus = bus_with_keyboard(true);
+    let dir = TempDir::new();
+    // the live rules are the old ones; finishing the change would leave the keyboard without a rule
+    dir.journal()
+        .write(&Journal {
+            old: vec![rule("allow id 046d:c31c")],
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+    let mut ui = Frontend::start(&bus, Arc::new(FakeStore::default()), dir);
+    ui.guide(Guide::Interrupted);
+    ui.mark();
+    ui.session.settle_interrupted(false);
+    let (_, question) = ui.asked(Asking::Settle);
+    assert!(question.risky);
+    ui.mark();
+    bus.stop();
+    ui.withdrawn(Asking::Settle);
 }

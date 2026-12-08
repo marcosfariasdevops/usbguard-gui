@@ -362,9 +362,11 @@ pub enum Event {
     /// Whether the screen is locked now; the keeper has it already.
     ScreenLocked(bool),
     /// A question before a change, finished (#365): the session holds the change until the frontend answers it
-    /// ([`Session::answer`]). It takes the place of an open question of the same `asking`.
+    /// ([`Session::answer`]) with this `serial`. It takes the place of an open question of the same `asking`. A
+    /// frontend that cannot show it (no page of its own is there to ask) answers it cancelled.
     Asked {
         asking: Asking,
+        serial: u64,
         question: usbguard_gui_core::text::Question,
     },
     /// The question of this kind no longer applies: the frontend closes it, and an answer to it does nothing.
@@ -637,32 +639,25 @@ impl Session {
     /// keyboard or mouse ends as [`Outcome::NeedsConfirmation`] and asks [`Asking::Block`]'s
     /// question.
     pub fn act(&self, handle: DeviceHandle, action: Action) {
-        self.send(Input::Act {
-            handle,
-            action,
-            confirmed: false,
-        });
+        self.send(Input::Act { handle, action });
     }
 
     /// Move to Protected or Locked, or Paused for its default length. `unattended`: nobody can
     /// answer a password prompt. Answered by [`Event::Protected`]; a Locked that would leave no
     /// keyboard or mouse asks [`Asking::Lock`]'s question.
     pub fn protect(&self, wanted: Wanted, unattended: bool) {
-        self.send(Input::Protect {
-            wanted,
-            confirmed: false,
-            unattended,
-        });
+        self.send(Input::Protect { wanted, unattended });
     }
 
-    /// The user's answer to the open question of `asking` ([`Event::Asked`]): `confirm` makes the
-    /// change it waits on, as asked; otherwise the change is dropped. Nothing happens when no such
-    /// question is open, as after [`Event::Withdrawn`].
-    pub fn answer(&self, asking: Asking, confirm: bool) {
+    /// The user's answer to the question of `asking` asked with `serial` ([`Event::Asked`]):
+    /// `confirm` makes the change it waits on, as asked; otherwise the change is dropped. Nothing
+    /// happens when that question is no longer open: withdrawn ([`Event::Withdrawn`]), answered,
+    /// or replaced by a newer one of its kind.
+    pub fn answer(&self, asking: Asking, serial: u64, confirm: bool) {
         if asking.on_services() {
-            self.service(move |s| s.answer(asking, confirm));
+            self.service(move |s| s.answer(asking, serial, confirm));
         } else {
-            self.send(Input::Answer(asking, confirm));
+            self.send(Input::Answer(asking, serial, confirm));
         }
     }
 
@@ -737,10 +732,7 @@ impl Session {
     /// by [`Asking::Delete`]'s question when that may leave no keyboard or mouse. Nothing happens
     /// while another removal waits, or for a rule the listing did not have.
     pub fn remove_rule(&self, id: RuleId) {
-        self.send(Input::RemoveRule {
-            id,
-            confirmed: false,
-        });
+        self.send(Input::RemoveRule(id));
     }
 
     /// Reads the ports again, for a page that opens with no device event to go by.
