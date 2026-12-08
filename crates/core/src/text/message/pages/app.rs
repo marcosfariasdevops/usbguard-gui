@@ -105,8 +105,8 @@ fixed! {
 /// The words of the window, the banners and the shared pieces made from values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
-    /// What Locked would stop: `names` the input devices, one per line.
-    Locked { names: String },
+    /// What Locked would stop: `names` the input devices.
+    Locked { names: Vec<String> },
     /// The protection state was not changed: `detail` is the reason, a clause.
     NotChanged { detail: String },
     /// What Paused means: `left` how long it has left in words, or empty; `helper` whether the helper that ends it is
@@ -147,7 +147,7 @@ impl Page {
                 "@info {names} is a list of device names, one per line",
                 "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:\n{names}",
             )
-            .with("names", names.as_str()),
+            .with("names", names.join("\n")),
             Self::NotChanged { detail } => tr(
                 "@info {detail} is the reason, a clause",
                 "Not changed: {detail}",
@@ -215,7 +215,7 @@ pub(super) fn samples() -> Vec<Message> {
     all.extend(
         [
             Page::Locked {
-                names: "Keyboard\nMouse".into(),
+                names: vec!["Keyboard".into(), "Mouse".into()],
             },
             Page::NotChanged {
                 detail: "No such file".into(),

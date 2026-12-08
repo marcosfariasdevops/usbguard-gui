@@ -3,7 +3,7 @@
 use crate::activity::Event;
 use crate::rule::Target;
 use crate::rules_view::Reach;
-use crate::text::{Entry, Message, Value, tr};
+use crate::text::{Entry, Message, RowText, Value, tr};
 
 fixed! {
     // the Devices page
@@ -85,8 +85,8 @@ pub struct Device {
 /// The words of these pages made from values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
-    /// A Block was cancelled: `device` is the device's name.
-    NotBlocked { device: String },
+    /// A Block was cancelled: `device` is how a sentence names the device.
+    NotBlocked { device: Box<RowText> },
     /// Allow always for a device without a serial number: its rule allows any device of the model.
     AlwaysAnyOfModel { device: String },
     /// Allow always only in the port `port`.
@@ -135,7 +135,7 @@ impl Page {
                 "@info {device} is a device name",
                 "“{device}” was not blocked and stays allowed.",
             )
-            .with("device", device.as_str()),
+            .with("device", (**device).clone()),
             Self::AlwaysAnyOfModel { device } => tr(
                 "@info {device} is a device name",
                 "“{device}” has no serial number, so the rule allows any device of this model, in any port.",
@@ -252,7 +252,7 @@ pub(super) fn samples() -> Vec<Message> {
     };
     [
         Page::NotBlocked {
-            device: "Keyboard".into(),
+            device: Box::new(RowText::Own("Keyboard".into())),
         },
         Page::AlwaysAnyOfModel {
             device: "Keyboard".into(),
