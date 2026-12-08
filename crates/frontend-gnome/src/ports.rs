@@ -10,6 +10,9 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::devices::Action;
+use usbguard_gui_core::ports::dialog::{
+    Along, Button, LayoutAsk, LayoutDialog, Moves, SideChoices, TemplateView, devices_usable,
+};
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
@@ -217,9 +220,6 @@ pub enum PortDeviceAction {
     AllowAlways,
 }
 
-/// The sides as the side list offers them, after the firmware's own.
-const SIDES: [Side; 4] = [Side::Left, Side::Right, Side::Back, Side::Front];
-
 fn words(fixed: ps::Fixed) -> String {
     text::plain(&Message::Fixed(pages::Fixed::PortsSettings(fixed)))
 }
@@ -231,10 +231,6 @@ fn show_words(fixed: ps::Fixed) -> String {
 
 fn page_words(page: ps::Page) -> String {
     text::page(Page::PortsSettings(page))
-}
-
-fn count(value: usize) -> u64 {
-    u64::try_from(value).unwrap_or(u64::MAX)
 }
 
 /// The symbolic icon for what is in a port, taken together, which its words go with: the state is never told by the
@@ -366,11 +362,11 @@ impl PortsPage {
             ));
             actions.add_action(&action);
         };
-        simple("new-layout", |page| page.ask_layout(LayoutMode::New));
+        simple("new-layout", |page| page.ask_layout(LayoutAsk::New));
         simple("duplicate-layout", |page| {
-            page.ask_layout(LayoutMode::Duplicate);
+            page.ask_layout(LayoutAsk::Duplicate);
         });
-        simple("rename-layout", |page| page.ask_layout(LayoutMode::Rename));
+        simple("rename-layout", |page| page.ask_layout(LayoutAsk::Rename));
         simple("delete-layout", Self::ask_delete_layout);
         simple("reset-all", |_| correct(PortCorrection::Reset(None)));
         simple("refresh", |_| session::with(Session::refresh_ports));
@@ -441,12 +437,11 @@ impl PortsPage {
         self.refresh_dialog();
     }
 
-    /// The layouts' display names, the active one and its name; `None` before the first reading.
-    fn layouts_now(&self) -> Option<(Vec<String>, Option<usize>, String)> {
+    /// The active layout and its name; `None` before the first reading.
+    fn layouts_now(&self) -> Option<(Option<usize>, String)> {
         let view = self.imp().view.borrow();
         let layouts = &view.as_ref()?.layouts;
         Some((
-            layouts.names().map(port_text::layout_name).collect(),
             layouts.active_index(),
             layouts
                 .current()
@@ -507,11 +502,9 @@ impl PortsPage {
             imp.others.append(&port_row(entry, 0));
         }
         imp.others_group
-            .set_title(&glib::markup_escape_text(&words(if placed {
-                ps::Fixed::OtherPorts
-            } else {
-                ps::Fixed::Ports
-            })));
+            .set_title(&glib::markup_escape_text(&text::plain(
+                &Message::unplaced_ports(placed),
+            )));
         imp.not_placed.set_visible(!placed);
         imp.others_group
             .set_visible(!tree_shown && !outline.unplaced.is_empty());
@@ -521,9 +514,8 @@ impl PortsPage {
         }
         imp.dock_group
             .set_visible(!tree_shown && !outline.docked.is_empty());
-        imp.hidden.set_label(&page_words(ps::Page::HiddenPorts {
-            count: count(outline.hidden),
-        }));
+        imp.hidden
+            .set_label(&text::plain(&Message::hidden_ports(outline.hidden)));
         imp.hidden.set_visible(!tree_shown && outline.hidden > 0);
 
         clear(&imp.tree);
@@ -683,10 +675,8 @@ impl PortsPage {
                 if page.dialog_showing() {
                     return;
                 }
-                let side = usize::try_from(row.selected())
-                    .ok()
-                    .and_then(|at| at.checked_sub(1))
-                    .and_then(|at| SIDES.get(at).copied());
+                let side =
+                    SideChoices::side_at(usize::try_from(row.selected()).unwrap_or_default());
                 correct(PortCorrection::Place {
                     id: port_id(),
                     side,
@@ -760,18 +750,6 @@ impl PortsPage {
             }
             return;
         };
-        let side_names: Vec<String> = SIDES
-            .iter()
-            .map(|side| text::plain(&Message::PortSide(*side)))
-            .collect();
-        let first = entry.firmware_side.map_or_else(
-            || words(ps::Fixed::NoFirmwareSide),
-            |side| {
-                page_words(ps::Page::FirmwareSide {
-                    side: text::plain(&Message::PortSide(side)),
-                })
-            },
-        );
         {
             let open = imp.open.borrow();
             let Some(open) = open.as_ref() else {
@@ -784,42 +762,30 @@ impl PortsPage {
                 open.name.set_text(&name);
             }
             open.shown_name.replace(name);
-            let mut choices = vec![first.as_str()];
-            choices.extend(side_names.iter().map(String::as_str));
+            let labels: Vec<String> = SideChoices::new(entry.firmware_side)
+                .labels()
+                .iter()
+                .map(text::plain)
+                .collect();
+            let choices: Vec<&str> = labels.iter().map(String::as_str).collect();
             open.side.set_model(Some(&gtk::StringList::new(&choices)));
-            let at = entry
-                .correction
-                .side
-                .and_then(|side| SIDES.iter().position(|s| *s == side))
-                .map_or(0, |at| at + 1);
+            let at = SideChoices::index_of(entry.correction.side);
             open.side
                 .set_selected(u32::try_from(at).unwrap_or_default());
-            let drawn = entry.drawn_side();
-            let across = drawn.is_some_and(Side::across);
-            let (before, after, before_icon, after_icon) = if across {
-                (
-                    ps::Fixed::MoveLeft,
-                    ps::Fixed::MoveRight,
-                    "go-previous-symbolic",
-                    "go-next-symbolic",
-                )
-            } else {
-                (
-                    ps::Fixed::MoveUp,
-                    ps::Fixed::MoveDown,
-                    "go-up-symbolic",
-                    "go-down-symbolic",
-                )
+            let moves = Moves::of(entry.drawn_side());
+            let (before_icon, after_icon) = match moves.along {
+                Along::Across => ("go-previous-symbolic", "go-next-symbolic"),
+                Along::Down => ("go-up-symbolic", "go-down-symbolic"),
             };
-            for (button, fixed, icon) in [
-                (&open.earlier, before, before_icon),
-                (&open.later, after, after_icon),
+            for (button, label, icon) in [
+                (&open.earlier, &moves.earlier, before_icon),
+                (&open.later, &moves.later, after_icon),
             ] {
-                let words = words(fixed);
+                let words = text::plain(label);
                 button.set_icon_name(icon);
                 button.set_tooltip_text(Some(&words));
                 button.update_property(&[gtk::accessible::Property::Label(&words)]);
-                button.set_sensitive(drawn.is_some());
+                button.set_sensitive(moves.enabled);
             }
             open.hide.set_active(entry.correction.hidden);
             open.reset.set_sensitive(entry.corrected());
@@ -839,35 +805,39 @@ impl PortsPage {
         };
         drop(open);
         clear(&container);
-        let (active, applied) =
-            imp.view.borrow().as_ref().map_or_default(|view| {
-                (view.preset.clone(), view.template(&entry.port.id).cloned())
-            });
-        let Some(active_name) = active else {
-            container.append(&wrapped(&words(ps::Fixed::NoActivePreset)));
-            let go = gtk::Button::builder()
-                .label(show_words(ps::Fixed::GoToPresets))
-                .use_underline(true)
-                .halign(gtk::Align::Start)
-                .action_name("win.show-presets")
-                .build();
-            container.append(&go);
+        let idle = imp.waiting.get().is_none();
+        let Some(shown) = imp
+            .view
+            .borrow()
+            .as_ref()
+            .map(|view| view.template_view(&entry.port.id, idle))
+        else {
             return;
         };
-        container.append(&wrapped(&applied.as_ref().map_or_else(
-            || words(ps::Fixed::NoTemplate),
-            |applied| text::plain(&Message::template_sentence(applied)),
-        )));
-        let idle = imp.waiting.get().is_none();
-        if applied.as_ref().is_some_and(|applied| applied.stale) {
-            let stale = wrapped(&words(ps::Fixed::TemplateStale));
-            stale.add_css_class("warning");
-            container.append(&stale);
+        let offer = match shown {
+            TemplateView::NoPreset { sentence, go } => {
+                container.append(&wrapped(&text::plain(&sentence)));
+                let go = gtk::Button::builder()
+                    .label(text::show(&go))
+                    .use_underline(true)
+                    .halign(gtk::Align::Start)
+                    .action_name("win.show-presets")
+                    .build();
+                container.append(&go);
+                return;
+            }
+            TemplateView::Preset(offer) => offer,
+        };
+        container.append(&wrapped(&text::plain(&offer.sentence)));
+        if let Some(stale) = &offer.stale {
+            let warning = wrapped(&text::plain(&stale.warning));
+            warning.add_css_class("warning");
+            container.append(&warning);
             let regenerate = gtk::Button::builder()
-                .label(show_words(ps::Fixed::Regenerate))
+                .label(text::show(&stale.regenerate.label))
                 .use_underline(true)
                 .halign(gtk::Align::Start)
-                .sensitive(idle)
+                .sensitive(stale.regenerate.enabled)
                 .build();
             regenerate.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
@@ -882,41 +852,37 @@ impl PortsPage {
             .row_spacing(6)
             .homogeneous(false)
             .build();
-        let button = |fixed: ps::Fixed| {
+        let button = |offered: &Button| {
             let button = gtk::Button::builder()
-                .label(show_words(fixed))
+                .label(text::show(&offered.label))
                 .use_underline(true)
-                .sensitive(idle)
+                .sensitive(offered.enabled)
                 .build();
             buttons.append(&button);
             button
         };
-        button(ps::Fixed::BlockEverything).connect_clicked(glib::clone!(
+        button(&offer.block).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
             move |_| page.write_template(Choice::Block)
         ));
-        button(ps::Fixed::OnlyDevices).connect_clicked(glib::clone!(
+        button(&offer.devices).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
             move |_| page.ask_devices()
         ));
-        button(ps::Fixed::OnlyKind).connect_clicked(glib::clone!(
+        button(&offer.kind).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
             move |_| page.ask_kind()
         ));
-        let remove = button(ps::Fixed::RemoveTemplate);
-        remove.set_sensitive(idle && applied.is_some());
-        remove.connect_clicked(glib::clone!(
+        button(&offer.remove).connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
             move |_| page.write_template(Choice::Remove)
         ));
         container.append(&buttons);
-        let first = wrapped(&page_words(ps::Page::WrittenFirst {
-            preset: active_name,
-        }));
+        let first = wrapped(&text::plain(&offer.written_first));
         first.add_css_class("dimmed");
         container.append(&first);
     }
@@ -1016,12 +982,7 @@ impl PortsPage {
             .as_ref()
             .map_or_default(|view| view.rules(&entry.port.id).to_vec())
             .iter()
-            .map(|row| {
-                page_words(ps::Page::RuleLine {
-                    target: text::plain(&Message::rule_target(row.target)),
-                    rule: row.line_label().to_owned(),
-                })
-            })
+            .map(|row| text::plain(&Message::port_rule_line(row)))
             .collect();
         if lines.is_empty() {
             let none = wrapped(&words(ps::Fixed::NoRule));
@@ -1151,8 +1112,10 @@ impl PortsPage {
         ]);
         dialog.set_response_appearance("write", adw::ResponseAppearance::Suggested);
         dialog.set_close_response("cancel");
-        let any = checks.iter().any(|(_, check)| check.is_active());
-        dialog.set_response_enabled("write", any);
+        let usable = |checks: &[(u32, gtk::CheckButton)]| {
+            devices_usable(checks.iter().filter(|(_, check)| check.is_active()).count())
+        };
+        dialog.set_response_enabled("write", usable(&checks));
         for (_, check) in &checks {
             check.connect_toggled(glib::clone!(
                 #[weak]
@@ -1160,8 +1123,7 @@ impl PortsPage {
                 #[strong]
                 checks,
                 move |_| {
-                    let any = checks.iter().any(|(_, check)| check.is_active());
-                    dialog.set_response_enabled("write", any);
+                    dialog.set_response_enabled("write", usable(&checks));
                 }
             ));
         }
@@ -1242,30 +1204,16 @@ impl PortsPage {
     }
 
     /// Asks the name for a new, duplicated or renamed layout.
-    fn ask_layout(&self, mode: LayoutMode) {
-        let (names, active, active_name) = self.layouts_now().unwrap_or_default();
-        let (title, hint, save, form) = match (mode, active) {
-            (LayoutMode::Rename, Some(index)) => (
-                ps::Fixed::RenameLayoutTitle,
-                words(ps::Fixed::RenameLayoutHint),
-                ps::Fixed::Rename,
-                LayoutForm::Rename(index),
-            ),
-            (LayoutMode::Rename, None) => return,
-            (LayoutMode::Duplicate, _) => (
-                ps::Fixed::DuplicateLayoutTitle,
-                page_words(ps::Page::DuplicateLayoutHint {
-                    layout: active_name,
-                }),
-                ps::Fixed::Create,
-                LayoutForm::Duplicate,
-            ),
-            (LayoutMode::New, _) => (
-                ps::Fixed::NewLayoutTitle,
-                words(ps::Fixed::NewLayoutHint),
-                ps::Fixed::Create,
-                LayoutForm::New,
-            ),
+    fn ask_layout(&self, ask: LayoutAsk) {
+        let Some((dialog_view, form)) = self
+            .imp()
+            .view
+            .borrow()
+            .as_ref()
+            .and_then(|view| LayoutDialog::of(ask, &view.layouts))
+            .and_then(|dialog| LayoutForm::of(&dialog).map(|form| (dialog, form)))
+        else {
+            return;
         };
         let field = gtk::Entry::builder()
             .placeholder_text(words(ps::Fixed::LayoutExample))
@@ -1273,25 +1221,15 @@ impl PortsPage {
             .activates_default(true)
             .build();
         field.update_property(&[gtk::accessible::Property::Label(&words(ps::Fixed::Name))]);
-        if mode == LayoutMode::Rename {
-            let current = self
-                .imp()
-                .view
-                .borrow()
-                .as_ref()
-                .and_then(|view| view.layouts.current().map(|layout| layout.name.clone()))
-                .unwrap_or_default();
-            field.set_text(&current);
-        }
-        let _ = names;
+        field.set_text(&dialog_view.first_name);
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        extra.append(&wrapped(&hint));
+        extra.append(&wrapped(&text::plain(&dialog_view.hint)));
         extra.append(&field);
-        let dialog = adw::AlertDialog::new(Some(&words(title)), None);
+        let dialog = adw::AlertDialog::new(Some(&text::plain(&dialog_view.title)), None);
         dialog.set_extra_child(Some(&extra));
         dialog.add_responses(&[
             ("cancel", &text::show_fixed(app::Fixed::Cancel)),
-            ("save", &show_words(save)),
+            ("save", &text::show(&dialog_view.button)),
         ]);
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
@@ -1326,7 +1264,7 @@ impl PortsPage {
 
     /// Asks before deleting the active layout.
     fn ask_delete_layout(&self) {
-        let Some((_, Some(index), name)) = self.layouts_now() else {
+        let Some((Some(index), name)) = self.layouts_now() else {
             return;
         };
         let dialog = adw::AlertDialog::new(
@@ -1345,14 +1283,6 @@ impl PortsPage {
         });
         dialog.present(self.root().as_ref());
     }
-}
-
-/// What the layout dialog does with the name it asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LayoutMode {
-    New,
-    Duplicate,
-    Rename,
 }
 
 /// Asks the session to allow or block a device; a Block that would lock the user out comes back to the Devices page.
