@@ -6,7 +6,6 @@ use usbguard_gui_core::activity;
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::devices::{self, Outcome};
 use usbguard_gui_core::editor::{Action, split_list};
-use usbguard_gui_core::guard::Certainty;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Side, Status};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
@@ -238,25 +237,19 @@ pub const fn daemon_error(error: &Error) -> &'static str {
 pub const fn protect_outcome(outcome: &protection::Outcome) -> &'static str {
     match outcome {
         protection::Outcome::Done => "done",
-        protection::Outcome::NeedsConfirmation { .. } => "confirm",
+        protection::Outcome::NeedsConfirmation { .. } => "asked",
         protection::Outcome::NoHelper => "noHelper",
         protection::Outcome::Failed(error) => daemon_error(error),
         protection::Outcome::Busy => "busy",
     }
 }
 
-const fn confirm(certainty: Certainty) -> &'static str {
-    match certainty {
-        Certainty::Certain => "confirmCertain",
-        Certainty::Possible => "confirmPossible",
-    }
-}
-
-/// How Allow, Block or Allow always of a device ended.
+/// How Allow, Block or Allow always of a device ended; `asked` when the session asks before a Block that may leave no
+/// keyboard or mouse.
 pub const fn device_outcome(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Done => "done",
-        Outcome::NeedsConfirmation { lockout, .. } => confirm(lockout.certainty),
+        Outcome::NeedsConfirmation { .. } => "asked",
         Outcome::Gone => "gone",
         Outcome::Busy => "busy",
         Outcome::Shadowed => "shadowed",
@@ -264,11 +257,11 @@ pub const fn device_outcome(outcome: &Outcome) -> &'static str {
     }
 }
 
-/// How Delete of a rule ended.
+/// How Delete of a rule ended; `asked` as for a device.
 pub const fn remove_outcome(outcome: &RemoveOutcome) -> &'static str {
     match outcome {
         RemoveOutcome::Done => "done",
-        RemoveOutcome::NeedsConfirmation { lockout, .. } => confirm(lockout.certainty),
+        RemoveOutcome::NeedsConfirmation { .. } => "asked",
         RemoveOutcome::Changed => "changed",
         RemoveOutcome::Busy => "busy",
         RemoveOutcome::Failed(error) => daemon_error(error),
@@ -412,6 +405,7 @@ pub const fn device_ask(ask: DeviceAsk) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use usbguard_gui_core::guard::Certainty;
 
     #[test]
     fn an_answer_is_named_by_its_problem_or_as_its_signal_names_done() {
@@ -609,8 +603,8 @@ mod tests {
         };
         for (outcome, name) in [
             (Outcome::Done, "done"),
-            (asks(Certainty::Certain), "confirmCertain"),
-            (asks(Certainty::Possible), "confirmPossible"),
+            (asks(Certainty::Certain), "asked"),
+            (asks(Certainty::Possible), "asked"),
             (Outcome::Gone, "gone"),
             (Outcome::Busy, "busy"),
             (Outcome::Shadowed, "shadowed"),
@@ -627,8 +621,8 @@ mod tests {
         };
         for (outcome, name) in [
             (RemoveOutcome::Done, "done"),
-            (asks(Certainty::Certain), "confirmCertain"),
-            (asks(Certainty::Possible), "confirmPossible"),
+            (asks(Certainty::Certain), "asked"),
+            (asks(Certainty::Possible), "asked"),
             (RemoveOutcome::Changed, "changed"),
             (RemoveOutcome::Busy, "busy"),
             (RemoveOutcome::Failed(Error::NotAuthorized), "denied"),
@@ -644,8 +638,8 @@ mod tests {
         };
         for (outcome, name) in [
             (protection::Outcome::Done, "done"),
-            (asks(Certainty::Certain), "confirm"),
-            (asks(Certainty::Possible), "confirm"),
+            (asks(Certainty::Certain), "asked"),
+            (asks(Certainty::Possible), "asked"),
             (protection::Outcome::NoHelper, "noHelper"),
             (protection::Outcome::Busy, "busy"),
             (protection::Outcome::Failed(Error::NotAuthorized), "denied"),

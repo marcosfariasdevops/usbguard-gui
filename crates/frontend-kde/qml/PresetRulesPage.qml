@@ -20,16 +20,18 @@ Kirigami.ScrollablePage {
     required property PresetRules rules
 
     // Apply the preset: the Presets page shows what changes and applies it.
-    signal applyRequested(string id, string name)
+    signal applyRequested(string id)
     // Edit the whole preset as rule text, on the next page.
     signal textRequested
 
-    // The last edit, to send again once the user confirmed a lock-out: what it was and to which rule.
+    // The edit to send, once Delete's question is answered: what it is and to which rule.
     property string pendingAction: ""
     property int pendingPosition: -1
     property string pendingText: ""
     property string pendingTarget: ""
     property string pendingLabel: ""
+    // An edit this page sent waits for its answer: a lock-out question asked meanwhile is this page's.
+    property bool editing: false
 
     // Whether a rule can be added, changed, moved or deleted now is the session's.
     readonly property bool canEdit: page.rules.canEdit
@@ -49,28 +51,29 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // Sends the pending edit; `confirmed`: the user saw the lock-out.
-    function send(confirmed) {
+    // Sends the pending edit. One that would leave no keyboard or mouse waits for the session's question (lockoutDialog).
+    function send() {
         message.visible = false;
+        page.editing = true;
         switch (page.pendingAction) {
         case "target":
-            page.rules.setTarget(page.pendingPosition, page.pendingText, page.pendingTarget, confirmed);
+            page.rules.setTarget(page.pendingPosition, page.pendingText, page.pendingTarget);
             break;
         case "enabled":
-            page.rules.setEnabled(page.pendingPosition, page.pendingText, page.pendingTarget === "on", confirmed);
+            page.rules.setEnabled(page.pendingPosition, page.pendingText, page.pendingTarget === "on");
             break;
         case "delete":
-            page.rules.removeRule(page.pendingPosition, page.pendingText, confirmed);
+            page.rules.removeRule(page.pendingPosition, page.pendingText);
             break;
         case "moveUp":
         case "moveDown":
-            page.rules.moveRule(page.pendingPosition, page.pendingText, page.pendingAction === "moveUp", confirmed);
+            page.rules.moveRule(page.pendingPosition, page.pendingText, page.pendingAction === "moveUp");
             break;
         case "addRule":
-            page.rules.addRule(page.pendingText, confirmed);
+            page.rules.addRule(page.pendingText);
             break;
         case "addDevice":
-            page.rules.addDevice(page.pendingPosition, page.pendingTarget === "port", confirmed);
+            page.rules.addDevice(page.pendingPosition, page.pendingTarget === "port");
             break;
         }
     }
@@ -81,7 +84,7 @@ Kirigami.ScrollablePage {
         page.pendingText = text;
         page.pendingTarget = target;
         page.pendingLabel = label;
-        page.send(false);
+        page.send();
     }
 
     function openAdd() {
@@ -107,6 +110,7 @@ Kirigami.ScrollablePage {
         target: page.rules
 
         function onEdited(action, key, position, text, tone) {
+            page.editing = false;
             switch (key) {
             case "":
                 if (position >= 0) {
@@ -115,7 +119,7 @@ Kirigami.ScrollablePage {
                 }
                 break;
             case "lockout":
-                lockoutDialog.open();
+                // the user cancelled the lock-out question
                 break;
             default:
                 message.tell(tone, text);
@@ -144,7 +148,7 @@ Kirigami.ScrollablePage {
             visible: page.rules.modified
             enabled: page.rules.canApply
             tooltip: Words.presetsApplyHint
-            onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
+            onTriggered: page.applyRequested(page.rules.presetId)
         }
     ]
 
@@ -212,24 +216,12 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        // the question is the session's, by the edit it answered with the lock-out
-        title: page.rules.lockoutTitle
-        plainSubtitle: page.rules.lockoutText
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: page.rules.lockoutConfirm
-                icon.name: "dialog-warning"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.send(true);
-                }
-            }
-        ]
+        asking: "edit"
+        mine: page.editing
+        confirmIcon: "dialog-warning"
     }
 
     PlainPromptDialog {
@@ -245,7 +237,7 @@ Kirigami.ScrollablePage {
                 icon.name: "edit-delete"
                 onTriggered: {
                     deleteDialog.close();
-                    page.send(false);
+                    page.send();
                 }
             }
         ]

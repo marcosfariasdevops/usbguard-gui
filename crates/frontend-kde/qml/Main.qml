@@ -30,9 +30,6 @@ Kirigami.ApplicationWindow {
     // What the Quit dialog says beside the question, in the session's words.
     property string quitText: ""
 
-    // The input devices Locked would stop when they are next plugged in, one per line.
-    property string lockedNames: ""
-
     // Shows the window and brings it to the front.
     function raiseWindow() {
         root.show_();
@@ -44,10 +41,6 @@ Kirigami.ApplicationWindow {
         if (root.visibility === Window.Hidden || root.visibility === Window.Minimized) {
             root.showNormal();
         }
-    }
-
-    function lockedText() {
-        return AppText.locked(root.lockedNames);
     }
 
     // The session answers with the question (onConfirmQuit).
@@ -69,7 +62,7 @@ Kirigami.ApplicationWindow {
         if (page === null || device.label === undefined || ask === "look") {
             return;
         }
-        page.begin(handle, device.sentenceName);
+        page.begin();
         if (ask === "allowAlways") {
             page.askAlways(handle);
         }
@@ -189,14 +182,11 @@ Kirigami.ApplicationWindow {
     Connections {
         target: appConnection
 
-        // the session shows the window first: the question may come from the tray with the window hidden
-        // why nothing changed, and whether it stays or is said in passing, are core's
-        function onProtectFinished(result, text, names, tone, stays) {
+        // why nothing changed, and whether it stays or is said in passing, are core's; a Locked that would leave no
+        // keyboard or mouse is asked about (lockedDialog)
+        function onProtectFinished(result, text, tone, stays) {
             windowMessage.visible = false;
-            if (result === "confirm") {
-                root.lockedNames = names;
-                lockedDialog.open();
-            } else if (text.length > 0) {
+            if (text.length > 0) {
                 if (stays)
                     windowMessage.tell(tone, text);
                 else
@@ -205,23 +195,21 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    PlainPromptDialog {
+    // the session shows the window first: these questions may come from the tray or a notification with the window
+    // hidden
+    QuestionDialog {
         id: lockedDialog
 
-        title: Words.appLockedTitle
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: root.lockedText()
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.appLockAnyway
-                icon.name: "object-locked"
-                onTriggered: {
-                    lockedDialog.close();
-                    appConnection.protect("locked", true, false);
-                }
-            }
-        ]
+        asking: "lock"
+        confirmIcon: "object-locked"
+    }
+
+    // a Block from the Devices page, a notification or the status icon's menu; the session says so when it is cancelled
+    QuestionDialog {
+        id: blockDialog
+
+        asking: "block"
+        confirmIcon: "dialog-cancel"
     }
 
     KirigamiDialogs.PromptDialog {
@@ -383,7 +371,7 @@ Kirigami.ApplicationWindow {
                 enabled: root.choices.protected.enabled
                 tooltip: root.choices.protected.hint
                 onTriggered: {
-                    appConnection.protect("protected", false, false);
+                    appConnection.protect("protected", false);
                     checked = Qt.binding(() => root.choices.protected.checked);
                 }
             },
@@ -394,7 +382,7 @@ Kirigami.ApplicationWindow {
                 checked: root.choices.locked.checked
                 enabled: root.choices.locked.enabled
                 onTriggered: {
-                    appConnection.protect("locked", false, false);
+                    appConnection.protect("locked", false);
                     checked = Qt.binding(() => root.choices.locked.checked);
                 }
             },

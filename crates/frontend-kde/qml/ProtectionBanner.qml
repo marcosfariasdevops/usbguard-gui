@@ -26,7 +26,7 @@ SessionBanner {
             visible: banner.shown.action
             text: Words.appBackToProtected
             icon.name: "security-high"
-            onTriggered: banner.connection.protect("protected", false, false)
+            onTriggered: banner.connection.protect("protected", false)
         }
     ]
 }

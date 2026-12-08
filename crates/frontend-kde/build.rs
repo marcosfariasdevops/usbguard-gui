@@ -27,6 +27,7 @@ fn main() {
                 "qml/PlainMessage.qml",
                 "qml/BroadRules.qml",
                 "qml/PlainPromptDialog.qml",
+                "qml/QuestionDialog.qml",
             ]),
     )
     .file("src/active.rs")
@@ -36,7 +37,6 @@ fn main() {
     .file("src/editor.rs")
     .file("src/setup.rs")
     .file("src/identity.rs")
-    .file("src/lockout.rs")
     .file("src/page_app.rs")
     .file("src/page_devices.rs")
     .file("src/page_guide.rs")
@@ -45,6 +45,7 @@ fn main() {
     .file("src/words.rs")
     .file("src/platform.rs")
     .file("src/presets.rs")
+    .file("src/question.rs")
     .file("src/rules.rs")
     .file("src/settings.rs")
     .cpp_file("src/platform.cpp")
