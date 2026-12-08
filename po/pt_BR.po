@@ -2018,21 +2018,6 @@ msgid "{maker} ({id})"
 msgstr "{maker} ({id})"
 
 #: crates/core/src/text/message/pages/devices.rs
-#: crates/core/src/text/message/pages/guide.rs
-#, rust-format
-msgctxt "@info {kind} is the kind of device, {port} the port"
-msgid "{kind} · port {port}"
-msgstr "{kind} · porta {port}"
-
-#: crates/core/src/text/message/pages/devices.rs
-#, rust-format
-msgctxt ""
-"@info {kind} is the kind of device, {link} how it is connected, {port} the "
-"port"
-msgid "{kind} · {link} · port {port}"
-msgstr "{kind} · {link} · porta {port}"
-
-#: crates/core/src/text/message/pages/devices.rs
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format
 msgctxt "@info {port} is a port name"

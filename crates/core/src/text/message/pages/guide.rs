@@ -131,8 +131,6 @@ pub enum Page {
     },
     /// A device's vendor and product (`maker`) and its USB ID.
     Maker { maker: String, id: String },
-    /// A device's kind and port.
-    KindPort { kind: String, port: String },
     /// Put back the `rules` old rules, with `prompts` password prompts.
     Restore { rules: u64, prompts: u64 },
     /// Finish the change that writes `rules` rules, with `prompts` password prompts.
@@ -213,12 +211,6 @@ impl Page {
             )
             .with("maker", maker.as_str())
             .with("id", id.as_str()),
-            Self::KindPort { kind, port } => tr(
-                "@info {kind} is the kind of device, {port} the port",
-                "{kind} · port {port}",
-            )
-            .with("kind", kind.as_str())
-            .with("port", port.as_str()),
             Self::Restore { rules, prompts } => then(
                 part(Self::RestoreRules { count: *rules }),
                 part(Self::Prompts { count: *prompts }),
@@ -329,10 +321,6 @@ pub(super) fn samples() -> Vec<Message> {
         Page::Maker {
             maker: "Logitech USB Receiver".into(),
             id: "046d:c52b".into(),
-        },
-        Page::KindPort {
-            kind: "Keyboard".into(),
-            port: "1-2".into(),
         },
         Page::Restore {
             rules: 1,

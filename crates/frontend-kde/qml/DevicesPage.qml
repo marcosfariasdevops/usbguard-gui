@@ -356,6 +356,7 @@ Kirigami.ScrollablePage {
             required property string makerAlone
             required property string deviceId
             required property string kindText
+            required property string details
             required property string kindIcon
             required property string port
             required property string deviceState
@@ -421,7 +422,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: page.columns === 0
-                        text: DevicesText.kindLinkPort(row.kindText, row.linkText, row.port)
+                        text: row.details
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor

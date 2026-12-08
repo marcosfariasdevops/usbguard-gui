@@ -43,10 +43,6 @@ mod ffi {
             call_out: &QString,
         ) -> QString;
 
-        /// A device's kind and port.
-        #[qinvokable]
-        fn kind_port(self: &GuideText, kind: &QString, port: &QString) -> QString;
-
         /// Put back the `rules` old rules, with `prompts` password prompts.
         #[qinvokable]
         fn restore(self: &GuideText, rules: i32, prompts: i32) -> QString;
@@ -95,13 +91,6 @@ impl ffi::GuideText {
             kind: kind.to_string(),
             port: port.to_string(),
             call_out: call_out.to_string(),
-        })
-    }
-
-    fn kind_port(&self, kind: &QString, port: &QString) -> QString {
-        guide(Guide::KindPort {
-            kind: kind.to_string(),
-            port: port.to_string(),
         })
     }
 

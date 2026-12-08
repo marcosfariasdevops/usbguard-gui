@@ -144,6 +144,7 @@ Kirigami.ScrollablePage {
             // the maker with the USB ID, or the ID alone
             required property string makerLine
             required property string kindName
+            required property string details
             required property string kindIcon
             required property string port
             required property string callOut
@@ -205,7 +206,7 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: GuideText.kindPort(row.kindName, row.port)
+                        text: row.details
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
