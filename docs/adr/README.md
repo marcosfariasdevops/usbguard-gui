@@ -39,3 +39,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0033](0033-desktop-actions-and-background-status.md) | Desktop-file actions change the protection state, and the Flatpak says it as its background status | Accepted |
 | [0034](0034-releases-build-on-github.md) | Releases build on GitHub Actions | Accepted |
 | [0035](0035-github-is-the-only-forge.md) | GitHub is the only forge | Accepted |
+| [0036](0036-dependabot-updates-the-dependencies.md) | Dependabot updates the dependencies | Accepted |

@@ -1,0 +1,41 @@
+# Dependabot version updates: docs/dependencies.md.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: dev
+    schedule: &weekly
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Lisbon
+    open-pull-requests-limit: 5
+    commit-message: &deps
+      prefix: chore
+      include: scope
+    labels: [dependencies, flatpak-sources]
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /.github
+    target-branch: dev
+    schedule: *weekly
+    open-pull-requests-limit: 5
+    commit-message: *deps
+    labels: [dependencies]
+    groups:
+      fedora-images:
+        patterns: ["fedora*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: *weekly
+    open-pull-requests-limit: 5
+    commit-message: *deps
+    labels: [dependencies]
+    groups:
+      actions:
+        patterns: ["*"]
