@@ -48,12 +48,6 @@ mod ffi {
         #[qproperty(QString, app_copy, cxx_name = "appCopy", READ, CONSTANT)]
         #[qproperty(QString, app_copied, cxx_name = "appCopied", READ, CONSTANT)]
         #[qproperty(QString, app_copy_command, cxx_name = "appCopyCommand", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_bare, cxx_name = "appBroadBare", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_interface_only, cxx_name = "appBroadInterfaceOnly", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_no_id, cxx_name = "appBroadNoId", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_condition, cxx_name = "appBroadCondition", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_unappliable, cxx_name = "appBroadUnappliable", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_in_policy, cxx_name = "appBroadInPolicy", READ, CONSTANT)]
         // devices
         #[qproperty(QString, devices_devices_title, cxx_name = "devicesDevicesTitle", READ, CONSTANT)]
         #[qproperty(QString, devices_waiting_for_prompt, cxx_name = "devicesWaitingForPrompt", READ, CONSTANT)]
@@ -102,7 +96,6 @@ mod ffi {
         #[qproperty(QString, presets_reapply_hint, cxx_name = "presetsReapplyHint", READ, CONSTANT)]
         #[qproperty(QString, presets_none_active, cxx_name = "presetsNoneActive", READ, CONSTANT)]
         #[qproperty(QString, presets_save_as, cxx_name = "presetsSaveAs", READ, CONSTANT)]
-        #[qproperty(QString, presets_imported_broad, cxx_name = "presetsImportedBroad", READ, CONSTANT)]
         #[qproperty(QString, presets_generate_title, cxx_name = "presetsGenerateTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_rename_title, cxx_name = "presetsRenameTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_duplicate_title, cxx_name = "presetsDuplicateTitle", READ, CONSTANT)]
@@ -120,10 +113,6 @@ mod ffi {
         #[qproperty(QString, presets_rules_placeholder, cxx_name = "presetsRulesPlaceholder", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_accessible, cxx_name = "presetsRulesAccessible", READ, CONSTANT)]
         #[qproperty(QString, presets_nothing_to_write, cxx_name = "presetsNothingToWrite", READ, CONSTANT)]
-        #[qproperty(QString, presets_broad_before_apply, cxx_name = "presetsBroadBeforeApply", READ, CONSTANT)]
-        #[qproperty(QString, presets_removes_everything, cxx_name = "presetsRemovesEverything", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_new, cxx_name = "presetsSaveNew", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_changed, cxx_name = "presetsSaveChanged", READ, CONSTANT)]
         #[qproperty(QString, presets_save_all_title, cxx_name = "presetsSaveAllTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_import_title, cxx_name = "presetsImportTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_rule_files, cxx_name = "presetsRuleFiles", READ, CONSTANT)]
@@ -331,12 +320,6 @@ pub struct WordsRust {
     app_copy: QString,
     app_copied: QString,
     app_copy_command: QString,
-    app_broad_bare: QString,
-    app_broad_interface_only: QString,
-    app_broad_no_id: QString,
-    app_broad_condition: QString,
-    app_broad_unappliable: QString,
-    app_broad_in_policy: QString,
     // devices
     devices_devices_title: QString,
     devices_waiting_for_prompt: QString,
@@ -385,7 +368,6 @@ pub struct WordsRust {
     presets_reapply_hint: QString,
     presets_none_active: QString,
     presets_save_as: QString,
-    presets_imported_broad: QString,
     presets_generate_title: QString,
     presets_rename_title: QString,
     presets_duplicate_title: QString,
@@ -403,10 +385,6 @@ pub struct WordsRust {
     presets_rules_placeholder: QString,
     presets_rules_accessible: QString,
     presets_nothing_to_write: QString,
-    presets_broad_before_apply: QString,
-    presets_removes_everything: QString,
-    presets_save_new: QString,
-    presets_save_changed: QString,
     presets_save_all_title: QString,
     presets_import_title: QString,
     presets_rule_files: QString,
@@ -618,12 +596,6 @@ impl Default for WordsRust {
             app_copy: say(Fixed::App(pages::app::Fixed::Copy)),
             app_copied: say(Fixed::App(pages::app::Fixed::Copied)),
             app_copy_command: say(Fixed::App(pages::app::Fixed::CopyCommand)),
-            app_broad_bare: say(Fixed::App(pages::app::Fixed::BroadBare)),
-            app_broad_interface_only: say(Fixed::App(pages::app::Fixed::BroadInterfaceOnly)),
-            app_broad_no_id: say(Fixed::App(pages::app::Fixed::BroadNoId)),
-            app_broad_condition: say(Fixed::App(pages::app::Fixed::BroadCondition)),
-            app_broad_unappliable: say(Fixed::App(pages::app::Fixed::BroadUnappliable)),
-            app_broad_in_policy: say(Fixed::App(pages::app::Fixed::BroadInPolicy)),
             // devices
             devices_devices_title: say(Fixed::Devices(pages::devices::Fixed::DevicesTitle)),
             devices_waiting_for_prompt: say(Fixed::Devices(pages::devices::Fixed::WaitingForPrompt)),
@@ -672,7 +644,6 @@ impl Default for WordsRust {
             presets_reapply_hint: say(Fixed::Presets(pages::presets::Fixed::ReapplyHint)),
             presets_none_active: say(Fixed::Presets(pages::presets::Fixed::NoneActive)),
             presets_save_as: say(Fixed::Presets(pages::presets::Fixed::SaveAs)),
-            presets_imported_broad: say(Fixed::Presets(pages::presets::Fixed::ImportedBroad)),
             presets_generate_title: say(Fixed::Presets(pages::presets::Fixed::GenerateTitle)),
             presets_rename_title: say(Fixed::Presets(pages::presets::Fixed::RenameTitle)),
             presets_duplicate_title: say(Fixed::Presets(pages::presets::Fixed::DuplicateTitle)),
@@ -690,10 +661,6 @@ impl Default for WordsRust {
             presets_rules_placeholder: say(Fixed::Presets(pages::presets::Fixed::RulesPlaceholder)),
             presets_rules_accessible: say(Fixed::Presets(pages::presets::Fixed::RulesAccessible)),
             presets_nothing_to_write: say(Fixed::Presets(pages::presets::Fixed::NothingToWrite)),
-            presets_broad_before_apply: say(Fixed::Presets(pages::presets::Fixed::BroadBeforeApply)),
-            presets_removes_everything: say(Fixed::Presets(pages::presets::Fixed::RemovesEverything)),
-            presets_save_new: say(Fixed::Presets(pages::presets::Fixed::SaveNew)),
-            presets_save_changed: say(Fixed::Presets(pages::presets::Fixed::SaveChanged)),
             presets_save_all_title: say(Fixed::Presets(pages::presets::Fixed::SaveAllTitle)),
             presets_import_title: say(Fixed::Presets(pages::presets::Fixed::ImportTitle)),
             presets_rule_files: say(Fixed::Presets(pages::presets::Fixed::RuleFiles)),

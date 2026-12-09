@@ -8,7 +8,7 @@ use usbguard_gui_core::editor::{Action, changes_to, split_list};
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Side, Status};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
-use usbguard_gui_core::rule::{Broad, Target};
+use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::RemoveOutcome;
 use usbguard_gui_core::store;
 use usbguard_gui_session::{
@@ -292,17 +292,6 @@ pub fn target_named(key: &str) -> Option<Target> {
     .into_iter()
     .filter(|target| changes_to(*target))
     .find(|target| rule_target(Some(*target)) == key)
-}
-
-/// A way a rule is broad.
-pub const fn broad(kind: Broad) -> &'static str {
-    match kind {
-        Broad::Bare => "bare",
-        Broad::InterfaceOnly => "interfaceOnly",
-        Broad::NoId => "noId",
-        Broad::Condition => "condition",
-        Broad::Unappliable => "unappliable",
-    }
 }
 
 /// What an entry of the activity tells of.
@@ -742,15 +731,6 @@ mod tests {
 
     #[test]
     fn a_rule_and_an_entry_of_the_activity_have_the_names_the_qml_matches() {
-        for (kind, name) in [
-            (Broad::Bare, "bare"),
-            (Broad::InterfaceOnly, "interfaceOnly"),
-            (Broad::NoId, "noId"),
-            (Broad::Condition, "condition"),
-            (Broad::Unappliable, "unappliable"),
-        ] {
-            assert_eq!(broad(kind), name);
-        }
         for (event, name) in [
             (activity::Event::PluggedAllowed, "pluggedAllowed"),
             (activity::Event::PluggedBlocked, "pluggedBlocked"),
