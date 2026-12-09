@@ -14,12 +14,14 @@ use gtk::{gio, glib};
 use usbguard_gui_core::editor::{
     Action, AddChoice, AddForm as Form, AddState, Allowed, Edit, RuleOffer, TextEditor, changes_to,
 };
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
 use usbguard_gui_session::{Answer, Asking, DeviceHandle, EditChange, EditRequest, PresetRules};
 
+use crate::devices::mark_icon;
 use crate::preset_review::{
     alert, count, escaped, more_button, page_words, show_words, words, wrapped,
 };
@@ -95,16 +97,6 @@ pub struct Editor {
     sent: RefCell<Option<EditChange>>,
     /// The session's question before an edit that would leave no keyboard or mouse, while it is open.
     question: RefCell<Option<crate::question::Open>>,
-}
-
-/// The icon of what a rule does, which its words go with: it is never told by the icon alone.
-const fn target_icon(target: Option<Target>) -> &'static str {
-    match target {
-        Some(Target::Allow) => "object-select-symbolic",
-        Some(Target::Block) => "system-lock-screen-symbolic",
-        Some(Target::Reject) => "dialog-error-symbolic",
-        _ => "edit-find-symbolic",
-    }
 }
 
 /// How a sentence names a rule.
@@ -469,7 +461,7 @@ impl Editor {
         position.add_css_class("dimmed");
         position.set_accessible_role(gtk::AccessibleRole::Presentation);
         widget.add_prefix(&position);
-        let icon = gtk::Image::from_icon_name(target_icon(row.target));
+        let icon = gtk::Image::from_icon_name(mark_icon(Mark::of_target(row.target)));
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         widget.add_prefix(&icon);
         let rule_text = wrapped(&row.text);

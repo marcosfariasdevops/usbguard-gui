@@ -5,12 +5,14 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
-use usbguard_gui_core::activity::{Entry, Event};
+use usbguard_gui_core::activity::Entry;
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{ActivityView, Session};
 
+use crate::devices::mark_icon;
 use crate::session;
 use crate::text;
 
@@ -67,15 +69,6 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-/// The icon of an entry's event, which its words go with: the outcome is never told by the icon alone.
-const fn event_icon(event: Event) -> &'static str {
-    match event {
-        Event::PluggedAllowed | Event::Allow | Event::AllowAlways => "object-select-symbolic",
-        Event::PluggedRejected => "dialog-error-symbolic",
-        Event::PluggedBlocked | Event::Block => "system-lock-screen-symbolic",
-    }
-}
-
 /// The time of an entry, in the user's locale; empty when it cannot be told.
 fn time_label(seconds: u64) -> String {
     i64::try_from(seconds)
@@ -99,7 +92,7 @@ fn entry_row(entry: &Entry) -> adw::ActionRow {
         .activatable(false)
         .build();
     let icon = gtk::Image::builder()
-        .icon_name(event_icon(entry.event))
+        .icon_name(mark_icon(Mark::of_event(entry.event)))
         .accessible_role(gtk::AccessibleRole::Presentation)
         .build();
     row.add_prefix(&icon);

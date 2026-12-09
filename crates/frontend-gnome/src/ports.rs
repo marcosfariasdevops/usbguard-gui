@@ -10,6 +10,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::devices::Action;
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::ports::dialog::{
     Along, Button, LayoutAsk, LayoutDialog, Moves, SideChoices, TemplateView, devices_usable,
 };
@@ -18,10 +19,11 @@ use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
 use usbguard_gui_core::text::{Message, Question, port_text};
 use usbguard_gui_session::{
-    Answer, Asking, DeviceChoice, DeviceHandle, DeviceTarget, LayoutForm, PortCorrection,
-    PortsView, Problem, Session,
+    Answer, Asking, DeviceChoice, DeviceHandle, LayoutForm, PortCorrection, PortsView, Problem,
+    Session,
 };
 
+use crate::devices::mark_icon;
 use crate::session;
 use crate::text;
 use crate::window::Window;
@@ -241,15 +243,6 @@ const fn status_icon(status: Status) -> &'static str {
         Status::Blocked => "system-lock-screen-symbolic",
         Status::Empty => "media-removable-symbolic",
         Status::Unknown => "dialog-question-symbolic",
-    }
-}
-
-/// The icon for a device in a port, by what the daemon does with it.
-const fn device_icon(state: Option<DeviceTarget>) -> &'static str {
-    match state {
-        Some(DeviceTarget::Allow) => "object-select-symbolic",
-        Some(DeviceTarget::Block | DeviceTarget::Reject) => "system-lock-screen-symbolic",
-        None => "dialog-question-symbolic",
     }
 }
 
@@ -911,7 +904,7 @@ impl PortsPage {
             .subtitle(state.as_str())
             .use_markup(false)
             .build();
-        let image = gtk::Image::from_icon_name(device_icon(device.state));
+        let image = gtk::Image::from_icon_name(mark_icon(Mark::of_plugged(device.state)));
         image.set_accessible_role(gtk::AccessibleRole::Presentation);
         row.add_prefix(&image);
         row.upcast_ref::<gtk::Widget>()

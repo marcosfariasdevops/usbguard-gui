@@ -8,13 +8,14 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::Change;
-use usbguard_gui_core::rule::Target;
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::rules_view::{RemoveOutcome, Row, Status};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
 use usbguard_gui_session::{Asking, RuleId, Rules, RulesOffer, Session};
 
+use crate::devices::mark_icon;
 use crate::session;
 use crate::text;
 use crate::window::Window;
@@ -133,17 +134,6 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
 }
 
-/// The icon of what a rule does, which its words go with: it is never told by the icon alone.
-const fn target_icon(target: Option<Target>) -> &'static str {
-    match target {
-        Some(Target::Allow) => "object-select-symbolic",
-        Some(Target::Block) => "system-lock-screen-symbolic",
-        Some(Target::Reject) => "dialog-error-symbolic",
-        Some(Target::Match | Target::Device) => "edit-find-symbolic",
-        None => "dialog-warning-symbolic",
-    }
-}
-
 impl RuleRow {
     fn new() -> Self {
         let this: Self = glib::Object::new();
@@ -184,7 +174,8 @@ impl RuleRow {
         imp.id.set(row.id.0);
         imp.label.replace(row.label().to_owned());
         imp.readable.set(row.readable());
-        imp.icon.set_icon_name(Some(target_icon(row.target)));
+        imp.icon
+            .set_icon_name(Some(mark_icon(Mark::of_target(row.target))));
         let title = text::row(&RowText::rule_title(row, RulePage::Rules));
         imp.title.set_label(&title);
         let decision = text::row(&RowText::rule_decision(row));

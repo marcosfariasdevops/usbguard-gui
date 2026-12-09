@@ -10,10 +10,11 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::{Action, Change, Kind, Offer, Outcome, Row};
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, Question, RowText};
-use usbguard_gui_session::{Asking, DeviceAsk, DeviceHandle, DeviceTarget};
+use usbguard_gui_session::{Asking, DeviceAsk, DeviceHandle};
 
 use crate::session;
 use crate::text;
@@ -146,12 +147,24 @@ pub fn kind_icon(kind: Kind) -> String {
     }
 }
 
-/// The icon of a device's state, which its words go with: the state is never told by the icon alone.
-const fn state_icon(state: DeviceTarget) -> (&'static str, Option<&'static str>) {
-    match state {
-        DeviceTarget::Allow => ("object-select-symbolic", Some("success")),
-        DeviceTarget::Block => ("system-lock-screen-symbolic", None),
-        DeviceTarget::Reject => ("dialog-error-symbolic", Some("error")),
+/// The symbolic icon of a mark, which the words next to it go with: the state is never told by the icon alone.
+pub const fn mark_icon(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Allowed => "object-select-symbolic",
+        Mark::Blocked => "system-lock-screen-symbolic",
+        Mark::Rejected => "dialog-error-symbolic",
+        Mark::Matches => "edit-find-symbolic",
+        Mark::Unreadable => "dialog-warning-symbolic",
+        Mark::Unknown => "dialog-question-symbolic",
+    }
+}
+
+/// The style of a device's state icon: green for allowed and red for rejected, none for blocked.
+const fn state_style(mark: Mark) -> Option<&'static str> {
+    match mark {
+        Mark::Allowed => Some("success"),
+        Mark::Rejected => Some("error"),
+        _ => None,
     }
 }
 
@@ -203,9 +216,9 @@ impl DeviceRow {
         imp.maker.set_visible(!second.is_empty());
         imp.details
             .set_label(&text::plain(&Message::device_details(row)));
-        let (icon, style) = state_icon(row.state);
-        imp.state_icon.set_icon_name(Some(icon));
-        imp.state_icon.set_css_classes(style.as_slice());
+        let mark = Mark::of_device(row.state);
+        imp.state_icon.set_icon_name(Some(mark_icon(mark)));
+        imp.state_icon.set_css_classes(state_style(mark).as_slice());
         imp.state
             .set_label(&text::plain(&Message::DeviceState(row.state)));
         imp.any_of_model
