@@ -764,22 +764,6 @@ impl Session {
     pub fn clear_activity(&self) {
         self.send(Input::ClearActivity);
     }
-
-    /// Sends the activity log as it is now.
-    pub fn show_activity(&self) {
-        self.send(Input::ShowActivity);
-    }
-
-    /// Reads the Helper's state again; answered by [`Event::Helper`].
-    pub fn read_helper(&self) {
-        self.send(Input::ReadHelper);
-    }
-
-    /// Asks the Helper to make this saved preset the active one; it checks that it equals the live
-    /// policy. Answered by [`Event::Helper`].
-    pub fn set_active_preset(&self, id: String) {
-        self.send(Input::SetActivePreset(id));
-    }
 }
 
 fn spawn(name: &str, job: impl FnOnce() + Send + 'static) {

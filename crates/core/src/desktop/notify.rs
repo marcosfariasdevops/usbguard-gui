@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use futures_util::StreamExt;
 use futures_util::future;
 use futures_util::stream::{self, BoxStream};
-use serde::Deserialize;
 use zbus::{Connection, Message, Variant};
 
 use super::owner::{self, Guarded};
@@ -25,25 +24,21 @@ const PORTAL_NOTIFICATION: &str = "org.freedesktop.portal.Notification";
 const CAPABILITIES_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A button on a notification. `key` comes back in [`super::Event::NotificationAction`].
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoteAction {
     pub key: String,
     pub label: String,
 }
 
-/// A notification as the QML writes it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+/// A notification: its words, icon, buttons and urgency.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Note {
     pub title: String,
-    #[serde(default)]
     pub body: String,
     /// A themed icon name.
-    #[serde(default)]
     pub icon: String,
-    #[serde(default)]
     pub actions: Vec<NoteAction>,
     /// Shown with high urgency: it stays until dismissed.
-    #[serde(default)]
     pub urgent: bool,
 }
 

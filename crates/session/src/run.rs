@@ -69,7 +69,6 @@ pub enum Input {
     /// The active preset as the services thread has it now, for the template each port has in it.
     TemplatePreset(Option<TemplatePreset>),
     ClearActivity,
-    ShowActivity,
     ReadHelper,
     SetActivePreset(String),
     WindowClosed,
@@ -361,7 +360,6 @@ impl Inner {
                 }
                 self.show_activity();
             }
-            Input::ShowActivity => self.show_activity(),
             Input::ReadHelper => self.ask(Ask::Read),
             Input::SetActivePreset(id) => self.ask(Ask::SetActivePreset(id)),
             Input::WindowClosed => {
