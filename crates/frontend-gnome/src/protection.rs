@@ -94,7 +94,13 @@ impl Window {
         imp.protection_button
             .update_property(&[gtk::accessible::Property::Label(&name)]);
 
+        // a GIO menu has no tooltips (the KDE menu shows each choice's hint as one), so the reason a choice cannot be
+        // made goes where it is read: in the banner, after what the state means
+        let mut reasons = Vec::new();
         for choice in view.choices() {
+            if let Some(hint) = choice.hint.as_ref().filter(|_| !choice.enabled) {
+                reasons.push(text::plain(hint));
+            }
             let Some(action) = self
                 .lookup_action(action_name(choice.wanted))
                 .and_downcast::<gio::SimpleAction>()
@@ -111,9 +117,14 @@ impl Window {
             back.then(|| text::app(app::Fixed::BackToProtected))
                 .as_deref(),
         );
-        imp.protection_banner.set_revealed(banner.is_some());
-        imp.protection_banner
-            .set_title(&banner.map_or_else(String::new, |banner| text::plain(&banner.words)));
+        let said = banner
+            .map(|banner| text::plain(&banner.words))
+            .into_iter()
+            .chain(reasons)
+            .collect::<Vec<_>>()
+            .join(" ");
+        imp.protection_banner.set_revealed(!said.is_empty());
+        imp.protection_banner.set_title(&said);
     }
 
     /// A change of state ended, whoever asked for it: why nothing changed. One that needs confirmation is the
