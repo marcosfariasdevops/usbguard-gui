@@ -19,7 +19,7 @@
 
 I'm a computer science student, and this project was built largely with the help of AI. That is not an excuse for shortcuts: it tries to follow good engineering practice (decisions recorded as [ADRs](docs/adr/README.md), tests for the logic, every check held at zero findings) and to put what I study in computer science to work.
 
-My main workflow runs on a private forge, and this GitHub repository is its mirror. It is still the place to take part: open issues and pull requests here as usual; [CONTRIBUTING.md](CONTRIBUTING.md) explains how a pull request gets merged.
+All the work happens here on GitHub: issues, milestones, pull requests and CI. Open issues and pull requests as usual; [CONTRIBUTING.md](CONTRIBUTING.md) explains how a pull request gets merged.
 
 </details>
 

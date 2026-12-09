@@ -26,11 +26,11 @@ Each record says what was decided and why. A later record that changes one says 
 | [0020](0020-presets-in-a-root-owned-store.md) | Presets in a root-owned store, written and applied through the helper | Accepted |
 | [0021](0021-disabled-rules-in-presets.md) | Disabled rules in presets, preset file version 2 | Accepted |
 | [0022](0022-preset-names-and-draft-provenance.md) | Preset names as the prompt shows them, where a draft comes from, a new preset's prompt | Accepted |
-| [0023](0023-github-is-the-public-repository.md) | GitHub is the public repository: releases and CI there too | Accepted |
+| [0023](0023-github-is-the-public-repository.md) | GitHub is the public repository: releases and CI there too | Superseded |
 | [0024](0024-frontend-boundary-and-identity.md) | Shared crates behind one session, and each frontend its own application | Accepted |
 | [0025](0025-helper-keeps-paused-and-the-active-preset.md) | The Helper keeps the Paused hold and the active preset, and ends Paused at its deadline | Accepted |
 | [0026](0026-user-facing-text-in-core.md) | User-facing text in the shared crates, one gettext catalog translated once | Accepted |
-| [0027](0027-ci-runs-side-by-side.md) | CI runs side by side: a compiler cache, a build directory per pull request, the tests once, a package-try image | Accepted |
+| [0027](0027-ci-runs-side-by-side.md) | CI runs side by side: a compiler cache, a build directory per pull request, the tests once, a package-try image | Accepted, partly superseded |
 | [0028](0028-standard-libraries-and-own-integrations.md) | Standard libraries against our own desktop and system integrations: the criteria and one table | Accepted |
 | [0029](0029-screen-lock-sources.md) | The screen lock is read from every source the desktop serves, and offered only where one exists | Accepted |
 | [0030](0030-gnome-frontend-stack.md) | The GNOME frontend: gtk4-rs, libadwaita-rs and Blueprint, no relm4 | Accepted |
@@ -38,3 +38,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0032](0032-gnome-application-is-non-unique.md) | The GNOME frontend's GApplication is non-unique; the single instance is core's | Accepted |
 | [0033](0033-desktop-actions-and-background-status.md) | Desktop-file actions change the protection state, and the Flatpak says it as its background status | Accepted |
 | [0034](0034-releases-build-on-github.md) | Releases build on GitHub Actions | Accepted |
+| [0035](0035-github-is-the-only-forge.md) | GitHub is the only forge | Accepted |

@@ -41,7 +41,7 @@ sh scripts/dev/box env LANG=pt_BR.UTF-8 USBGUARD_GUI_LOCALEDIR="$PWD/target/loca
 - Keep a pull request to one change, and say in its description which issue it closes (`Closes #12`).
 - CI runs on the pull request; it has to pass.
 
-The work happens on a private forge that pushes to this repository, so a pull request is not merged with GitHub's button. Once it is approved, it is merged on that forge with a merge commit that keeps your commits as they are, and GitHub then shows it as merged. Don't rebase it after review starts; to catch up with `dev`, merge `dev` into your branch.
+Once CI is green and it is approved, a pull request is merged here with a merge commit that keeps your commits as they are. Don't rebase it after review starts; to catch up with `dev`, merge `dev` into your branch.
 
 ## License
 
