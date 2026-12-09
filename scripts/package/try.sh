@@ -2,9 +2,9 @@
 # Inside a container of the target distro: installs the newest packages of a frontend (default kde), usbguard-gui-helper and
 # usbguard-gui-common from <dir> with the distro's installer (which pulls the declared dependencies) and starts the frontend
 # offscreen, as an unprivileged user, for a few seconds. Fails when the install fails, a .deb packs its root directory as anything
-# but 0755, the install changes the mode of /, a file of the Helper is not owned by usbguard-gui-helper alone or one of the catalog
-# by usbguard-gui-common alone (or the frontend's package holds either), the app exits early, or it reports a missing QML module or
-# library (an undeclared dependency).
+# but 0755, the install leaves / unreadable or unsearchable for anyone, a file of the Helper is not owned by usbguard-gui-helper
+# alone or one of the catalog by usbguard-gui-common alone (or the frontend's package holds either), the app exits early, or it
+# reports a missing QML module or library (an undeclared dependency).
 # sh scripts/package/try.sh <dir> [frontend]
 set -eu
 # why: apt reads a relative dist/x.deb as a package name with a /release, so the directory goes absolute
@@ -13,8 +13,6 @@ cd "$(dirname "$0")/../.."
 . packaging/package.env
 . scripts/package/frontend.sh
 app=$PACKAGE helper=$NAME-helper common=$NAME-common
-# why: a container's / has whatever mode its image gives it (555 in Fedora's and Arch's), so the install is judged against that
-root_mode=$(stat -c %a /)
 format=$(sh scripts/package/family.sh)
 case $format in
   deb)
@@ -58,7 +56,10 @@ $(sh scripts/package/newest.sh "$dir/$common"_*_"$distro"_all.deb)"
     pacman -U --noconfirm --disable-download-timeout "$(sh scripts/package/newest.sh "$dir/$app"-[0-9]*-"$(uname -m)".pkg.tar.*)" \
       "$(sh scripts/package/newest.sh "$dir/$helper"-[0-9]*-"$(uname -m)".pkg.tar.*)" "$(sh scripts/package/newest.sh "$dir/$common"-[0-9]*-any.pkg.tar.*)" ;;
 esac
-[ "$(stat -c %a /)" = "$root_mode" ] || { echo "the install changed the mode of / from $root_mode to $(stat -c %a /)" >&2; exit 1; }
+# why: the distro's filesystem package may set / to its own mode (555 in Fedora and Arch, where Docker starts the container at 755);
+# what must not happen is a package taking read or search away from anyone, as a .deb root packed as 0700 would
+mode=$(stat -c %a /)
+[ $((0$mode & 0555)) = $((0555)) ] || { echo "the install left / as $mode, not readable and searchable by everyone" >&2; exit 1; }
 
 # The shared files are owned once (ADR 0024): every file of the Helper's and the catalog's package by that package alone, and none
 # of the frontend's in their places, so a second frontend installs beside this one.
