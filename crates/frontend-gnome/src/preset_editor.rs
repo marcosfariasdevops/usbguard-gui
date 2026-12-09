@@ -52,6 +52,10 @@ impl Origin {
     }
 }
 
+/// The key of Save in the text of a preset. The dialog holds its own shortcut: the window's accelerators look an
+/// action up from the window, and the `text` group is the dialog's.
+pub const SAVE_KEY: &str = "<Control>s";
+
 /// The dialog of a preset's rules.
 struct RulesDialog {
     dialog: adw::Dialog,
@@ -791,7 +795,12 @@ impl Editor {
         let save = gtk::Button::builder()
             .label(show_words(Fixed::Save))
             .use_underline(true)
-            .tooltip_text(words(Fixed::SaveTextHint))
+            .tooltip_text(text::with_key(
+                Message::Fixed(usbguard_gui_core::text::pages::Fixed::Presets(
+                    Fixed::SaveTextHint,
+                )),
+                SAVE_KEY,
+            ))
             .css_classes(["suggested-action"])
             .build();
         let menu = more_button(&gio::Menu::new());
@@ -886,6 +895,13 @@ impl Editor {
             actions.add_action(&action);
         }
         text.dialog.insert_action_group("text", Some(actions));
+        let keys = gtk::ShortcutController::new();
+        keys.set_scope(gtk::ShortcutScope::Local);
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(SAVE_KEY),
+            Some(gtk::NamedAction::new("text.save")),
+        ));
+        text.dialog.add_controller(keys);
     }
 
     /// The preset's text as the session last gave it.
@@ -1171,6 +1187,25 @@ impl AddForm {
 
 #[cfg(test)]
 impl Editor {
+    /// The shortcut of the text dialog as its trigger and the action it runs, and the Save button's tooltip.
+    pub fn save_shortcut(&self) -> Option<(String, String, String)> {
+        let text = self.text.borrow();
+        let text = text.as_ref()?;
+        let controllers = text.dialog.observe_controllers();
+        let keys = (0..controllers.n_items()).find_map(|at| {
+            controllers
+                .item(at)
+                .and_downcast::<gtk::ShortcutController>()
+        })?;
+        let shortcut = keys.item(0).and_downcast::<gtk::Shortcut>()?;
+        let action = shortcut.action().and_downcast::<gtk::NamedAction>()?;
+        Some((
+            shortcut.trigger()?.to_str().to_string(),
+            action.action_name().to_string(),
+            text.save.tooltip_text().unwrap_or_default().to_string(),
+        ))
+    }
+
     /// The rules dialog's title and rows' titles, and whether the text dialog is open with a problem shown.
     pub fn state(&self) -> (Option<(String, Vec<String>)>, Option<bool>) {
         let rules = self.rules.borrow().as_ref().map(|rules| {

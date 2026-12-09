@@ -46,6 +46,17 @@ pub fn devices_page(page: devices::Page) -> String {
     plain(&Message::Page(Page::Devices(page)))
 }
 
+/// A tooltip: `hint` and the shortcut `accel` (as `<Control>n`) in the words GTK writes it with, joined as core says.
+pub fn with_key(hint: Message, accel: &str) -> String {
+    let key = gtk::accelerator_parse(accel).map_or_else(String::new, |(key, mods)| {
+        gtk::accelerator_get_label(key, mods).to_string()
+    });
+    page(Page::App(app::Page::WithKey {
+        hint: Box::new(hint),
+        key,
+    }))
+}
+
 /// A line of a row: the device's or the rule's own text as it is, its words in GNOME's form.
 pub fn row(line: &RowText) -> String {
     line.shown(plain)

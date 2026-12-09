@@ -196,11 +196,21 @@ pub fn with_placeholder(view: &gtk::TextView, frame: &impl IsA<gtk::Widget>) -> 
         .css_classes(["dimmed", "monospace"])
         .build();
     label.set_accessible_role(gtk::AccessibleRole::Presentation);
-    view.update_property(&[gtk::accessible::Property::Description(&example)]);
+    // the example is the view's description only while it shows
+    let show = {
+        let (label, view) = (label.clone(), view.clone());
+        move |empty: bool| {
+            label.set_visible(empty);
+            if empty {
+                view.update_property(&[gtk::accessible::Property::Description(&example)]);
+            } else {
+                view.reset_property(gtk::AccessibleProperty::Description);
+            }
+        }
+    };
     let buffer = view.buffer();
-    label.set_visible(buffer.char_count() == 0);
-    let shown = label.clone();
-    buffer.connect_changed(move |buffer| shown.set_visible(buffer.char_count() == 0));
+    show(buffer.char_count() == 0);
+    buffer.connect_changed(move |buffer| show(buffer.char_count() == 0));
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(frame));
     overlay.add_overlay(&label);

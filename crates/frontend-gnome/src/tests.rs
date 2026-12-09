@@ -90,6 +90,11 @@ fn the_window_its_pages_and_dialogs_build() {
         "presets",
         "Presets stays open beside a guide page"
     );
+    // Clear is for the Activity page and has entries to clear only then (the window's own action, not the widget's)
+    assert!(!gio::prelude::ActionGroupExt::is_action_enabled(
+        &window,
+        "clear-activity"
+    ));
     // a page's shortcut counts only while that page shows
     let keys = |window: &Window| {
         (
@@ -296,15 +301,15 @@ fn activity(window: &Window) {
     assert!(problem);
 }
 
-/// The state is named on the button at all times and explained by the banner while it is not Protected; the choices
-/// follow what the session offers, and Locked and Paused ask first.
-/// The menu has no tooltips: the banner says why Protected is not offered, after what the state means.
+/// A GIO menu has no tooltips: the Custom banner says why Protected is not offered, after what Custom means.
 fn reason_in_banner(window: &Window) {
     let (_, banner) = window.protection_words();
-    let reason = crate::text::app(usbguard_gui_core::text::pages::app::Fixed::NoProtected);
+    let reason = crate::text::app(usbguard_gui_core::text::pages::app::Fixed::CustomNoProtected);
     assert!(banner.is_some_and(|banner| banner.ends_with(&reason)));
 }
 
+/// The state is named on the button at all times and explained by the banner while it is not Protected; the choices
+/// follow what the session offers, and Locked and Paused ask first.
 fn protection(window: &Window) {
     // not connected: named so, nothing offered, no banner
     window.handle(&Event::Protection(ProtectionView::default()));
@@ -985,6 +990,13 @@ fn preset_editor(window: &Window) {
     );
     page.open_editor("home", true);
     assert_eq!(editor.state().1, Some(false));
+    // Ctrl+S is the dialog's own shortcut, to its own action (a window accelerator would not find the action)
+    let (trigger, action, tip) = editor.save_shortcut().expect("the text dialog's shortcut");
+    assert_eq!(
+        (trigger.as_str(), action.as_str()),
+        ("<Control>s", "text.save")
+    );
+    assert!(tip.contains("Ctrl+S"), "{tip}");
     editor.type_text("allow id nonsense here");
     assert_eq!(editor.state().1, Some(true), "the error is shown");
     editor.close();

@@ -140,6 +140,15 @@ impl PresetsPage {
         imp.empty
             .set_description(Some(&escaped(&words(Fixed::EmptyExplained))));
         imp.empty_new.set_label(&show_words(Fixed::NewPreset));
+        // New preset's key is the window's, and the tooltip tells it
+        let new_hint = text::with_key(
+            Message::Fixed(usbguard_gui_core::text::pages::Fixed::Presets(
+                Fixed::NewPreset,
+            )),
+            "<Control>n",
+        );
+        imp.new_preset.set_tooltip_text(Some(&new_hint));
+        imp.empty_new.set_tooltip_text(Some(&new_hint));
         imp.store_problem
             .set_button_label(Some(&text::app(app::Fixed::Retry)));
         imp.store_problem
