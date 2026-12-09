@@ -169,6 +169,16 @@ impl ProtectionView {
                 })),
                 Tone::Warning,
             ),
+            // why Protected is not offered goes after what Custom means: a GIO menu has no tooltip for it
+            Standing::Protection(Protection::Custom) if !self.baseline_guarded => (
+                Message::Page(Page::App(app::Page::Sentences {
+                    parts: vec![
+                        fixed(app::Fixed::CustomBanner),
+                        fixed(app::Fixed::CustomNoProtected),
+                    ],
+                })),
+                Tone::Warning,
+            ),
             Standing::Protection(Protection::Custom) => {
                 (fixed(app::Fixed::CustomBanner), Tone::Warning)
             }
@@ -356,6 +366,18 @@ mod tests {
         assert_eq!(
             custom.map(|banner| (banner.words, banner.tone, banner.action)),
             Some((fixed(app::Fixed::CustomBanner), Tone::Warning, false))
+        );
+        // without a baseline that guards, the banner says why there is no Protected to go back to
+        let mut unguarded = view(Protection::Custom);
+        unguarded.baseline_guarded = false;
+        assert_eq!(
+            unguarded.banner(say).map(|banner| banner.words),
+            Some(Message::Page(Page::App(app::Page::Sentences {
+                parts: vec![
+                    fixed(app::Fixed::CustomBanner),
+                    fixed(app::Fixed::CustomNoProtected)
+                ],
+            })))
         );
     }
 }

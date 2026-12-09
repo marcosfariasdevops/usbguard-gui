@@ -5,6 +5,7 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
+use usbguard_gui_core::presets::NameMode;
 use usbguard_gui_core::text::pages::{app, devices};
 use usbguard_gui_core::text::{Question, Tone};
 use usbguard_gui_session::{
@@ -231,8 +232,23 @@ impl Window {
         let presets = gio::ActionEntry::builder("show-presets")
             .activate(|window: &Self, _, _| window.show_section(2))
             .build();
-        self.add_action_entries([retry, clear, presets]);
-        self.action_set_enabled("clear-activity", false);
+        // the page's own shortcuts: the accelerator counts only while its page shows and no dialog is over it
+        let new_preset = gio::ActionEntry::builder("new-preset")
+            .activate(|window: &Self, _, _| {
+                if window.visible_dialog().is_none() {
+                    window.imp().presets.ask_name(NameMode::New, "", "");
+                }
+            })
+            .build();
+        let refresh = gio::ActionEntry::builder("refresh-ports")
+            .activate(|window: &Self, _, _| {
+                if window.visible_dialog().is_none() {
+                    session::with(Session::refresh_ports);
+                }
+            })
+            .build();
+        self.add_action_entries([retry, clear, presets, new_preset, refresh]);
+        self.set_action_enabled("clear-activity", false);
         let clear_words = text::devices(devices::Fixed::Clear);
         imp.clear
             .set_tooltip_text(Some(&text::devices(devices::Fixed::ClearTooltip)));
@@ -251,6 +267,16 @@ impl Window {
             let active = window.is_active();
             session::with(|session| session.window_active(active));
         });
+        for notify in ["collapsed", "show-content"] {
+            imp.split.connect_notify_local(
+                Some(notify),
+                glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move |_, _| window.update_page_keys()
+                ),
+            );
+        }
         self.set_up_protection();
         self.show_page();
     }
@@ -312,7 +338,7 @@ impl Window {
             Event::Withdrawn(asking) => self.withdraw(*asking),
             Event::Activity(view) => {
                 self.imp().activity.show(view);
-                self.action_set_enabled("clear-activity", self.imp().activity.has_entries());
+                self.set_action_enabled("clear-activity", self.imp().activity.has_entries());
             }
             _ => {}
         }
@@ -446,6 +472,29 @@ impl Window {
         let now = imp.stack.visible_child_name();
         imp.clear
             .set_visible(now.as_deref() == Some(page_name(Section::Activity)));
+        self.update_page_keys();
+    }
+
+    /// Enables or disables the window's action `name`. (`WidgetExt::action_set_enabled` does not reach an action
+    /// added with `add_action_entries`.)
+    fn set_action_enabled(&self, name: &str, enabled: bool) {
+        if let Some(action) = self.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+            action.set_enabled(enabled);
+        }
+    }
+
+    /// The keys of a page count only while its page shows: not behind another section, a guide page, or (in the
+    /// narrow layout) the sidebar.
+    fn update_page_keys(&self) {
+        let imp = self.imp();
+        let now = imp.stack.visible_child_name();
+        let seen = !imp.split.is_collapsed() || imp.split.shows_content();
+        for (action, section) in [
+            ("new-preset", Section::Presets),
+            ("refresh-ports", Section::Ports),
+        ] {
+            self.set_action_enabled(action, seen && now.as_deref() == Some(page_name(section)));
+        }
     }
 
     /// Shows the section at `index`, as a click on its row does.

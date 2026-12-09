@@ -65,6 +65,11 @@ fixed! {
         "@info",
         "Custom: USBGuard runs with settings this app did not make, so it is not shown as Protected.",
     ),
+    /// Why there is no Protected to go back to, as a sentence of the Custom banner.
+    CustomNoProtected => tr(
+        "@info",
+        "USBGuard is set up to allow unknown devices, so there is no Protected state to turn back to.",
+    ),
     BackToProtected => tr("@action:button", "Back to Protected"),
     // the connection banner
     Connecting => tr("@info", "Connecting to USBGuard…"),
@@ -121,6 +126,8 @@ pub enum Page {
     BroadRulesMore { count: u64 },
     /// Sentences, one after the other.
     Sentences { parts: Vec<Message> },
+    /// A tooltip: what the control does, and `key` the shortcut that does the same, as the toolkit writes it.
+    WithKey { hint: Box<Message>, key: String },
 }
 
 const fn fixed(fixed: Fixed) -> Message {
@@ -194,6 +201,12 @@ impl Page {
                     })),
                 ),
             },
+            Self::WithKey { hint, key } => tr(
+                "@info:tooltip {hint} says what it does, {key} is a keyboard shortcut",
+                "{hint} ({key})",
+            )
+            .with("hint", (**hint).clone())
+            .with("key", key.as_str()),
             Self::BroadRulesMore { count } => trn(
                 "@info {count} is a number of rules not listed",
                 "and {count} more broad rule",
@@ -239,6 +252,10 @@ pub(super) fn samples() -> Vec<Message> {
             Page::BroadRules { count: 1 },
             Page::BroadRules { count: 3 },
             Page::BroadRulesMore { count: 2 },
+            Page::WithKey {
+                hint: Box::new(fixed(Fixed::MainMenu)),
+                key: "Ctrl+S".into(),
+            },
             Page::Sentences { parts: vec![] },
             Page::Sentences {
                 parts: vec![fixed(Fixed::BroadBare)],

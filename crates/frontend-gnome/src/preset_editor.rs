@@ -18,10 +18,12 @@ use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
-use usbguard_gui_session::{Answer, Asking, DeviceHandle, EditChange, EditRequest, PresetRules};
+use usbguard_gui_session::{
+    Answer, Asking, DeviceHandle, EditChange, EditRequest, PresetRules, Session,
+};
 
 use crate::preset_review::{
-    alert, count, escaped, more_button, page_words, show_words, words, wrapped,
+    alert, count, escaped, more_button, page_words, show_words, with_placeholder, words, wrapped,
 };
 use crate::presets::PresetsPage;
 use crate::session;
@@ -49,6 +51,10 @@ impl Origin {
         }
     }
 }
+
+/// The key of Save in the text of a preset. The dialog holds its own shortcut: the window's accelerators look an
+/// action up from the window, and the `text` group is the dialog's.
+pub const SAVE_KEY: &str = "<Control>s";
 
 /// The dialog of a preset's rules.
 struct RulesDialog {
@@ -789,7 +795,12 @@ impl Editor {
         let save = gtk::Button::builder()
             .label(show_words(Fixed::Save))
             .use_underline(true)
-            .tooltip_text(words(Fixed::SaveTextHint))
+            .tooltip_text(text::with_key(
+                Message::Fixed(usbguard_gui_core::text::pages::Fixed::Presets(
+                    Fixed::SaveTextHint,
+                )),
+                SAVE_KEY,
+            ))
             .css_classes(["suggested-action"])
             .build();
         let menu = more_button(&gio::Menu::new());
@@ -818,7 +829,7 @@ impl Editor {
             .build();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&explained);
-        content.append(&scrolled);
+        content.append(&with_placeholder(&view, &scrolled));
         let dialog = editor_dialog(
             &[&gone, &changed, &problem],
             &[menu.upcast_ref(), save.upcast_ref()],
@@ -866,13 +877,17 @@ impl Editor {
         text.dialog.connect_closed(move |_| closed());
         let actions = &text.actions;
         for (name, run) in [
+            // as the KDE page: the preset files are read again, so a change on disk shows, and the text is what is
+            // stored now; the one the session sends after the read replaces it ([`Self::refresh_text`])
             (
                 "discard",
                 on(|editor| {
+                    session::with(Session::reload_presets);
                     editor.load_text();
                     editor.refresh_text();
                 }),
             ),
+            ("save", on(Self::save_text)),
             ("apply", on(Self::apply)),
         ] {
             let action = gio::SimpleAction::new(name, None);
@@ -880,6 +895,13 @@ impl Editor {
             actions.add_action(&action);
         }
         text.dialog.insert_action_group("text", Some(actions));
+        let keys = gtk::ShortcutController::new();
+        keys.set_scope(gtk::ShortcutScope::Local);
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(SAVE_KEY),
+            Some(gtk::NamedAction::new("text.save")),
+        ));
+        text.dialog.add_controller(keys);
     }
 
     /// The preset's text as the session last gave it.
@@ -924,6 +946,16 @@ impl Editor {
             .page()
             .and_then(|page| page.view())
             .and_then(|view| view.rules(&self.id));
+        // the preset's file changed while nothing was typed (or Discard read it again): the text is the new one
+        if found.is_some() && typed == dialog.editor.borrow().original() {
+            let stored = self.stored_text();
+            if stored != typed {
+                drop(text);
+                self.load_text();
+                self.refresh_text();
+                return;
+            }
+        }
         let name = found.as_ref().map_or_default(|found| found.name.clone());
         dialog.dialog.set_title(&if found.is_some() {
             page_words(Presets::RuleTextOf {
@@ -967,6 +999,7 @@ impl Editor {
         }
         dialog.menu.set_menu_model(Some(&menu));
         set_enabled(&dialog.actions, "discard", state.discard);
+        set_enabled(&dialog.actions, "save", state.save);
         set_enabled(&dialog.actions, "apply", state.apply);
     }
 
@@ -1154,6 +1187,25 @@ impl AddForm {
 
 #[cfg(test)]
 impl Editor {
+    /// The shortcut of the text dialog as its trigger and the action it runs, and the Save button's tooltip.
+    pub fn save_shortcut(&self) -> Option<(String, String, String)> {
+        let text = self.text.borrow();
+        let text = text.as_ref()?;
+        let controllers = text.dialog.observe_controllers();
+        let keys = (0..controllers.n_items()).find_map(|at| {
+            controllers
+                .item(at)
+                .and_downcast::<gtk::ShortcutController>()
+        })?;
+        let shortcut = keys.item(0).and_downcast::<gtk::Shortcut>()?;
+        let action = shortcut.action().and_downcast::<gtk::NamedAction>()?;
+        Some((
+            shortcut.trigger()?.to_str().to_string(),
+            action.action_name().to_string(),
+            text.save.tooltip_text().unwrap_or_default().to_string(),
+        ))
+    }
+
     /// The rules dialog's title and rows' titles, and whether the text dialog is open with a problem shown.
     pub fn state(&self) -> (Option<(String, Vec<String>)>, Option<bool>) {
         let rules = self.rules.borrow().as_ref().map(|rules| {

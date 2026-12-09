@@ -1605,6 +1605,15 @@ msgstr ""
 "aplicativo não criou, por isso não é mostrado como Protegido."
 
 #: crates/core/src/text/message/pages/app.rs
+msgctxt "@info"
+msgid ""
+"USBGuard is set up to allow unknown devices, so there is no Protected state "
+"to turn back to."
+msgstr ""
+"O USBGuard está configurado para permitir dispositivos desconhecidos, então "
+"não há estado Protegido para o qual voltar."
+
+#: crates/core/src/text/message/pages/app.rs
 msgctxt "@action:button"
 msgid "Back to Protected"
 msgstr "Voltar para Protegido"
@@ -1756,6 +1765,12 @@ msgid "{count} broad rule"
 msgid_plural "{count} broad rules"
 msgstr[0] "{count} regra ampla"
 msgstr[1] "{count} regras amplas"
+
+#: crates/core/src/text/message/pages/app.rs
+#, rust-format
+msgctxt "@info:tooltip {hint} says what it does, {key} is a keyboard shortcut"
+msgid "{hint} ({key})"
+msgstr "{hint} ({key})"
 
 #: crates/core/src/text/message/pages/app.rs
 #, rust-format

@@ -178,3 +178,41 @@ pub fn more_button(menu: &gtk::gio::Menu) -> gtk::MenuButton {
 pub fn escaped(words: &str) -> String {
     glib::markup_escape_text(words).to_string()
 }
+
+/// `view` inside `frame` with the example rule over it while it is empty, as the KDE text area shows it: a
+/// `GtkTextView` has no placeholder of its own. The label takes no input and the view keeps the focus and the
+/// accessible name; the example is its description.
+pub fn with_placeholder(view: &gtk::TextView, frame: &impl IsA<gtk::Widget>) -> gtk::Overlay {
+    let example = words(ps::Fixed::RulesPlaceholder);
+    let label = gtk::Label::builder()
+        .label(&example)
+        .xalign(0.0)
+        .yalign(0.0)
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Start)
+        .margin_top(view.top_margin())
+        .margin_start(view.left_margin())
+        .can_target(false)
+        .css_classes(["dimmed", "monospace"])
+        .build();
+    label.set_accessible_role(gtk::AccessibleRole::Presentation);
+    // the example is the view's description only while it shows
+    let show = {
+        let (label, view) = (label.clone(), view.clone());
+        move |empty: bool| {
+            label.set_visible(empty);
+            if empty {
+                view.update_property(&[gtk::accessible::Property::Description(&example)]);
+            } else {
+                view.reset_property(gtk::AccessibleProperty::Description);
+            }
+        }
+    };
+    let buffer = view.buffer();
+    show(buffer.char_count() == 0);
+    buffer.connect_changed(move |buffer| show(buffer.char_count() == 0));
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(frame));
+    overlay.add_overlay(&label);
+    overlay
+}
