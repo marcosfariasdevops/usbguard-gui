@@ -880,12 +880,8 @@ fn a_settle_asked_while_a_first_run_job_runs_is_kept_and_made_once_it_ends() {
         })
         .unwrap();
     let gate = Arc::new(JobGate::closed());
-    let mut ui = Frontend::start_gated(
-        &bus,
-        Arc::new(FakeStore::default()),
-        dir,
-        Arc::clone(&gate),
-    );
+    let mut ui =
+        Frontend::start_gated(&bus, Arc::new(FakeStore::default()), dir, Arc::clone(&gate));
     // the look for the record runs, waiting at the gate
     ui.until("the look under way", |event| {
         (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Busy))).then_some(())
