@@ -869,6 +869,39 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
 }
 
 #[test]
+fn a_settle_asked_while_a_first_run_job_runs_is_kept_and_made_once_it_ends() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let dir = TempDir::new();
+    dir.journal()
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = Frontend::start_gated(
+        &bus,
+        Arc::new(FakeStore::default()),
+        dir,
+        Arc::clone(&gate),
+    );
+    // the look for the record runs, waiting at the gate
+    ui.until("the look under way", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Busy))).then_some(())
+    });
+    ui.mark();
+    ui.session.settle_interrupted(true);
+    ui.run_for(Duration::from_millis(100));
+    gate.open();
+    let answer = ui.until("the change settled", |event| match event {
+        Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert!(answer.is_done(), "{answer:?}");
+}
+
+#[test]
 fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
     let bus = FakeBus::new(true, true);
     bus.bus().helper = Some(true);
