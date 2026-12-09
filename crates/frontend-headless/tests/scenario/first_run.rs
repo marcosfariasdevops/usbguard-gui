@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use usbguard_gui_core::apply::{Journal, Store};
 use usbguard_gui_core::daemon::PluggedDevice;
-use usbguard_gui_core::first_run::Selection;
+use usbguard_gui_core::first_run::{Offer, Selection};
 use usbguard_gui_core::rule::parse_rule;
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::fake::FakeStore;
@@ -84,6 +84,16 @@ fn the_policy_is_generated_from_the_connected_devices() {
 
     app.ui.mark();
     app.ui.session().generate_policy(vec![keyboard]);
+    // the page goes by what the session says runs: while the rules are written it offers nothing and says that
+    // the password prompts wait
+    let writing = app.until("the rules being written", |event| match event {
+        Event::FirstRun(FirstRunEvent::Busy(work)) => Some(Offer::of(Some(&review), *work)),
+        _ => None,
+    });
+    assert!(
+        writing.waiting && !writing.apply && !writing.choose,
+        "{writing:?}"
+    );
     let (answer, unfinished) = app.until("the policy written", |event| match event {
         Event::FirstRun(FirstRunEvent::Generated {
             answer, unfinished, ..

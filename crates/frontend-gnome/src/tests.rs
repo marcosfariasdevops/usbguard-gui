@@ -7,7 +7,7 @@ use usbguard_gui_core::activity::{self, Entry};
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::devices::{Action, Change, Kind, Link, Outcome, Row};
-use usbguard_gui_core::first_run::{Candidate, Choice, Interrupted, Piece, Review};
+use usbguard_gui_core::first_run::{Candidate, Choice, Interrupted, Piece, Review, Work};
 use usbguard_gui_core::guard::{Certainty, Lockout, When};
 use usbguard_gui_core::policy::Scope;
 use usbguard_gui_core::ports;
@@ -631,9 +631,9 @@ fn generate(window: &Window) {
     assert!(!lockout);
     page.set_ticked(2, true);
     assert!(page.open_state().0[2].1);
-    window.handle(&Event::FirstRun(FirstRunEvent::Busy(true)));
+    window.handle(&Event::FirstRun(FirstRunEvent::Busy(Work::Busy)));
     assert!(!page.open_state().1, "no Apply while a job runs");
-    window.handle(&Event::FirstRun(FirstRunEvent::Busy(false)));
+    window.handle(&Event::FirstRun(FirstRunEvent::Busy(Work::Idle)));
 
     window.choose(4);
     assert_eq!(

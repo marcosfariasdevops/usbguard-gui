@@ -42,14 +42,6 @@ mod ffi {
             port: &QString,
             call_out: &QString,
         ) -> QString;
-
-        /// Put back the `rules` old rules, with `prompts` password prompts.
-        #[qinvokable]
-        fn restore(self: &GuideText, rules: i32, prompts: i32) -> QString;
-
-        /// Finish the change that writes `rules` rules, with `prompts` password prompts.
-        #[qinvokable]
-        fn finish(self: &GuideText, rules: i32, prompts: i32) -> QString;
     }
 }
 
@@ -91,20 +83,6 @@ impl ffi::GuideText {
             kind: kind.to_string(),
             port: port.to_string(),
             call_out: call_out.to_string(),
-        })
-    }
-
-    fn restore(&self, rules: i32, prompts: i32) -> QString {
-        guide(Guide::Restore {
-            rules: count(rules),
-            prompts: count(prompts),
-        })
-    }
-
-    fn finish(&self, rules: i32, prompts: i32) -> QString {
-        guide(Guide::Finish {
-            rules: count(rules),
-            prompts: count(prompts),
         })
     }
 }

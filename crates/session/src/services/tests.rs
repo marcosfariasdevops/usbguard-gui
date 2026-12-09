@@ -16,6 +16,7 @@ use usbguard_gui_core::daemon::{
 };
 use usbguard_gui_core::devices::UsbIds;
 use usbguard_gui_core::editor::{Action, Edit};
+use usbguard_gui_core::first_run::Work;
 use usbguard_gui_core::ports::templates::Choice;
 use usbguard_gui_core::presets::{Busy, StoreError};
 use usbguard_gui_core::protect::HelperState;
@@ -898,6 +899,15 @@ fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
     });
     assert_eq!(answer.problem, Some(Problem::Pending));
     assert_eq!(answer.message, None, "nothing to tell");
+    // the page heard that the rules were being written, and that it ended, before the answer
+    let work: Vec<Work> = ui.seen[ui.since..]
+        .iter()
+        .filter_map(|event| match event {
+            Event::FirstRun(FirstRunEvent::Busy(work)) => Some(*work),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(work[..2], [Work::Writing, Work::Idle], "{work:?}");
     // the session looks for the record by itself, and the guide moves to its page
     ui.guide(Guide::Interrupted);
     assert_eq!(ui.live_rules().len(), 0, "nothing was written");
@@ -1054,7 +1064,7 @@ fn the_page_comes_up_while_a_look_runs(bus: &FakeBus, gate: &Arc<JobGate>) -> Fr
     );
     let busy = |ui: &mut Frontend| {
         ui.until("a look under way", |event| {
-            (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+            (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Busy))).then_some(())
         });
     };
     busy(&mut ui);
@@ -1095,7 +1105,7 @@ fn a_listing_asked_for_is_not_made_when_the_page_left_meanwhile() {
     ui.guide(Guide::None);
     gate.open();
     ui.until("the look over", |event| {
-        (*event == Event::FirstRun(FirstRunEvent::Busy(false))).then_some(())
+        (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Idle))).then_some(())
     });
     ui.run_for(Duration::from_millis(200));
     assert_eq!(listings(&ui), 0, "{:#?}", &ui.seen[ui.since..]);
@@ -1112,14 +1122,14 @@ fn a_section_shown_while_the_first_listing_runs_lists_nothing_more() {
         Arc::clone(&gate),
     );
     ui.until("the look under way", |event| {
-        (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+        (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Busy))).then_some(())
     });
     // the look ends, the page comes up, and its listing waits
     ui.mark();
     gate.permit();
     ui.guide(Guide::Generate);
     ui.until("the listing under way", |event| {
-        (*event == Event::FirstRun(FirstRunEvent::Busy(true))).then_some(())
+        (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Busy))).then_some(())
     });
     // the frontend says its section as the page comes up: the listing that runs is the one the page shows
     ui.session.section_shown(Section::Devices);

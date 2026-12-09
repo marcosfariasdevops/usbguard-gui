@@ -104,16 +104,7 @@ Kirigami.ScrollablePage {
             visible: page.unreadable.length === 0
             icon.name: "dialog-warning"
             text: Words.guideNotFinished
-            explanation: {
-                switch (page.setup.pending) {
-                case "old":
-                    return Words.guideStillOld;
-                case "target":
-                    return Words.guideAtTarget;
-                default:
-                    return Words.guideMixed;
-                }
-            }
+            explanation: page.setup.pending
         }
 
         Kirigami.Card {
@@ -131,7 +122,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: GuideText.restore(page.setup.pendingOld, page.setup.restorePrompts)
+                    text: page.setup.restoreLine
                 }
 
                 QQC2.Label {
@@ -166,7 +157,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: GuideText.finish(page.setup.pendingTarget, page.setup.finishPrompts)
+                    text: page.setup.finishLine
                 }
 
                 QQC2.Label {
