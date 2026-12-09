@@ -40,6 +40,8 @@ pub mod about {
     /// The author's address, as the maintainer of `packaging/package.env`.
     pub const AUTHOR_EMAIL: &str = "contact@marcosfarias.dev";
     pub const COPYRIGHT: &str = "© 2026 Marcos Farias";
+    /// The licence, as an SPDX identifier: the `license` of the workspace.
+    pub const LICENSE: &str = "GPL-3.0-or-later";
 }
 
 #[cfg(test)]
@@ -53,6 +55,12 @@ mod tests {
             .find_map(|line| line.strip_prefix(key)?.strip_prefix('='));
         line.unwrap_or_else(|| panic!("packaging/package.env has no {key}"))
             .trim_matches('"')
+    }
+
+    /// The licence the About pages name is the one the workspace is under.
+    #[test]
+    fn the_licence_is_the_workspaces() {
+        assert_eq!(about::LICENSE, env!("CARGO_PKG_LICENSE"));
     }
 
     /// The About page says what the packages say: the maintainer of `packaging/package.env`, and

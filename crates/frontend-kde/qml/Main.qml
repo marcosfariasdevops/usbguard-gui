@@ -564,8 +564,8 @@ Kirigami.ApplicationWindow {
                     programLogo: identity.appId,
                     licenses: [
                         {
-                            name: "GPL-3.0-or-later",
-                            spdx: "GPL-3.0-or-later"
+                            name: identity.license,
+                            spdx: identity.license
                         }
                     ],
                     authors: [
