@@ -1,8 +1,8 @@
 # why: CI's package-build job of a frontend runs scripts/package/build.sh in this image, so it does not install ~270 build packages on every
 # run. Fedora 45 is the one target CI builds; the base is pinned by digest. package-try runs in its own image (package-try.Containerfile),
-# the release builds on the bare distro images. scripts/package/ci-image.sh <frontend> builds one image per frontend, with its package-try image, on the
-# runner's host with the list scripts/package/deps.sh prints for it, and build.sh fails when that list changes without a rebuild: bump the
-# frontend's tag in .forgejo/workflows/ci.yml.
+# the release builds on the bare distro images. scripts/package/ci-image.sh <frontend> builds one image per frontend, with its package-try
+# image, from the list scripts/package/deps.sh prints for it; CI builds both on every run, and build.sh fails on an image built from
+# another list.
 FROM registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9
 ARG BUILD_DEPS
 # why: rpm-build pulls selinux-policy-targeted, whose %posttrans fails in an unprivileged container, so its closure installs without

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs a command in this repo's toolbox, built from the CI job's image, so it uses exactly the tools CI uses; with no
 # command, opens a shell in it. Creates or recreates the box first (scripts/dev/setup.sh) when it is missing or not on
-# the image the tag in .forgejo/workflows/ci.yml names.
+# the image scripts/ci/image.sh names (the hash of .github/ci.Containerfile).
 #   sh scripts/dev/box cargo test
 #   sh scripts/dev/box
 set -eu

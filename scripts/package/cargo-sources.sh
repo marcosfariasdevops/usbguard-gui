@@ -1,7 +1,7 @@
 #!/bin/sh
 # Writes packaging/flatpak/cargo-sources.json from Cargo.lock: every crate as a source of its own, so flatpak-builder
 # fetches them before the build and cargo builds with --offline (Flathub builds without network). The generator is
-# flatpak-cargo-generator, pinned in .forgejo/ci.Containerfile; run this in the dev box.
+# flatpak-cargo-generator, pinned in .github/ci.Containerfile; run this in the dev box.
 #   sh scripts/package/cargo-sources.sh           regenerate
 #   sh scripts/package/cargo-sources.sh --check   fail while the file is not what Cargo.lock yields
 set -eu

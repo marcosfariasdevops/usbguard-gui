@@ -1,6 +1,6 @@
 # 0023: GitHub is the public repository: releases and CI there too
 
-Status: accepted, 2026-12-02. Amends [ADR 0003](0003-packaging-and-releases.md) (where a release's packages are published); amended by [ADR 0034](0034-releases-build-on-github.md): the release runs on GitHub alone.
+Status: superseded by [ADR 0035](0035-github-is-the-only-forge.md), 2026-12-09; accepted 2026-12-02. Amends [ADR 0003](0003-packaging-and-releases.md) (where a release's packages are published).
 
 ## Context
 The Forgejo instance where the work happens is private. Users find the app, download the packages and file issues on the public GitHub repository, which `packaging/package.env` (`VCS_URL`) and the README already point at. A Forgejo push mirror keeps GitHub's branches and tags in step, but the release workflows attached the packages to the Forgejo release only, and a pull request a contributor opens on GitHub ran no check.
@@ -8,7 +8,7 @@ The Forgejo instance where the work happens is private. Users find the app, down
 ## Decision
 - **Forgejo stays the work forge, GitHub the public one.** Issues, branches, pull requests, CI and releases run on Forgejo as before. A push mirror (repository settings, a fine-grained GitHub token with Contents and Workflows write on this repository) pushes every branch and tag to GitHub on each push. It overwrites GitHub's refs, so nothing is merged or pushed on GitHub itself.
 - **Releases on GitHub.** `.github/workflows/release.yml` builds and publishes them there ([ADR 0034](0034-releases-build-on-github.md)); `scripts/release/github.sh` makes the GitHub release of the tag (the tag's notes, pre-release for `-alpha.N` and `-beta.N`) and replaces any asset of the same name, with the workflow's own token read from the environment. GitHub makes a missing tag on the default branch when it makes a release, so the script first waits until the mirror shows the tag at the tagged commit, and fails after ten minutes.
-- **CI on both.** `.github/workflows/ci.yml` runs the check job's steps of `.forgejo/workflows/ci.yml` (commits, gitleaks, docs, rust, packaging, Flatpak, i18n, scripts, deps) on GitHub's runners, in the image `.forgejo/ci.Containerfile` describes, built in the job with GitHub's layer cache. It runs on pull requests and on pushes to `dev` and `master`, which the mirror makes. The package build and try stay on Forgejo: their images live on its runner's host.
+- **CI on both.** `.github/workflows/ci.yml` runs the check job's steps of `.forgejo/workflows/ci.yml` (commits, gitleaks, docs, rust, packaging, Flatpak, i18n, scripts, deps) on GitHub's runners, in the image `.github/ci.Containerfile` describes, built in the job with GitHub's layer cache. It runs on pull requests and on pushes to `dev` and `master`, which the mirror makes. The package build and try stay on Forgejo: their images live on its runner's host.
 - **A contribution on GitHub** is fetched from `refs/pull/<n>/head`, pushed to a Forgejo branch and merged there through a pull request with a merge commit; the commits keep their hashes, so once the mirror pushes the branch GitHub marks the contributor's pull request merged.
 
 ## Consequences

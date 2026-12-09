@@ -1,4 +1,5 @@
-# The project-setup standard (claude-toolkit, skills/project-setup): sync renders the managed files from these.
+# The repo's name, title, app id and frontends, which the scripts read. It started from claude-toolkit's project-setup standard,
+# now a reference only (ADR 0035).
 profile = "rust-kirigami"
 name = "usbguard-gui"
 title = "USBGuard"
@@ -6,4 +7,3 @@ app_id = "dev.marcosfarias.UsbguardGui.Kde"
 description = "A KDE (Kirigami) GUI for USBGuard: review, allow and block USB devices and edit the rules policy."
 date = "2026-12-02"
 frontends = ["kde", "gnome"]
-own = ["AGENTS.md:setup", "AGENTS.md:stack", "scripts/README.md:table", ".forgejo/workflows/ci.yml:rust-steps"]

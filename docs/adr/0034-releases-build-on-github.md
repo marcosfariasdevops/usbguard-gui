@@ -1,6 +1,6 @@
 # 0034: Releases build on GitHub Actions
 
-Status: accepted, 2026-12-09. Amends [ADR 0003](0003-packaging-and-releases.md) (where and how a release is built and published) and [ADR 0023](0023-github-is-the-public-repository.md) (releases on both forges); [ADR 0031](0031-reproducible-package-builds.md)'s check moves with the release.
+Status: accepted, 2026-12-09. Amends [ADR 0003](0003-packaging-and-releases.md) (where and how a release is built and published) and [ADR 0023](0023-github-is-the-public-repository.md) (releases on both forges); [ADR 0031](0031-reproducible-package-builds.md)'s check moves with the release. Amended by [ADR 0035](0035-github-is-the-only-forge.md): the tag is pushed to GitHub directly, there is no mirror.
 
 ## Context
 The release workflow ran on the Forgejo runner, on the developer's own machine: eight package builds, as many rebuilds for the reproducibility check and tries, two Flatpak bundles, the gate run again on the tagged commit. A release took hours of the machine and left gigabytes of images, caches and packages behind. The packages were published on the private Forgejo first and copied to GitHub, which is where users download them ([ADR 0023](0023-github-is-the-public-repository.md)). The aarch64 and riscv64 packages took a manual dispatch and hours under qemu on the same machine.

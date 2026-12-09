@@ -1,12 +1,12 @@
 # 0001: One image for CI and the dev box
 
-Status: accepted, 2026-12-01; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): one base image and one image per frontend, with the box built from all of them.
+Status: accepted, 2026-12-01; amended by [ADR 0024](0024-frontend-boundary-and-identity.md): one base image and one image per frontend, with the box built from all of them. Amended by [ADR 0035](0035-github-is-the-only-forge.md): the CI images are built in the GitHub job, and the box's tag is the Containerfile's hash.
 
 ## Context
 The repo's tools (compilers, libraries, linters) differ by version between machines and between a machine and CI, and installing them on the host mixes them with other projects' versions.
 
 ## Decision
-- `.forgejo/ci.Containerfile` describes every tool the repo needs. `scripts/ci/image.sh` builds it on the runner's host under the tag `.forgejo/workflows/ci.yml` names, and the CI job runs in it.
+- `.github/ci.Containerfile` describes every tool the repo needs. `scripts/ci/image.sh` builds it on the runner's host under the tag `.forgejo/workflows/ci.yml` names, and the CI job runs in it.
 - `scripts/dev/setup.sh` creates a toolbox from the same image; `scripts/dev/box <command>` runs a command in it. Builds, tests and checks run there, not on the host.
 - A change to the Containerfile bumps the tag; the next `scripts/dev/box` rebuilds the image and recreates the box.
 
