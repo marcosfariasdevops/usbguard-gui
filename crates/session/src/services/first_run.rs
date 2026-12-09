@@ -223,6 +223,10 @@ pub(super) struct FirstRun {
     check_wanted: bool,
     /// The devices to choose from were asked for while a job ran.
     load_wanted: bool,
+    /// A way out of an interrupted change was asked for while a job ran: `(restore, confirmed)`.
+    settle_wanted: Option<(bool, bool)>,
+    /// The rules for a choice were asked for while a job ran.
+    generate_wanted: Option<Vec<DeviceHandle>>,
     /// What the job that runs is, while `busy`.
     running: Running,
     /// The section a frontend last said its window shows.
@@ -304,6 +308,10 @@ impl Services {
             self.first.guide = Some(guide);
             self.emit(Event::Guide(guide));
             self.withdraw_gone(Some(guide), None);
+            if guide != Guide::Generate {
+                // the choice belonged to the page that left
+                self.first.generate_wanted = None;
+            }
             if guide == Guide::Generate {
                 self.load();
             }
@@ -353,10 +361,13 @@ impl Services {
         self.first.review = Turn::Idle;
         self.first.check_wanted = false;
         self.first.load_wanted = false;
+        self.first.settle_wanted = None;
+        self.first.generate_wanted = None;
         self.set_first_busy(false);
     }
 
-    fn finish_first_job(&mut self) {
+    /// A job ended: idle again, and the look or listing asked for meanwhile runs.
+    fn job_ended(&mut self) {
         self.set_first_busy(false);
         if self.first.check_wanted {
             self.first.check_wanted = false;
@@ -367,6 +378,28 @@ impl Services {
             if self.guide() == Guide::Generate {
                 self.load();
             }
+        }
+    }
+
+    /// Once a job's answer was told, so the guide is the one it left: what the user asked for while a
+    /// job ran, if its page still shows; else it is dropped.
+    fn next_first_job(&mut self) {
+        if self.first.busy {
+            return;
+        }
+        // a way out belongs to the interrupted change's page, the rules to the first policy's
+        if let Some((restore, confirmed)) = self.first.settle_wanted.take()
+            && self.guide() == Guide::Interrupted
+        {
+            self.settle(restore, confirmed);
+        }
+        if self.first.busy {
+            return;
+        }
+        if let Some(chosen) = self.first.generate_wanted.take()
+            && self.guide() == Guide::Generate
+        {
+            self.generate_policy(chosen);
         }
     }
 
@@ -393,7 +426,12 @@ impl Services {
     }
 
     fn loaded(&mut self, result: Result<Vec<Candidate>, Failure>) {
-        self.finish_first_job();
+        self.job_ended();
+        self.loaded_answered(result);
+        self.next_first_job();
+    }
+
+    fn loaded_answered(&mut self, result: Result<Vec<Candidate>, Failure>) {
         match result {
             Ok(found) => {
                 log::info!("first run: {} devices to choose from", found.len());
@@ -481,6 +519,7 @@ impl Services {
 
     pub(super) fn generate_policy(&mut self, chosen: Vec<DeviceHandle>) {
         if self.first.busy {
+            self.first.generate_wanted = Some(chosen);
             return;
         }
         let Some(journal) = self.journal.clone() else {
@@ -502,7 +541,12 @@ impl Services {
     }
 
     fn generated(&mut self, result: Result<Outcome, Failure>) {
-        self.finish_first_job();
+        self.job_ended();
+        self.generated_answered(result);
+        self.next_first_job();
+    }
+
+    fn generated_answered(&mut self, result: Result<Outcome, Failure>) {
         let (answer, unfinished, prompts) = match result {
             Ok(outcome) => {
                 log::info!(
@@ -560,7 +604,12 @@ impl Services {
     }
 
     fn interrupted_checked(&mut self, result: Result<Option<Interrupted>, Failure>) {
-        self.finish_first_job();
+        self.job_ended();
+        self.interrupted_checked_answered(result);
+        self.next_first_job();
+    }
+
+    fn interrupted_checked_answered(&mut self, result: Result<Option<Interrupted>, Failure>) {
         self.first.known = true;
         let (answer, interrupted) = match result {
             Ok(left) => {
@@ -592,8 +641,11 @@ impl Services {
         self.show_guide();
     }
 
+    /// Settles the interrupted change; after the job that runs, if one does, so the way out the user
+    /// chose is never dropped.
     pub(super) fn settle(&mut self, restore: bool, confirmed: bool) {
         if self.first.busy {
+            self.first.settle_wanted = Some((restore, confirmed));
             return;
         }
         let resolution = if restore {
@@ -643,7 +695,17 @@ impl Services {
         through_preset: bool,
         result: Result<Outcome, Failure>,
     ) {
-        self.finish_first_job();
+        self.job_ended();
+        self.settled_answered(resolution, through_preset, result);
+        self.next_first_job();
+    }
+
+    fn settled_answered(
+        &mut self,
+        resolution: Resolution,
+        through_preset: bool,
+        result: Result<Outcome, Failure>,
+    ) {
         let (answer, lockout) = match result {
             Ok(outcome) => {
                 log::info!("the interrupted rule change was settled");
