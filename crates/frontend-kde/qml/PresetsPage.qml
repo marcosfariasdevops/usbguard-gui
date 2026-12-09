@@ -25,8 +25,6 @@ Kirigami.ScrollablePage {
     required property ActivePreset active
     required property PresetRules presetRules
 
-    // The preset a review or an apply is for, and its name.
-    property string applyId: ""
     // The preset Save reviews, its name, and what it changes (from PresetLibrary.saveReview).
     property string saveId: ""
     property string saveName: ""
@@ -176,7 +174,6 @@ Kirigami.ScrollablePage {
 
     // Apply: read what changes first; the session asks after the review (applyDialog).
     function askApply(id) {
-        page.applyId = id;
         message.visible = false;
         page.active.review(id);
     }
@@ -290,10 +287,8 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.active
 
+        // every review answers the user's Apply: why one did not go through is said
         function onReviewDone(id, key, text, tone) {
-            if (id !== page.applyId) {
-                return;
-            }
             if (key !== "ok") {
                 message.tell(tone, text);
             }
