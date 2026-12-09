@@ -31,51 +31,26 @@ mod ffi {
         #[qproperty(QString, app_ports, cxx_name = "appPorts", READ, CONSTANT)]
         #[qproperty(QString, app_activity, cxx_name = "appActivity", READ, CONSTANT)]
         #[qproperty(QString, app_protected, cxx_name = "appProtected", READ, CONSTANT)]
-        #[qproperty(QString, app_no_protected, cxx_name = "appNoProtected", READ, CONSTANT)]
         #[qproperty(QString, app_locked, cxx_name = "appLocked", READ, CONSTANT)]
         #[qproperty(QString, app_paused, cxx_name = "appPaused", READ, CONSTANT)]
         #[qproperty(QString, app_settings, cxx_name = "appSettings", READ, CONSTANT)]
+        #[qproperty(QString, app_main_menu, cxx_name = "appMainMenu", READ, CONSTANT)]
         #[qproperty(QString, app_about, cxx_name = "appAbout", READ, CONSTANT)]
         #[qproperty(QString, app_quit, cxx_name = "appQuit", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_denied, cxx_name = "appNotChangedDenied", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_not_running, cxx_name = "appNotChangedNotRunning", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_busy, cxx_name = "appNotChangedBusy", READ, CONSTANT)]
-        #[qproperty(QString, app_not_changed_no_helper, cxx_name = "appNotChangedNoHelper", READ, CONSTANT)]
-        #[qproperty(QString, app_locked_title, cxx_name = "appLockedTitle", READ, CONSTANT)]
-        #[qproperty(QString, app_lock_anyway, cxx_name = "appLockAnyway", READ, CONSTANT)]
         #[qproperty(QString, app_quit_title, cxx_name = "appQuitTitle", READ, CONSTANT)]
         #[qproperty(QString, app_quit_button, cxx_name = "appQuitButton", READ, CONSTANT)]
+        #[qproperty(QString, app_cancel, cxx_name = "appCancel", READ, CONSTANT)]
         #[qproperty(QString, app_pause_title, cxx_name = "appPauseTitle", READ, CONSTANT)]
         #[qproperty(QString, app_pause_button, cxx_name = "appPauseButton", READ, CONSTANT)]
-        #[qproperty(QString, app_pause_five, cxx_name = "appPauseFive", READ, CONSTANT)]
-        #[qproperty(QString, app_pause_quarter, cxx_name = "appPauseQuarter", READ, CONSTANT)]
-        #[qproperty(QString, app_pause_hour, cxx_name = "appPauseHour", READ, CONSTANT)]
-        #[qproperty(QString, app_locked_banner, cxx_name = "appLockedBanner", READ, CONSTANT)]
-        #[qproperty(QString, app_paused_banner, cxx_name = "appPausedBanner", READ, CONSTANT)]
-        #[qproperty(QString, app_paused_no_helper, cxx_name = "appPausedNoHelper", READ, CONSTANT)]
-        #[qproperty(QString, app_custom_banner, cxx_name = "appCustomBanner", READ, CONSTANT)]
         #[qproperty(QString, app_back_to_protected, cxx_name = "appBackToProtected", READ, CONSTANT)]
-        #[qproperty(QString, app_connecting, cxx_name = "appConnecting", READ, CONSTANT)]
-        #[qproperty(QString, app_not_running, cxx_name = "appNotRunning", READ, CONSTANT)]
-        #[qproperty(QString, app_not_installed, cxx_name = "appNotInstalled", READ, CONSTANT)]
-        #[qproperty(QString, app_reads_denied, cxx_name = "appReadsDenied", READ, CONSTANT)]
-        #[qproperty(QString, app_no_answer, cxx_name = "appNoAnswer", READ, CONSTANT)]
         #[qproperty(QString, app_retry, cxx_name = "appRetry", READ, CONSTANT)]
         #[qproperty(QString, app_command, cxx_name = "appCommand", READ, CONSTANT)]
         #[qproperty(QString, app_copy, cxx_name = "appCopy", READ, CONSTANT)]
         #[qproperty(QString, app_copied, cxx_name = "appCopied", READ, CONSTANT)]
         #[qproperty(QString, app_copy_command, cxx_name = "appCopyCommand", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_bare, cxx_name = "appBroadBare", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_interface_only, cxx_name = "appBroadInterfaceOnly", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_no_id, cxx_name = "appBroadNoId", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_condition, cxx_name = "appBroadCondition", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_unappliable, cxx_name = "appBroadUnappliable", READ, CONSTANT)]
-        #[qproperty(QString, app_broad_in_policy, cxx_name = "appBroadInPolicy", READ, CONSTANT)]
         // devices
         #[qproperty(QString, devices_devices_title, cxx_name = "devicesDevicesTitle", READ, CONSTANT)]
-        #[qproperty(QString, devices_unnamed_device, cxx_name = "devicesUnnamedDevice", READ, CONSTANT)]
         #[qproperty(QString, devices_waiting_for_prompt, cxx_name = "devicesWaitingForPrompt", READ, CONSTANT)]
-        #[qproperty(QString, devices_block_anyway, cxx_name = "devicesBlockAnyway", READ, CONSTANT)]
         #[qproperty(QString, devices_always_title, cxx_name = "devicesAlwaysTitle", READ, CONSTANT)]
         #[qproperty(QString, devices_always_button, cxx_name = "devicesAlwaysButton", READ, CONSTANT)]
         #[qproperty(QString, devices_only_this_port, cxx_name = "devicesOnlyThisPort", READ, CONSTANT)]
@@ -87,22 +62,11 @@ mod ffi {
         #[qproperty(QString, devices_column_usb_id, cxx_name = "devicesColumnUsbId", READ, CONSTANT)]
         #[qproperty(QString, devices_column_state, cxx_name = "devicesColumnState", READ, CONSTANT)]
         #[qproperty(QString, devices_no_devices, cxx_name = "devicesNoDevices", READ, CONSTANT)]
-        #[qproperty(QString, devices_unreadable_device, cxx_name = "devicesUnreadableDevice", READ, CONSTANT)]
         #[qproperty(QString, devices_any_of_model, cxx_name = "devicesAnyOfModel", READ, CONSTANT)]
         #[qproperty(QString, devices_allow, cxx_name = "devicesAllow", READ, CONSTANT)]
         #[qproperty(QString, devices_block, cxx_name = "devicesBlock", READ, CONSTANT)]
         #[qproperty(QString, devices_allow_always, cxx_name = "devicesAllowAlways", READ, CONSTANT)]
         #[qproperty(QString, devices_rules_title, cxx_name = "devicesRulesTitle", READ, CONSTANT)]
-        #[qproperty(QString, devices_this_rule, cxx_name = "devicesThisRule", READ, CONSTANT)]
-        #[qproperty(QString, devices_delete_anyway, cxx_name = "devicesDeleteAnyway", READ, CONSTANT)]
-        #[qproperty(QString, devices_rules_not_connected, cxx_name = "devicesRulesNotConnected", READ, CONSTANT)]
-        #[qproperty(QString, devices_loading_rules, cxx_name = "devicesLoadingRules", READ, CONSTANT)]
-        #[qproperty(QString, devices_no_rules, cxx_name = "devicesNoRules", READ, CONSTANT)]
-        #[qproperty(QString, devices_no_rules_explained, cxx_name = "devicesNoRulesExplained", READ, CONSTANT)]
-        #[qproperty(QString, devices_rule_not_understood, cxx_name = "devicesRuleNotUnderstood", READ, CONSTANT)]
-        #[qproperty(QString, devices_every_device, cxx_name = "devicesEveryDevice", READ, CONSTANT)]
-        #[qproperty(QString, devices_matching_devices, cxx_name = "devicesMatchingDevices", READ, CONSTANT)]
-        #[qproperty(QString, devices_under_condition, cxx_name = "devicesUnderCondition", READ, CONSTANT)]
         #[qproperty(QString, devices_rule_text, cxx_name = "devicesRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_show_rule_text, cxx_name = "devicesShowRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_hide_rule_text, cxx_name = "devicesHideRuleText", READ, CONSTANT)]
@@ -117,48 +81,26 @@ mod ffi {
         #[qproperty(QString, devices_nothing_yet_explained, cxx_name = "devicesNothingYetExplained", READ, CONSTANT)]
         // presets
         #[qproperty(QString, presets_title, cxx_name = "presetsTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_default_generated, cxx_name = "presetsDefaultGenerated", READ, CONSTANT)]
-        #[qproperty(QString, presets_default_current, cxx_name = "presetsDefaultCurrent", READ, CONSTANT)]
         #[qproperty(QString, presets_new_preset, cxx_name = "presetsNewPreset", READ, CONSTANT)]
         #[qproperty(QString, presets_import, cxx_name = "presetsImport", READ, CONSTANT)]
         #[qproperty(QString, presets_import_hint, cxx_name = "presetsImportHint", READ, CONSTANT)]
         #[qproperty(QString, presets_from_devices, cxx_name = "presetsFromDevices", READ, CONSTANT)]
         #[qproperty(QString, presets_save_all, cxx_name = "presetsSaveAll", READ, CONSTANT)]
         #[qproperty(QString, presets_save_all_hint, cxx_name = "presetsSaveAllHint", READ, CONSTANT)]
-        #[qproperty(QString, presets_reading_devices, cxx_name = "presetsReadingDevices", READ, CONSTANT)]
-        #[qproperty(QString, presets_working, cxx_name = "presetsWorking", READ, CONSTANT)]
         #[qproperty(QString, presets_unprotected, cxx_name = "presetsUnprotected", READ, CONSTANT)]
-        #[qproperty(QString, presets_reading_saved, cxx_name = "presetsReadingSaved", READ, CONSTANT)]
         #[qproperty(QString, presets_save_into, cxx_name = "presetsSaveInto", READ, CONSTANT)]
         #[qproperty(QString, presets_save_into_hint, cxx_name = "presetsSaveIntoHint", READ, CONSTANT)]
         #[qproperty(QString, presets_reapply_preset, cxx_name = "presetsReapplyPreset", READ, CONSTANT)]
         #[qproperty(QString, presets_reapply_hint, cxx_name = "presetsReapplyHint", READ, CONSTANT)]
         #[qproperty(QString, presets_none_active, cxx_name = "presetsNoneActive", READ, CONSTANT)]
         #[qproperty(QString, presets_save_as, cxx_name = "presetsSaveAs", READ, CONSTANT)]
-        #[qproperty(QString, presets_imported_broad, cxx_name = "presetsImportedBroad", READ, CONSTANT)]
-        #[qproperty(QString, presets_generate_title, cxx_name = "presetsGenerateTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_rename_title, cxx_name = "presetsRenameTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_duplicate_title, cxx_name = "presetsDuplicateTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_live_title, cxx_name = "presetsSaveLiveTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_new_title, cxx_name = "presetsNewTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_generate, cxx_name = "presetsGenerate", READ, CONSTANT)]
-        #[qproperty(QString, presets_rename, cxx_name = "presetsRename", READ, CONSTANT)]
-        #[qproperty(QString, presets_duplicate, cxx_name = "presetsDuplicate", READ, CONSTANT)]
         #[qproperty(QString, presets_save, cxx_name = "presetsSave", READ, CONSTANT)]
-        #[qproperty(QString, presets_create, cxx_name = "presetsCreate", READ, CONSTANT)]
-        #[qproperty(QString, presets_generate_explained, cxx_name = "presetsGenerateExplained", READ, CONSTANT)]
         #[qproperty(QString, presets_name, cxx_name = "presetsName", READ, CONSTANT)]
         #[qproperty(QString, presets_name_accessible, cxx_name = "presetsNameAccessible", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_explained, cxx_name = "presetsRulesExplained", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_placeholder, cxx_name = "presetsRulesPlaceholder", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_accessible, cxx_name = "presetsRulesAccessible", READ, CONSTANT)]
         #[qproperty(QString, presets_nothing_to_write, cxx_name = "presetsNothingToWrite", READ, CONSTANT)]
-        #[qproperty(QString, presets_apply, cxx_name = "presetsApply", READ, CONSTANT)]
-        #[qproperty(QString, presets_apply_anyway, cxx_name = "presetsApplyAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_broad_before_apply, cxx_name = "presetsBroadBeforeApply", READ, CONSTANT)]
-        #[qproperty(QString, presets_removes_everything, cxx_name = "presetsRemovesEverything", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_new, cxx_name = "presetsSaveNew", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_changed, cxx_name = "presetsSaveChanged", READ, CONSTANT)]
         #[qproperty(QString, presets_save_all_title, cxx_name = "presetsSaveAllTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_import_title, cxx_name = "presetsImportTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_rule_files, cxx_name = "presetsRuleFiles", READ, CONSTANT)]
@@ -193,13 +135,8 @@ mod ffi {
         #[qproperty(QString, presets_export_hint, cxx_name = "presetsExportHint", READ, CONSTANT)]
         #[qproperty(QString, presets_duplicate_asks, cxx_name = "presetsDuplicateAsks", READ, CONSTANT)]
         #[qproperty(QString, presets_delete_asks, cxx_name = "presetsDeleteAsks", READ, CONSTANT)]
+        #[qproperty(QString, presets_more_actions, cxx_name = "presetsMoreActions", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_title, cxx_name = "presetsRulesTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_this_rule, cxx_name = "presetsThisRule", READ, CONSTANT)]
-        #[qproperty(QString, presets_delete_anyway, cxx_name = "presetsDeleteAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_enable_anyway, cxx_name = "presetsEnableAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_disable_anyway, cxx_name = "presetsDisableAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_move_anyway, cxx_name = "presetsMoveAnyway", READ, CONSTANT)]
-        #[qproperty(QString, presets_change_anyway, cxx_name = "presetsChangeAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_add_rule, cxx_name = "presetsAddRule", READ, CONSTANT)]
         #[qproperty(QString, presets_edit_as_text_hint, cxx_name = "presetsEditAsTextHint", READ, CONSTANT)]
         #[qproperty(QString, presets_apply_hint, cxx_name = "presetsApplyHint", READ, CONSTANT)]
@@ -219,8 +156,6 @@ mod ffi {
         #[qproperty(QString, presets_rule_accessible, cxx_name = "presetsRuleAccessible", READ, CONSTANT)]
         #[qproperty(QString, presets_no_rules, cxx_name = "presetsNoRules", READ, CONSTANT)]
         #[qproperty(QString, presets_no_rules_explained, cxx_name = "presetsNoRulesExplained", READ, CONSTANT)]
-        #[qproperty(QString, presets_every_device, cxx_name = "presetsEveryDevice", READ, CONSTANT)]
-        #[qproperty(QString, presets_matching_devices, cxx_name = "presetsMatchingDevices", READ, CONSTANT)]
         #[qproperty(QString, presets_disabled, cxx_name = "presetsDisabled", READ, CONSTANT)]
         #[qproperty(QString, presets_conditional, cxx_name = "presetsConditional", READ, CONSTANT)]
         #[qproperty(QString, presets_rule_text_accessible, cxx_name = "presetsRuleTextAccessible", READ, CONSTANT)]
@@ -231,18 +166,12 @@ mod ffi {
         #[qproperty(QString, presets_move_down, cxx_name = "presetsMoveDown", READ, CONSTANT)]
         #[qproperty(QString, presets_move_down_hint, cxx_name = "presetsMoveDownHint", READ, CONSTANT)]
         #[qproperty(QString, presets_change_to, cxx_name = "presetsChangeTo", READ, CONSTANT)]
-        #[qproperty(QString, presets_allow, cxx_name = "presetsAllow", READ, CONSTANT)]
-        #[qproperty(QString, presets_block, cxx_name = "presetsBlock", READ, CONSTANT)]
-        #[qproperty(QString, presets_reject, cxx_name = "presetsReject", READ, CONSTANT)]
         #[qproperty(QString, presets_hide_rule_text, cxx_name = "presetsHideRuleText", READ, CONSTANT)]
         #[qproperty(QString, presets_show_rule_text, cxx_name = "presetsShowRuleText", READ, CONSTANT)]
         #[qproperty(QString, presets_rule_text_title, cxx_name = "presetsRuleTextTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_saved_active, cxx_name = "presetsSavedActive", READ, CONSTANT)]
-        #[qproperty(QString, presets_saved_inactive, cxx_name = "presetsSavedInactive", READ, CONSTANT)]
         #[qproperty(QString, presets_save_text_hint, cxx_name = "presetsSaveTextHint", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_changes_now, cxx_name = "presetsDiscardChangesNow", READ, CONSTANT)]
         #[qproperty(QString, presets_save_or_discard_first, cxx_name = "presetsSaveOrDiscardFirst", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_anyway, cxx_name = "presetsSaveAnyway", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_yours_title, cxx_name = "presetsDiscardYoursTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_discard_text, cxx_name = "presetsDiscardText", READ, CONSTANT)]
         #[qproperty(QString, presets_text_explained, cxx_name = "presetsTextExplained", READ, CONSTANT)]
@@ -256,25 +185,14 @@ mod ffi {
         #[qproperty(QString, ports_settings_delete_layout, cxx_name = "portsSettingsDeleteLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_reset_all, cxx_name = "portsSettingsResetAll", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_refresh, cxx_name = "portsSettingsRefresh", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_rename, cxx_name = "portsSettingsRename", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_create, cxx_name = "portsSettingsCreate", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_new_layout_hint, cxx_name = "portsSettingsNewLayoutHint", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_rename_layout_hint, cxx_name = "portsSettingsRenameLayoutHint", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_no_template, cxx_name = "portsSettingsNoTemplate", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_template_block, cxx_name = "portsSettingsTemplateBlock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_template_changed, cxx_name = "portsSettingsTemplateChanged", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_internal, cxx_name = "portsSettingsInternal", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_on_hub, cxx_name = "portsSettingsOnHub", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_hidden, cxx_name = "portsSettingsHidden", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_usb3, cxx_name = "portsSettingsUsb3", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_go_to_presets, cxx_name = "portsSettingsGoToPresets", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_layout, cxx_name = "portsSettingsLayout", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_as_the_firmware_says, cxx_name = "portsSettingsAsTheFirmwareSays", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_port_layout, cxx_name = "portsSettingsPortLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_no_ports, cxx_name = "portsSettingsNoPorts", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_no_ports_explained, cxx_name = "portsSettingsNoPortsExplained", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_this_computer, cxx_name = "portsSettingsThisComputer", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_other_ports, cxx_name = "portsSettingsOtherPorts", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_not_placed, cxx_name = "portsSettingsNotPlaced", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_on_hub_ports, cxx_name = "portsSettingsOnHubPorts", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_only_devices_title, cxx_name = "portsSettingsOnlyDevicesTitle", READ, CONSTANT)]
@@ -283,11 +201,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_only_kind_title, cxx_name = "portsSettingsOnlyKindTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_only_kind_explained, cxx_name = "portsSettingsOnlyKindExplained", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_kind_of_device, cxx_name = "portsSettingsKindOfDevice", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_keyboard_warning, cxx_name = "portsSettingsKeyboardWarning", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_write_anyway, cxx_name = "portsSettingsWriteAnyway", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_rename_layout_title, cxx_name = "portsSettingsRenameLayoutTitle", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_duplicate_layout_title, cxx_name = "portsSettingsDuplicateLayoutTitle", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_new_layout_title, cxx_name = "portsSettingsNewLayoutTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_name, cxx_name = "portsSettingsName", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_layout_example, cxx_name = "portsSettingsLayoutExample", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_delete_layout_explained, cxx_name = "portsSettingsDeleteLayoutExplained", READ, CONSTANT)]
@@ -297,23 +210,11 @@ mod ffi {
         #[qproperty(QString, ports_settings_port_example, cxx_name = "portsSettingsPortExample", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_side_label, cxx_name = "portsSettingsSideLabel", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_side, cxx_name = "portsSettingsSide", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_no_firmware_side, cxx_name = "portsSettingsNoFirmwareSide", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_place_along, cxx_name = "portsSettingsPlaceAlong", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_left, cxx_name = "portsSettingsMoveLeft", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_up, cxx_name = "portsSettingsMoveUp", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_right, cxx_name = "portsSettingsMoveRight", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_down, cxx_name = "portsSettingsMoveDown", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_hide_port, cxx_name = "portsSettingsHidePort", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_hide_port_hint, cxx_name = "portsSettingsHidePortHint", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_reset_port, cxx_name = "portsSettingsResetPort", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_rule_template, cxx_name = "portsSettingsRuleTemplate", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_no_active_preset, cxx_name = "portsSettingsNoActivePreset", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_template_stale, cxx_name = "portsSettingsTemplateStale", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_regenerate, cxx_name = "portsSettingsRegenerate", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_block_everything, cxx_name = "portsSettingsBlockEverything", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_only_devices, cxx_name = "portsSettingsOnlyDevices", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_only_kind, cxx_name = "portsSettingsOnlyKind", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_remove_template, cxx_name = "portsSettingsRemoveTemplate", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_devices, cxx_name = "portsSettingsDevices", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_nothing_plugged, cxx_name = "portsSettingsNothingPlugged", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_allow, cxx_name = "portsSettingsAllow", READ, CONSTANT)]
@@ -326,20 +227,17 @@ mod ffi {
         #[qproperty(QString, ports_settings_start_with_session, cxx_name = "portsSettingsStartWithSession", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_start_minimized, cxx_name = "portsSettingsStartMinimized", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_tray_note, cxx_name = "portsSettingsTrayNote", READ, CONSTANT)]
+        #[qproperty(QString, ports_settings_start_in_background, cxx_name = "portsSettingsStartInBackground", READ, CONSTANT)]
+        #[qproperty(QString, ports_settings_background_note, cxx_name = "portsSettingsBackgroundNote", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_screen_lock, cxx_name = "portsSettingsScreenLock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_locked_while_locked, cxx_name = "portsSettingsLockedWhileLocked", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_lock_unavailable, cxx_name = "portsSettingsLockUnavailable", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_lock_helper_old, cxx_name = "portsSettingsLockHelperOld", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_lock_note, cxx_name = "portsSettingsLockNote", READ, CONSTANT)]
         // guide
         #[qproperty(QString, guide_set_up_title, cxx_name = "guideSetUpTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_apply_rules, cxx_name = "guideApplyRules", READ, CONSTANT)]
         #[qproperty(QString, guide_not_now, cxx_name = "guideNotNow", READ, CONSTANT)]
-        #[qproperty(QString, guide_unnamed_device, cxx_name = "guideUnnamedDevice", READ, CONSTANT)]
         #[qproperty(QString, guide_waiting_for_prompt, cxx_name = "guideWaitingForPrompt", READ, CONSTANT)]
         #[qproperty(QString, guide_write_title, cxx_name = "guideWriteTitle", READ, CONSTANT)]
         #[qproperty(QString, guide_write_rules, cxx_name = "guideWriteRules", READ, CONSTANT)]
-        #[qproperty(QString, guide_generate_change, cxx_name = "guideGenerateChange", READ, CONSTANT)]
         #[qproperty(QString, guide_generate_intro, cxx_name = "guideGenerateIntro", READ, CONSTANT)]
         #[qproperty(QString, guide_generate_unticked, cxx_name = "guideGenerateUnticked", READ, CONSTANT)]
         #[qproperty(QString, guide_call_out_always, cxx_name = "guideCallOutAlways", READ, CONSTANT)]
@@ -348,35 +246,10 @@ mod ffi {
         #[qproperty(QString, guide_call_out_external, cxx_name = "guideCallOutExternal", READ, CONSTANT)]
         #[qproperty(QString, guide_rules_to_write, cxx_name = "guideRulesToWrite", READ, CONSTANT)]
         #[qproperty(QString, guide_rules_to_write_text, cxx_name = "guideRulesToWriteText", READ, CONSTANT)]
-        #[qproperty(QString, guide_install_title, cxx_name = "guideInstallTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_installed, cxx_name = "guideNotInstalled", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_installed_text, cxx_name = "guideNotInstalledText", READ, CONSTANT)]
-        #[qproperty(QString, guide_fedora, cxx_name = "guideFedora", READ, CONSTANT)]
-        #[qproperty(QString, guide_debian_ubuntu, cxx_name = "guideDebianUbuntu", READ, CONSTANT)]
-        #[qproperty(QString, guide_arch, cxx_name = "guideArch", READ, CONSTANT)]
-        #[qproperty(QString, guide_start_title, cxx_name = "guideStartTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_running, cxx_name = "guideNotRunning", READ, CONSTANT)]
-        #[qproperty(QString, guide_not_running_text, cxx_name = "guideNotRunningText", READ, CONSTANT)]
-        #[qproperty(QString, guide_create_then_start, cxx_name = "guideCreateThenStart", READ, CONSTANT)]
-        #[qproperty(QString, guide_when_done, cxx_name = "guideWhenDone", READ, CONSTANT)]
-        #[qproperty(QString, guide_update_title, cxx_name = "guideUpdateTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_incompatible, cxx_name = "guideIncompatible", READ, CONSTANT)]
-        #[qproperty(QString, guide_incompatible_text, cxx_name = "guideIncompatibleText", READ, CONSTANT)]
-        #[qproperty(QString, guide_show_version, cxx_name = "guideShowVersion", READ, CONSTANT)]
-        #[qproperty(QString, guide_allow_reading_title, cxx_name = "guideAllowReadingTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_reads_denied, cxx_name = "guideReadsDenied", READ, CONSTANT)]
-        #[qproperty(QString, guide_reads_denied_text, cxx_name = "guideReadsDeniedText", READ, CONSTANT)]
-        #[qproperty(QString, guide_allow_reading, cxx_name = "guideAllowReading", READ, CONSTANT)]
         #[qproperty(QString, guide_unfinished_title, cxx_name = "guideUnfinishedTitle", READ, CONSTANT)]
-        #[qproperty(QString, guide_restore_change, cxx_name = "guideRestoreChange", READ, CONSTANT)]
-        #[qproperty(QString, guide_finish_change, cxx_name = "guideFinishChange", READ, CONSTANT)]
         #[qproperty(QString, guide_working, cxx_name = "guideWorking", READ, CONSTANT)]
-        #[qproperty(QString, guide_continue_anyway, cxx_name = "guideContinueAnyway", READ, CONSTANT)]
         #[qproperty(QString, guide_unreadable, cxx_name = "guideUnreadable", READ, CONSTANT)]
         #[qproperty(QString, guide_not_finished, cxx_name = "guideNotFinished", READ, CONSTANT)]
-        #[qproperty(QString, guide_still_old, cxx_name = "guideStillOld", READ, CONSTANT)]
-        #[qproperty(QString, guide_at_target, cxx_name = "guideAtTarget", READ, CONSTANT)]
-        #[qproperty(QString, guide_mixed, cxx_name = "guideMixed", READ, CONSTANT)]
         #[qproperty(QString, guide_put_back, cxx_name = "guidePutBack", READ, CONSTANT)]
         #[qproperty(QString, guide_restore_button, cxx_name = "guideRestoreButton", READ, CONSTANT)]
         #[qproperty(QString, guide_finish, cxx_name = "guideFinish", READ, CONSTANT)]
@@ -397,51 +270,26 @@ pub struct WordsRust {
     app_ports: QString,
     app_activity: QString,
     app_protected: QString,
-    app_no_protected: QString,
     app_locked: QString,
     app_paused: QString,
     app_settings: QString,
+    app_main_menu: QString,
     app_about: QString,
     app_quit: QString,
-    app_not_changed_denied: QString,
-    app_not_changed_not_running: QString,
-    app_not_changed_busy: QString,
-    app_not_changed_no_helper: QString,
-    app_locked_title: QString,
-    app_lock_anyway: QString,
     app_quit_title: QString,
     app_quit_button: QString,
+    app_cancel: QString,
     app_pause_title: QString,
     app_pause_button: QString,
-    app_pause_five: QString,
-    app_pause_quarter: QString,
-    app_pause_hour: QString,
-    app_locked_banner: QString,
-    app_paused_banner: QString,
-    app_paused_no_helper: QString,
-    app_custom_banner: QString,
     app_back_to_protected: QString,
-    app_connecting: QString,
-    app_not_running: QString,
-    app_not_installed: QString,
-    app_reads_denied: QString,
-    app_no_answer: QString,
     app_retry: QString,
     app_command: QString,
     app_copy: QString,
     app_copied: QString,
     app_copy_command: QString,
-    app_broad_bare: QString,
-    app_broad_interface_only: QString,
-    app_broad_no_id: QString,
-    app_broad_condition: QString,
-    app_broad_unappliable: QString,
-    app_broad_in_policy: QString,
     // devices
     devices_devices_title: QString,
-    devices_unnamed_device: QString,
     devices_waiting_for_prompt: QString,
-    devices_block_anyway: QString,
     devices_always_title: QString,
     devices_always_button: QString,
     devices_only_this_port: QString,
@@ -453,22 +301,11 @@ pub struct WordsRust {
     devices_column_usb_id: QString,
     devices_column_state: QString,
     devices_no_devices: QString,
-    devices_unreadable_device: QString,
     devices_any_of_model: QString,
     devices_allow: QString,
     devices_block: QString,
     devices_allow_always: QString,
     devices_rules_title: QString,
-    devices_this_rule: QString,
-    devices_delete_anyway: QString,
-    devices_rules_not_connected: QString,
-    devices_loading_rules: QString,
-    devices_no_rules: QString,
-    devices_no_rules_explained: QString,
-    devices_rule_not_understood: QString,
-    devices_every_device: QString,
-    devices_matching_devices: QString,
-    devices_under_condition: QString,
     devices_rule_text: QString,
     devices_show_rule_text: QString,
     devices_hide_rule_text: QString,
@@ -483,48 +320,26 @@ pub struct WordsRust {
     devices_nothing_yet_explained: QString,
     // presets
     presets_title: QString,
-    presets_default_generated: QString,
-    presets_default_current: QString,
     presets_new_preset: QString,
     presets_import: QString,
     presets_import_hint: QString,
     presets_from_devices: QString,
     presets_save_all: QString,
     presets_save_all_hint: QString,
-    presets_reading_devices: QString,
-    presets_working: QString,
     presets_unprotected: QString,
-    presets_reading_saved: QString,
     presets_save_into: QString,
     presets_save_into_hint: QString,
     presets_reapply_preset: QString,
     presets_reapply_hint: QString,
     presets_none_active: QString,
     presets_save_as: QString,
-    presets_imported_broad: QString,
-    presets_generate_title: QString,
-    presets_rename_title: QString,
-    presets_duplicate_title: QString,
-    presets_save_live_title: QString,
-    presets_new_title: QString,
-    presets_generate: QString,
-    presets_rename: QString,
-    presets_duplicate: QString,
     presets_save: QString,
-    presets_create: QString,
-    presets_generate_explained: QString,
     presets_name: QString,
     presets_name_accessible: QString,
     presets_rules_explained: QString,
     presets_rules_placeholder: QString,
     presets_rules_accessible: QString,
     presets_nothing_to_write: QString,
-    presets_apply: QString,
-    presets_apply_anyway: QString,
-    presets_broad_before_apply: QString,
-    presets_removes_everything: QString,
-    presets_save_new: QString,
-    presets_save_changed: QString,
     presets_save_all_title: QString,
     presets_import_title: QString,
     presets_rule_files: QString,
@@ -559,13 +374,8 @@ pub struct WordsRust {
     presets_export_hint: QString,
     presets_duplicate_asks: QString,
     presets_delete_asks: QString,
+    presets_more_actions: QString,
     presets_rules_title: QString,
-    presets_this_rule: QString,
-    presets_delete_anyway: QString,
-    presets_enable_anyway: QString,
-    presets_disable_anyway: QString,
-    presets_move_anyway: QString,
-    presets_change_anyway: QString,
     presets_add_rule: QString,
     presets_edit_as_text_hint: QString,
     presets_apply_hint: QString,
@@ -585,8 +395,6 @@ pub struct WordsRust {
     presets_rule_accessible: QString,
     presets_no_rules: QString,
     presets_no_rules_explained: QString,
-    presets_every_device: QString,
-    presets_matching_devices: QString,
     presets_disabled: QString,
     presets_conditional: QString,
     presets_rule_text_accessible: QString,
@@ -597,18 +405,12 @@ pub struct WordsRust {
     presets_move_down: QString,
     presets_move_down_hint: QString,
     presets_change_to: QString,
-    presets_allow: QString,
-    presets_block: QString,
-    presets_reject: QString,
     presets_hide_rule_text: QString,
     presets_show_rule_text: QString,
     presets_rule_text_title: QString,
-    presets_saved_active: QString,
-    presets_saved_inactive: QString,
     presets_save_text_hint: QString,
     presets_discard_changes_now: QString,
     presets_save_or_discard_first: QString,
-    presets_save_anyway: QString,
     presets_discard_yours_title: QString,
     presets_discard_text: QString,
     presets_text_explained: QString,
@@ -622,25 +424,14 @@ pub struct WordsRust {
     ports_settings_delete_layout: QString,
     ports_settings_reset_all: QString,
     ports_settings_refresh: QString,
-    ports_settings_rename: QString,
-    ports_settings_create: QString,
-    ports_settings_new_layout_hint: QString,
-    ports_settings_rename_layout_hint: QString,
-    ports_settings_no_template: QString,
     ports_settings_template_block: QString,
     ports_settings_template_changed: QString,
-    ports_settings_internal: QString,
-    ports_settings_on_hub: QString,
-    ports_settings_hidden: QString,
-    ports_settings_usb3: QString,
     ports_settings_go_to_presets: QString,
     ports_settings_layout: QString,
-    ports_settings_as_the_firmware_says: QString,
     ports_settings_port_layout: QString,
     ports_settings_no_ports: QString,
     ports_settings_no_ports_explained: QString,
     ports_settings_this_computer: QString,
-    ports_settings_other_ports: QString,
     ports_settings_not_placed: QString,
     ports_settings_on_hub_ports: QString,
     ports_settings_only_devices_title: QString,
@@ -649,11 +440,6 @@ pub struct WordsRust {
     ports_settings_only_kind_title: QString,
     ports_settings_only_kind_explained: QString,
     ports_settings_kind_of_device: QString,
-    ports_settings_keyboard_warning: QString,
-    ports_settings_write_anyway: QString,
-    ports_settings_rename_layout_title: QString,
-    ports_settings_duplicate_layout_title: QString,
-    ports_settings_new_layout_title: QString,
     ports_settings_name: QString,
     ports_settings_layout_example: QString,
     ports_settings_delete_layout_explained: QString,
@@ -663,23 +449,11 @@ pub struct WordsRust {
     ports_settings_port_example: QString,
     ports_settings_side_label: QString,
     ports_settings_side: QString,
-    ports_settings_no_firmware_side: QString,
     ports_settings_place_along: QString,
-    ports_settings_move_left: QString,
-    ports_settings_move_up: QString,
-    ports_settings_move_right: QString,
-    ports_settings_move_down: QString,
     ports_settings_hide_port: QString,
     ports_settings_hide_port_hint: QString,
     ports_settings_reset_port: QString,
     ports_settings_rule_template: QString,
-    ports_settings_no_active_preset: QString,
-    ports_settings_template_stale: QString,
-    ports_settings_regenerate: QString,
-    ports_settings_block_everything: QString,
-    ports_settings_only_devices: QString,
-    ports_settings_only_kind: QString,
-    ports_settings_remove_template: QString,
     ports_settings_devices: QString,
     ports_settings_nothing_plugged: QString,
     ports_settings_allow: QString,
@@ -692,20 +466,17 @@ pub struct WordsRust {
     ports_settings_start_with_session: QString,
     ports_settings_start_minimized: QString,
     ports_settings_tray_note: QString,
+    ports_settings_start_in_background: QString,
+    ports_settings_background_note: QString,
     ports_settings_screen_lock: QString,
     ports_settings_locked_while_locked: QString,
-    ports_settings_lock_unavailable: QString,
-    ports_settings_lock_helper_old: QString,
-    ports_settings_lock_note: QString,
     // guide
     guide_set_up_title: QString,
     guide_apply_rules: QString,
     guide_not_now: QString,
-    guide_unnamed_device: QString,
     guide_waiting_for_prompt: QString,
     guide_write_title: QString,
     guide_write_rules: QString,
-    guide_generate_change: QString,
     guide_generate_intro: QString,
     guide_generate_unticked: QString,
     guide_call_out_always: QString,
@@ -714,35 +485,10 @@ pub struct WordsRust {
     guide_call_out_external: QString,
     guide_rules_to_write: QString,
     guide_rules_to_write_text: QString,
-    guide_install_title: QString,
-    guide_not_installed: QString,
-    guide_not_installed_text: QString,
-    guide_fedora: QString,
-    guide_debian_ubuntu: QString,
-    guide_arch: QString,
-    guide_start_title: QString,
-    guide_not_running: QString,
-    guide_not_running_text: QString,
-    guide_create_then_start: QString,
-    guide_when_done: QString,
-    guide_update_title: QString,
-    guide_incompatible: QString,
-    guide_incompatible_text: QString,
-    guide_show_version: QString,
-    guide_allow_reading_title: QString,
-    guide_reads_denied: QString,
-    guide_reads_denied_text: QString,
-    guide_allow_reading: QString,
     guide_unfinished_title: QString,
-    guide_restore_change: QString,
-    guide_finish_change: QString,
     guide_working: QString,
-    guide_continue_anyway: QString,
     guide_unreadable: QString,
     guide_not_finished: QString,
-    guide_still_old: QString,
-    guide_at_target: QString,
-    guide_mixed: QString,
     guide_put_back: QString,
     guide_restore_button: QString,
     guide_finish: QString,
@@ -767,51 +513,26 @@ impl Default for WordsRust {
             app_ports: say(Fixed::App(pages::app::Fixed::Ports)),
             app_activity: say(Fixed::App(pages::app::Fixed::Activity)),
             app_protected: say(Fixed::App(pages::app::Fixed::Protected)),
-            app_no_protected: say(Fixed::App(pages::app::Fixed::NoProtected)),
             app_locked: say(Fixed::App(pages::app::Fixed::Locked)),
             app_paused: say(Fixed::App(pages::app::Fixed::Paused)),
             app_settings: say(Fixed::App(pages::app::Fixed::Settings)),
+            app_main_menu: say(Fixed::App(pages::app::Fixed::MainMenu)),
             app_about: say(Fixed::App(pages::app::Fixed::About)),
             app_quit: say(Fixed::App(pages::app::Fixed::Quit)),
-            app_not_changed_denied: say(Fixed::App(pages::app::Fixed::NotChangedDenied)),
-            app_not_changed_not_running: say(Fixed::App(pages::app::Fixed::NotChangedNotRunning)),
-            app_not_changed_busy: say(Fixed::App(pages::app::Fixed::NotChangedBusy)),
-            app_not_changed_no_helper: say(Fixed::App(pages::app::Fixed::NotChangedNoHelper)),
-            app_locked_title: say(Fixed::App(pages::app::Fixed::LockedTitle)),
-            app_lock_anyway: say(Fixed::App(pages::app::Fixed::LockAnyway)),
             app_quit_title: say(Fixed::App(pages::app::Fixed::QuitTitle)),
             app_quit_button: say(Fixed::App(pages::app::Fixed::QuitButton)),
+            app_cancel: say(Fixed::App(pages::app::Fixed::Cancel)),
             app_pause_title: say(Fixed::App(pages::app::Fixed::PauseTitle)),
             app_pause_button: say(Fixed::App(pages::app::Fixed::PauseButton)),
-            app_pause_five: say(Fixed::App(pages::app::Fixed::PauseFive)),
-            app_pause_quarter: say(Fixed::App(pages::app::Fixed::PauseQuarter)),
-            app_pause_hour: say(Fixed::App(pages::app::Fixed::PauseHour)),
-            app_locked_banner: say(Fixed::App(pages::app::Fixed::LockedBanner)),
-            app_paused_banner: say(Fixed::App(pages::app::Fixed::PausedBanner)),
-            app_paused_no_helper: say(Fixed::App(pages::app::Fixed::PausedNoHelper)),
-            app_custom_banner: say(Fixed::App(pages::app::Fixed::CustomBanner)),
             app_back_to_protected: say(Fixed::App(pages::app::Fixed::BackToProtected)),
-            app_connecting: say(Fixed::App(pages::app::Fixed::Connecting)),
-            app_not_running: say(Fixed::App(pages::app::Fixed::NotRunning)),
-            app_not_installed: say(Fixed::App(pages::app::Fixed::NotInstalled)),
-            app_reads_denied: say(Fixed::App(pages::app::Fixed::ReadsDenied)),
-            app_no_answer: say(Fixed::App(pages::app::Fixed::NoAnswer)),
             app_retry: say(Fixed::App(pages::app::Fixed::Retry)),
             app_command: say(Fixed::App(pages::app::Fixed::Command)),
             app_copy: say(Fixed::App(pages::app::Fixed::Copy)),
             app_copied: say(Fixed::App(pages::app::Fixed::Copied)),
             app_copy_command: say(Fixed::App(pages::app::Fixed::CopyCommand)),
-            app_broad_bare: say(Fixed::App(pages::app::Fixed::BroadBare)),
-            app_broad_interface_only: say(Fixed::App(pages::app::Fixed::BroadInterfaceOnly)),
-            app_broad_no_id: say(Fixed::App(pages::app::Fixed::BroadNoId)),
-            app_broad_condition: say(Fixed::App(pages::app::Fixed::BroadCondition)),
-            app_broad_unappliable: say(Fixed::App(pages::app::Fixed::BroadUnappliable)),
-            app_broad_in_policy: say(Fixed::App(pages::app::Fixed::BroadInPolicy)),
             // devices
             devices_devices_title: say(Fixed::Devices(pages::devices::Fixed::DevicesTitle)),
-            devices_unnamed_device: say(Fixed::Devices(pages::devices::Fixed::UnnamedDevice)),
             devices_waiting_for_prompt: say(Fixed::Devices(pages::devices::Fixed::WaitingForPrompt)),
-            devices_block_anyway: say(Fixed::Devices(pages::devices::Fixed::BlockAnyway)),
             devices_always_title: say(Fixed::Devices(pages::devices::Fixed::AlwaysTitle)),
             devices_always_button: say(Fixed::Devices(pages::devices::Fixed::AlwaysButton)),
             devices_only_this_port: say(Fixed::Devices(pages::devices::Fixed::OnlyThisPort)),
@@ -823,22 +544,11 @@ impl Default for WordsRust {
             devices_column_usb_id: say(Fixed::Devices(pages::devices::Fixed::ColumnUsbId)),
             devices_column_state: say(Fixed::Devices(pages::devices::Fixed::ColumnState)),
             devices_no_devices: say(Fixed::Devices(pages::devices::Fixed::NoDevices)),
-            devices_unreadable_device: say(Fixed::Devices(pages::devices::Fixed::UnreadableDevice)),
             devices_any_of_model: say(Fixed::Devices(pages::devices::Fixed::AnyOfModel)),
             devices_allow: say(Fixed::Devices(pages::devices::Fixed::Allow)),
             devices_block: say(Fixed::Devices(pages::devices::Fixed::Block)),
             devices_allow_always: say(Fixed::Devices(pages::devices::Fixed::AllowAlways)),
             devices_rules_title: say(Fixed::Devices(pages::devices::Fixed::RulesTitle)),
-            devices_this_rule: say(Fixed::Devices(pages::devices::Fixed::ThisRule)),
-            devices_delete_anyway: say(Fixed::Devices(pages::devices::Fixed::DeleteAnyway)),
-            devices_rules_not_connected: say(Fixed::Devices(pages::devices::Fixed::RulesNotConnected)),
-            devices_loading_rules: say(Fixed::Devices(pages::devices::Fixed::LoadingRules)),
-            devices_no_rules: say(Fixed::Devices(pages::devices::Fixed::NoRules)),
-            devices_no_rules_explained: say(Fixed::Devices(pages::devices::Fixed::NoRulesExplained)),
-            devices_rule_not_understood: say(Fixed::Devices(pages::devices::Fixed::RuleNotUnderstood)),
-            devices_every_device: say(Fixed::Devices(pages::devices::Fixed::EveryDevice)),
-            devices_matching_devices: say(Fixed::Devices(pages::devices::Fixed::MatchingDevices)),
-            devices_under_condition: say(Fixed::Devices(pages::devices::Fixed::UnderCondition)),
             devices_rule_text: say(Fixed::Devices(pages::devices::Fixed::RuleText)),
             devices_show_rule_text: say(Fixed::Devices(pages::devices::Fixed::ShowRuleText)),
             devices_hide_rule_text: say(Fixed::Devices(pages::devices::Fixed::HideRuleText)),
@@ -853,48 +563,26 @@ impl Default for WordsRust {
             devices_nothing_yet_explained: say(Fixed::Devices(pages::devices::Fixed::NothingYetExplained)),
             // presets
             presets_title: say(Fixed::Presets(pages::presets::Fixed::Title)),
-            presets_default_generated: say(Fixed::Presets(pages::presets::Fixed::DefaultGenerated)),
-            presets_default_current: say(Fixed::Presets(pages::presets::Fixed::DefaultCurrent)),
             presets_new_preset: say(Fixed::Presets(pages::presets::Fixed::NewPreset)),
             presets_import: say(Fixed::Presets(pages::presets::Fixed::Import)),
             presets_import_hint: say(Fixed::Presets(pages::presets::Fixed::ImportHint)),
             presets_from_devices: say(Fixed::Presets(pages::presets::Fixed::FromDevices)),
             presets_save_all: say(Fixed::Presets(pages::presets::Fixed::SaveAll)),
             presets_save_all_hint: say(Fixed::Presets(pages::presets::Fixed::SaveAllHint)),
-            presets_reading_devices: say(Fixed::Presets(pages::presets::Fixed::ReadingDevices)),
-            presets_working: say(Fixed::Presets(pages::presets::Fixed::Working)),
             presets_unprotected: say(Fixed::Presets(pages::presets::Fixed::Unprotected)),
-            presets_reading_saved: say(Fixed::Presets(pages::presets::Fixed::ReadingSaved)),
             presets_save_into: say(Fixed::Presets(pages::presets::Fixed::SaveInto)),
             presets_save_into_hint: say(Fixed::Presets(pages::presets::Fixed::SaveIntoHint)),
             presets_reapply_preset: say(Fixed::Presets(pages::presets::Fixed::ReapplyPreset)),
             presets_reapply_hint: say(Fixed::Presets(pages::presets::Fixed::ReapplyHint)),
             presets_none_active: say(Fixed::Presets(pages::presets::Fixed::NoneActive)),
             presets_save_as: say(Fixed::Presets(pages::presets::Fixed::SaveAs)),
-            presets_imported_broad: say(Fixed::Presets(pages::presets::Fixed::ImportedBroad)),
-            presets_generate_title: say(Fixed::Presets(pages::presets::Fixed::GenerateTitle)),
-            presets_rename_title: say(Fixed::Presets(pages::presets::Fixed::RenameTitle)),
-            presets_duplicate_title: say(Fixed::Presets(pages::presets::Fixed::DuplicateTitle)),
-            presets_save_live_title: say(Fixed::Presets(pages::presets::Fixed::SaveLiveTitle)),
-            presets_new_title: say(Fixed::Presets(pages::presets::Fixed::NewTitle)),
-            presets_generate: say(Fixed::Presets(pages::presets::Fixed::Generate)),
-            presets_rename: say(Fixed::Presets(pages::presets::Fixed::Rename)),
-            presets_duplicate: say(Fixed::Presets(pages::presets::Fixed::Duplicate)),
             presets_save: say(Fixed::Presets(pages::presets::Fixed::Save)),
-            presets_create: say(Fixed::Presets(pages::presets::Fixed::Create)),
-            presets_generate_explained: say(Fixed::Presets(pages::presets::Fixed::GenerateExplained)),
             presets_name: say(Fixed::Presets(pages::presets::Fixed::Name)),
             presets_name_accessible: say(Fixed::Presets(pages::presets::Fixed::NameAccessible)),
             presets_rules_explained: say(Fixed::Presets(pages::presets::Fixed::RulesExplained)),
             presets_rules_placeholder: say(Fixed::Presets(pages::presets::Fixed::RulesPlaceholder)),
             presets_rules_accessible: say(Fixed::Presets(pages::presets::Fixed::RulesAccessible)),
             presets_nothing_to_write: say(Fixed::Presets(pages::presets::Fixed::NothingToWrite)),
-            presets_apply: say(Fixed::Presets(pages::presets::Fixed::Apply)),
-            presets_apply_anyway: say(Fixed::Presets(pages::presets::Fixed::ApplyAnyway)),
-            presets_broad_before_apply: say(Fixed::Presets(pages::presets::Fixed::BroadBeforeApply)),
-            presets_removes_everything: say(Fixed::Presets(pages::presets::Fixed::RemovesEverything)),
-            presets_save_new: say(Fixed::Presets(pages::presets::Fixed::SaveNew)),
-            presets_save_changed: say(Fixed::Presets(pages::presets::Fixed::SaveChanged)),
             presets_save_all_title: say(Fixed::Presets(pages::presets::Fixed::SaveAllTitle)),
             presets_import_title: say(Fixed::Presets(pages::presets::Fixed::ImportTitle)),
             presets_rule_files: say(Fixed::Presets(pages::presets::Fixed::RuleFiles)),
@@ -929,13 +617,8 @@ impl Default for WordsRust {
             presets_export_hint: say(Fixed::Presets(pages::presets::Fixed::ExportHint)),
             presets_duplicate_asks: say(Fixed::Presets(pages::presets::Fixed::DuplicateAsks)),
             presets_delete_asks: say(Fixed::Presets(pages::presets::Fixed::DeleteAsks)),
+            presets_more_actions: say(Fixed::Presets(pages::presets::Fixed::MoreActions)),
             presets_rules_title: say(Fixed::Presets(pages::presets::Fixed::RulesTitle)),
-            presets_this_rule: say(Fixed::Presets(pages::presets::Fixed::ThisRule)),
-            presets_delete_anyway: say(Fixed::Presets(pages::presets::Fixed::DeleteAnyway)),
-            presets_enable_anyway: say(Fixed::Presets(pages::presets::Fixed::EnableAnyway)),
-            presets_disable_anyway: say(Fixed::Presets(pages::presets::Fixed::DisableAnyway)),
-            presets_move_anyway: say(Fixed::Presets(pages::presets::Fixed::MoveAnyway)),
-            presets_change_anyway: say(Fixed::Presets(pages::presets::Fixed::ChangeAnyway)),
             presets_add_rule: say(Fixed::Presets(pages::presets::Fixed::AddRule)),
             presets_edit_as_text_hint: say(Fixed::Presets(pages::presets::Fixed::EditAsTextHint)),
             presets_apply_hint: say(Fixed::Presets(pages::presets::Fixed::ApplyHint)),
@@ -955,8 +638,6 @@ impl Default for WordsRust {
             presets_rule_accessible: say(Fixed::Presets(pages::presets::Fixed::RuleAccessible)),
             presets_no_rules: say(Fixed::Presets(pages::presets::Fixed::NoRules)),
             presets_no_rules_explained: say(Fixed::Presets(pages::presets::Fixed::NoRulesExplained)),
-            presets_every_device: say(Fixed::Presets(pages::presets::Fixed::EveryDevice)),
-            presets_matching_devices: say(Fixed::Presets(pages::presets::Fixed::MatchingDevices)),
             presets_disabled: say(Fixed::Presets(pages::presets::Fixed::Disabled)),
             presets_conditional: say(Fixed::Presets(pages::presets::Fixed::Conditional)),
             presets_rule_text_accessible: say(Fixed::Presets(pages::presets::Fixed::RuleTextAccessible)),
@@ -967,18 +648,12 @@ impl Default for WordsRust {
             presets_move_down: say(Fixed::Presets(pages::presets::Fixed::MoveDown)),
             presets_move_down_hint: say(Fixed::Presets(pages::presets::Fixed::MoveDownHint)),
             presets_change_to: say(Fixed::Presets(pages::presets::Fixed::ChangeTo)),
-            presets_allow: say(Fixed::Presets(pages::presets::Fixed::Allow)),
-            presets_block: say(Fixed::Presets(pages::presets::Fixed::Block)),
-            presets_reject: say(Fixed::Presets(pages::presets::Fixed::Reject)),
             presets_hide_rule_text: say(Fixed::Presets(pages::presets::Fixed::HideRuleText)),
             presets_show_rule_text: say(Fixed::Presets(pages::presets::Fixed::ShowRuleText)),
             presets_rule_text_title: say(Fixed::Presets(pages::presets::Fixed::RuleTextTitle)),
-            presets_saved_active: say(Fixed::Presets(pages::presets::Fixed::SavedActive)),
-            presets_saved_inactive: say(Fixed::Presets(pages::presets::Fixed::SavedInactive)),
             presets_save_text_hint: say(Fixed::Presets(pages::presets::Fixed::SaveTextHint)),
             presets_discard_changes_now: say(Fixed::Presets(pages::presets::Fixed::DiscardChangesNow)),
             presets_save_or_discard_first: say(Fixed::Presets(pages::presets::Fixed::SaveOrDiscardFirst)),
-            presets_save_anyway: say(Fixed::Presets(pages::presets::Fixed::SaveAnyway)),
             presets_discard_yours_title: say(Fixed::Presets(pages::presets::Fixed::DiscardYoursTitle)),
             presets_discard_text: say(Fixed::Presets(pages::presets::Fixed::DiscardText)),
             presets_text_explained: say(Fixed::Presets(pages::presets::Fixed::TextExplained)),
@@ -992,25 +667,14 @@ impl Default for WordsRust {
             ports_settings_delete_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DeleteLayout)),
             ports_settings_reset_all: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ResetAll)),
             ports_settings_refresh: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Refresh)),
-            ports_settings_rename: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Rename)),
-            ports_settings_create: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Create)),
-            ports_settings_new_layout_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutHint)),
-            ports_settings_rename_layout_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RenameLayoutHint)),
-            ports_settings_no_template: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoTemplate)),
             ports_settings_template_block: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateBlock)),
             ports_settings_template_changed: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateChanged)),
-            ports_settings_internal: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Internal)),
-            ports_settings_on_hub: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnHub)),
-            ports_settings_hidden: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Hidden)),
-            ports_settings_usb3: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Usb3)),
             ports_settings_go_to_presets: say(Fixed::PortsSettings(pages::ports_settings::Fixed::GoToPresets)),
             ports_settings_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Layout)),
-            ports_settings_as_the_firmware_says: say(Fixed::PortsSettings(pages::ports_settings::Fixed::AsTheFirmwareSays)),
             ports_settings_port_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::PortLayout)),
             ports_settings_no_ports: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoPorts)),
             ports_settings_no_ports_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoPortsExplained)),
             ports_settings_this_computer: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ThisComputer)),
-            ports_settings_other_ports: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OtherPorts)),
             ports_settings_not_placed: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NotPlaced)),
             ports_settings_on_hub_ports: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnHubPorts)),
             ports_settings_only_devices_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyDevicesTitle)),
@@ -1019,11 +683,6 @@ impl Default for WordsRust {
             ports_settings_only_kind_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindTitle)),
             ports_settings_only_kind_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindExplained)),
             ports_settings_kind_of_device: say(Fixed::PortsSettings(pages::ports_settings::Fixed::KindOfDevice)),
-            ports_settings_keyboard_warning: say(Fixed::PortsSettings(pages::ports_settings::Fixed::KeyboardWarning)),
-            ports_settings_write_anyway: say(Fixed::PortsSettings(pages::ports_settings::Fixed::WriteAnyway)),
-            ports_settings_rename_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RenameLayoutTitle)),
-            ports_settings_duplicate_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DuplicateLayoutTitle)),
-            ports_settings_new_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutTitle)),
             ports_settings_name: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Name)),
             ports_settings_layout_example: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LayoutExample)),
             ports_settings_delete_layout_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DeleteLayoutExplained)),
@@ -1033,23 +692,11 @@ impl Default for WordsRust {
             ports_settings_port_example: say(Fixed::PortsSettings(pages::ports_settings::Fixed::PortExample)),
             ports_settings_side_label: say(Fixed::PortsSettings(pages::ports_settings::Fixed::SideLabel)),
             ports_settings_side: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Side)),
-            ports_settings_no_firmware_side: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoFirmwareSide)),
             ports_settings_place_along: say(Fixed::PortsSettings(pages::ports_settings::Fixed::PlaceAlong)),
-            ports_settings_move_left: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveLeft)),
-            ports_settings_move_up: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveUp)),
-            ports_settings_move_right: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveRight)),
-            ports_settings_move_down: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveDown)),
             ports_settings_hide_port: say(Fixed::PortsSettings(pages::ports_settings::Fixed::HidePort)),
             ports_settings_hide_port_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::HidePortHint)),
             ports_settings_reset_port: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ResetPort)),
             ports_settings_rule_template: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RuleTemplate)),
-            ports_settings_no_active_preset: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoActivePreset)),
-            ports_settings_template_stale: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateStale)),
-            ports_settings_regenerate: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Regenerate)),
-            ports_settings_block_everything: say(Fixed::PortsSettings(pages::ports_settings::Fixed::BlockEverything)),
-            ports_settings_only_devices: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyDevices)),
-            ports_settings_only_kind: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKind)),
-            ports_settings_remove_template: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RemoveTemplate)),
             ports_settings_devices: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Devices)),
             ports_settings_nothing_plugged: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NothingPlugged)),
             ports_settings_allow: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Allow)),
@@ -1062,20 +709,17 @@ impl Default for WordsRust {
             ports_settings_start_with_session: say(Fixed::PortsSettings(pages::ports_settings::Fixed::StartWithSession)),
             ports_settings_start_minimized: say(Fixed::PortsSettings(pages::ports_settings::Fixed::StartMinimized)),
             ports_settings_tray_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TrayNote)),
+            ports_settings_start_in_background: say(Fixed::PortsSettings(pages::ports_settings::Fixed::StartInBackground)),
+            ports_settings_background_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::BackgroundNote)),
             ports_settings_screen_lock: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ScreenLock)),
             ports_settings_locked_while_locked: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockedWhileLocked)),
-            ports_settings_lock_unavailable: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockUnavailable)),
-            ports_settings_lock_helper_old: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockHelperOld)),
-            ports_settings_lock_note: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LockNote)),
             // guide
             guide_set_up_title: say(Fixed::Guide(pages::guide::Fixed::SetUpTitle)),
             guide_apply_rules: say(Fixed::Guide(pages::guide::Fixed::ApplyRules)),
             guide_not_now: say(Fixed::Guide(pages::guide::Fixed::NotNow)),
-            guide_unnamed_device: say(Fixed::Guide(pages::guide::Fixed::UnnamedDevice)),
             guide_waiting_for_prompt: say(Fixed::Guide(pages::guide::Fixed::WaitingForPrompt)),
             guide_write_title: say(Fixed::Guide(pages::guide::Fixed::WriteTitle)),
             guide_write_rules: say(Fixed::Guide(pages::guide::Fixed::WriteRules)),
-            guide_generate_change: say(Fixed::Guide(pages::guide::Fixed::GenerateChange)),
             guide_generate_intro: say(Fixed::Guide(pages::guide::Fixed::GenerateIntro)),
             guide_generate_unticked: say(Fixed::Guide(pages::guide::Fixed::GenerateUnticked)),
             guide_call_out_always: say(Fixed::Guide(pages::guide::Fixed::CallOutAlways)),
@@ -1084,35 +728,10 @@ impl Default for WordsRust {
             guide_call_out_external: say(Fixed::Guide(pages::guide::Fixed::CallOutExternal)),
             guide_rules_to_write: say(Fixed::Guide(pages::guide::Fixed::RulesToWrite)),
             guide_rules_to_write_text: say(Fixed::Guide(pages::guide::Fixed::RulesToWriteText)),
-            guide_install_title: say(Fixed::Guide(pages::guide::Fixed::InstallTitle)),
-            guide_not_installed: say(Fixed::Guide(pages::guide::Fixed::NotInstalled)),
-            guide_not_installed_text: say(Fixed::Guide(pages::guide::Fixed::NotInstalledText)),
-            guide_fedora: say(Fixed::Guide(pages::guide::Fixed::Fedora)),
-            guide_debian_ubuntu: say(Fixed::Guide(pages::guide::Fixed::DebianUbuntu)),
-            guide_arch: say(Fixed::Guide(pages::guide::Fixed::Arch)),
-            guide_start_title: say(Fixed::Guide(pages::guide::Fixed::StartTitle)),
-            guide_not_running: say(Fixed::Guide(pages::guide::Fixed::NotRunning)),
-            guide_not_running_text: say(Fixed::Guide(pages::guide::Fixed::NotRunningText)),
-            guide_create_then_start: say(Fixed::Guide(pages::guide::Fixed::CreateThenStart)),
-            guide_when_done: say(Fixed::Guide(pages::guide::Fixed::WhenDone)),
-            guide_update_title: say(Fixed::Guide(pages::guide::Fixed::UpdateTitle)),
-            guide_incompatible: say(Fixed::Guide(pages::guide::Fixed::Incompatible)),
-            guide_incompatible_text: say(Fixed::Guide(pages::guide::Fixed::IncompatibleText)),
-            guide_show_version: say(Fixed::Guide(pages::guide::Fixed::ShowVersion)),
-            guide_allow_reading_title: say(Fixed::Guide(pages::guide::Fixed::AllowReadingTitle)),
-            guide_reads_denied: say(Fixed::Guide(pages::guide::Fixed::ReadsDenied)),
-            guide_reads_denied_text: say(Fixed::Guide(pages::guide::Fixed::ReadsDeniedText)),
-            guide_allow_reading: say(Fixed::Guide(pages::guide::Fixed::AllowReading)),
             guide_unfinished_title: say(Fixed::Guide(pages::guide::Fixed::UnfinishedTitle)),
-            guide_restore_change: say(Fixed::Guide(pages::guide::Fixed::RestoreChange)),
-            guide_finish_change: say(Fixed::Guide(pages::guide::Fixed::FinishChange)),
             guide_working: say(Fixed::Guide(pages::guide::Fixed::Working)),
-            guide_continue_anyway: say(Fixed::Guide(pages::guide::Fixed::ContinueAnyway)),
             guide_unreadable: say(Fixed::Guide(pages::guide::Fixed::Unreadable)),
             guide_not_finished: say(Fixed::Guide(pages::guide::Fixed::NotFinished)),
-            guide_still_old: say(Fixed::Guide(pages::guide::Fixed::StillOld)),
-            guide_at_target: say(Fixed::Guide(pages::guide::Fixed::AtTarget)),
-            guide_mixed: say(Fixed::Guide(pages::guide::Fixed::Mixed)),
             guide_put_back: say(Fixed::Guide(pages::guide::Fixed::PutBack)),
             guide_restore_button: say(Fixed::Guide(pages::guide::Fixed::RestoreButton)),
             guide_finish: say(Fixed::Guide(pages::guide::Fixed::Finish)),

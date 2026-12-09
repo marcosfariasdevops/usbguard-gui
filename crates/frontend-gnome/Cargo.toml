@@ -1,0 +1,21 @@
+[package]
+name = "usbguard-gui-gnome"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The GNOME frontend: gtk4-rs, libadwaita-rs and Blueprint (ADR 0030)"
+
+[dependencies]
+usbguard-gui-core = { path = "../core" }
+usbguard-gui-session = { path = "../session" }
+# why: the floor of ADR 0030, Debian 13's GTK 4.18 and libadwaita 1.7: the features let the code call nothing newer
+gtk = { package = "gtk4", version = "0.11", features = ["v4_18"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_7"] }
+
+[build-dependencies]
+glib-build-tools = "0.22"
+
+[lints]
+workspace = true

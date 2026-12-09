@@ -1,0 +1,53 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $UsbguardGuiRulesPage: Adw.Bin {
+  child: Box {
+    orientation: vertical;
+
+    Adw.Banner busy {
+      use-markup: false;
+    }
+
+    Adw.Banner problem {
+      use-markup: false;
+    }
+
+    Stack stack {
+      vexpand: true;
+
+      StackPage {
+        name: "list";
+
+        child: ScrolledWindow {
+          hscrollbar-policy: never;
+
+          child: Adw.Clamp {
+            maximum-size: 800;
+            margin-top: 24;
+            margin-bottom: 24;
+            margin-start: 12;
+            margin-end: 12;
+
+            child: ListBox list {
+              selection-mode: none;
+              valign: start;
+
+              styles [
+                "boxed-list",
+              ]
+            };
+          };
+        };
+      }
+
+      StackPage {
+        name: "status";
+
+        child: Adw.StatusPage status {
+          icon-name: "view-list-symbolic";
+        };
+      }
+    }
+  };
+}

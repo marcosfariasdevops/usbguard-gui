@@ -21,6 +21,13 @@ const MAX_BYTES: u64 = SET_MAX_BYTES as u64;
 /// (`/etc/usbguard/rules.d/*.conf`).
 pub const EXPORT_EXTENSION: &str = "conf";
 
+/// What a file dialog offers to import: `USBGuard`'s rule files, which the words of the filter
+/// (`Fixed::RuleFiles`) list too.
+pub const IMPORT_PATTERNS: [&str; 2] = ["*.conf", "*.rules"];
+
+/// What a file dialog offers to export to: the files [`EXPORT_EXTENSION`] names.
+pub const EXPORT_PATTERNS: [&str; 1] = ["*.conf"];
+
 /// Why a file or a text is not taken as a rule set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportError {
@@ -75,7 +82,8 @@ impl ImportError {
         }
     }
 
-    /// A stable name for the QML: no UI text.
+    /// A stable name for the logs, which the KDE frontend's keys for its QML agree with: no UI
+    /// text. A frontend decides by the session's `Problem`, not by this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {

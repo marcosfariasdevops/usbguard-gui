@@ -67,27 +67,6 @@ impl Kind {
         Self::Bluetooth,
     ];
 
-    /// A stable name for the QML, the same as [`crate::devices::Kind::key`] where they overlap.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Input => "input",
-            Self::Storage => "storage",
-            Self::Audio => "audio",
-            Self::Camera => "camera",
-            Self::Printer => "printer",
-            Self::Network => "network",
-            Self::SmartCard => "smartCard",
-            Self::Hub => "hub",
-            Self::Bluetooth => "bluetooth",
-        }
-    }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.key() == key)
-    }
-
     /// The interface classes of the kind, as `with-interface` writes them.
     #[must_use]
     pub fn interfaces(self) -> Vec<InterfaceType> {
@@ -229,14 +208,26 @@ pub fn regenerate(document: &Document, id: &PortId, via: &[String]) -> Document 
     out
 }
 
+/// What the template rules of a port amount to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// Everything is blocked.
+    Block,
+    /// Only some devices are allowed.
+    Devices,
+    /// Only a kind of device is allowed.
+    Kind,
+    /// None of these: the rules were changed by hand.
+    Custom,
+}
+
 /// Which template a port has in a preset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
-    /// `block`, `devices` or `kind`; `custom` when its rules are none of these.
-    pub template: &'static str,
-    /// For `kind`, which.
+    pub template: Shape,
+    /// For [`Shape::Kind`], which.
     pub kind: Option<Kind>,
-    /// For `devices`, how many it allows.
+    /// For [`Shape::Devices`], how many it allows.
     pub devices: usize,
     /// The rules name the port by other names than it has now: the buses were numbered
     /// differently, and the template no longer matches its port until [`regenerate`]d.
@@ -286,18 +277,18 @@ pub fn applied(document: &Document, id: &PortId, via: &[String]) -> Option<Appli
         _ => None,
     };
     let template = if !blocks_last || allows.len() + 1 != rules.len() {
-        "custom"
+        Shape::Custom
     } else if allows.is_empty() {
-        "block"
+        Shape::Block
     } else if kind.is_some() {
-        "kind"
+        Shape::Kind
     } else {
-        "devices"
+        Shape::Devices
     };
     Some(Applied {
         template,
         kind,
-        devices: if template == "devices" {
+        devices: if template == Shape::Devices {
             allows.len()
         } else {
             0
@@ -306,24 +297,36 @@ pub fn applied(document: &Document, id: &PortId, via: &[String]) -> Option<Appli
     })
 }
 
-/// The preset's `document` after what the user chose for the port: `block`, `devices` (the
-/// connected `devices` whose handles are given), `kind:<key>` ([`Kind::key`]), `regenerate` or
-/// `remove`.
+/// What the user chooses for a port on the Ports page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// The port blocks everything.
+    Block,
+    /// The port takes only these devices, of the connected ones.
+    Devices(Vec<DeviceHandle>),
+    /// The port takes only this kind of device.
+    Kind(Kind),
+    /// The port's template names the port by its names now.
+    Regenerate,
+    /// The port has no template any more.
+    Remove,
+}
+
+/// The preset's `document` after what the user chose for the port `id`, whose names are `via`
+/// now; `devices` are the connected ones.
 ///
 /// # Errors
-/// [`EditError::Gone`] when none of the chosen devices is connected, [`EditError::NotFound`] for
-/// a choice there is no template for.
+/// [`EditError::Gone`] when none of the chosen devices is connected.
 pub fn edited(
     document: &Document,
-    pending: (&PortId, &[String], &str, &[DeviceHandle]),
+    (id, via, choice): (&PortId, &[String], &Choice),
     devices: &[Device],
 ) -> Result<Document, EditError> {
-    let (id, via, choice, handles) = pending;
     let template = match choice {
-        "remove" => return Ok(remove(document, id)),
-        "regenerate" => return Ok(regenerate(document, id, via)),
-        "block" => Template::BlockAll,
-        "devices" => {
+        Choice::Remove => return Ok(remove(document, id)),
+        Choice::Regenerate => return Ok(regenerate(document, id, via)),
+        Choice::Block => Template::BlockAll,
+        Choice::Devices(handles) => {
             let chosen: Vec<Device> = devices
                 .iter()
                 .filter(|d| handles.contains(&d.handle))
@@ -334,10 +337,7 @@ pub fn edited(
             }
             Template::Devices(chosen)
         }
-        other => match other.strip_prefix("kind:").and_then(Kind::from_key) {
-            Some(kind) => Template::Kind(kind),
-            None => return Err(EditError::NotFound),
-        },
+        Choice::Kind(kind) => Template::Kind(*kind),
     };
     Ok(write(document, id, rules(&template, id, via)))
 }

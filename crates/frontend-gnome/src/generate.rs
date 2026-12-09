@@ -1,0 +1,352 @@
+//! The first run (`ui/generate_page.blp`): `USBGuard` runs with no rules, so it blocks every device; the user chooses the
+//! connected devices to allow and the rules for them are written, after a confirmation, through the password prompt.
+//! A device left unticked gets no rule and stays blocked. What is offered, what is ticked at first, the rules a choice
+//! writes, what it costs, whether it would leave no keyboard or mouse, what the page offers at each moment
+//! ([`Offer`]: Apply, Not now, the boxes, the lock-out warning) and what follows each answer are core's and the
+//! session's; this page keeps what is ticked ([`Selection`]), forwards it and shows what it is told. Nothing is
+//! changed until the user asks (ADR 0009).
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gtk::glib;
+use usbguard_gui_core::first_run::{Candidate, Offer, Selection};
+use usbguard_gui_core::text::pages::{self, Page, app, guide};
+use usbguard_gui_core::text::{Message, RowText};
+use usbguard_gui_session::{Answer, FirstRunEvent, Session};
+
+use crate::session;
+use crate::text;
+use crate::window::Window;
+
+mod imp {
+    use std::cell::{Cell, RefCell};
+
+    use adw::subclass::prelude::*;
+    use gtk::glib;
+    use usbguard_gui_core::first_run::{Review, Selection, Work};
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/generate_page.ui")]
+    pub struct GeneratePage {
+        #[template_child]
+        pub waiting: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub lockout: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub intro: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub unticked: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub list: TemplateChild<gtk::ListBox>,
+        #[template_child]
+        pub rules_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub rules: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub not_now: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub apply: TemplateChild<gtk::Button>,
+        /// The devices to choose from, and which are ticked.
+        pub choice: RefCell<Selection>,
+        /// What the latest choice would write.
+        pub review: RefCell<Option<Review>>,
+        /// What of the first run runs, as the session last said.
+        pub work: Cell<Work>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for GeneratePage {
+        const NAME: &'static str = "UsbguardGuiGeneratePage";
+        type Type = super::GeneratePage;
+        type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for GeneratePage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().set_up();
+        }
+    }
+
+    impl WidgetImpl for GeneratePage {}
+    impl BinImpl for GeneratePage {}
+}
+
+glib::wrapper! {
+    pub struct GeneratePage(ObjectSubclass<imp::GeneratePage>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+fn words(fixed: guide::Fixed) -> String {
+    text::guide(fixed)
+}
+
+/// A word of the page with its mnemonic, for a button or a dialog's response.
+fn show_words(fixed: guide::Fixed) -> String {
+    text::show(&Message::Fixed(pages::Fixed::Guide(fixed)))
+}
+
+fn count(value: usize) -> u64 {
+    u64::try_from(value).unwrap_or(u64::MAX)
+}
+
+/// What is said about a device in the list, and whether it is a warning rather than a note.
+fn call_out(candidate: &Candidate) -> Option<(String, bool)> {
+    candidate
+        .call_out()
+        .map(|note| (text::plain(&Message::call_out(note)), note.warns()))
+}
+
+impl GeneratePage {
+    fn set_up(&self) {
+        let imp = self.imp();
+        imp.waiting
+            .set_title(&words(guide::Fixed::WaitingForPrompt));
+        imp.intro.set_label(&words(guide::Fixed::GenerateIntro));
+        imp.unticked
+            .set_label(&words(guide::Fixed::GenerateUnticked));
+        imp.rules_group.set_title(&glib::markup_escape_text(&words(
+            guide::Fixed::RulesToWrite,
+        )));
+        imp.rules
+            .update_property(&[gtk::accessible::Property::Label(&words(
+                guide::Fixed::RulesToWriteText,
+            ))]);
+        imp.not_now.set_label(&show_words(guide::Fixed::NotNow));
+        imp.apply.set_label(&show_words(guide::Fixed::ApplyRules));
+        imp.not_now
+            .connect_clicked(|_| session::with(Session::skip_first_run));
+        imp.apply.connect_clicked(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_| page.confirm()
+        ));
+        self.show_review();
+    }
+
+    /// One event of the first run's: those about writing a first policy.
+    pub fn hear(&self, event: &FirstRunEvent) {
+        let imp = self.imp();
+        match event {
+            FirstRunEvent::Busy(work) => {
+                imp.work.set(*work);
+                self.show_review();
+            }
+            FirstRunEvent::Loaded { answer, candidates } => {
+                imp.choice.replace(Selection::new(candidates.clone()));
+                self.show_devices();
+                self.say(answer);
+            }
+            FirstRunEvent::Reviewed { answer, review } => {
+                imp.review.replace(review.clone());
+                self.show_review();
+                self.say(answer);
+            }
+            FirstRunEvent::Generated { answer, .. } => self.say(answer),
+            FirstRunEvent::Checked { .. } | FirstRunEvent::Settled { .. } => {}
+        }
+    }
+
+    /// Tells the answer's words, if it has any, the way the answer says.
+    fn say(&self, answer: &Answer) {
+        let (Some(message), Some(window)) = (
+            answer.message.as_ref(),
+            self.root().and_downcast::<Window>(),
+        ) else {
+            return;
+        };
+        window.tell(&text::plain(message), answer.tone);
+    }
+
+    /// The devices to choose from, as listed.
+    fn show_devices(&self) {
+        let imp = self.imp();
+        imp.list.remove_all();
+        let entries = imp.choice.borrow().entries().to_vec();
+        for (at, (candidate, chosen)) in entries.iter().enumerate() {
+            imp.list.append(&self.device_row(at, candidate, *chosen));
+        }
+        imp.list.set_visible(!entries.is_empty());
+        self.show_review();
+    }
+
+    /// A device of the list with its box to tick; a root hub is always allowed and not a choice.
+    fn device_row(&self, at: usize, candidate: &Candidate, chosen: bool) -> adw::ActionRow {
+        let device = &candidate.row;
+        let title = text::row(&RowText::candidate_title(candidate));
+        let mut lines = Vec::new();
+        let maker = text::row(&RowText::candidate_maker(candidate));
+        if !maker.is_empty() {
+            lines.push(maker);
+        }
+        lines.push(text::plain(&Message::candidate_details(candidate)));
+        let said = call_out(candidate);
+        if let Some((words, _)) = &said {
+            lines.push(words.clone());
+        }
+        let row = adw::ActionRow::builder()
+            .title(title.as_str())
+            .subtitle(lines.join("\n"))
+            .use_markup(false)
+            .build();
+        row.add_prefix(&gtk::Image::from_icon_name(&crate::devices::kind_icon(
+            device.kind(),
+        )));
+        if let Some((_, warning)) = said {
+            let icon = gtk::Image::from_icon_name(if warning {
+                "dialog-warning-symbolic"
+            } else {
+                "dialog-information-symbolic"
+            });
+            icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+            if warning {
+                icon.add_css_class("warning");
+            }
+            row.add_suffix(&icon);
+        }
+        let check = gtk::CheckButton::builder()
+            .active(chosen)
+            .valign(gtk::Align::Center)
+            // a device that is always allowed is not a choice; the list follows what runs
+            .sensitive(!candidate.required)
+            .build();
+        check.update_property(&[gtk::accessible::Property::Label(&text::plain(
+            &Message::candidate_accessible(candidate),
+        ))]);
+        check.update_property(&[gtk::accessible::Property::Description(&candidate.maker())]);
+        check.connect_toggled(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |check| page.tick(at, check.is_active())
+        ));
+        row.add_prefix(&check);
+        row.set_activatable_widget(Some(&check));
+        row
+    }
+
+    /// Ticks or unticks the device at `at`, and asks what the choice would write.
+    fn tick(&self, at: usize, chosen: bool) {
+        let changed = self.imp().choice.borrow_mut().set_chosen(at, chosen);
+        if let Some(chosen) = changed {
+            session::with(|session| session.review_choice(chosen));
+        }
+    }
+
+    /// What the choice would write and what it costs, and what core says the page offers now: Apply, Not now, the
+    /// boxes, and the warning of a lock-out.
+    fn show_review(&self) {
+        let imp = self.imp();
+        let review = imp.review.borrow().clone();
+        let offer = self.offer();
+        let (rules, prompts) =
+            review.map_or_else(|| (Vec::new(), 0), |review| (review.rules, review.prompts));
+        imp.rules.set_label(&rules.join("\n"));
+        imp.rules.set_visible(!rules.is_empty());
+        imp.rules_group
+            .set_description(Some(&glib::markup_escape_text(&text::page(Page::Guide(
+                guide::Page::RulesToWrite {
+                    rules: count(rules.len()),
+                    prompts: count(prompts),
+                },
+            )))));
+        imp.waiting.set_revealed(offer.waiting);
+        if let Some(warning) = &offer.lockout {
+            imp.lockout.set_title(&text::plain(warning));
+        }
+        imp.lockout.set_revealed(offer.lockout.is_some());
+        imp.apply.set_sensitive(offer.apply);
+        imp.not_now.set_sensitive(offer.skip);
+        // the list as a whole follows what runs; a row's own box only whether its device is a choice
+        imp.list.set_sensitive(offer.choose);
+    }
+
+    /// What core says the page offers now, from the latest review and what runs.
+    fn offer(&self) -> Offer {
+        let imp = self.imp();
+        Offer::of(imp.review.borrow().as_ref(), imp.work.get())
+    }
+
+    /// Asks to confirm writing the rules: how many, and how many password prompts follow.
+    fn confirm(&self) {
+        let (rules, prompts) = self
+            .imp()
+            .review
+            .borrow()
+            .as_ref()
+            .map_or((0, 0), |review| (review.rules.len(), review.prompts));
+        let dialog = adw::AlertDialog::new(
+            Some(&words(guide::Fixed::WriteTitle)),
+            Some(&text::page(Page::Guide(guide::Page::WriteConfirm {
+                rules: count(rules),
+                prompts: count(prompts),
+            }))),
+        );
+        dialog.add_responses(&[
+            ("cancel", &text::show_fixed(app::Fixed::Cancel)),
+            ("write", &show_words(guide::Fixed::WriteRules)),
+        ]);
+        dialog.set_response_appearance("write", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("write"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(
+            Some("write"),
+            glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                move |_, _| page.write()
+            ),
+        );
+        dialog.present(self.root().as_ref());
+    }
+
+    /// Writes the rules for the ticked devices and allows them now; the session says while it does.
+    fn write(&self) {
+        let chosen = self.imp().choice.borrow().chosen();
+        session::with(|session| session.generate_policy(chosen));
+    }
+}
+
+#[cfg(test)]
+impl GeneratePage {
+    /// The devices' titles with whether each is ticked, whether Apply takes a click, and whether the lock-out warning
+    /// shows.
+    pub fn open_state(&self) -> (Vec<(String, bool)>, bool, bool) {
+        let imp = self.imp();
+        let mut rows = Vec::new();
+        let mut child = imp.list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<adw::ActionRow>() {
+                let ticked = row
+                    .activatable_widget()
+                    .and_downcast::<gtk::CheckButton>()
+                    .is_some_and(|check| check.is_active());
+                rows.push((row.title().to_string(), ticked));
+            }
+            child = widget.next_sibling();
+        }
+        (rows, imp.apply.is_sensitive(), imp.lockout.is_revealed())
+    }
+
+    /// Ticks or unticks the device at `at`, as a click on its box does.
+    pub fn set_ticked(&self, at: i32, ticked: bool) {
+        if let Some(check) = self
+            .imp()
+            .list
+            .row_at_index(at)
+            .and_downcast::<adw::ActionRow>()
+            .and_then(|row| row.activatable_widget())
+            .and_downcast::<gtk::CheckButton>()
+        {
+            check.set_active(ticked);
+        }
+    }
+}

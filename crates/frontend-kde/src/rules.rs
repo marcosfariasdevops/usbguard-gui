@@ -19,41 +19,36 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use usbguard_gui_core::devices::Change;
-use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, error_key};
-use usbguard_gui_core::text::Message;
-use usbguard_gui_session::{Error, Event, RuleId, Rules, Session};
+use usbguard_gui_core::mark::Mark;
+use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status};
+use usbguard_gui_core::text::{Message, RowText, RulePage};
+use usbguard_gui_session::{Error, Event, RuleId, Rules, RulesOffer, Session};
 
+use crate::keys;
 use crate::session;
 use crate::variant::changed_span;
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
+/// The role of a rule's accessible name, which holds its place in the list.
+const ACCESSIBLE_ROLE: i32 = USER_ROLE + 10;
+
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 19] = [
+const ROLES: [&str; 12] = [
     "ruleId",
     "ruleText",
     "target",
-    "deviceName",
-    "vendor",
-    "product",
-    "deviceId",
-    "reach",
-    "port",
-    "kindsText",
-    "conditional",
-    "comment",
-    "reason",
-    "label",
+    "title",
+    "maker",
+    "makerLine",
+    "decision",
+    "details",
+    "sentenceName",
     "readable",
-    "targetText",
-    "reachText",
-    "lineLabel",
-    "namesPort",
+    "accessibleName",
+    "markIcon",
 ];
-
-/// The role that depends on the port the page asked about, see `set_port`.
-const PORT_ROLE: i32 = USER_ROLE + 18;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -77,7 +72,12 @@ mod ffi {
         /// The rules of the policy in the daemon's order. `loaded`: a listing has arrived since the
         /// daemon was reached. `problem` is empty, or `denied`, `notRunning` or `error` when the last
         /// listing failed, in words in `problem_text`. `busy` is true while a delete
-        /// waits for its password prompt.
+        /// waits for its password prompt, and `canDelete` says whether Delete takes a click now: both as the session
+        /// says them (`RulesOffer`). Each row says what its rule does (`decision`) and its facts in one line
+        /// (`details`, empty for none), and its accessible name with its place in the list (`accessibleName`), as core
+        /// says them. `statusText` is what the page says in place of the list when there is
+        /// none to show (not connected, loading, no rules), as core says, with `statusExplained` below it; both
+        /// empty while the list shows.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -86,6 +86,9 @@ mod ffi {
         #[qproperty(QString, problem_text)]
         #[qproperty(i32, rule_count)]
         #[qproperty(bool, busy)]
+        #[qproperty(bool, can_delete)]
+        #[qproperty(QString, status_text)]
+        #[qproperty(QString, status_explained)]
         type RulesModel = super::RulesModelRust;
 
         #[cxx_override]
@@ -138,17 +141,16 @@ mod ffi {
         );
 
         /// A delete ended. `result` is `done`, `denied`, `notRunning`, `error`, `changed` (the rule
-        /// is no longer what the list showed; nothing was removed), `busy`, or `confirmCertain` and
-        /// `confirmPossible` when removing it would lock the user out (nothing was changed; `names`
-        /// are the input devices that would stop working, one per line). `text` says in words what
-        /// happened, for the outcomes that have a sentence; empty for the others.
+        /// is no longer what the list showed; nothing was removed), `busy`, or `asked` when removing it
+        /// would lock the user out: nothing was changed, and the session asks (`SessionQuestion` of `delete`). `text`
+        /// says in words what
+        /// happened, for the outcomes that have a sentence; empty for the others. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn removal_finished(
             self: Pin<&mut RulesModel>,
             rule_id: i32,
             result: &QString,
-            detail: &QString,
-            names: &QString,
+            tone: &QString,
             text: &QString,
         );
 
@@ -156,30 +158,51 @@ mod ffi {
         #[qinvokable]
         fn refresh(self: &RulesModel);
 
-        /// Delete the rule with this id. `confirmed`: the user has seen the lock-out warning.
+        /// Delete the rule with this id.
         #[qinvokable]
-        fn remove_rule(self: &RulesModel, rule_id: i32, confirmed: bool);
-
-        /// Asks about the port whose kernel names are `names` (`viaNames` of a port, `1-1, 2-1`; empty
-        /// for none): each rule's `namesPort` says whether the rule's ports include one of them.
-        #[qinvokable]
-        fn set_port(self: Pin<&mut RulesModel>, names: &QString);
+        fn remove_rule(self: &RulesModel, rule_id: i32);
     }
 
     impl cxx_qt::Threading for RulesModel {}
     impl cxx_qt::Initialize for RulesModel {}
 }
 
-#[derive(Default)]
+// why: each bool is a QML property the bridge declares, one field apiece
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a QML property the bridge declares, one field apiece"
+)]
 pub struct RulesModelRust {
     loaded: bool,
     problem: QString,
     problem_text: QString,
     rule_count: i32,
     busy: bool,
-    /// The kernel names of the port the page asks about, `1-1, 2-1`; empty for none.
-    port: String,
+    can_delete: bool,
+    status_text: QString,
+    status_explained: QString,
+    /// The daemon is reached.
+    connected: bool,
     rows: Vec<Row>,
+}
+
+impl Default for RulesModelRust {
+    /// Before the session's first word, nothing waits ([`RulesOffer::default`]).
+    fn default() -> Self {
+        let offer = RulesOffer::default();
+        Self {
+            loaded: false,
+            problem: QString::default(),
+            problem_text: QString::default(),
+            rule_count: 0,
+            busy: offer.waiting,
+            can_delete: offer.delete,
+            status_text: QString::default(),
+            status_explained: QString::default(),
+            connected: false,
+            rows: Vec::new(),
+        }
+    }
 }
 
 fn text(value: &str) -> QVariant {
@@ -201,29 +224,26 @@ impl ffi::RulesModel {
         match role - USER_ROLE {
             0 => QVariant::from(&i32::try_from(row.id.0).unwrap_or(i32::MAX)),
             1 => text(&row.text),
-            2 => text(row.target_key()),
-            3 => text(&row.name),
-            4 => text(&row.vendor),
-            5 => text(&row.product),
-            6 => text(&row.device_id),
-            7 => text(row.reach.key()),
-            8 => text(&row.port),
-            9 => text(&words::list(
-                &row.kinds
-                    .iter()
-                    .copied()
-                    .map(Message::DeviceKind)
-                    .collect::<Vec<_>>(),
-            )),
-            10 => QVariant::from(&row.conditional),
-            11 => text(&row.comment),
-            12 => text(&row.problem),
-            13 => text(row.label()),
-            14 => QVariant::from(&row.readable()),
-            15 => text(&words::show(&Message::rule_target(row.target))),
-            16 => text(&Message::reach_text(row.reach)),
-            17 => text(row.line_label()),
-            18 => QVariant::from(&row.names_port(&self.rust().port)),
+            2 => text(keys::rule_target(row.target)),
+            3 => text(&words::row(&RowText::rule_title(row, RulePage::Rules))),
+            4 => text(&row.maker()),
+            5 => text(&words::row(&RowText::rule_maker(row, RulePage::Rules))),
+            6 => text(&words::row(&RowText::rule_decision(row))),
+            7 => text(
+                &Message::rule_details(row)
+                    .map_or_else(String::new, |details| words::show(&details)),
+            ),
+            8 => text(&words::row(&RowText::rule_in_sentence(
+                row.label(),
+                RulePage::Rules,
+            ))),
+            9 => QVariant::from(&row.readable()),
+            // the rule's place is part of its name: from 1, as the list counts
+            10 => text(&words::show(&Message::rule_accessible(
+                row,
+                usize::try_from(index.row()).map_or(0, |at| at + 1),
+            ))),
+            11 => text(keys::mark_icon(Mark::of_target(row.target))),
             _ => QVariant::default(),
         }
     }
@@ -259,31 +279,38 @@ impl ffi::RulesModel {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it asks is the frontend's one"
     )]
-    fn remove_rule(&self, rule_id: i32, confirmed: bool) {
+    fn remove_rule(&self, rule_id: i32) {
         if let Ok(id) = u32::try_from(rule_id) {
-            session::with(|session| session.remove_rule(RuleId(id), confirmed));
-        }
-    }
-
-    fn set_port(mut self: Pin<&mut Self>, names: &QString) {
-        let names = names.to_string();
-        if self.rust().port == names {
-            return;
-        }
-        self.as_mut().rust_mut().port = names;
-        if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &[PORT_ROLE]) {
-            let no_parent = QModelIndex::default();
-            let (first, last) = (
-                self.index(first, 0, &no_parent),
-                self.index(last, 0, &no_parent),
-            );
-            self.as_mut().data_changed(&first, &last, &roles);
+            session::with(|session| session.remove_rule(RuleId(id)));
         }
     }
 
     /// Runs on the GUI thread: shows one event of the session's.
     fn hear(mut self: Pin<&mut Self>, event: Event) {
+        self.as_mut().take_in(event);
+        self.show_status();
+    }
+
+    /// What the page says in place of the list, as core says of the connection and the listing.
+    fn show_status(mut self: Pin<&mut Self>) {
+        let rust = self.rust();
+        let status = Status::of(
+            rust.connected,
+            rust.loaded,
+            !rust.problem.is_empty(),
+            rust.rows.len(),
+        );
+        let said = |message: Option<Message>| {
+            QString::from(message.as_ref().map_or_default(words::show).as_str())
+        };
+        self.as_mut()
+            .set_status_text(said(status.map(Message::rules_status)));
+        self.set_status_explained(said(status.and_then(Message::rules_status_explained)));
+    }
+
+    fn take_in(mut self: Pin<&mut Self>, event: Event) {
         match event {
+            Event::Connection(state) => self.as_mut().rust_mut().connected = state.is_connected(),
             Event::Rules(Rules::Listed { rows, changes, .. }) => {
                 self.as_mut().set_problem(QString::default());
                 self.as_mut().set_problem_text(QString::default());
@@ -292,7 +319,10 @@ impl ffi::RulesModel {
             }
             Event::Rules(Rules::Failed(error)) => self.failed(&error),
             Event::Rules(Rules::Cleared) => self.clear(),
-            Event::RulesBusy(busy) => self.set_busy(busy),
+            Event::RulesBusy(offer) => {
+                self.as_mut().set_busy(offer.waiting);
+                self.set_can_delete(offer.delete);
+            }
             Event::RuleRemoved {
                 removal,
                 outcome,
@@ -303,7 +333,8 @@ impl ffi::RulesModel {
     }
 
     fn failed(mut self: Pin<&mut Self>, error: &Error) {
-        self.as_mut().set_problem(QString::from(error_key(error)));
+        self.as_mut()
+            .set_problem(QString::from(keys::daemon_error(error)));
         self.set_problem_text(QString::from(
             words::show(&Message::rules_not_listed_because(error)).as_str(),
         ));
@@ -336,6 +367,9 @@ impl ffi::RulesModel {
     /// Plays `changes`, which turn the rows now into `new`, one bracketed edit at a time.
     fn play(mut self: Pin<&mut Self>, changes: Vec<Change>, new: &[Row]) {
         let no_parent = QModelIndex::default();
+        let moved = changes
+            .iter()
+            .any(|change| matches!(change, Change::Remove(_) | Change::Insert(_)));
         for change in changes {
             match change {
                 Change::Remove(at) => {
@@ -364,37 +398,42 @@ impl ffi::RulesModel {
                 }
             }
         }
+        // a row put in or taken out moves the rules after it, and a rule's place is in its accessible name
+        if moved
+            && let Some((first, last, roles)) =
+                changed_span(self.rust().rows.len(), &[ACCESSIBLE_ROLE])
+        {
+            let first = self.index(first, 0, &no_parent);
+            let last = self.index(last, 0, &no_parent);
+            self.as_mut().data_changed(&first, &last, &roles);
+        }
     }
 
     fn finish(self: Pin<&mut Self>, removal: &Removal, outcome: &RemoveOutcome, label: &str) {
-        let names = match outcome {
-            RemoveOutcome::NeedsConfirmation { names, .. } => names.join("\n"),
-            _ => String::new(),
-        };
-        let rule = if label.is_empty() {
-            words::show(&Message::RuleWithoutName)
-        } else {
-            label.to_owned()
-        };
+        let rule = words::row(&RowText::rule_in_outcome(label));
         let text = Message::removal_outcome(&rule, outcome)
             .map_or_else(String::new, |message| words::show(&message));
         self.removal_finished(
             i32::try_from(removal.id.0).unwrap_or(i32::MAX),
-            &QString::from(outcome.key()),
-            &QString::from(outcome.detail().as_str()),
-            &QString::from(names.as_str()),
+            &QString::from(keys::remove_outcome(outcome)),
+            &QString::from(keys::tone(outcome.tone())),
             &QString::from(text.as_str()),
         );
     }
 }
 
 impl cxx_qt::Initialize for ffi::RulesModel {
-    fn initialize(self: Pin<&mut Self>) {
+    fn initialize(mut self: Pin<&mut Self>) {
+        // what the page says before the session's first event: not connected
+        self.as_mut().show_status();
         let object = self.qt_thread();
         session::listen(move |event| {
             if matches!(
                 event,
-                Event::Rules(_) | Event::RulesBusy(_) | Event::RuleRemoved { .. }
+                Event::Connection(_)
+                    | Event::Rules(_)
+                    | Event::RulesBusy(_)
+                    | Event::RuleRemoved { .. }
             ) {
                 let event = event.clone();
                 // why: a failed queue means the model is gone, and nobody is left to tell

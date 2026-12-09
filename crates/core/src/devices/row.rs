@@ -1,7 +1,7 @@
 //! A connected device as a list row, and keeping the list current.
 
 use super::kind::Kind;
-use super::text::{LIMIT, sanitize};
+use super::text::{LIMIT, maker, sanitize};
 use super::usb_ids::UsbIds;
 use crate::daemon::{Device, DeviceHandle, DeviceTarget, Event, Presence};
 use crate::policy::{Options, Scope, ViaPort, rule_for};
@@ -37,6 +37,48 @@ pub struct Row {
     pub link: Link,
 }
 
+/// What a device's row offers now: which of Allow, Block and Allow always take a click, whether Allow always is on
+/// the row at all, and whether the row says how wide its rule would be. A row binds each answer and decides none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// why: each flag is an answer of its own that a row binds, and they are independent
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an answer of its own that a row binds"
+)]
+pub struct Offer {
+    /// Allow takes a click: the device is not allowed already and no device request waits for its password prompt.
+    pub allow: bool,
+    /// Block takes a click: no device request waits for its password prompt.
+    pub block: bool,
+    /// Allow always is on the row: a rule cannot be written from a description this app cannot read.
+    pub always_offered: bool,
+    /// Allow always takes a click: it is offered and no device request waits for its password prompt.
+    pub allow_always: bool,
+    /// The row says that Allow always lets in any device of the model ([`Scope::AnyOfModel`]).
+    pub any_of_model: bool,
+}
+
+impl Offer {
+    /// The offer for a device in `state` (`None`: the daemon does not say), while a device request waits for its
+    /// password prompt (`busy`) or not; `readable`: this app can read the daemon's description of it, and
+    /// `any_of_model`: its Allow always rule would let in any device of the model.
+    #[must_use]
+    pub const fn of(
+        state: Option<DeviceTarget>,
+        readable: bool,
+        any_of_model: bool,
+        busy: bool,
+    ) -> Self {
+        Self {
+            allow: !busy && !matches!(state, Some(DeviceTarget::Allow)),
+            block: !busy,
+            always_offered: readable,
+            allow_always: !busy && readable,
+            any_of_model: readable && any_of_model,
+        }
+    }
+}
+
 /// How a device reaches the computer (issue #206).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -53,17 +95,6 @@ pub enum Link {
 }
 
 impl Link {
-    /// A stable name for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn key(&self) -> &'static str {
-        match self {
-            Self::BuiltIn => "builtIn",
-            Self::Computer => "computer",
-            Self::Hub(_) => "hub",
-            Self::Unknown => "unknown",
-        }
-    }
-
     /// The hub's name for [`Link::Hub`], else empty.
     #[must_use]
     pub fn hub(&self) -> &str {
@@ -120,6 +151,12 @@ impl Place {
 }
 
 impl Row {
+    /// The kind it is shown as: the first of `kinds`, `Other` when the list is empty.
+    #[must_use]
+    pub fn kind(&self) -> Kind {
+        self.kinds.first().copied().unwrap_or(Kind::Other)
+    }
+
     #[must_use]
     pub fn new(device: &Device, ids: &UsbIds) -> Self {
         let (mut name, mut id, mut port) = (String::new(), None, String::new());
@@ -170,42 +207,36 @@ impl Row {
         }
     }
 
-    /// A stable name for the state, for the QML to switch on: no UI text.
-    #[must_use]
-    pub const fn state_key(&self) -> &'static str {
-        match self.state {
-            DeviceTarget::Allow => "allowed",
-            DeviceTarget::Block => "blocked",
-            DeviceTarget::Reject => "rejected",
-        }
-    }
-
-    /// A stable name for how wide Allow always is, likewise.
-    #[must_use]
-    pub const fn scope_key(&self) -> &'static str {
-        match self.scope {
-            Scope::ThisUnit => "thisUnit",
-            Scope::ThisPort => "thisPort",
-            Scope::AnyOfModel => "anyOfModel",
-        }
-    }
-
     /// The device's name, else its vendor and product, else its ID: how a hub is named in the
     /// [`Link`] of a device behind it.
     fn hub_name(&self) -> String {
         if !self.name.is_empty() {
             return self.name.clone();
         }
-        let maker = [self.vendor.as_str(), self.product.as_str()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let maker = self.maker();
         if maker.is_empty() {
             self.id.clone()
         } else {
             maker
         }
+    }
+
+    /// Who made it and what it is, from the USB ID database: the vendor and the product, the ones that are known;
+    /// empty when neither is.
+    #[must_use]
+    pub fn maker(&self) -> String {
+        maker(&self.vendor, &self.product)
+    }
+
+    /// What the row offers, while a device request waits for its password prompt (`busy`) or not.
+    #[must_use]
+    pub fn offer(&self, busy: bool) -> Offer {
+        Offer::of(
+            Some(self.state),
+            !self.unreadable,
+            self.scope == Scope::AnyOfModel,
+            busy,
+        )
     }
 
     /// The device's name, or its ID, or the empty string: how to name it in a sentence.

@@ -1,14 +1,15 @@
-//! Names of things: device and protection states, how a device is connected, rule targets and reach, port sides and status, activity events, and what Paused does and how it ends.
+//! Names of things: device and protection states, how a device is connected, rule targets and reach, what the Rules page says in place of its list, port sides and status, activity events, and what Paused does and how it ends.
 
 use super::super::{Entry, tr, trn};
 use super::Message;
+use super::pages::{self, devices};
 use crate::activity::Event;
 use crate::daemon::DeviceTarget;
 use crate::devices::Link;
 use crate::ports::{Side, Status};
 use crate::protection::Protection;
 use crate::rule::Target;
-use crate::rules_view::Reach;
+use crate::rules_view::{Reach, Status as RulesStatus};
 
 impl Message {
     /// How a device is connected in words; `None` when the daemon does not say.
@@ -31,24 +32,34 @@ impl Message {
         }
     }
 
-    /// The state of a device as a port's list gives it: `allowed`, `blocked` or `rejected` (as
-    /// [`crate::devices::Row::state_key`]), else the daemon does not list it.
+    /// What the Rules page says in place of the list.
     #[must_use]
-    pub fn device_state_key(key: &str) -> Self {
-        match key {
-            "allowed" => Self::DeviceState(DeviceTarget::Allow),
-            "blocked" => Self::DeviceState(DeviceTarget::Block),
-            "rejected" => Self::DeviceState(DeviceTarget::Reject),
-            _ => Self::DeviceUnlisted,
+    pub const fn rules_status(status: RulesStatus) -> Self {
+        Self::Fixed(pages::Fixed::Devices(match status {
+            RulesStatus::NotConnected => devices::Fixed::RulesNotConnected,
+            RulesStatus::Loading => devices::Fixed::LoadingRules,
+            RulesStatus::Empty => devices::Fixed::NoRules,
+        }))
+    }
+
+    /// What the Rules page adds below [`Message::rules_status`], if anything.
+    #[must_use]
+    pub const fn rules_status_explained(status: RulesStatus) -> Option<Self> {
+        match status {
+            RulesStatus::Empty => Some(Self::Fixed(pages::Fixed::Devices(
+                devices::Fixed::NoRulesExplained,
+            ))),
+            RulesStatus::NotConnected | RulesStatus::Loading => None,
         }
     }
 
-    /// How far a rule reaches, in words; empty for a rule that could not be read.
+    /// The state of a device as a port's list gives it ([`crate::ports::Plugged::state`]): what the
+    /// daemon does with it, or that the daemon does not list it.
     #[must_use]
-    pub fn reach_text(reach: Reach) -> String {
-        match reach {
-            Reach::Unknown => String::new(),
-            _ => crate::text::show(&Self::RuleReach(reach)).text,
+    pub const fn plugged_state(state: Option<DeviceTarget>) -> Self {
+        match state {
+            Some(state) => Self::DeviceState(state),
+            None => Self::DeviceUnlisted,
         }
     }
 }
@@ -237,6 +248,14 @@ pub fn pause_explained() -> Entry {
     )
 }
 
+pub fn pause_length(minutes: u64) -> Entry {
+    match minutes {
+        5 => tr("@option:radio", "For 5 minutes"),
+        60 => tr("@option:radio", "For 1 hour"),
+        _ => tr("@option:radio", "For 15 minutes"),
+    }
+}
+
 pub fn quit_explained(minutes: u64, background: bool) -> Entry {
     match (minutes, background) {
         (0, true) => tr(
@@ -307,6 +326,7 @@ pub fn samples() -> Vec<Message> {
         Message::PausedEnded { late: true },
         Message::PausedEnded { late: false },
     ];
+    all.extend(crate::protection::PAUSE_CHOICES.map(|minutes| Message::PauseLength { minutes }));
     all.extend(
         [
             DeviceTarget::Allow,
@@ -374,4 +394,31 @@ pub fn samples() -> Vec<Message> {
         }
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Message, RulesStatus as Status};
+    use crate::text::Text;
+
+    fn said(message: Option<Message>) -> String {
+        message.map_or_else(String::new, |m| Text::english().show(&m).text)
+    }
+
+    #[test]
+    fn the_rules_page_says_why_it_has_no_list_and_explains_only_no_rules() {
+        let say = |status| said(Some(Message::rules_status(status)));
+        assert_eq!(
+            say(Status::NotConnected),
+            "The rules are shown while USBGuard is connected"
+        );
+        assert_eq!(say(Status::Loading), "Loading the rules…");
+        assert_eq!(say(Status::Empty), "There are no rules");
+        assert_eq!(Message::rules_status_explained(Status::NotConnected), None);
+        assert_eq!(Message::rules_status_explained(Status::Loading), None);
+        assert_eq!(
+            said(Message::rules_status_explained(Status::Empty)),
+            "A rule is added when you use Allow always or Block on a device."
+        );
+    }
 }

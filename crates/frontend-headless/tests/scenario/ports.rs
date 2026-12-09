@@ -6,11 +6,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use usbguard_gui_core::active::Status;
+use usbguard_gui_core::editor::Action;
+use usbguard_gui_core::ports::templates::{Choice, Kind, Shape};
 use usbguard_gui_core::ports::{Correction, Entry, PortId, Side, Title};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_session::fake::FakeStore;
 use usbguard_gui_session::{
-    EditChange, EditRequest, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent,
+    DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent, Problem,
 };
 
 use crate::common::{Frontend, Home, bus};
@@ -98,6 +100,17 @@ fn corrected<'a>(view: &'a PortsView, id: &PortId) -> Option<&'a Correction> {
         .map(|entry| &entry.correction)
 }
 
+/// Which devices "Only devices I list" ticks at first: those the daemon lists under the port's own kernel names,
+/// and none of the port `other`'s.
+fn holds_only_its_own(entry: &Entry, view: &PortsView, other: &PortId) {
+    let other = view
+        .outline
+        .entry(other.as_str())
+        .expect("the port is in the tree");
+    assert!(entry.port.via_ports().all(|port| entry.holds(port)));
+    assert!(other.port.via_ports().all(|port| !entry.holds(port)));
+}
+
 #[test]
 fn the_ports_are_corrected_and_the_layouts_kept() {
     let home = Home::new();
@@ -129,6 +142,7 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     assert!(named.corrected() && view.outline.corrected());
     assert_eq!(named.title(), Title::Named("Left USB-C"));
     assert_eq!(named.drawn_side(), Some(Side::Left));
+    holds_only_its_own(named, &view, &lower);
 
     // a side, and back to the firmware's
     let view = correct(
@@ -185,6 +199,7 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
     assert_eq!(corrected(&view, &upper), Some(&Correction::default()));
 
     // layouts: a copy, a name for it, back to the first, and gone
+    layouts_are_offered(&view);
     let view = correct(
         &mut app,
         PortCorrection::from_layout_form(LayoutForm::Duplicate, " Desk ")
@@ -210,6 +225,20 @@ fn the_ports_are_corrected_and_the_layouts_kept() {
         view.layouts.layouts.len() == 1
     });
     assert_eq!(view.layouts.active, 0);
+}
+
+/// What the page offers of the layouts once there is one, and what the layout dialog takes for a name: the answers
+/// are core's and the session's, and a frontend binds them.
+fn layouts_are_offered(view: &PortsView) {
+    assert!(
+        view.layouts.has_layout(),
+        "the first correction made a layout, so there is one to copy, rename and delete"
+    );
+    assert!(PortCorrection::layout_name_usable(" Desk "));
+    assert!(
+        !PortCorrection::layout_name_usable("  "),
+        "the dialog's Save stays off for a blank name"
+    );
 }
 
 #[test]
@@ -238,6 +267,33 @@ fn the_corrections_are_read_again_when_the_app_starts_again() {
 }
 
 #[test]
+fn a_port_says_which_rules_of_the_policy_name_it() {
+    // the lower socket's USB 3 half, as the kernel names it
+    const STICK: &str = "allow id 0781:5567 via-port \"2-1\"";
+    let home = Home::new();
+    let bus = bus(true, &[KEYBOARD, STICK]);
+    let store = Arc::new(FakeStore::default());
+    let mut app = Frontend::start_on(&home, &bus, store, Some(&sysfs(&home)));
+    // the session sends the ports again once the rules are listed: the page asks for nothing
+    let view = ports(&mut app, "the ports with the rule", |view| {
+        view.details.iter().any(|detail| !detail.rules.is_empty())
+    });
+    let left = side(&view, Side::Left);
+    let (upper, lower) = (left[0], left[1]);
+    let named: Vec<&str> = view
+        .rules(lower)
+        .iter()
+        .map(|row| row.raw.as_str())
+        .collect();
+    assert_eq!(named, [STICK]);
+    assert!(view.rules(upper).is_empty(), "{view:?}");
+    assert_eq!(
+        view.preset, None,
+        "no active preset to write a template into"
+    );
+}
+
+#[test]
 fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     let home = Home::new();
     let mut app = start(&home);
@@ -249,14 +305,12 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
 
     // the saved preset equals the live rules: applying it writes nothing and still makes it the
     // active one (#289)
-    app.library("the saved preset", |view| {
-        view.presets.is_saved("saved-desk")
+    app.library("the saved preset, with Apply", |view| {
+        view.can_apply && view.presets.is_saved("saved-desk")
     });
     app.helper_known();
     app.ui.mark();
-    app.ui
-        .session()
-        .apply_preset("saved-desk".to_owned(), false);
+    app.ui.session().apply_preset("saved-desk".to_owned());
     app.until("the preset active", |event| match event {
         Event::Presets(PresetsEvent::Active(view))
             if view.id.as_deref() == Some("saved-desk") && view.status == Status::Active =>
@@ -266,16 +320,25 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
         _ => None,
     });
 
-    let template = |app: &mut Frontend, choice: &str| {
-        let request = EditRequest::new(
-            "saved-desk".to_owned(),
-            EditChange::port_template(entry.port.id.as_str(), &via.join(", "), choice, ""),
-            app.latest_library().text_of("saved-desk"),
-            false,
-        );
-        let tag = request.tag;
+    // the ports say which preset a template goes into, and offer the connected devices for "Only devices I list"
+    let view = ports(&mut app, "the ports with the active preset", |view| {
+        view.preset.is_some()
+    });
+    assert_eq!(view.preset.as_deref(), Some("Desk"));
+    assert_eq!(
+        view.devices
+            .iter()
+            .map(|row| row.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Keyboard"]
+    );
+    assert_eq!(view.template(&entry.port.id), None);
+    assert_eq!(view.rules(&entry.port.id), []);
+
+    // the frontend names the port and what the user chose; the session names the preset and makes the edit
+    let template = |app: &mut Frontend, choice: Choice| {
         app.ui.mark();
-        app.ui.session().edit_preset(request);
+        let tag = app.ui.session().write_port_template(&entry, choice);
         app.until("the template's end", |event| match event {
             Event::Presets(PresetsEvent::Edited {
                 tag: done,
@@ -283,8 +346,8 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
                 answer,
                 ..
             }) if *done == tag => {
-                assert_eq!(*action, "portTemplate");
-                Some(answer.key)
+                assert_eq!(*action, Action::PortTemplate);
+                Some(answer.problem)
             }
             _ => None,
         })
@@ -300,15 +363,18 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
             .collect()
     };
 
-    // block everything in the port: a rule at the top of the preset that names the port
-    let applied = |app: &Frontend| {
-        app.latest_library()
-            .port_template("saved-desk", &entry.port.id, &via)
-            .map(|applied| applied.template)
+    // block everything in the port: a rule at the top of the preset that names the port, and the ports are
+    // sent again with the template the port has now
+    let applied = |app: &mut Frontend, wanted: Option<Shape>| {
+        let what = format!("the port's template as {wanted:?}");
+        ports(app, &what, |view| {
+            view.template(&entry.port.id)
+                .map(|applied| applied.template)
+                == wanted
+        });
     };
-    assert_eq!(applied(&app), None);
-    assert_eq!(template(&mut app, "block"), "");
-    assert_eq!(applied(&app), Some("block"));
+    assert_eq!(template(&mut app, Choice::Block), None);
+    applied(&mut app, Some(Shape::Block));
     let written = for_the_port(&app);
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(written[0].0, Some(Target::Block));
@@ -319,7 +385,7 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
     assert!(app.latest_library().presets.unsaved("saved-desk"));
 
     // another choice takes the place of the first one, then none
-    assert_eq!(template(&mut app, "kind:storage"), "");
+    assert_eq!(template(&mut app, Choice::Kind(Kind::Storage)), None);
     let written = for_the_port(&app);
     // the kind is allowed in the port and the rest of it is blocked
     assert_eq!(
@@ -330,9 +396,13 @@ fn a_rule_template_for_a_port_is_written_into_the_active_preset() {
         [Some(Target::Allow), Some(Target::Block)],
         "{written:?}"
     );
-    assert_eq!(template(&mut app, "remove"), "");
+    applied(&mut app, Some(Shape::Kind));
+    assert_eq!(template(&mut app, Choice::Remove), None);
     assert_eq!(for_the_port(&app).len(), 0);
-    assert_eq!(applied(&app), None);
-    // a choice there is no template for
-    assert_eq!(template(&mut app, "no such template"), "notFound");
+    applied(&mut app, None);
+    // only a device that is connected can be chosen
+    assert_eq!(
+        template(&mut app, Choice::Devices(vec![DeviceHandle(9_999)])),
+        Some(Problem::Gone)
+    );
 }

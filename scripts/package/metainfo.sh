@@ -2,7 +2,7 @@
 # Prints a frontend's (default kde) packaging/<app_id>.metainfo.xml with the @...@ placeholders filled in from packaging/package.env and a <release>
 # for every v* tag it does not list yet, newest first, its description the notes in the tag message (scripts/release/tag.sh
 # writes them; a lightweight tag gets a release without notes). While there is no tag at all the version is 0.0.0, and that
-# development build gets a release dated today, so the file always lists the version it ships in.
+# development build gets a release dated by the commit (scripts/package/epoch.sh), so the file always lists the version it ships in.
 # sh scripts/package/metainfo.sh [frontend]
 set -eu
 frontend=${1:-}
@@ -44,7 +44,7 @@ notes_of() { # tag: the message body of an annotated tag, nothing for a lightwei
   if [ "$kind" = tag ]; then git tag -l "$1" --format='%(contents:body)'; fi
 }
 new=$(
-  [ -n "$current" ] || release "$version" "$(date -u +%F)"
+  [ -n "$current" ] || release "$version" "$(date -u -d "@$(sh scripts/package/epoch.sh)" +%F)"
   printf '%s\n' "$tags" | while read -r tag day; do
     [ -n "$tag" ] || continue
     if ! grep -q "<release version=\"${tag#v}\"" "$meta"; then

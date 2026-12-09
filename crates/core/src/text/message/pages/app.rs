@@ -29,6 +29,8 @@ fixed! {
     /// Paused, which asks for how long first.
     Paused => tr("@action:inmenu protection state", "Paused").asks(),
     Settings => tr("@action:inmenu", "Settings"),
+    /// The tooltip and accessible name of the button that opens the primary menu.
+    MainMenu => tr("@info:tooltip", "Main menu"),
     About => tr("@action:inmenu", "About USBGuard GUI"),
     Quit => tr("@action:inmenu", "Quit"),
     // what changing the protection state from the drawer or a banner gave
@@ -42,11 +44,10 @@ fixed! {
     LockAnyway => tr("@action:button", "Lock anyway"),
     QuitTitle => tr("@title:window", "Quit USBGuard GUI?"),
     QuitButton => tr("@action:button", "Quit"),
+    /// Closes a question without doing what it asks, where the toolkit has no button of its own for it.
+    Cancel => tr("@action:button", "Cancel"),
     PauseTitle => tr("@title:window", "Pause USBGuard"),
     PauseButton => tr("@action:button", "Pause"),
-    PauseFive => tr("@option:radio", "For 5 minutes"),
-    PauseQuarter => tr("@option:radio", "For 15 minutes"),
-    PauseHour => tr("@option:radio", "For 1 hour"),
     // the protection banner
     LockedBanner => tr(
         "@info",
@@ -63,6 +64,11 @@ fixed! {
     CustomBanner => tr(
         "@info",
         "Custom: USBGuard runs with settings this app did not make, so it is not shown as Protected.",
+    ),
+    /// Why there is no Protected to go back to, as a sentence of the Custom banner.
+    CustomNoProtected => tr(
+        "@info",
+        "USBGuard is set up to allow unknown devices, so there is no Protected state to turn back to.",
     ),
     BackToProtected => tr("@action:button", "Back to Protected"),
     // the connection banner
@@ -101,8 +107,8 @@ fixed! {
 /// The words of the window, the banners and the shared pieces made from values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
-    /// What Locked would stop: `names` the input devices, one per line.
-    Locked { names: String },
+    /// What Locked would stop: `names` the input devices.
+    Locked { names: Vec<String> },
     /// The protection state was not changed: `detail` is the reason, a clause.
     NotChanged { detail: String },
     /// What Paused means: `left` how long it has left in words, or empty; `helper` whether the helper that ends it is
@@ -118,6 +124,10 @@ pub enum Page {
     BroadRules { count: u64 },
     /// The broad rules not listed.
     BroadRulesMore { count: u64 },
+    /// Sentences, one after the other.
+    Sentences { parts: Vec<Message> },
+    /// A tooltip: what the control does, and `key` the shortcut that does the same, as the toolkit writes it.
+    WithKey { hint: Box<Message>, key: String },
 }
 
 const fn fixed(fixed: Fixed) -> Message {
@@ -143,7 +153,7 @@ impl Page {
                 "@info {names} is a list of device names, one per line",
                 "Locked blocks every USB device as it is plugged in. The keyboards and mice connected now keep working, but these stop working when they are unplugged, go through a KVM switch, or reconnect after suspend, and no other keyboard or mouse is known to work:\n{names}",
             )
-            .with("names", names.as_str()),
+            .with("names", names.join("\n")),
             Self::NotChanged { detail } => tr(
                 "@info {detail} is the reason, a clause",
                 "Not changed: {detail}",
@@ -181,6 +191,22 @@ impl Page {
                 "{count} broad rules",
                 *count,
             ),
+            Self::Sentences { parts } => match parts.as_slice() {
+                [] => Message::Facts(Vec::new()).entry(),
+                [only] => only.entry(),
+                [first, rest @ ..] => then(
+                    first.clone(),
+                    Message::Page(super::Page::App(Self::Sentences {
+                        parts: rest.to_vec(),
+                    })),
+                ),
+            },
+            Self::WithKey { hint, key } => tr(
+                "@info:tooltip {hint} says what it does, {key} is a keyboard shortcut",
+                "{hint} ({key})",
+            )
+            .with("hint", (**hint).clone())
+            .with("key", key.as_str()),
             Self::BroadRulesMore { count } => trn(
                 "@info {count} is a number of rules not listed",
                 "and {count} more broad rule",
@@ -211,7 +237,7 @@ pub(super) fn samples() -> Vec<Message> {
     all.extend(
         [
             Page::Locked {
-                names: "Keyboard\nMouse".into(),
+                names: vec!["Keyboard".into(), "Mouse".into()],
             },
             Page::NotChanged {
                 detail: "No such file".into(),
@@ -226,6 +252,17 @@ pub(super) fn samples() -> Vec<Message> {
             Page::BroadRules { count: 1 },
             Page::BroadRules { count: 3 },
             Page::BroadRulesMore { count: 2 },
+            Page::WithKey {
+                hint: Box::new(fixed(Fixed::MainMenu)),
+                key: "Ctrl+S".into(),
+            },
+            Page::Sentences { parts: vec![] },
+            Page::Sentences {
+                parts: vec![fixed(Fixed::BroadBare)],
+            },
+            Page::Sentences {
+                parts: vec![fixed(Fixed::BroadBare), fixed(Fixed::BroadNoId)],
+            },
         ]
         .into_iter()
         .map(page),

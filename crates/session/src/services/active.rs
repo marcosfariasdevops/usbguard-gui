@@ -15,7 +15,8 @@ use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::store::File;
 use usbguard_gui_core::text::Message;
 
-use super::{Answer, PresetsEvent, Services, no_journal};
+use super::{Answer, PresetsEvent, Problem, Services, no_journal};
+use crate::ports_view::TemplatePreset;
 use crate::{Event, Rules, run};
 
 /// The active preset as the frontend shows it.
@@ -26,20 +27,22 @@ pub struct ActiveView {
     /// Its name, empty when there is none.
     pub name: String,
     pub status: Status,
-    /// There is no active preset and no preset equals the live rules, so saving them as a preset
-    /// is offered.
-    pub offer_save: bool,
     /// A review or an apply runs.
     pub busy: bool,
-    /// The ids of the presets imported and not applied since (#72).
-    pub unreviewed: Vec<String>,
 }
 
 /// What the services thread keeps of the active preset.
 pub(super) struct Active {
-    tracker: Tracker,
-    busy: bool,
+    pub(super) tracker: Tracker,
+    pub(super) busy: bool,
     shown: Option<ActiveView>,
+    /// The active preset as the session thread was last told of it, for the ports' templates.
+    told: Option<TemplatePreset>,
+    /// The Helper's first `ReadState` was answered, by a state or by none: until then it is not known
+    /// whether there is a Helper to keep an active preset.
+    heard: bool,
+    /// The name the live rules are saved under once the Helper has answered.
+    save_as_waiting: Option<String>,
 }
 
 impl Active {
@@ -52,27 +55,33 @@ impl Active {
             tracker,
             busy: false,
             shown: None,
+            told: None,
+            heard: false,
+            save_as_waiting: None,
         }
     }
 }
 
 /// The copy of the preset `id` that is reviewed and applied: with the Helper's store the saved
-/// one, so a draft is never applied (ADR 0020); else the file. The key and what to tell when there
+/// one, so a draft is never applied (ADR 0020); else the file. Why not and what to tell when there
 /// is none.
-fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (&'static str, Message)> {
+fn applied_copy(presets: &Presets, id: &str) -> Result<Preset, (Problem, Message)> {
     if let Some(preset) = presets.saved_copy(id) {
         return Ok(preset.clone());
     }
     Err(if presets.get(id).is_some() {
-        ("notSaved", Message::ApplyNotSaved)
+        (Problem::NotSaved, Message::ApplyNotSaved)
     } else {
-        ("notFound", Message::PresetGone)
+        (Problem::NotFound, Message::PresetGone)
     })
 }
 
 impl Services {
-    /// Sends the active preset when anything of it changed.
+    /// Sends the active preset when anything of it changed, and the presets when it changed what their
+    /// view says of them.
     pub(super) fn show_active(&mut self) {
+        self.refresh_library();
+        self.tell_ports();
         let view = {
             let presets = &self.library.presets;
             let tracker = &self.active.tracker;
@@ -85,9 +94,7 @@ impl Services {
                 id,
                 name,
                 status: tracker.status(presets),
-                offer_save: tracker.offers_save(presets),
                 busy: self.active.busy,
-                unreviewed: tracker.unreviewed().to_vec(),
             }
         };
         if self.active.shown.as_ref() == Some(&view) {
@@ -97,12 +104,31 @@ impl Services {
         self.emit(Event::Presets(PresetsEvent::Active(view)));
     }
 
-    /// Drops the marks of presets that are gone, then shows the active preset.
-    pub(super) fn check_active(&mut self) {
+    /// Tells the session thread of the active preset when its name or its rules changed: the ports show the
+    /// template each has in it (#344).
+    fn tell_ports(&mut self) {
+        let presets = &self.library.presets;
+        let now = self
+            .active
+            .tracker
+            .shown(presets)
+            .and_then(|id| presets.get(id))
+            .map(|preset| TemplatePreset {
+                name: preset.name().to_owned(),
+                document: preset.document().clone(),
+            });
+        if self.active.told != now {
+            self.active.told.clone_from(&now);
+            self.ask(run::Input::TemplatePreset(now));
+        }
+    }
+
+    /// Reads the presets' marks again, as an import or a delete changes them, and drops those of presets
+    /// that are gone.
+    pub(super) fn check_marks(&mut self) {
         if let Err(problem) = self.active.tracker.check(&self.library.presets) {
             log::warn!("the presets' marks not saved: {}", problem.key());
         }
-        self.show_active();
     }
 
     /// After a panic on the services thread: no review or apply is waited for.
@@ -149,6 +175,10 @@ impl Services {
         let helper = state.is_some();
         let active = state.and_then(|state| state.active_preset);
         self.active.tracker.set_active(active, helper);
+        self.active.heard = true;
+        if let Some(name) = self.active.save_as_waiting.take() {
+            self.save_live_as(&name);
+        }
         self.show_active();
     }
 
@@ -166,12 +196,21 @@ impl Services {
         if self.active.busy {
             return;
         }
+        if let Some(failure) = self.shut() {
+            log::info!("presets: not reviewed: {}", failure.key());
+            self.emit(Event::Presets(PresetsEvent::Reviewed {
+                id,
+                answer: Answer::failed(&failure, Message::review_failure(&failure)),
+                review: None,
+            }));
+            return;
+        }
         let preset = match applied_copy(&self.library.presets, &id) {
             Ok(preset) => preset,
-            Err((key, message)) => {
+            Err((problem, message)) => {
                 self.emit(Event::Presets(PresetsEvent::Reviewed {
                     id,
-                    answer: Answer::new(key, Some(message)),
+                    answer: Answer::failed(problem, Some(message)),
                     review: None,
                 }));
                 return;
@@ -193,7 +232,7 @@ impl Services {
     fn reviewed(&mut self, id: String, result: Result<Review, Failure>) {
         self.set_active_busy(false);
         let (answer, review) = match result {
-            Ok(review) => (Answer::new("ok", None), Some(Box::new(review))),
+            Ok(review) => (Answer::done(None), Some(Box::new(review))),
             Err(failure) => {
                 log::warn!(
                     "presets: review failed: {}: {}",
@@ -201,29 +240,47 @@ impl Services {
                     failure.raw()
                 );
                 (
-                    Answer::new(failure.key(), Message::review_failure(&failure)),
+                    Answer::failed(&failure, Message::review_failure(&failure)),
                     None,
                 )
             }
         };
+        let asked = review.as_ref().map(|review| {
+            let locked_out = review
+                .lockout
+                .as_ref()
+                .is_some_and(|names| !names.is_empty());
+            (review.prompts, locked_out)
+        });
         self.emit(Event::Presets(PresetsEvent::Reviewed {
-            id,
+            id: id.clone(),
             answer,
             review,
         }));
+        if let Some((prompts, locked_out)) = asked {
+            self.ask_apply(id, prompts, locked_out);
+        }
     }
 
     pub(super) fn apply(&mut self, id: String, confirmed: bool) {
         if self.active.busy {
             return;
         }
+        if let Some(failure) = self.shut() {
+            log::info!("presets: not applied: {}", failure.key());
+            self.emit(Event::Presets(PresetsEvent::Applied {
+                id,
+                answer: Answer::failed(&failure, Message::apply_failure(&failure)),
+                unfinished: false,
+            }));
+            return;
+        }
         let preset = match applied_copy(&self.library.presets, &id) {
             Ok(preset) => preset,
-            Err((key, message)) => {
+            Err((problem, message)) => {
                 self.emit(Event::Presets(PresetsEvent::Applied {
                     id,
-                    answer: Answer::new(key, Some(message)),
-                    names: Vec::new(),
+                    answer: Answer::failed(problem, Some(message)),
                     unfinished: false,
                 }));
                 return;
@@ -267,7 +324,7 @@ impl Services {
             Ok(_) => self.ask(run::Input::ReadHelper),
             Err(_) => {}
         }
-        let (answer, names, unfinished) = match result {
+        let (answer, unfinished) = match result {
             Ok(outcome) => {
                 log::info!(
                     "preset applied: {} rules added, {} removed, {} devices changed",
@@ -276,11 +333,7 @@ impl Services {
                     outcome.devices_updated
                 );
                 let preset = self.name_of(&id);
-                (
-                    Answer::new("done", Some(Message::Applied { preset })),
-                    Vec::new(),
-                    false,
-                )
+                (Answer::done(Some(Message::Applied { preset })), false)
             }
             Err(failure) => {
                 log::warn!(
@@ -289,17 +342,17 @@ impl Services {
                     failure.raw()
                 );
                 (
-                    Answer::new(failure.key(), Message::apply_failure(failure)),
-                    failure.names(),
+                    Answer::failed(failure, Message::apply_failure(failure)),
                     failure.unfinished(),
                 )
             }
         };
+        // a lock-out the user did not confirm: the review that follows carries the question
+        let review_again = answer.problem == Some(Problem::Lockout);
         self.show_active();
         self.emit(Event::Presets(PresetsEvent::Applied {
-            id,
+            id: id.clone(),
             answer,
-            names,
             unfinished,
         }));
         if unfinished {
@@ -307,6 +360,9 @@ impl Services {
         }
         // the daemon says nothing when its rules change
         self.ask(run::Input::RefreshRules);
+        if review_again {
+            self.review(id);
+        }
     }
 
     /// An unfinished change was settled the way `resolution` says: finishing an apply makes its
@@ -333,17 +389,25 @@ impl Services {
             .tracker
             .save_into(&mut self.library.presets)
             .map(|()| name);
-        self.finish_save(true, result);
+        self.finish_save(true, false, result);
     }
 
+    /// The live rules as a preset. Whether it becomes the active one hangs on the Helper, so a save asked
+    /// for before the Helper's first answer waits for it ([`Services::helper_state`]).
     pub(super) fn save_live_as(&mut self, name: &str) {
+        if !self.active.heard {
+            self.active.save_as_waiting = Some(name.to_owned());
+            return;
+        }
         let Some(text) = self.active.tracker.live_text() else {
-            self.finish_save(false, Err(presets::Error::NotFound));
+            self.finish_save(false, false, Err(presets::Error::NotFound));
             return;
         };
+        let mut adopted = false;
         let result = match self.library.presets.create(name, &text) {
             Ok(id) => {
                 if self.active.tracker.adopt(&self.library.presets, &id) {
+                    adopted = true;
                     // with the Helper's store the new preset is a draft until it is saved
                     self.adopt_when_saved(id.clone());
                     self.ask(run::Input::SetActivePreset(id.clone()));
@@ -352,20 +416,21 @@ impl Services {
             }
             Err(error) => Err(error),
         };
-        self.finish_save(false, result);
+        self.finish_save(false, adopted, result);
     }
 
-    /// Tells how a save ended; `result` holds the name of the preset that now holds the rules.
-    fn finish_save(&mut self, into: bool, result: Result<String, presets::Error>) {
+    /// Tells how a save ended; `result` holds the name of the preset that now holds the rules, and
+    /// `adopted` says whether a preset made of the live rules is the active one.
+    fn finish_save(&mut self, into: bool, adopted: bool, result: Result<String, presets::Error>) {
         let answer = match result {
             Ok(preset) => {
-                let message = if into {
-                    Message::PresetSavedInto { preset }
-                } else {
+                let message = if adopted {
                     Message::PresetSavedAsActive { preset }
+                } else {
+                    Message::PresetSavedInto { preset }
                 };
                 self.presets_changed();
-                Answer::new("", Some(message))
+                Answer::done(Some(message))
             }
             Err(error) => {
                 log::warn!(
@@ -375,7 +440,7 @@ impl Services {
                     error.detail()
                 );
                 self.show_active();
-                Answer::new(error.key(), Some(Message::library_error(&error)))
+                Answer::failed(&error, Some(Message::library_error(&error)))
             }
         };
         self.emit(Event::Presets(PresetsEvent::ActiveSaved { into, answer }));

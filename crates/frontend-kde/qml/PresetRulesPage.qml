@@ -18,73 +18,49 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
     required property PresetRules rules
-    required property ActivePreset active
 
     // Apply the preset: the Presets page shows what changes and applies it.
-    signal applyRequested(string id, string name)
+    signal applyRequested(string id)
     // Edit the whole preset as rule text, on the next page.
     signal textRequested
 
-    // The last edit, to send again once the user confirmed a lock-out: what it was and to which rule.
+    // The edit to send, once Delete's question is answered: what it is and to which rule.
     property string pendingAction: ""
     property int pendingPosition: -1
     property string pendingText: ""
     property string pendingTarget: ""
     property string pendingLabel: ""
-    property string lockoutNames: ""
-    // The pending change turns a rule on, rather than off.
-    readonly property bool enabling: page.pendingTarget === "on"
+    // An edit this page sent waits for its answer: a lock-out question asked meanwhile is this page's.
+    property bool editing: false
 
-    readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
-    readonly property bool canEdit: page.rules.found && !page.rules.busy
+    // Whether a rule can be added, changed, moved or deleted now is the session's.
+    readonly property bool canEdit: page.rules.canEdit
 
     title: page.rules.found ? PresetsText.rulesOf(page.rules.presetName) : Words.presetsRulesTitle
 
-    function targetIcon(key) {
-        switch (key) {
-        case "allow":
-            return "emblem-success";
-        case "block":
-            return "emblem-locked";
-        case "reject":
-            return "emblem-error";
-        default:
-            return "view-filter";
-        }
-    }
-
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.presetsThisRule;
-    }
-
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
-    // Sends the pending edit; `confirmed`: the user saw the lock-out.
-    function send(confirmed) {
+    // Sends the pending edit. One that would leave no keyboard or mouse waits for the session's question (lockoutDialog).
+    function send() {
         message.visible = false;
+        page.editing = true;
         switch (page.pendingAction) {
         case "target":
-            page.rules.setTarget(page.pendingPosition, page.pendingText, page.pendingTarget, confirmed);
+            page.rules.setTarget(page.pendingPosition, page.pendingText, page.pendingTarget);
             break;
         case "enabled":
-            page.rules.setEnabled(page.pendingPosition, page.pendingText, page.pendingTarget === "on", confirmed);
+            page.rules.setEnabled(page.pendingPosition, page.pendingText, page.pendingTarget === "on");
             break;
         case "delete":
-            page.rules.removeRule(page.pendingPosition, page.pendingText, confirmed);
+            page.rules.removeRule(page.pendingPosition, page.pendingText);
             break;
         case "moveUp":
         case "moveDown":
-            page.rules.moveRule(page.pendingPosition, page.pendingText, page.pendingAction === "moveUp", confirmed);
+            page.rules.moveRule(page.pendingPosition, page.pendingText, page.pendingAction === "moveUp");
             break;
         case "addRule":
-            page.rules.addRule(page.pendingText, confirmed);
+            page.rules.addRule(page.pendingText);
             break;
         case "addDevice":
-            page.rules.addDevice(page.pendingPosition, page.pendingTarget === "port", confirmed);
+            page.rules.addDevice(page.pendingPosition, page.pendingTarget === "port");
             break;
         }
     }
@@ -94,14 +70,16 @@ Kirigami.ScrollablePage {
         page.pendingPosition = position;
         page.pendingText = text;
         page.pendingTarget = target;
-        page.pendingLabel = page.nameOf(label);
-        page.send(false);
+        page.pendingLabel = label;
+        page.send();
     }
 
+    // Which way the form opens on is core's.
     function openAdd() {
         ruleField.text = "";
-        fromDevice.checked = page.connection.connected && page.connection.rowCount() > 0;
-        typed.checked = !fromDevice.checked;
+        deviceBox.currentIndex = deviceBox.count > 0 ? 0 : -1;
+        typed.checked = page.rules.addForm(deviceBox.count, page.connection.connected).typed;
+        fromDevice.checked = !typed.checked;
         onlyPort.checked = false;
         addDialog.open();
     }
@@ -109,32 +87,19 @@ Kirigami.ScrollablePage {
     function add() {
         addDialog.close();
         if (typed.checked) {
-            page.begin("addRule", -1, ruleField.text, "", "");
+            page.begin("addRule", -1, ruleField.text, "", PresetsText.ruleName(""));
         } else {
-            page.begin("addDevice", deviceBox.currentValue, "", onlyPort.checked ? "port" : "", deviceBox.currentText);
+            page.begin("addDevice", deviceBox.currentValue, "", onlyPort.checked ? "port" : "", PresetsText.ruleName(deviceBox.currentText));
         }
     }
 
-    function confirmText() {
-        switch (page.pendingAction) {
-        case "delete":
-            return Words.presetsDeleteAnyway;
-        case "enabled":
-            return page.pendingTarget === "on" ? Words.presetsEnableAnyway : Words.presetsDisableAnyway;
-        case "moveUp":
-        case "moveDown":
-            return Words.presetsMoveAnyway;
-        default:
-            return Words.presetsChangeAnyway;
-        }
-    }
-
-    Component.onCompleted: page.rules.reload()
+    Component.onCompleted: page.rules.opened()
 
     Connections {
         target: page.rules
 
-        function onEdited(action, key, names, position, text) {
+        function onEdited(action, key, position, text, tone) {
+            page.editing = false;
             switch (key) {
             case "":
                 if (position >= 0) {
@@ -143,11 +108,10 @@ Kirigami.ScrollablePage {
                 }
                 break;
             case "lockout":
-                page.lockoutNames = names;
-                lockoutDialog.open();
+                // the user cancelled the lock-out question
                 break;
             default:
-                page.show(key === "atEdge" ? Kirigami.MessageType.Information : Kirigami.MessageType.Error, text);
+                message.tell(tone, text);
             }
         }
     }
@@ -169,10 +133,11 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
-            visible: page.isActive && page.active.status === "modified"
-            enabled: page.connection.connected && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
+            // whether the rules moved away from this preset, and whether Apply can be asked now, are the session's
+            visible: page.rules.modified
+            enabled: page.rules.canApply
             tooltip: Words.presetsApplyHint
-            onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
+            onTriggered: page.applyRequested(page.rules.presetId)
         }
     ]
 
@@ -199,7 +164,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.isActive && page.active.status === "modified"
+            visible: page.rules.modified
             type: Kirigami.MessageType.Information
             text: PresetsText.changedActive(page.rules.presetName)
             Accessible.role: Accessible.AlertMessage
@@ -240,23 +205,12 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        title: LockoutText.changeTitle(page.pendingAction, page.enabling)
-        plainSubtitle: LockoutText.changeText(page.pendingLabel, page.lockoutNames)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: page.confirmText()
-                icon.name: "dialog-warning"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.send(true);
-                }
-            }
-        ]
+        asking: "edit"
+        mine: page.editing
+        confirmIcon: "dialog-warning"
     }
 
     PlainPromptDialog {
@@ -272,7 +226,7 @@ Kirigami.ScrollablePage {
                 icon.name: "edit-delete"
                 onTriggered: {
                     deleteDialog.close();
-                    page.send(false);
+                    page.send();
                 }
             }
         ]
@@ -281,9 +235,8 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: addDialog
 
-        readonly property string problemKey: typed.checked ? page.rules.ruleProblem(ruleField.text) : ""
-        readonly property string problemText: typed.checked ? page.rules.ruleProblemText(ruleField.text) : ""
-        readonly property bool canAdd: typed.checked ? addDialog.problemKey.length === 0 : deviceBox.currentIndex >= 0
+        // what the form offers as it is filled in is core's: {fromDevice, deviceFields, ruleField, problem, canAdd}
+        readonly property var form: page.rules.addState(typed.checked, ruleField.text, deviceBox.currentIndex, deviceBox.count, page.connection.connected, page.canEdit)
 
         title: Words.presetsAddRuleTitle
         padding: Kirigami.Units.largeSpacing
@@ -292,7 +245,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: Words.presetsAdd
                 icon.name: "list-add"
-                enabled: addDialog.canAdd && page.canEdit
+                enabled: addDialog.form.canAdd
                 onTriggered: page.add()
             }
         ]
@@ -311,12 +264,12 @@ Kirigami.ScrollablePage {
                 id: fromDevice
 
                 text: Words.presetsFromDevice
-                enabled: page.connection.connected
+                enabled: addDialog.form.fromDevice
             }
 
             Kirigami.FormLayout {
                 Layout.fillWidth: true
-                enabled: fromDevice.checked
+                enabled: addDialog.form.deviceFields
 
                 QQC2.ComboBox {
                     id: deviceBox
@@ -346,12 +299,12 @@ Kirigami.ScrollablePage {
                 id: ruleField
 
                 Layout.fillWidth: true
-                enabled: typed.checked
+                enabled: addDialog.form.ruleField
                 font: Kirigami.Theme.fixedWidthFont
                 placeholderText: Words.presetsRulePlaceholder
                 Accessible.name: Words.presetsRuleAccessible
                 onAccepted: {
-                    if (addDialog.canAdd && page.canEdit) {
+                    if (addDialog.form.canAdd) {
                         page.add();
                     }
                 }
@@ -359,10 +312,10 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: typed.checked && ruleField.text.length > 0 && text.length > 0
+                visible: text.length > 0
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.negativeTextColor
-                text: addDialog.problemText
+                text: addDialog.form.problem
             }
         }
     }
@@ -397,31 +350,45 @@ Kirigami.ScrollablePage {
             required property string ruleText
             required property string rawText
             required property string target
-            required property string targetText
-            required property string deviceName
-            required property string vendor
-            required property string product
-            required property string deviceId
-            required property string reach
-            required property string reachText
-            required property string port
-            required property string kindsText
-            required property bool conditional
-            required property string comment
-            required property string label
+            // what heads the row: the name or ID the rule names, or the words for a rule that names none
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the maker with the USB ID, or the ID alone
+            required property string makerLine
+            // what the rule does, and the facts in its line (empty for none), as core says them
+            required property string decision
+            required property string details
+            // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
+            required property string sentenceName
             required property bool disabled
+            // its place, what heads it, what it does and that it is disabled, as core says them
+            required property string accessibleName
+            // what it offers now, as the session says: Move up and down, and Change to's [{key, text, checked, markIcon}]
+            required property bool canMoveUp
+            required property bool canMoveDown
+            required property var targets
+            // what marks what the rule does, an icon name
+            required property string markIcon
 
             property bool expanded: false
 
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
-            readonly property string title: {
-                if (reach === "everyDevice") {
-                    return Words.presetsEveryDevice;
+            // Change to's targets, one action each, as the row offers them
+            Instantiator {
+                id: targetActions
+
+                model: row.targets
+
+                Kirigami.Action {
+                    required property var modelData
+
+                    text: modelData.text
+                    icon.name: modelData.markIcon
+                    checkable: true
+                    checked: modelData.checked
+                    onTriggered: page.begin("target", row.index, row.rawText, modelData.key, row.sentenceName)
                 }
-                return label.length > 0 ? label : Words.presetsMatchingDevices;
             }
-            readonly property string decision: PresetsText.decision(targetText, reachText)
-            readonly property string details: PresetsText.details(disabled, port, kindsText, conditional, comment)
 
             width: ListView.view.width
             hoverEnabled: false
@@ -429,7 +396,7 @@ Kirigami.ScrollablePage {
             highlighted: ListView.isCurrentItem
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: PresetsText.ruleAccessible(index + 1, title, decision, disabled)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -446,7 +413,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: page.targetIcon(row.target)
+                    source: row.markIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop
@@ -476,8 +443,8 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        visible: row.maker.length > 0 || row.deviceId.length > 0
-                        text: row.maker.length > 0 ? PresetsText.maker(row.maker, row.deviceId) : row.deviceId
+                        visible: text.length > 0
+                        text: row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -510,10 +477,10 @@ Kirigami.ScrollablePage {
                     Layout.alignment: Qt.AlignVCenter
                     checked: !row.disabled
                     enabled: page.canEdit
-                    Accessible.name: PresetsText.ruleEnabled(page.nameOf(row.label))
+                    Accessible.name: PresetsText.ruleEnabled(row.sentenceName)
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: checked ? Words.presetsEnabledHint : Words.presetsDisabledHint
-                    onToggled: page.begin("enabled", row.index, row.rawText, checked ? "on" : "off", row.label)
+                    onToggled: page.begin("enabled", row.index, row.rawText, checked ? "on" : "off", row.sentenceName)
                     // every edit, a refused one too, rebuilds the list, so the switch shows what is stored
                 }
 
@@ -526,44 +493,28 @@ Kirigami.ScrollablePage {
                             icon.name: "go-up"
                             displayHint: Kirigami.DisplayHint.IconOnly
                             tooltip: Words.presetsMoveUpHint
-                            enabled: page.canEdit && row.index > 0
-                            onTriggered: page.begin("moveUp", row.index, row.rawText, "", row.label)
+                            enabled: row.canMoveUp
+                            onTriggered: page.begin("moveUp", row.index, row.rawText, "", row.sentenceName)
                         },
                         Kirigami.Action {
                             text: Words.presetsMoveDown
                             icon.name: "go-down"
                             displayHint: Kirigami.DisplayHint.IconOnly
                             tooltip: Words.presetsMoveDownHint
-                            enabled: page.canEdit && row.index < list.count - 1
-                            onTriggered: page.begin("moveDown", row.index, row.rawText, "", row.label)
+                            enabled: row.canMoveDown
+                            onTriggered: page.begin("moveDown", row.index, row.rawText, "", row.sentenceName)
                         },
                         Kirigami.Action {
                             text: Words.presetsChangeTo
                             icon.name: "document-edit"
                             enabled: page.canEdit
-
-                            Kirigami.Action {
-                                text: Words.presetsAllow
-                                icon.name: "emblem-success"
-                                checkable: true
-                                checked: row.target === "allow"
-                                onTriggered: page.begin("target", row.index, row.rawText, "allow", row.label)
-                            }
-
-                            Kirigami.Action {
-                                text: Words.presetsBlock
-                                icon.name: "emblem-locked"
-                                checkable: true
-                                checked: row.target === "block"
-                                onTriggered: page.begin("target", row.index, row.rawText, "block", row.label)
-                            }
-
-                            Kirigami.Action {
-                                text: Words.presetsReject
-                                icon.name: "emblem-error"
-                                checkable: true
-                                checked: row.target === "reject"
-                                onTriggered: page.begin("target", row.index, row.rawText, "reject", row.label)
+                            // the Instantiator owns them: they go with the row, or when its targets change
+                            children: {
+                                const made = [];
+                                for (let at = 0; at < targetActions.count; at++) {
+                                    made.push(targetActions.objectAt(at));
+                                }
+                                return made;
                             }
                         },
                         Kirigami.Action {
@@ -582,7 +533,7 @@ Kirigami.ScrollablePage {
                                 page.pendingPosition = row.index;
                                 page.pendingText = row.rawText;
                                 page.pendingTarget = "";
-                                page.pendingLabel = page.nameOf(row.label);
+                                page.pendingLabel = row.sentenceName;
                                 deleteDialog.open();
                             }
                         }

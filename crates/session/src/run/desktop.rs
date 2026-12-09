@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use usbguard_gui_core::store::{File, Problem, Settings};
 
 use super::Inner;
+use super::action::Asked;
 use super::notes::Notes;
 use super::tray::Tray;
 use crate::Event;
@@ -32,6 +33,8 @@ pub struct Outside {
     pub(super) tray: Tray,
     /// The notifications shown and the devices acted on from them.
     pub(super) notes: Notes,
+    /// The action of the desktop file that waits for the state to be known.
+    pub(super) asked: Asked,
     settings: File<Settings>,
     /// The settings as last sent, for a frontend that asks before the event arrives.
     view: Arc<Mutex<SettingsView>>,
@@ -41,18 +44,22 @@ pub struct Outside {
     screen_lock_available: bool,
     /// Whether the Helper answered `ReadState` the last time it was asked.
     helper_keeps_state: bool,
+    /// What the last look at what Locked would stop answered, for the settings' warning.
+    lock_out: Vec<String>,
 }
 
 impl Outside {
     pub fn new(
         window: Window,
         icon_wait: Duration,
+        action_wait: Duration,
         desktop: Desktop,
         report: Report,
         settings: File<Settings>,
         view: Arc<Mutex<SettingsView>>,
     ) -> Self {
         Self {
+            asked: Asked::new(window.action(), action_wait),
             window,
             icon_wait,
             icon_at: None,
@@ -65,6 +72,7 @@ impl Outside {
             screen_locked: false,
             screen_lock_available: true,
             helper_keeps_state: true,
+            lock_out: Vec::new(),
         }
     }
 
@@ -96,7 +104,7 @@ impl Inner {
         // a part that does not run tells nothing of the lock: it is not offered
         self.outside.screen_lock_available =
             self.outside.desktop.screen_lock.is_some() && self.outside.window.background();
-        self.set_screen_lock_available();
+        self.show_settings_facts();
         self.screen();
         if !self.outside.window.background() {
             // another app deals with what Paused let in; this one only shows the state
@@ -139,8 +147,8 @@ impl Inner {
         let report = Arc::clone(&self.outside.report);
         self.outside.desktop.start_background(&report);
         self.outside.screen_lock_available = self.outside.desktop.screen_lock.is_some();
-        self.set_screen_lock_available();
-        // the icon shows the state now, not a blank one
+        self.show_settings_facts();
+        // the icon shows the state now, not a blank one, and the desktop lists it with its status
         self.outside.tray.taken_over();
         self.show_tray();
         self.emit(Event::Background);
@@ -180,9 +188,10 @@ impl Inner {
                 // a lock that is not followed does not count as a part that runs
                 self.outside.screen_lock_available =
                     available && self.outside.desktop.screen_lock.is_some();
-                self.set_screen_lock_available();
+                self.show_settings_facts();
             }
             Heard::Raise(token) => self.order(Order::Raise { token }),
+            Heard::Action(action) => self.desktop_action(action),
             Heard::BackgroundAcquired => self.take_over(),
         }
     }
@@ -195,23 +204,65 @@ impl Inner {
             );
         }
         self.outside.helper_keeps_state = keeps;
-        self.set_screen_lock_available();
+        self.show_settings_facts();
     }
 
-    /// Sends the settings again with what the screen lock needs, when that changed.
-    fn set_screen_lock_available(&self) {
-        let available = self.outside.screen_lock_available;
-        let keeps = self.outside.helper_keeps_state;
+    /// Takes in what Locked would stop, as the look the settings asked for answered. An answer for an option that
+    /// is off or gone since is dropped, and one that another look was asked for since is looked at again.
+    pub(super) fn lock_out_checked(&mut self, names: Vec<String>, again: bool) {
+        if !self.settings_view().asks_lock_out() {
+            return;
+        }
+        if again {
+            self.check_lock_out();
+            return;
+        }
+        self.outside.lock_out = names;
+        self.show_settings_facts();
+    }
+
+    /// The settings were opened in a frontend, the option changed, or the Helper came or went: looks at what Locked
+    /// would stop, for an option that is offered and on, and forgets the last answer either way.
+    pub(super) fn look_at_lock_out(&mut self) {
+        // what the last look said is not shown while a new one runs
+        self.outside.lock_out.clear();
+        self.show_settings_facts();
+        // an answer still on its way for an option that is off or gone is dropped when it comes
+        if self.settings_view().asks_lock_out() {
+            self.check_lock_out();
+        }
+    }
+
+    /// The settings as last sent.
+    fn settings_view(&self) -> SettingsView {
+        self.outside
+            .view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The settings with what the session knows beside the file: what the screen lock needs, whether its option
+    /// is offered and what it would stop.
+    fn with_facts(&self, mut view: SettingsView) -> SettingsView {
+        view.screen_lock_available = self.outside.screen_lock_available;
+        view.helper_keeps_state = self.outside.helper_keeps_state;
+        view.lock_offered = self.helper_installed();
+        view.lock_out.clone_from(&self.outside.lock_out);
+        view
+    }
+
+    /// Sends the settings again with what the session knows beside the file, when that changed.
+    pub(super) fn show_settings_facts(&self) {
         let changed = {
             let mut view = self
                 .outside
                 .view
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let changed =
-                view.screen_lock_available != available || view.helper_keeps_state != keeps;
-            view.screen_lock_available = available;
-            view.helper_keeps_state = keeps;
+            let new = self.with_facts(view.clone());
+            let changed = *view != new;
+            *view = new;
             changed.then(|| view.clone())
         };
         if let Some(view) = changed {
@@ -235,8 +286,16 @@ impl Inner {
             self.autostart(on);
         }
         let saved = self.outside.settings.save(value);
+        if setting == Setting::LockOnScreenLock {
+            // the answer was for the option as it was
+            self.outside.lock_out.clear();
+        }
         self.show_settings(saved.err());
         self.screen();
+        if setting == Setting::LockOnScreenLock {
+            // turned on, it looks; turned off, an answer still on its way is forgotten
+            self.look_at_lock_out();
+        }
     }
 
     /// Sends the settings this run uses, and why the file is not used, if it is not.
@@ -248,9 +307,7 @@ impl Inner {
                 problem.detail()
             );
         }
-        let mut view = SettingsView::of(&self.outside.settings, problem);
-        view.screen_lock_available = self.outside.screen_lock_available;
-        view.helper_keeps_state = self.outside.helper_keeps_state;
+        let view = self.with_facts(SettingsView::of(&self.outside.settings, problem));
         *self
             .outside
             .view
@@ -301,6 +358,17 @@ impl Inner {
         }
         if let Some(notifications) = &mut self.outside.desktop.notifications {
             notifications.withdraw(key);
+        }
+    }
+
+    /// Shows `status` where the desktop lists the apps that run in the background, from the app
+    /// that runs the background part only: one that only shows its window is no such app.
+    pub(super) fn show_background_status(&mut self, status: &str) {
+        if !self.runs_background() {
+            return;
+        }
+        if let Some(part) = &mut self.outside.desktop.background_status {
+            part.show(status);
         }
     }
 

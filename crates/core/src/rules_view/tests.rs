@@ -6,7 +6,7 @@ use crate::daemon::{
 };
 use crate::devices::{Change, Kind, UsbIds};
 use crate::guard::Certainty;
-use crate::rule::{Rule, parse_rule};
+use crate::rule::{Rule, Target, parse_rule};
 use crate::rules_view::row::TEXT_LIMIT;
 
 const IDS: &str = "046d  Logitech, Inc.\n\tc31c  Keyboard K120\n";
@@ -54,9 +54,8 @@ mod describing {
         let r = row(
             "allow id 046d:c31c serial \"A1\" name \"Keyboard\" hash \"h\" via-port \"1-2\" with-interface 03:01:01",
         );
-        assert_eq!(r.target_key(), "allow");
+        assert_eq!(r.target, Some(Target::Allow));
         assert_eq!(r.reach, Reach::ThisUnit);
-        assert_eq!(r.reach.key(), "thisUnit");
         assert_eq!(
             (r.name.as_str(), r.device_id.as_str()),
             ("Keyboard", "046d:c31c")
@@ -111,7 +110,7 @@ mod describing {
     fn an_empty_serial_or_a_hash_alone_does_not_make_a_unit() {
         // as the daemon writes the rule of a device with no serial
         let r = row("allow id 046d:c077 serial \"\" hash \"x\"");
-        assert_eq!((r.reach, r.reach.key()), (Reach::AnyOfModel, "anyOfModel"));
+        assert_eq!(r.reach, Reach::AnyOfModel);
         assert_eq!(
             row("allow id 046d:c077 hash \"x\"").reach,
             Reach::AnyOfModel
@@ -127,7 +126,10 @@ mod describing {
     #[test]
     fn a_rule_nothing_narrows_matches_every_device() {
         let r = row("block");
-        assert_eq!((r.reach, r.target_key()), (Reach::EveryDevice, "block"));
+        assert_eq!(
+            (r.reach, r.target),
+            (Reach::EveryDevice, Some(Target::Block))
+        );
         let r = row("reject if true");
         assert_eq!(r.reach, Reach::EveryDevice);
         assert!(r.conditional);
@@ -151,7 +153,7 @@ mod describing {
     #[test]
     fn an_id_with_an_upper_case_digit_matches_no_device_and_is_shown_as_written() {
         let r = row("allow id 046D:C31C serial \"A1\"");
-        assert_eq!((r.reach, r.reach.key()), (Reach::NoDevice, "noDevice"));
+        assert_eq!(r.reach, Reach::NoDevice);
         assert_eq!(r.device_id, "046D:C31C");
         assert_eq!(r.vendor, "Logitech, Inc.", "the maker is still named");
         let r = row("block id 046D:*");
@@ -175,14 +177,14 @@ mod describing {
             row("allow id 046d:c31c # my keyboard").comment,
             "my keyboard"
         );
-        for (text, key) in [
-            ("allow", "allow"),
-            ("block", "block"),
-            ("reject", "reject"),
-            ("match", "match"),
-            ("device", "device"),
+        for (text, target) in [
+            ("allow", Target::Allow),
+            ("block", Target::Block),
+            ("reject", Target::Reject),
+            ("match", Target::Match),
+            ("device", Target::Device),
         ] {
-            assert_eq!(row(text).target_key(), key);
+            assert_eq!(row(text).target, Some(target));
         }
     }
 
@@ -211,10 +213,7 @@ mod describing {
     #[test]
     fn a_rule_that_cannot_be_read_is_shown_as_written_with_the_reason() {
         let r = row("allow frobnicate \"\\u{202e}x\" 3");
-        assert_eq!(
-            (r.target, r.target_key(), r.reach),
-            (None, "unreadable", Reach::Unknown)
-        );
+        assert_eq!((r.target, r.reach), (None, Reach::Unknown));
         assert!(!r.readable());
         assert_ne!(r.problem, "");
         assert!(r.text.starts_with("allow frobnicate"));
@@ -233,9 +232,9 @@ mod describing {
 
     #[test]
     fn failed_calls_have_stable_keys() {
-        assert_eq!(error_key(&Error::NotAuthorized), "denied");
-        assert_eq!(error_key(&Error::NotRunning), "notRunning");
-        assert_eq!(error_key(&Error::Other("x".into())), "error");
+        assert_eq!(removal::error_key(&Error::NotAuthorized), "denied");
+        assert_eq!(removal::error_key(&Error::NotRunning), "notRunning");
+        assert_eq!(removal::error_key(&Error::Other("x".into())), "error");
     }
 }
 
@@ -354,7 +353,7 @@ mod removing {
             ..stale
         };
         let outcome = block_on(perform_removal(&daemon, &devices(&daemon), &gone, 0));
-        assert_eq!((outcome.key(), outcome.detail().as_str()), ("changed", ""));
+        assert_eq!(outcome.key(), "changed");
         assert_eq!(lines(&daemon).len(), 2);
     }
 
@@ -365,7 +364,6 @@ mod removing {
         let outcome = remove(&daemon, 0, false);
         assert_eq!(outcome, RemoveOutcome::Failed(Error::NotAuthorized));
         assert_eq!(outcome.key(), "denied");
-        assert_eq!(outcome.detail(), "the system did not allow it");
         assert_eq!(lines(&daemon).len(), 2);
     }
 
@@ -418,4 +416,25 @@ mod removing {
             "error"
         );
     }
+}
+
+#[test]
+fn the_page_says_why_it_has_no_list() {
+    // not connected wins over whatever was listed before
+    assert_eq!(
+        Status::of(false, true, false, 3),
+        Some(Status::NotConnected)
+    );
+    assert_eq!(
+        Status::of(false, false, true, 0),
+        Some(Status::NotConnected)
+    );
+    assert_eq!(Status::of(true, false, false, 0), Some(Status::Loading));
+    // a first listing that failed is told by its own message, not as loading
+    assert_eq!(Status::of(true, false, true, 0), None);
+    assert_eq!(Status::of(true, true, false, 0), Some(Status::Empty));
+    assert_eq!(Status::of(true, true, true, 0), Some(Status::Empty));
+    assert_eq!(Status::of(true, true, false, 2), None);
+    // a later listing that failed leaves the rows it has on the page
+    assert_eq!(Status::of(true, true, true, 2), None);
 }

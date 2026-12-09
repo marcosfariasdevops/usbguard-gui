@@ -1,5 +1,7 @@
 //! Errors and outcomes of the devices, the rules, the first run and the settings, state and activity files.
 
+use std::path::Path;
+
 use super::super::{Entry, tr};
 use super::Message;
 use crate::daemon::Error;
@@ -142,6 +144,27 @@ impl Message {
         }
     }
 
+    /// Why a change of the protection state changed nothing, for the outcomes that say anything. `None` for a change
+    /// that went through and one that waits for the user's answer.
+    #[must_use]
+    pub fn protect_outcome(outcome: &crate::protection::Outcome) -> Option<Self> {
+        use super::pages::{Fixed, Page, app};
+        use crate::protection::Outcome as Protect;
+        let fixed = |fixed| Self::Fixed(Fixed::App(fixed));
+        match outcome {
+            Protect::Done | Protect::NeedsConfirmation { .. } => None,
+            Protect::Busy => Some(fixed(app::Fixed::NotChangedBusy)),
+            Protect::NoHelper => Some(fixed(app::Fixed::NotChangedNoHelper)),
+            Protect::Failed(Error::NotAuthorized) => Some(fixed(app::Fixed::NotChangedDenied)),
+            Protect::Failed(Error::NotRunning | Error::NotReady) => {
+                Some(fixed(app::Fixed::NotChangedNotRunning))
+            }
+            Protect::Failed(error) => Some(Self::Page(Page::App(app::Page::NotChanged {
+                detail: Self::explain(error),
+            }))),
+        }
+    }
+
     /// Why the rules could not be listed.
     #[must_use]
     pub fn rules_not_listed_because(error: &Error) -> Self {
@@ -181,7 +204,7 @@ impl Message {
         match failure {
             Failure::NotEmpty | Failure::Pending => None,
             Failure::Lockout(names) => Some(Self::WriteLockedOut {
-                names: names.join("\n"),
+                names: names.clone(),
             }),
             Failure::NothingChosen => Some(Self::WriteNothingChosen),
             Failure::Daemon {
@@ -220,21 +243,21 @@ impl Message {
 
     /// Why the settings file is not used.
     #[must_use]
-    pub fn settings_problem(problem: &Problem, path: &str) -> Self {
+    pub fn settings_problem(problem: &Problem, path: Option<&Path>) -> Self {
         Self::file_problem(AppFile::Settings, problem, path)
     }
 
     /// Why the activity file is not used.
     #[must_use]
-    pub fn activity_problem(problem: &Problem, path: &str) -> Self {
+    pub fn activity_problem(problem: &Problem, path: Option<&Path>) -> Self {
         Self::file_problem(AppFile::Activity, problem, path)
     }
 
-    fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Self {
+    fn file_problem(file: AppFile, problem: &Problem, path: Option<&Path>) -> Self {
         Self::FileProblem {
             file,
             problem: problem.clone(),
-            path: path.to_owned(),
+            path: shown(path),
         }
     }
 
@@ -248,6 +271,11 @@ impl Message {
             _ => None,
         }
     }
+}
+
+/// A path as the words show it; empty when there is none.
+pub(super) fn shown(path: Option<&Path>) -> String {
+    path.map_or_else(String::new, |path| path.display().to_string())
 }
 
 pub(super) fn device_without_name() -> Entry {
@@ -427,12 +455,12 @@ pub(super) fn devices_not_listed(detail: &str) -> Entry {
     .with("detail", detail)
 }
 
-pub(super) fn write_locked_out(names: &str) -> Entry {
+pub(super) fn write_locked_out(names: &[String]) -> Entry {
     tr(
         "@info {names} is a list of device names, one per line",
         "Nothing was changed: no keyboard or mouse would work after the next restart. These would stop working:\n{names}",
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
 pub(super) fn write_nothing_chosen() -> Entry {
@@ -555,7 +583,7 @@ pub fn samples() -> Vec<Message> {
         Message::ServiceNotRunning,
         Message::DevicesNotListed { detail: detail() },
         Message::WriteLockedOut {
-            names: "Keyboard\nMouse".to_owned(),
+            names: vec!["Keyboard".to_owned(), "Mouse".to_owned()],
         },
         Message::WriteNothingChosen,
         Message::WriteDenied,
@@ -629,6 +657,81 @@ mod tests {
             say(&failed(Error::NotReady, false)),
             "“Stick” was not changed: USBGuard is not running."
         );
+    }
+
+    #[test]
+    fn a_change_of_state_that_changed_nothing_says_why_and_how_grave_it_is() {
+        use crate::protection::Outcome as Protect;
+        use crate::text::Tone;
+        let say = |outcome: &Protect| said(Message::protect_outcome(outcome));
+        assert_eq!(
+            (say(&Protect::Done), Protect::Done.tone()),
+            (String::new(), Tone::Information)
+        );
+        assert_eq!(
+            (say(&Protect::Busy), Protect::Busy.tone()),
+            (
+                "Not changed: another change is still running.".to_owned(),
+                Tone::Warning
+            )
+        );
+        let denied = Protect::Failed(Error::NotAuthorized);
+        assert_eq!(
+            (say(&denied), denied.tone()),
+            (
+                "Not changed: the password prompt was refused or cancelled.".to_owned(),
+                Tone::Warning
+            )
+        );
+        let stopped = Protect::Failed(Error::NotReady);
+        assert_eq!(
+            (say(&stopped), stopped.tone()),
+            (
+                "Not changed: the USBGuard service is not running.".to_owned(),
+                Tone::Error
+            )
+        );
+        assert!(say(&Protect::NoHelper).starts_with("Not changed: "));
+        assert_eq!(Protect::NoHelper.tone(), Tone::Error);
+        let other = Protect::Failed(Error::Stopped);
+        assert_eq!(
+            say(&other),
+            format!("Not changed: {}", Message::explain(&Error::Stopped))
+        );
+        assert_eq!(other.tone(), Tone::Error);
+    }
+
+    #[test]
+    fn what_is_said_of_a_device_or_a_rule_is_an_error_only_when_a_call_failed() {
+        use crate::text::Tone;
+        let failed = Outcome::Failed {
+            error: Error::NotAuthorized,
+            policy_changed: false,
+        };
+        // a refused prompt changed nothing and can be tried again, unless Allow always's rule was written by then
+        assert_eq!(failed.tone(), Tone::Warning);
+        let half = Outcome::Failed {
+            error: Error::NotAuthorized,
+            policy_changed: true,
+        };
+        assert_eq!(half.tone(), Tone::Error);
+        let stopped = Outcome::Failed {
+            error: Error::NotRunning,
+            policy_changed: false,
+        };
+        assert_eq!(stopped.tone(), Tone::Error);
+        assert_eq!(Outcome::Busy.tone(), Tone::Warning);
+        assert_eq!(
+            RemoveOutcome::Failed(Error::NotAuthorized).tone(),
+            Tone::Warning
+        );
+        assert_eq!(Outcome::Gone.tone(), Tone::Warning);
+        assert_eq!(Outcome::Shadowed.tone(), Tone::Warning);
+        assert_eq!(Outcome::Done.tone(), Tone::Information);
+        assert_eq!(RemoveOutcome::Failed(Error::NotRunning).tone(), Tone::Error);
+        assert_eq!(RemoveOutcome::Changed.tone(), Tone::Warning);
+        assert_eq!(RemoveOutcome::Busy.tone(), Tone::Warning);
+        assert_eq!(RemoveOutcome::Done.tone(), Tone::Information);
     }
 
     #[test]
@@ -719,15 +822,14 @@ mod tests {
             };
             let shown = Message::device_outcome("Keyboard", &outcome).expect("a message");
             clean(&crate::text::show(&shown).text);
-            assert_eq!(outcome.detail(), fragment);
 
             let removal = RemoveOutcome::Failed(error.clone());
             let shown = Message::removal_outcome("a rule", &removal).expect("a message");
             clean(&crate::text::show(&shown).text);
-            assert_eq!(removal.detail(), fragment);
 
             let protect = protection::Outcome::Failed(error.clone());
-            assert_eq!(protect.detail(), fragment);
+            let shown = Message::protect_outcome(&protect).expect("a message");
+            clean(&crate::text::show(&shown).text);
 
             let failure = Failure::Daemon {
                 error: error.clone(),
@@ -758,10 +860,13 @@ mod tests {
             Problem::Unwritable(raw.to_owned()),
         ] {
             clean(&said(Some(Message::damaged_preset(&problem, false))));
-            clean(&said(Some(Message::directory_problem(&problem, "/dir"))));
+            clean(&said(Some(Message::directory_problem(
+                &problem,
+                Some(Path::new("/dir")),
+            ))));
             clean(&said(Some(Message::settings_problem(
                 &problem,
-                "/dir/settings.toml",
+                Some(Path::new("/dir/settings.toml")),
             ))));
         }
     }

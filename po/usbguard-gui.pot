@@ -93,6 +93,48 @@ msgid "Quit"
 msgstr ""
 
 #: crates/core/src/text/message/desktop.rs
+msgctxt "@action:inmenu an action of the app's desktop file: back to Protected"
+msgid "Protect"
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@action:inmenu an action of the app's desktop file: change to Locked"
+msgid "Lock"
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt ""
+"@action:inmenu an action of the app's desktop file: change to Paused for 15 "
+"minutes"
+msgid "Pause for 15 Minutes"
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@title:notification"
+msgid "Protection not changed"
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@info"
+msgid "Paused needs the USBGuard GUI helper on a system with systemd."
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@info why a launcher's action changed nothing"
+msgid "The protection state was not known in time."
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@info why a launcher's Pause changed nothing"
+msgid "Protection is Paused already."
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt "@info why a launcher's Pause changed nothing"
+msgid "Paused is not offered while the protection state is Custom."
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
 msgctxt "@info"
 msgid "Paused is ending now."
 msgstr ""
@@ -514,6 +556,20 @@ msgid "{kind}, also {also}"
 msgstr ""
 
 #: crates/core/src/text/message/mod.rs
+#, rust-format
+msgctxt "@info {fact} is a fact about one thing, or nothing"
+msgid "{fact}"
+msgstr ""
+
+#: crates/core/src/text/message/mod.rs
+#, rust-format
+msgctxt ""
+"@info {first} is a fact about one thing and {rest} the facts that follow it, "
+"in one summary line"
+msgid "{first} · {rest}"
+msgstr ""
+
+#: crates/core/src/text/message/mod.rs
 msgctxt "@label kind of USB device"
 msgid "Keyboard"
 msgstr ""
@@ -873,6 +929,21 @@ msgid ""
 "plugged in. Block rules still apply. Paused ends on its own, also when the "
 "app is not running, and when the screen locks. It asks for the "
 "administrator's password each time."
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@option:radio"
+msgid "For 5 minutes"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@option:radio"
+msgid "For 1 hour"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@option:radio"
+msgid "For 15 minutes"
 msgstr ""
 
 #: crates/core/src/text/message/names.rs
@@ -1280,6 +1351,11 @@ msgid "Settings"
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
+msgctxt "@info:tooltip"
+msgid "Main menu"
+msgstr ""
+
+#: crates/core/src/text/message/pages/app.rs
 msgctxt "@action:inmenu"
 msgid "About USBGuard GUI"
 msgstr ""
@@ -1326,6 +1402,11 @@ msgid "Quit"
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr ""
+
+#: crates/core/src/text/message/pages/app.rs
 msgctxt "@title:window"
 msgid "Pause USBGuard"
 msgstr ""
@@ -1333,21 +1414,6 @@ msgstr ""
 #: crates/core/src/text/message/pages/app.rs
 msgctxt "@action:button"
 msgid "Pause"
-msgstr ""
-
-#: crates/core/src/text/message/pages/app.rs
-msgctxt "@option:radio"
-msgid "For 5 minutes"
-msgstr ""
-
-#: crates/core/src/text/message/pages/app.rs
-msgctxt "@option:radio"
-msgid "For 15 minutes"
-msgstr ""
-
-#: crates/core/src/text/message/pages/app.rs
-msgctxt "@option:radio"
-msgid "For 1 hour"
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
@@ -1376,6 +1442,13 @@ msgctxt "@info"
 msgid ""
 "Custom: USBGuard runs with settings this app did not make, so it is not "
 "shown as Protected."
+msgstr ""
+
+#: crates/core/src/text/message/pages/app.rs
+msgctxt "@info"
+msgid ""
+"USBGuard is set up to allow unknown devices, so there is no Protected state "
+"to turn back to."
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
@@ -1515,6 +1588,12 @@ msgid "{count} broad rule"
 msgid_plural "{count} broad rules"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/core/src/text/message/pages/app.rs
+#, rust-format
+msgctxt "@info:tooltip {hint} says what it does, {key} is a keyboard shortcut"
+msgid "{hint} ({key})"
+msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
 #, rust-format
@@ -1768,21 +1847,6 @@ msgid "{maker} ({id})"
 msgstr ""
 
 #: crates/core/src/text/message/pages/devices.rs
-#: crates/core/src/text/message/pages/guide.rs
-#, rust-format
-msgctxt "@info {kind} is the kind of device, {port} the port"
-msgid "{kind} · port {port}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/devices.rs
-#, rust-format
-msgctxt ""
-"@info {kind} is the kind of device, {link} how it is connected, {port} the "
-"port"
-msgid "{kind} · {link} · port {port}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/devices.rs
 #: crates/core/src/text/message/pages/presets.rs
 #, rust-format
 msgctxt "@info {port} is a port name"
@@ -1790,7 +1854,6 @@ msgid "Port {port}"
 msgstr ""
 
 #: crates/core/src/text/message/pages/devices.rs
-#: crates/core/src/text/message/pages/presets.rs
 #, rust-format
 msgctxt "@info {target} is Allow, Block or Reject, {reach} which devices"
 msgid "{target} {reach}"
@@ -1851,11 +1914,6 @@ msgstr ""
 #: crates/core/src/text/message/pages/guide.rs
 msgctxt "@action:button"
 msgid "Write rules"
-msgstr ""
-
-#: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules for the devices you chose"
 msgstr ""
 
 #: crates/core/src/text/message/pages/guide.rs
@@ -2030,16 +2088,6 @@ msgstr ""
 #: crates/core/src/text/message/pages/guide.rs
 msgctxt "@title"
 msgid "Unfinished change"
-msgstr ""
-
-#: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules from before the unfinished change"
-msgstr ""
-
-#: crates/core/src/text/message/pages/guide.rs
-msgctxt "@label the name of a change in the password prompt"
-msgid "the rules of the unfinished change"
 msgstr ""
 
 #: crates/core/src/text/message/pages/guide.rs
@@ -2577,6 +2625,18 @@ msgctxt "@info"
 msgid ""
 "The tray icon and the notifications about blocked devices only work while "
 "the app runs. Opening the app from the menu always shows the window."
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@option:check"
+msgid "Start in the background"
+msgstr ""
+
+#: crates/core/src/text/message/pages/ports_settings.rs
+msgctxt "@info"
+msgid ""
+"The notifications about blocked devices only work while the app runs. "
+"Opening the app always shows the window."
 msgstr ""
 
 #: crates/core/src/text/message/pages/ports_settings.rs
@@ -3128,6 +3188,11 @@ msgid "Save this preset as a USBGuard rule file"
 msgstr ""
 
 #: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:tooltip the button that opens the menu of the other actions"
+msgid "More actions"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
 msgctxt "@action:button"
 msgid "Enable anyway"
 msgstr ""
@@ -3366,20 +3431,6 @@ msgstr ""
 #: crates/core/src/text/message/pages/presets.rs
 msgctxt "@action:button"
 msgid "Go to error"
-msgstr ""
-
-#: crates/core/src/text/message/pages/presets.rs
-#, rust-format
-msgctxt "@info {fact} is a fact about one thing, or nothing"
-msgid "{fact}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/presets.rs
-#, rust-format
-msgctxt ""
-"@info {first} is a fact about one thing and {rest} the facts that follow it, "
-"in one summary line"
-msgid "{first} · {rest}"
 msgstr ""
 
 #: crates/core/src/text/message/pages/presets.rs

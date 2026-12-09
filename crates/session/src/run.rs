@@ -3,8 +3,10 @@
 //! one channel, keeps the keeper, the rows, the tickets, the ports and the activity log, and wakes
 //! by itself for its clocks.
 
+mod action;
 mod desktop;
 mod notes;
+mod questions;
 mod tray;
 
 pub use desktop::Outside;
@@ -30,11 +32,14 @@ use usbguard_gui_core::text::{Fault, Message};
 
 use crate::desktop::Heard;
 use crate::helper::Ask;
+use crate::ports_view::{self, TemplatePreset};
+use crate::question::Asking;
 use crate::services;
 use crate::settings::Setting;
 use crate::window::{Order, Window};
 use crate::{
-    ActivityView, Clock, DeviceChoice, Event, Job, PortCorrection, PortsView, ProtectionView, Rules,
+    ActivityView, Clock, DeviceChoice, Event, Job, PortCorrection, PortsView, ProtectionView,
+    Rules, RulesOffer,
 };
 
 /// What reaches the session thread.
@@ -45,34 +50,32 @@ pub enum Input {
     Act {
         handle: DeviceHandle,
         action: Action,
-        confirmed: bool,
     },
     Protect {
         wanted: Wanted,
-        confirmed: bool,
         unattended: bool,
     },
     Pause(u64),
-    CheckLockOut,
+    SettingsOpened,
     Desktop(Heard),
     Choose(DeviceHandle, DeviceChoice),
     WindowShown(bool),
     Setting(Setting, bool),
     RefreshRules,
     WindowActive(bool),
-    RemoveRule {
-        id: RuleId,
-        confirmed: bool,
-    },
+    RemoveRule(RuleId),
     RefreshPorts,
     CorrectPorts(PortCorrection),
+    /// The active preset as the services thread has it now, for the template each port has in it.
+    TemplatePreset(Option<TemplatePreset>),
     ClearActivity,
-    ShowActivity,
     ReadHelper,
     SetActivePreset(String),
     WindowClosed,
     Quit,
     QuitConfirmed,
+    /// The user's answer to the session thread's question of this kind.
+    Answer(Asking, u64, bool),
     Stop,
 }
 
@@ -121,6 +124,18 @@ struct Reported {
     guarded: bool,
 }
 
+/// The look at what Locked would stop, which the screen lock's option asks for.
+#[derive(Clone, Copy)]
+enum LockLook {
+    /// None is on its way.
+    None,
+    /// One is on its way, with its ticket.
+    Asked(u64),
+    /// One is on its way and another was asked for since: its answer is for what was there before, so the
+    /// session looks once more when it comes.
+    AskedAgain(u64),
+}
+
 /// What the session thread keeps.
 pub struct Inner {
     out: Out,
@@ -136,6 +151,10 @@ pub struct Inner {
     ports_file: File<Layouts>,
     outline: Outline,
     ports_problem: Option<String>,
+    /// The active preset, as the services thread last told of it.
+    template_preset: Option<TemplatePreset>,
+    /// The ports as the frontend was last given them.
+    ports_shown: Option<PortsView>,
     activity: Log,
     next_ticket: u64,
     /// The device each device request in flight is about, as the rows had it when it was asked:
@@ -147,8 +166,10 @@ pub struct Inner {
     rules_busy: bool,
     /// How the rule being removed is named, from the listing it was asked from.
     removing: String,
-    /// The ticket of the lock-out check in flight, if one is.
-    lock_check: Option<u64>,
+    /// The lock-out check in flight, if one is.
+    lock_look: LockLook,
+    /// The changes that wait for the answer to their question.
+    held: questions::Held,
     /// What the loop last said beside the state.
     reported: Reported,
     /// The protection state last sent.
@@ -187,6 +208,7 @@ pub fn run(mut inner: Inner, inbox: &Receiver<Input>) {
         }
         inner.on_clock();
         inner.show_protection();
+        inner.act_asked(Instant::now());
         inner.show_tray();
     }
 }
@@ -211,13 +233,16 @@ impl Inner {
             ports_file: File::open(setup.ports_file),
             outline: Outline::default(),
             ports_problem: None,
+            template_preset: None,
+            ports_shown: None,
             activity,
             next_ticket: 0,
             asked: HashMap::new(),
             busy: false,
             rules_busy: false,
             removing: String::new(),
-            lock_check: None,
+            lock_look: LockLook::None,
+            held: questions::Held::default(),
             reported: Reported {
                 helper: false,
                 guarded: true,
@@ -253,11 +278,16 @@ impl Inner {
     /// How long until a clock is due; `None` while none runs.
     fn wait(&self) -> Option<Duration> {
         let now = Instant::now();
-        [self.next_tick, self.next_listing, self.outside.icon_due()]
-            .into_iter()
-            .flatten()
-            .min()
-            .map(|at| at.saturating_duration_since(now))
+        [
+            self.next_tick,
+            self.next_listing,
+            self.outside.icon_due(),
+            self.outside.asked.due(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|at| at.saturating_duration_since(now))
     }
 
     /// The clocks: the rule listing while connected, and the tick while the keeper waits on a time.
@@ -296,18 +326,10 @@ impl Inner {
             Input::Retry => {
                 self.send(Command::Retry);
             }
-            Input::Act {
-                handle,
-                action,
-                confirmed,
-            } => self.act(handle, action, confirmed),
-            Input::Protect {
-                wanted,
-                confirmed,
-                unattended,
-            } => self.protect(wanted, confirmed, unattended),
+            Input::Act { handle, action } => self.act(handle, action, false),
+            Input::Protect { wanted, unattended } => self.protect(wanted, false, unattended),
             Input::Pause(minutes) => self.pause(minutes),
-            Input::CheckLockOut => self.check_lock_out(),
+            Input::SettingsOpened => self.look_at_lock_out(),
             Input::Desktop(heard) => self.heard(heard),
             Input::Choose(handle, choice) => self.choose(handle, choice),
             Input::WindowShown(shown) => self.outside.window.shown(shown),
@@ -321,9 +343,13 @@ impl Inner {
                     self.send(Command::Refresh);
                 }
             }
-            Input::RemoveRule { id, confirmed } => self.remove_rule(id, confirmed),
+            Input::RemoveRule(id) => self.remove_rule(id, false),
             Input::RefreshPorts => self.refresh_ports(),
             Input::CorrectPorts(correction) => self.correct_ports(&correction),
+            Input::TemplatePreset(preset) => {
+                self.template_preset = preset;
+                self.show_ports(false);
+            }
             Input::ClearActivity => {
                 if let Err(problem) = self.activity.clear() {
                     log::warn!(
@@ -334,7 +360,6 @@ impl Inner {
                 }
                 self.show_activity();
             }
-            Input::ShowActivity => self.show_activity(),
             Input::ReadHelper => self.ask(Ask::Read),
             Input::SetActivePreset(id) => self.ask(Ask::SetActivePreset(id)),
             Input::WindowClosed => {
@@ -345,6 +370,7 @@ impl Inner {
                 let order = self.outside.window.quit();
                 self.order(order);
             }
+            Input::Answer(asking, serial, confirm) => self.answer(asking, serial, confirm),
             Input::QuitConfirmed => {
                 log::info!("quitting; the USBGuard service keeps protecting");
                 self.order(Window::quit_confirmed());
@@ -359,6 +385,9 @@ impl Inner {
             Update::State(_)
                 | Update::Protection { .. }
                 | Update::Protected { .. }
+                // the end of any change is when the keeper asks again for one of its own that met it
+                | Update::Finished { .. }
+                | Update::Removed { .. }
                 | Update::LetIn { .. }
                 | Update::LetInBlocked(_)
                 | Update::FoundLetIn(_)
@@ -381,13 +410,22 @@ impl Inner {
                     log::warn!("rule removal failed: {}", error.for_log());
                 }
                 self.rules_busy = false;
-                self.emit(Event::RulesBusy(false));
+                self.emit_rules_offer();
                 let label = std::mem::take(&mut self.removing);
+                let asked = match &outcome {
+                    rules_view::RemoveOutcome::NeedsConfirmation { lockout, names } => {
+                        Some((removal.id, label.clone(), lockout.certainty, names.clone()))
+                    }
+                    _ => None,
+                };
                 self.emit(Event::RuleRemoved {
                     removal,
                     outcome,
                     label,
                 });
+                if let Some((id, label, certainty, names)) = asked {
+                    self.ask_delete(id, &label, certainty, &names);
+                }
             }
             Update::Finished { request, outcome } => self.finish(&request, outcome),
             Update::Protection {
@@ -395,10 +433,15 @@ impl Inner {
                 baseline,
                 helper,
             } => {
+                let came_or_went = self.reported.helper != helper;
                 self.reported = Reported {
                     helper,
                     guarded: Protection::baseline_guarded(baseline),
                 };
+                if came_or_went {
+                    // the screen lock's option is offered only with the Helper
+                    self.look_at_lock_out();
+                }
             }
             Update::Protected { request, outcome } => self.protected(&request, outcome),
             // the keeper heard them above
@@ -437,9 +480,11 @@ impl Inner {
             Vec::new()
         };
         self.connected = matches!(state, State::Connected { .. });
+        self.outside.asked.connection(&state);
         if !self.connected {
             self.rule_rows.clear();
             self.emit(Event::Rules(Rules::Cleared));
+            self.withdraw_gone();
         }
         self.next_listing = self.connected.then(|| Instant::now() + self.listing_every);
         // the daemon restarting or another tool setting the parameters back ends a failure without
@@ -462,6 +507,7 @@ impl Inner {
             rows: self.rows.clone(),
             changes,
         });
+        self.withdraw_gone();
         self.reconcile_notes();
         self.refresh_ports();
     }
@@ -473,12 +519,19 @@ impl Inner {
                 log::info!("{} rules listed", lines.len());
                 let new = rules_view::rows(&lines, &self.ids);
                 let changes = rules_view::diff(&self.rule_rows, &new);
+                // `None` is a listing with too many changes to play one by one
+                let differs = changes.as_ref().is_none_or(|played| !played.is_empty());
                 self.rule_rows.clone_from(&new);
                 self.emit(Event::Rules(Rules::Listed {
                     lines,
                     rows: new,
                     changes,
                 }));
+                self.withdraw_gone();
+                if differs {
+                    // the rules that name a port may be others now
+                    self.show_ports(false);
+                }
             }
             Err(error) => {
                 log::warn!("listing the rules failed: {}", error.for_log());
@@ -491,7 +544,14 @@ impl Inner {
         if self.busy != busy {
             self.busy = busy;
             self.emit(Event::Busy(busy));
+            // Delete of a rule is off meanwhile: one prompt at a time
+            self.emit_rules_offer();
         }
+    }
+
+    /// Says what the Rules page offers now that a request began or ended.
+    fn emit_rules_offer(&mut self) {
+        self.emit(Event::RulesBusy(RulesOffer::of(self.rules_busy, self.busy)));
     }
 
     fn act(&mut self, handle: DeviceHandle, action: Action, confirmed: bool) {
@@ -554,12 +614,25 @@ impl Inner {
         }
         self.set_busy(false);
         self.note_finished(request.device, &outcome, row.as_ref());
+        let asked = match &outcome {
+            Outcome::NeedsConfirmation { lockout, names } => {
+                let label = row
+                    .as_ref()
+                    .or_else(|| self.rows.iter().find(|row| row.handle == request.device))
+                    .map_or_else(String::new, |row| row.label().to_owned());
+                Some((label, lockout.certainty, names.clone()))
+            }
+            _ => None,
+        };
         self.emit(Event::DeviceFinished {
             handle: request.device,
             action: request.action,
             outcome,
             row,
         });
+        if let Some((label, certainty, names)) = asked {
+            self.ask_block((request.device, request.action, label), certainty, &names);
+        }
     }
 
     fn protect(&mut self, wanted: Wanted, confirmed: bool, unattended: bool) {
@@ -590,9 +663,20 @@ impl Inner {
         }
     }
 
+    /// Whether the Helper is installed, as the protection state last said.
+    const fn helper_installed(&self) -> bool {
+        self.reported.helper
+    }
+
+    /// Looks at what Locked would stop, once at a time: a look asked for while one is on its way waits for its
+    /// answer (the daemon takes one request at a time and would answer the second that it is busy).
     fn check_lock_out(&mut self) {
+        if let LockLook::Asked(ticket) | LockLook::AskedAgain(ticket) = self.lock_look {
+            self.lock_look = LockLook::AskedAgain(ticket);
+            return;
+        }
         let ticket = self.ticket();
-        self.lock_check = Some(ticket);
+        self.lock_look = LockLook::Asked(ticket);
         self.send(Command::Protect(protection::Request {
             ticket,
             wanted: Wanted::Locked,
@@ -604,14 +688,17 @@ impl Inner {
 
     fn protected(&mut self, request: &protection::Request, outcome: protection::Outcome) {
         if request.check_only {
-            if self.lock_check == Some(request.ticket) {
-                self.lock_check = None;
-                let names = match outcome {
-                    protection::Outcome::NeedsConfirmation { names, .. } => names,
-                    _ => Vec::new(),
-                };
-                self.emit(Event::LockOutChecked(names));
-            }
+            let again = match self.lock_look {
+                LockLook::Asked(ticket) if ticket == request.ticket => false,
+                LockLook::AskedAgain(ticket) if ticket == request.ticket => true,
+                LockLook::None | LockLook::Asked(_) | LockLook::AskedAgain(_) => return,
+            };
+            self.lock_look = LockLook::None;
+            let names = match outcome {
+                protection::Outcome::NeedsConfirmation { names, .. } => names,
+                _ => Vec::new(),
+            };
+            self.lock_out_checked(names, again);
             return;
         }
         log::info!("protection {:?}: {}", request.wanted, outcome.key());
@@ -622,20 +709,28 @@ impl Inner {
                 error.for_log()
             );
         }
-        if matches!(outcome, protection::Outcome::NeedsConfirmation { .. }) {
-            // asked for from the status icon with the window hidden: the question needs it
-            self.order(Order::Show);
-        }
+        let asked = match &outcome {
+            protection::Outcome::NeedsConfirmation { names, .. } => {
+                // asked for from the status icon with the window hidden: the question needs it
+                self.order(Order::Show);
+                Some(names.clone())
+            }
+            _ => None,
+        };
         self.protect_ended(request.wanted, &outcome);
         self.emit(Event::Protected {
             wanted: request.wanted,
             outcome,
         });
+        if let Some(names) = asked {
+            self.ask_lock(&names);
+        }
     }
 
     /// Takes in what the Helper's `ReadState` answered.
     fn helper_read(&mut self, state: Option<HelperState>) {
         self.emit(Event::Helper(state.clone()));
+        self.outside.asked.helper_read();
         self.helper_keeps_state(state.is_some());
         let notices = self.keeper.helper_state(state, self.clock.now());
         self.kept(notices);
@@ -727,7 +822,7 @@ impl Inner {
         if self.shown.as_ref().map(|old| old.shown) != Some(shown)
             && let Some(shown) = shown
         {
-            log::info!("protection: {}", shown.key());
+            log::info!("protection: {shown:?}");
             if matches!(shown, Protection::Protected | Protection::Locked) {
                 self.outside.tray.recovered();
             }
@@ -759,7 +854,7 @@ impl Inner {
         if self.send(Command::Remove(removal)) {
             self.removing = label;
             self.rules_busy = true;
-            self.emit(Event::RulesBusy(true));
+            self.emit_rules_offer();
         }
     }
 
@@ -771,11 +866,26 @@ impl Inner {
             ports::Map::default()
         });
         self.outline = Outline::new(&map, &self.rows, self.ports_file.value().current());
-        self.emit(Event::Ports(PortsView {
+        self.show_ports(true);
+    }
+
+    /// Sends the ports as they were last read, with what each port's dialog says of the active preset and of the
+    /// rules listed (#344). Unless `always`, only when that differs from what the frontend has.
+    fn show_ports(&mut self, always: bool) {
+        let preset = self.template_preset.as_ref();
+        let view = PortsView {
             outline: self.outline.clone(),
             layouts: self.ports_file.value().clone(),
             problem: self.ports_problem.clone(),
-        }));
+            preset: preset.map(|preset| preset.name.clone()),
+            details: ports_view::details(&self.outline, preset, &self.rule_rows),
+            devices: self.rows.clone(),
+        };
+        if !always && self.ports_shown.as_ref() == Some(&view) {
+            return;
+        }
+        self.ports_shown = Some(view.clone());
+        self.emit(Event::Ports(view));
     }
 
     /// Changes the corrections, saves them and reads the ports again.

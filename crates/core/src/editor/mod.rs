@@ -48,8 +48,14 @@
 //! refused with [`EditError::Lockout`] until the user confirms it. A preset is only a file, so this
 //! is a warning ahead of time: applying it runs the guard again against the devices then.
 
+mod forms;
 #[cfg(test)]
 mod tests;
+
+pub use forms::{
+    AddChoice, AddForm, AddState, Allowed, RuleOffer, TargetChoice, TextEditor, TextState,
+    changes_to,
+};
 
 use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error as DaemonError, Parameter, ParameterName,
@@ -92,7 +98,38 @@ pub enum Edit {
     Text(Document),
 }
 
+/// What an edit of a preset's rules is, as its answer names it and the title of its lock-out
+/// question goes by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// A rule added: a typed one, or the one for a connected device.
+    Add,
+    Target,
+    Enabled,
+    Delete,
+    MoveUp,
+    MoveDown,
+    /// The preset's whole text.
+    Text,
+    /// A port's rule template ([`crate::ports::templates`]).
+    PortTemplate,
+}
+
 impl Edit {
+    /// What the edit is.
+    #[must_use]
+    pub const fn action(&self) -> Action {
+        match self {
+            Self::Add(_) => Action::Add,
+            Self::SetTarget { .. } => Action::Target,
+            Self::Delete { .. } => Action::Delete,
+            Self::SetEnabled { .. } => Action::Enabled,
+            Self::MoveUp { .. } => Action::MoveUp,
+            Self::MoveDown { .. } => Action::MoveDown,
+            Self::Text(_) => Action::Text,
+        }
+    }
+
     /// The rule the edit is about, if it names one.
     const fn at(&self) -> Option<usize> {
         match self {
@@ -206,7 +243,8 @@ pub enum EditError {
 }
 
 impl EditError {
-    /// A stable name for the QML: no UI text.
+    /// A stable name for the logs, which the KDE frontend's keys for its QML agree with: no UI
+    /// text. A frontend decides by the session's `Problem`, not by this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
@@ -336,16 +374,6 @@ pub fn split_list(list: &str) -> Vec<String> {
 }
 
 impl Edit {
-    /// Gives the rule at `at` the target a keyword names (`allow`, `block`, `reject`, `match`, ...);
-    /// a word that names none gives `match`, which the editor then refuses as deciding nothing.
-    #[must_use]
-    pub fn target_by_keyword(at: usize, keyword: &str) -> Self {
-        Self::SetTarget {
-            at,
-            target: Target::from_keyword(keyword).unwrap_or(Target::Match),
-        }
-    }
-
     /// Moves the rule at `at` up or down one place.
     #[must_use]
     pub const fn moved(at: usize, up: bool) -> Self {

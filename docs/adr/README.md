@@ -33,3 +33,7 @@ Each record says what was decided and why. A later record that changes one says 
 | [0027](0027-ci-runs-side-by-side.md) | CI runs side by side: a compiler cache, a build directory per pull request, the tests once, a package-try image | Accepted |
 | [0028](0028-standard-libraries-and-own-integrations.md) | Standard libraries against our own desktop and system integrations: the criteria and one table | Accepted |
 | [0029](0029-screen-lock-sources.md) | The screen lock is read from every source the desktop serves, and offered only where one exists | Accepted |
+| [0030](0030-gnome-frontend-stack.md) | The GNOME frontend: gtk4-rs, libadwaita-rs and Blueprint, no relm4 | Accepted |
+| [0031](0031-reproducible-package-builds.md) | Package builds are reproducible, and the release proves it | Accepted |
+| [0032](0032-gnome-application-is-non-unique.md) | The GNOME frontend's GApplication is non-unique; the single instance is core's | Accepted |
+| [0033](0033-desktop-actions-and-background-status.md) | Desktop-file actions change the protection state, and the Flatpak says it as its background status | Accepted |

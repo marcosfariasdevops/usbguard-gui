@@ -17,13 +17,6 @@ Kirigami.ScrollablePage {
 
     required property DaemonConnection connection
 
-    // The devices actions were begun for, by handle: {label, port, scope}. The messages and dialogs
-    // that follow an action name the device of its own handle, not the last one begun.
-    property var known: ({})
-    // The input devices a confirmed Block would stop, one per line, and how sure that is.
-    property string lockoutNames: ""
-    property bool lockoutCertain: false
-
     title: Words.devicesDevicesTitle
 
     // The list as columns once it has room for them, and more of them the wider it is (#205): 0 the
@@ -48,60 +41,28 @@ Kirigami.ScrollablePage {
         elide: Text.ElideRight
     }
 
-    function stateIcon(key) {
-        switch (key) {
-        case "allowed":
-            return "emblem-success";
-        case "blocked":
-            return "emblem-locked";
-        default:
-            return "emblem-error";
-        }
-    }
-
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.devicesUnnamedDevice;
-    }
-
-    // Closes the dialogs without their answer being taken as a Cancel.
+    // Closes the dialogs. A Block that would leave no keyboard or mouse is the session's question (Main.qml), which it
+    // withdraws by itself.
     function closeDialogs() {
-        lockoutDialog.answered = true;
-        lockoutDialog.close();
         alwaysDialog.close();
     }
 
-    // An action starts for this device: a dialog still open for another one is closed first.
-    function begin(handle, label, port, scope) {
+    // An action starts for a device: a dialog still open for another one is closed first.
+    function begin() {
         page.closeDialogs();
         message.visible = false;
-        const devices = page.known;
-        devices[handle] = {
-            label: nameOf(label),
-            port: port,
-            scope: scope
-        };
-        page.known = devices;
     }
 
     // Allow Always for the device begin() named, as from its button.
     function askAlways(handle) {
-        const device = page.known[handle];
         alwaysDialog.handle = handle;
-        alwaysDialog.label = device.label;
-        alwaysDialog.port = device.port;
-        alwaysDialog.scope = device.scope;
         alwaysDialog.open();
     }
 
-    // Closes a dialog whose device is not in the list any more.
+    // Closes Allow always's dialog when its device is not in the list any more.
     function closeGoneDialogs() {
-        for (const dialog of [lockoutDialog, alwaysDialog]) {
-            if (dialog.opened && page.connection.describe(dialog.handle).label === undefined) {
-                if (dialog === lockoutDialog) {
-                    lockoutDialog.answered = true;
-                }
-                dialog.close();
-            }
+        if (alwaysDialog.opened && page.connection.describe(alwaysDialog.handle).label === undefined) {
+            alwaysDialog.close();
         }
     }
 
@@ -111,37 +72,27 @@ Kirigami.ScrollablePage {
         message.visible = true;
     }
 
-    function finished(handle, result, names, text) {
-        const device = page.known[handle] === undefined ? "" : page.known[handle].label;
+    // What came of an action: its words and how they are shown (tone) are core's. A Block that would leave no keyboard
+    // or mouse ("asked") is the session's question.
+    function finished(handle, result, tone, text) {
         switch (result) {
         case "done":
             message.visible = false;
             break;
-        case "confirmCertain":
-        case "confirmPossible":
-            page.lockoutCertain = result === "confirmCertain";
-            page.lockoutNames = names;
-            lockoutDialog.handle = handle;
-            lockoutDialog.label = device;
-            lockoutDialog.open();
-            break;
-        case "gone":
-        case "shadowed":
-            page.show(Kirigami.MessageType.Warning, text);
-            break;
-        case "busy":
+        case "asked":
             break;
         default:
-            // denied, notRunning and any other failure
-            page.show(Kirigami.MessageType.Error, text);
+            if (text.length > 0) {
+                message.tell(tone, text);
+            }
         }
     }
 
     Connections {
         target: page.connection
 
-        function onActionFinished(handle, result, detail, names, text) {
-            page.finished(handle, result, names, text);
+        function onActionFinished(handle, result, tone, text) {
+            page.finished(handle, result, tone, text);
         }
 
         function onRowsRemoved() {
@@ -176,47 +127,11 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
-        id: lockoutDialog
-
-        // The device this dialog was opened for, and whether it was answered with Block Anyway (or
-        // closed by the page); a close without either is a Cancel.
-        property int handle: -1
-        property string label: ""
-        property bool answered: false
-
-        title: LockoutText.blockTitle(page.lockoutCertain)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: LockoutText.blockText(page.lockoutCertain, lockoutDialog.label, page.lockoutNames)
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.devicesBlockAnyway
-                icon.name: "dialog-cancel"
-                onTriggered: {
-                    const handle = lockoutDialog.handle;
-                    lockoutDialog.answered = true;
-                    lockoutDialog.close();
-                    page.connection.block(handle, true);
-                }
-            }
-        ]
-        onAboutToShow: answered = false
-        onClosed: {
-            if (!answered) {
-                page.show(Kirigami.MessageType.Information, DevicesText.notBlocked(label));
-            }
-        }
-    }
-
     KirigamiDialogs.PromptDialog {
         id: alwaysDialog
 
         // The device this dialog was opened for.
         property int handle: -1
-        property string label: ""
-        property string port: ""
-        property string scope: ""
 
         title: Words.devicesAlwaysTitle
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -239,15 +154,8 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: {
-                    if (alwaysDialog.scope === "anyOfModel" && !onlyPort.checked) {
-                        return DevicesText.alwaysAnyOfModel(alwaysDialog.label);
-                    }
-                    if (onlyPort.checked) {
-                        return DevicesText.alwaysOnlyPort(alwaysDialog.label, alwaysDialog.port);
-                    }
-                    return DevicesText.alwaysAnyPort(alwaysDialog.label);
-                }
+                // which sentence it is, is core's
+                text: page.connection.alwaysQuestion(alwaysDialog.handle, onlyPort.checked)
             }
 
             QQC2.CheckBox {
@@ -370,34 +278,45 @@ Kirigami.ScrollablePage {
             id: row
 
             required property int handle
-            required property string deviceName
-            required property string vendor
-            required property string product
+            // what heads the row: the device's name or ID, or the words for a device without one
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the line under the title, with the USB ID; a device that cannot be read shows the daemon's text there
+            required property string makerLine
+            // the same line without the USB ID, for the layout that shows the ID in a column
+            required property string makerAlone
             required property string deviceId
             required property string kindText
+            required property string details
             required property string kindIcon
             required property string port
-            required property string deviceState
-            required property string scope
+            // the row says that Allow always lets in any device of the model
+            required property bool anyOfModel
             required property bool input
-            required property string label
-            // the daemon describes it in words this app cannot read: deviceName is that text
-            required property bool unreadable
+            // how a sentence names the device: its name or ID, or the words for a device without one
+            required property string sentenceName
+            // Allow always is on the row: not for a device whose description this app cannot read
+            required property bool offersAllowAlways
+            // whether each action takes a click now, as core says of the device and of the request that waits
+            required property bool canAllow
+            required property bool canBlock
+            required property bool canAllowAlways
             // how it reaches the computer, in words; empty when the daemon does not say
             required property string linkText
             // the device's state in words
             required property string stateText
-
-            readonly property string title: unreadable ? Words.devicesUnreadableDevice : page.nameOf(label)
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
-            readonly property bool anyOfModel: !unreadable && scope === "anyOfModel"
+            // the row's name for a screen reader, as core builds it
+            required property string accessibleName
+            // what marks its state, an icon name
+            required property string markIcon
 
             width: ListView.view.width
             hoverEnabled: false
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: DevicesText.deviceAccessible(title, kindText, linkText, port, stateText)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -429,7 +348,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         visible: text.length > 0
                         // with a USB ID column the ID is not repeated here
-                        text: row.unreadable ? row.deviceName : page.columns > 1 ? row.maker : row.maker.length > 0 ? DevicesText.makerAndId(row.maker, row.deviceId) : row.deviceId
+                        text: page.columns > 1 ? row.makerAlone : row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -438,7 +357,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: page.columns === 0
-                        text: DevicesText.kindLinkPort(row.kindText, row.linkText, row.port)
+                        text: row.details
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -450,7 +369,7 @@ Kirigami.ScrollablePage {
 
                         Kirigami.Icon {
                             Accessible.ignored: true
-                            source: page.stateIcon(row.deviceState)
+                            source: row.markIcon
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                         }
@@ -517,7 +436,7 @@ Kirigami.ScrollablePage {
 
                     Kirigami.Icon {
                         Accessible.ignored: true
-                        source: page.stateIcon(row.deviceState)
+                        source: row.markIcon
                         Layout.preferredWidth: Kirigami.Units.iconSizes.small
                         Layout.preferredHeight: Kirigami.Units.iconSizes.small
                     }
@@ -542,29 +461,28 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: Words.devicesAllow
                             icon.name: "dialog-ok-apply"
-                            enabled: row.deviceState !== "allowed" && !page.connection.busy
+                            enabled: row.canAllow
                             onTriggered: {
-                                page.begin(row.handle, row.label, row.port, row.scope);
+                                page.begin();
                                 page.connection.allow(row.handle);
                             }
                         },
                         Kirigami.Action {
                             text: Words.devicesBlock
                             icon.name: "dialog-cancel"
-                            enabled: !page.connection.busy
+                            enabled: row.canBlock
                             onTriggered: {
-                                page.begin(row.handle, row.label, row.port, row.scope);
-                                page.connection.block(row.handle, false);
+                                page.begin();
+                                page.connection.block(row.handle);
                             }
                         },
                         Kirigami.Action {
                             text: Words.devicesAllowAlways
                             icon.name: "list-add"
-                            // a rule cannot be written from a description that cannot be read
-                            visible: !row.unreadable
-                            enabled: !page.connection.busy
+                            visible: row.offersAllowAlways
+                            enabled: row.canAllowAlways
                             onTriggered: {
-                                page.begin(row.handle, row.label, row.port, row.scope);
+                                page.begin();
                                 page.askAlways(row.handle);
                             }
                         }

@@ -1,19 +1,22 @@
 #!/bin/sh
-# Takes the screenshots of the metainfo and the README (packaging/screenshots/) from the KDE app in the dev box: builds it,
-# runs it in Breeze Dark on a virtual X display against scripts/package/fake-usbguard.py on a private bus, and grabs the
-# devices, rules and settings pages.
-#   sh scripts/dev/box sh scripts/package/screenshots.sh
+# Takes the screenshots of the metainfo and the README (packaging/screenshots/) from a frontend's app in the dev box: builds
+# it, runs it on a virtual X display against scripts/package/fake-usbguard.py on a private bus, and grabs the devices, rules
+# and settings pages: the KDE app (the default) in Breeze Dark as devices.png, rules.png and settings.png, the GNOME app in
+# Adwaita's dark style as gnome-devices.png, gnome-rules.png and gnome-settings.png.
+#   sh scripts/dev/box sh scripts/package/screenshots.sh [kde|gnome]
 # SCREENSHOTS_DIR writes them elsewhere; with LC_ALL, LANG and USBGUARD_GUI_LOCALEDIR (a catalog built by scripts/package/catalog.sh)
 # they show a translation, for a look at it (the committed screenshots are English).
 set -eu
 cd "$(dirname "$0")/../.."
 # why: the whole run sits in a session bus of its own, which dies with it; the app and the tools below use that one
 [ -n "${SCREENSHOTS_BUS:-}" ] || exec dbus-run-session -- env SCREENSHOTS_BUS=1 sh "$0" "$@"
+frontend=${1:-kde}
+case $frontend in kde | gnome) ;; *) echo "usage: sh scripts/package/screenshots.sh [kde|gnome]" >&2; exit 2 ;; esac
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
-cargo build --release --locked -p usbguard-gui-kde
-app=$PWD/${CARGO_TARGET_DIR:-target}/release/usbguard-gui-kde
-case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/release/usbguard-gui-kde ;; esac
+cargo build --release --locked -p "usbguard-gui-$frontend"
+app=$PWD/${CARGO_TARGET_DIR:-target}/release/usbguard-gui-$frontend
+case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/release/usbguard-gui-$frontend ;; esac
 shots=${SCREENSHOTS_DIR:-$PWD/packaging/screenshots}
 mkdir -p "$shots" "$work/state" "$work/run" && chmod 700 "$work/run"
 export HOME="$work" XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/run"
@@ -26,9 +29,26 @@ while [ ! -S "$work/system" ]; do sleep 0.1; done
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/system"
 python3 scripts/package/fake-usbguard.py &
 # why: -displayfd lets the server pick a free display and report it
-Xvfb -displayfd 3 -screen 0 1100x740x24 3>"$work/display" >/dev/null 2>&1 &
+Xvfb -displayfd 3 -nolisten tcp -nolisten local -screen 0 1100x740x24 3>"$work/display" >/dev/null 2>&1 &
 while [ ! -s "$work/display" ]; do sleep 0.1; done
 DISPLAY=:$(cat "$work/display")
+export DISPLAY
+if [ "$frontend" = gnome ]; then
+  # why: GTK draws with cairo on a server without GL, in Adwaita's dark style, at the size of the KDE screenshots
+  export GDK_BACKEND=x11 GSK_RENDERER=cairo ADW_DEBUG_COLOR_SCHEME=prefer-dark
+  "$app" >/dev/null 2>&1 &
+  xdotool search --sync --onlyvisible --class usbguard >/dev/null
+  window=$(xdotool search --onlyvisible --class usbguard | head -n 1)
+  xdotool windowsize "$window" 900 612 windowmove "$window" 0 0
+  shot() { sleep 3; import -window root -crop 900x612+0+0 +repage "$shots/gnome-$1.png"; }
+  shot devices
+  # why: the sidebar's rows sit at fixed places in a window of this size, Rules the second; Settings opens with its shortcut
+  xdotool mousemove 90 104 click 1
+  shot rules
+  xdotool key ctrl+comma
+  shot settings
+  exit 0
+fi
 export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=org.kde.desktop
 "$app" >/dev/null 2>&1 &
 xdotool search --sync --onlyvisible --class usbguard >/dev/null

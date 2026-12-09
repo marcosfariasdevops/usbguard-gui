@@ -34,19 +34,43 @@ const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
+/// A menu item that does something.
+fn item(key: &str, label: &str) -> MenuItem {
+    MenuItem {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        enabled: true,
+        ..MenuItem::default()
+    }
+}
+
 fn menu() -> Vec<MenuItem> {
-    serde_json::from_str(
-        r#"[
-            {"key": "open", "label": "Open USBGuard", "icon": "window"},
-            {"separator": true},
-            {"label": "Protection", "children": [
-                {"key": "protected", "label": "Protected", "checked": true},
-                {"key": "locked", "label": "Locked", "checked": false, "enabled": false}
-            ]},
-            {"key": "quit", "label": "Quit"}
-        ]"#,
-    )
-    .unwrap()
+    vec![
+        MenuItem {
+            icon: "window".to_owned(),
+            ..item("open", "Open USBGuard")
+        },
+        MenuItem {
+            separator: true,
+            enabled: true,
+            ..MenuItem::default()
+        },
+        MenuItem {
+            children: vec![
+                MenuItem {
+                    checked: Some(true),
+                    ..item("protected", "Protected")
+                },
+                MenuItem {
+                    checked: Some(false),
+                    enabled: false,
+                    ..item("locked", "Locked")
+                },
+            ],
+            ..item("", "Protection")
+        },
+        item("quit", "Quit"),
+    ]
 }
 
 /// Serves a tray on a socket pair; returns it, the client end, and what it reported.
@@ -345,11 +369,13 @@ fn device_text_never_becomes_markup() {
 
 #[test]
 fn a_note_becomes_actions_and_a_portal_payload() {
-    let note: Note = serde_json::from_str(
-        r#"{"title": "Blocked", "body": "Stick", "icon": "drive-removable-media-usb",
-            "actions": [{"key": "allow", "label": "Allow"}, {"key": "block", "label": "Block"}]}"#,
-    )
-    .unwrap();
+    let note = Note {
+        title: "Blocked".to_owned(),
+        body: "Stick".to_owned(),
+        icon: "drive-removable-media-usb".to_owned(),
+        actions: vec![action("allow", "Allow"), action("block", "Block")],
+        ..Note::default()
+    };
     assert_eq!(actions(&note), ["allow", "Allow", "block", "Block"]);
     let payload = portal_payload(&note);
     assert_eq!(
@@ -620,9 +646,19 @@ fn signals_follow_the_owner_as_the_bus_tells_of_it() {
     assert_eq!(lock_changes(guarded), [Err(false)]);
 }
 
+fn action(key: &str, label: &str) -> NoteAction {
+    NoteAction {
+        key: key.to_owned(),
+        label: label.to_owned(),
+    }
+}
+
 fn blocked() -> Note {
-    serde_json::from_str(r#"{"title": "Blocked", "actions": [{"key": "allow", "label": "Allow"}]}"#)
-        .unwrap()
+    Note {
+        title: "Blocked".to_owned(),
+        actions: vec![action("allow", "Allow")],
+        ..Note::default()
+    }
 }
 
 #[test]
@@ -1109,6 +1145,79 @@ fn a_second_launch_raises_the_first_with_its_token() {
 }
 
 #[test]
+fn a_launch_for_an_action_asks_the_first_to_do_it_and_raises_no_window() {
+    use super::action::Action;
+    let (a, b) = UnixStream::pair().unwrap();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let report_to = Arc::clone(&heard);
+    let application = instance::Application {
+        report: Arc::new(move |e| report_to.lock().unwrap().push(e)),
+    };
+    let server = connection::Builder::unix_stream(a)
+        .server(zbus::Guid::generate())
+        .p2p()
+        .serve_at(instance::object_path(APP_ID), application);
+    let peer = connection::Builder::unix_stream(b).p2p();
+    let (_server, peer) =
+        block_on(async { futures_util::try_join!(server.build(), peer.build()) }).unwrap();
+    let data = HashMap::from([("activation-token", zbus::Variant::from("tok-1"))]);
+    for action in Action::ALL {
+        block_on(instance::activate(
+            &peer,
+            APP_ID,
+            Some(action),
+            &data,
+            std::time::Duration::from_secs(60),
+        ))
+        .unwrap();
+    }
+    // an action the app does not have is answered and does nothing
+    let none: Vec<zbus::Variant<'_>> = Vec::new();
+    let () = call(
+        &peer,
+        &instance::object_path(APP_ID),
+        "org.freedesktop.Application",
+        "ActivateAction",
+        &("erase", none, HashMap::<&str, zbus::Variant<'_>>::new()),
+    );
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [
+            Event::Action(Action::Protect),
+            Event::Action(Action::Lock),
+            Event::Action(Action::Pause),
+        ]
+    );
+}
+
+#[test]
+fn an_action_is_named_as_the_desktop_file_names_it() {
+    use super::action::Action;
+    assert_eq!(Action::from_argument("--action=lock"), Some(Action::Lock));
+    assert_eq!(Action::from_argument("--action=erase"), None);
+    assert_eq!(Action::from_argument("lock"), None);
+    for action in Action::ALL {
+        assert_eq!(Action::from_name(action.name()), Some(action));
+    }
+}
+
+#[test]
+fn the_background_status_is_one_line_the_portal_takes() {
+    assert_eq!(status::line("Protected"), "Protected");
+    assert_eq!(status::line("  Paused\nends soon"), "Paused");
+    let long = "é".repeat(200);
+    let cut = status::line(&long);
+    assert_eq!(cut.chars().count(), status::LIMIT);
+    assert!(cut.ends_with('…'));
+    assert_eq!(status::line(&"a".repeat(status::LIMIT)).chars().count(), 96);
+
+    let (desk, app) = block_on(Desk::serve(State::default()));
+    block_on(within(status::set(&app, "Locked"))).unwrap();
+    block_on(within(status::set(&app, &long))).unwrap();
+    assert_eq!(desk.state().statuses, ["Locked".to_owned(), cut]);
+}
+
+#[test]
 fn a_launch_before_the_app_is_ready_is_answered_and_reported_once_it_is() {
     // the first app serves the interface as soon as it owns its name, before the desktop thread
     // runs; what a second launch asks in between waits at the gate
@@ -1164,6 +1273,7 @@ fn a_second_launch_gives_up_on_a_first_that_never_answers() {
     let asked = block_on(instance::activate(
         &peer,
         APP_ID,
+        None,
         &data,
         std::time::Duration::from_millis(200),
     ));
@@ -1273,11 +1383,13 @@ fn the_other_desktop_calls_keep_their_flags() {
             properties.get(watcher, "IsStatusNotifierHostRegistered"),
         ),
         record(&server, app_at, app.activate(&options)),
+        record(&server, app_at, app.activate_action("lock", &[], &options)),
         record(
             &server,
             background_at,
             background.request_background("", &options),
         ),
+        record(&server, background_at, background.set_status(&options)),
     ];
     let (none, asking) = (Flags::empty(), Flags::NO_AUTO_START);
     assert_eq!(
@@ -1293,7 +1405,9 @@ fn the_other_desktop_calls_keep_their_flags() {
             ("RegisterStatusNotifierItem", "s", asking),
             ("Get", "(ss)", asking),
             ("Activate", "a{sv}", none),
+            ("ActivateAction", "(sava{sv})", none),
             ("RequestBackground", "(sa{sv})", none),
+            ("SetStatus", "a{sv}", none),
         ]
     );
 }

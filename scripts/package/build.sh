@@ -33,8 +33,14 @@ esac
 # why: Debian 13 ships rustc 1.85 and cxx needs 1.88, so deb builds take rustup's toolchain, at the one version package.env pins
 # (RUSTUP_HOME caches it)
 if [ "$format" = deb ]; then rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal && rustup default "$RUST_TOOLCHAIN"; fi
+# why: one date for everything the build stamps in (scripts/package/epoch.sh, which needs git: installed above); cargo, rcc, rpmbuild, dpkg-deb and makepkg read it
+SOURCE_DATE_EPOCH=$(sh scripts/package/epoch.sh)
+export SOURCE_DATE_EPOCH
 stage=$(mktemp -d)
 # why: mktemp makes it 0700, and the package would carry that as the mode of its root directory, / on the installed system
 chmod 755 "$stage"
 sh scripts/package/stage.sh "$stage" "$FRONTEND"
 sh scripts/package/native.sh "$stage" "$out"
+# why: the packages' build record, named like them by version, distro and architecture (os-release in a shell of its own: its NAME would shadow package.env's)
+distro=$(env -i sh -c ". /etc/os-release && echo \"\$ID\$VERSION_ID\"")
+sh scripts/package/buildinfo.sh > "$out/$PACKAGE-${APP_VERSION:-0.0.0}-$distro-$(uname -m).buildinfo"

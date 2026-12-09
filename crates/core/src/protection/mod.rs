@@ -11,15 +11,15 @@ mod hold;
 mod tests;
 
 pub use hold::{
-    Hold, PAUSE_CHOICES, PAUSE_DEFAULT, baseline_after_restart, held_values, hold_for,
-    pause_minutes, values_of,
+    Hold, PAUSE_CHOICES, PAUSE_DEFAULT, PauseChoice, baseline_after_restart, held_values, hold_for,
+    pause_choices, pause_minutes, values_of,
 };
 
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, Parameter};
 use crate::devices::lockout_names;
 use crate::guard::{self, Lockout};
 use crate::protect::{Tightener, protective};
-use crate::text::Message;
+use crate::text::Tone;
 
 /// The daemon's `InsertedDevicePolicy` and `ImplicitPolicyTarget` at one moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,25 +59,6 @@ pub enum Protection {
 }
 
 impl Protection {
-    /// A stable name for the QML: no UI text (ADR 0006).
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Protected => "protected",
-            Self::Locked => "locked",
-            Self::Paused => "paused",
-            Self::Custom => "custom",
-        }
-    }
-
-    /// The state [`Protection::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        [Self::Protected, Self::Locked, Self::Paused, Self::Custom]
-            .into_iter()
-            .find(|state| state.key() == key)
-    }
-
     /// Whether `baseline` blocks unknown devices, so that Protected can be reached: a baseline that
     /// allows them is Custom whatever the daemon runs, and asking for Protected changes nothing.
     #[must_use]
@@ -111,24 +92,6 @@ pub enum Wanted {
 }
 
 impl Wanted {
-    /// A stable name for the QML: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Protected => "protected",
-            Self::Locked => "locked",
-            Self::Paused => "paused",
-        }
-    }
-
-    /// The state [`Wanted::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        [Self::Protected, Self::Locked, Self::Paused]
-            .into_iter()
-            .find(|wanted| wanted.key() == key)
-    }
-
     /// The values this state has over `baseline`.
     #[must_use]
     pub const fn values(self, baseline: Values) -> Values {
@@ -197,7 +160,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// A stable name for the QML.
+    /// A stable name for the logs: no UI text. A frontend matches the enum, not this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
@@ -211,12 +174,15 @@ impl Outcome {
         }
     }
 
-    /// The system's own words for what went wrong, for the outcomes that have any.
+    /// How grave what [`crate::text::Message::protect_outcome`] says of it is: a change that was not started, because another one
+    /// runs or the password prompt was refused, is a warning, and one that could not be made an error. The outcomes
+    /// that say nothing are news.
     #[must_use]
-    pub fn detail(&self) -> String {
+    pub const fn tone(&self) -> Tone {
         match self {
-            Self::Failed(error) => Message::explain(error),
-            _ => String::new(),
+            Self::Done | Self::NeedsConfirmation { .. } => Tone::Information,
+            Self::Busy | Self::Failed(Error::NotAuthorized) => Tone::Warning,
+            Self::NoHelper | Self::Failed(_) => Tone::Error,
         }
     }
 

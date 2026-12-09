@@ -119,13 +119,19 @@ fn external_and_storage_devices_are_called_out_and_unchecked() {
     for internal in [w.keyboard, w.camera] {
         let c = by(internal);
         assert!(!c.external && !c.storage && c.checked_by_default());
+        assert_eq!(c.call_out(), None);
     }
     // in a port the user can plug into
     let mouse = by(w.mouse);
     assert!(mouse.external && !mouse.storage && !mouse.checked_by_default());
+    assert_eq!(mouse.call_out(), Some(CallOut::External));
+    assert_eq!(hub.call_out(), Some(CallOut::Always));
+    assert!(!CallOut::Always.warns());
     // external storage is both
     let flash = by(w.flash);
     assert!(flash.external && flash.storage && !flash.checked_by_default());
+    assert_eq!(flash.call_out(), Some(CallOut::ExternalStorage));
+    assert!(CallOut::ExternalStorage.warns());
     // the checked ones come first
     let order: Vec<bool> = found.iter().map(Candidate::called_out).collect();
     assert_eq!(order, [false, false, false, true, true]);
@@ -145,6 +151,7 @@ fn a_device_without_a_connect_type_is_external_and_storage_is_called_out_anywher
     assert!(by_name("No attribute").external);
     let card = by_name("Card reader");
     assert!(!card.external && card.storage && !card.checked_by_default());
+    assert_eq!(card.call_out(), Some(CallOut::Storage));
 }
 
 #[test]
@@ -422,7 +429,7 @@ fn a_denial_half_way_is_found_on_the_next_start_and_settled_either_way() {
         .unwrap()
         .expect("a journal");
     assert_eq!((left.old, left.target), (0, 3));
-    assert_eq!(left.live_key(), "target");
+    assert_eq!(left.live, Live::Target);
     // finishing allows the devices, no new rule; restoring the empty policy would block the keyboard
     assert_eq!(left.finish.prompts, 2);
     assert_eq!(left.finish.lockout, None);
@@ -587,22 +594,79 @@ fn the_daemon_is_only_connected_to_when_the_bus_says_it_runs() {
     assert_eq!(bus.connects.load(Ordering::Relaxed), 1);
 }
 
+#[test]
+fn the_page_offers_apply_for_a_reviewed_choice_that_writes_a_rule_and_locks_nobody_out() {
+    let review = |rules: &[&str], lockout: Option<Vec<String>>| Review {
+        rules: rules.iter().map(|rule| (*rule).to_owned()).collect(),
+        prompts: 1,
+        lockout,
+    };
+    let apply = |review: Option<&Review>, busy| {
+        Offer::of(review, if busy { Work::Busy } else { Work::Idle }).apply
+    };
+    let good = review(&["allow id 1d6b:0002"], None);
+    assert!(apply(Some(&good), false));
+    assert!(!apply(Some(&good), true), "not while a job runs");
+    assert!(!apply(None, false), "nothing reviewed yet");
+    assert!(!apply(Some(&review(&[], None)), false), "nothing to write");
+    let locked = review(&["allow id 1d6b:0002"], Some(vec!["Keyboard".into()]));
+    assert!(!apply(Some(&locked), false), "no keyboard would be left");
+    // a guard that names nothing stops nothing and warns of nothing
+    let unnamed = review(&["allow id 1d6b:0002"], Some(vec![]));
+    assert!(apply(Some(&unnamed), false));
+    assert_eq!(Offer::of(Some(&unnamed), Work::Idle).lockout, None);
+}
+
+#[test]
+fn the_page_warns_of_a_lock_out_until_the_rules_are_being_written() {
+    let locked = Review {
+        rules: vec!["allow id 1d6b:0002".into()],
+        prompts: 1,
+        lockout: Some(vec!["Keyboard".into()]),
+    };
+    assert_eq!(
+        Offer::of(Some(&locked), Work::Idle).lockout,
+        Some(Message::LockoutGenerate {
+            names: vec!["Keyboard".into()]
+        })
+    );
+    let writing = Offer::of(Some(&locked), Work::Writing);
+    assert_eq!(writing.lockout, None);
+    assert!(writing.waiting && !writing.apply && !writing.skip && !writing.choose);
+    assert!(!Offer::of(Some(&locked), Work::Busy).waiting);
+    assert_eq!(Offer::of(None, Work::Idle).lockout, None);
+}
+
+#[test]
+fn nothing_is_chosen_or_skipped_while_a_job_runs_and_a_required_device_is_never_a_choice() {
+    let candidate = |required| Candidate {
+        row: crate::devices::Row::new(
+            &Device {
+                handle: DeviceHandle(1),
+                target: DeviceTarget::Block,
+                rule: parse_rule("block id 1d6b:0002").unwrap(),
+                unreadable: None,
+            },
+            &UsbIds::default(),
+        ),
+        external: false,
+        storage: false,
+        required,
+        rule: String::new(),
+    };
+    let idle = Offer::of(None, Work::Idle);
+    assert!(idle.skip && idle.choose);
+    assert!(idle.may_tick(&candidate(false)));
+    assert!(!idle.may_tick(&candidate(true)));
+    let busy = Offer::of(None, Work::Busy);
+    assert!(!busy.skip && !busy.choose);
+    assert!(!busy.may_tick(&candidate(false)));
+}
+
 mod command_texts {
-    use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION, by_key};
+    use super::commands::{ALLOW_READS, DIAGNOSE, INSTALL, RULES_FILE, SETUP, VERSION};
 
-    const ALL: [&str; 4] = ["setup", "diagnose", "version", "allowReads"];
-
-    #[test]
-    fn every_command_resolves_by_its_key() {
-        for key in ALL {
-            assert!(by_key(key).is_some(), "{key}");
-        }
-        for (family, command) in INSTALL {
-            assert_eq!(by_key(&format!("install-{family}")), Some(command));
-        }
-        assert_eq!(by_key("nothing"), None);
-        assert_eq!(by_key("install-"), None);
-    }
+    const ALL: [&str; 4] = [SETUP, DIAGNOSE, VERSION, ALLOW_READS];
 
     #[test]
     fn only_the_setup_starts_the_service_and_only_after_the_policy_exists() {
@@ -632,7 +696,7 @@ mod command_texts {
 
     #[test]
     fn nothing_calls_the_bus_name() {
-        for command in ALL.iter().filter_map(|k| by_key(k)) {
+        for command in ALL.into_iter().chain(INSTALL.map(|(_, command)| command)) {
             for word in ["gdbus", "busctl", "dbus-send"] {
                 assert!(!command.contains(word), "{word} in {command}");
             }
@@ -712,4 +776,55 @@ fn the_text_logged_for_a_failure_holds_no_rule_or_serial() {
         unfinished: false,
     };
     assert!(!unreadable.raw().contains("SECRET"), "{}", unreadable.raw());
+}
+
+#[test]
+fn an_interrupted_change_is_explained_with_what_is_live_and_each_way_out() {
+    use crate::text::pages::{self, guide};
+
+    let left = Interrupted {
+        old: 2,
+        target: 5,
+        live: Live::Mixed,
+        restore: Choice {
+            prompts: 1,
+            lockout: Some(vec!["Keyboard".into()]),
+        },
+        finish: Choice {
+            prompts: 3,
+            lockout: None,
+        },
+    };
+    let explained = left.explained();
+    assert_eq!(
+        explained.live,
+        Message::Fixed(pages::Fixed::Guide(guide::Fixed::Mixed))
+    );
+    assert_eq!(
+        explained.restore.line,
+        Message::Page(pages::Page::Guide(guide::Page::Restore {
+            rules: 2,
+            prompts: 1
+        }))
+    );
+    assert_eq!(
+        explained.finish.line,
+        Message::Page(pages::Page::Guide(guide::Page::Finish {
+            rules: 5,
+            prompts: 3
+        }))
+    );
+    assert_eq!(explained.restore.warning, Some(Message::LockoutNextRestart));
+    assert_eq!(
+        explained.finish.warning, None,
+        "finishing leaves a keyboard"
+    );
+    let old = Interrupted {
+        live: Live::Old,
+        ..left.clone()
+    };
+    assert_eq!(
+        old.explained().live,
+        Message::Fixed(pages::Fixed::Guide(guide::Fixed::StillOld))
+    );
 }

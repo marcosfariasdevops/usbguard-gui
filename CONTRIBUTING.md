@@ -17,6 +17,8 @@ sh scripts/dev/box cargo fmt --all            # format before committing
 sh scripts/dev/box sh scripts/check/rust.sh   # the checks CI runs
 ```
 
+Licensing follows REUSE: `REUSE.toml` licenses every file as GPL-3.0-or-later (copyright Marcos Farias) except the files copied from USBGuard (GPL-2.0-or-later) and the metainfo files (CC0-1.0), so a new file needs no header; a file under another licence gets its own annotation there and its text in `LICENSES/` (`sh scripts/dev/box sh scripts/check/reuse.sh` checks it).
+
 [`docs/testing.md`](docs/testing.md) says what to test and where; the logic and its tests live in `crates/core`, which has no Qt. Every tool runs with its full rule set and the tree holds zero findings: fix a finding rather than suppress it.
 
 ## Translating

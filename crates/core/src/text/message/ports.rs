@@ -7,13 +7,15 @@
 //! process first, as [`crate::text::show`] does.
 
 use super::Message;
-use crate::ports::templates::Applied;
-use crate::ports::{Contents, Entry, Title};
-use crate::presets::ApplyHint;
+use crate::ports::templates::{Applied, Kind, Shape};
+use crate::ports::{Contents, Entry, Layouts, Plugged, Side, Title};
+use crate::presets::{ApplyHint, Busy, ListRow};
+use crate::rules_view;
+use crate::text::Value;
 use crate::text::pages::{self, Page, ports_settings, presets as presets_text};
 use crate::text::{Text, current};
 
-fn fixed(fixed: ports_settings::Fixed) -> Message {
+const fn fixed(fixed: ports_settings::Fixed) -> Message {
     Message::Fixed(pages::Fixed::PortsSettings(fixed))
 }
 
@@ -85,6 +87,29 @@ pub fn port_button_in(text: &Text, entry: &Entry) -> String {
     }
 }
 
+/// What the list of layouts shows, in `text`: each layout by its name, or the one line that says the ports are
+/// where the firmware puts them while there is no layout.
+#[must_use]
+pub fn layout_choices_in(text: &Text, layouts: &Layouts) -> Vec<String> {
+    if layouts.has_layout() {
+        layouts
+            .names()
+            .map(|name| layout_name_in(text, name))
+            .collect()
+    } else {
+        vec![
+            text.show(&fixed(ports_settings::Fixed::AsTheFirmwareSays))
+                .text,
+        ]
+    }
+}
+
+/// What the list of layouts shows.
+#[must_use]
+pub fn layout_choices(layouts: &Layouts) -> Vec<String> {
+    layout_choices_in(current(), layouts)
+}
+
 /// A device's name, or the word for one that has none.
 #[must_use]
 pub fn device_name(label: &str) -> String {
@@ -147,12 +172,43 @@ impl Message {
         })
     }
 
-    /// A device in a port, for a screen reader: its name and its state (`state` is the state's own words).
+    /// What a port's row in a list says under what is in it, in one line: its title, its state, and that it is
+    /// internal, on a hub, hidden or USB 3, each when it is.
     #[must_use]
-    pub fn port_device_accessible(label: &str, state: &str) -> Self {
+    pub fn port_facts(entry: &Entry) -> Self {
+        Self::port_facts_in(current(), entry)
+    }
+
+    /// [`Message::port_facts`] with the words in `text`.
+    #[must_use]
+    pub fn port_facts_in(text: &Text, entry: &Entry) -> Self {
+        let mut parts: Vec<Value> = vec![
+            port_title_in(text, entry).into(),
+            Self::PortStatus(entry.status).into(),
+        ];
+        let said = [
+            (!entry.port.is_external(), ports_settings::Fixed::Internal),
+            (
+                entry.port.behind_removable_hub,
+                ports_settings::Fixed::OnHub,
+            ),
+            (entry.correction.hidden, ports_settings::Fixed::Hidden),
+            (entry.usb3(), ports_settings::Fixed::Usb3),
+        ];
+        parts.extend(
+            said.into_iter()
+                .filter(|(is, _)| *is)
+                .map(|(_, word)| fixed(word).into()),
+        );
+        Self::Facts(parts)
+    }
+
+    /// A device in a port, for a screen reader: its name and its state.
+    #[must_use]
+    pub fn port_device_accessible(device: &Plugged) -> Self {
         page(ports_settings::Page::DeviceAccessible {
-            name: device_name(label),
-            state: state.to_owned(),
+            name: device_name(&device.label),
+            state: Self::plugged_state(device.state).into(),
         })
     }
 
@@ -162,6 +218,23 @@ impl Message {
         page(ports_settings::Page::Controller {
             place: place.to_owned(),
         })
+    }
+
+    /// What to warn of before a port is kept to `kind`; `None` for a kind with nothing to warn of. Input is
+    /// the kind a stick that types belongs to, so keeping a port to it lets such a stick in.
+    #[must_use]
+    pub const fn kind_warning(kind: Kind) -> Option<Self> {
+        match kind {
+            Kind::Input => Some(fixed(ports_settings::Fixed::KeyboardWarning)),
+            Kind::Storage
+            | Kind::Audio
+            | Kind::Camera
+            | Kind::Printer
+            | Kind::Network
+            | Kind::SmartCard
+            | Kind::Hub
+            | Kind::Bluetooth => None,
+        }
     }
 
     /// What a port's template does, in a sentence.
@@ -174,17 +247,70 @@ impl Message {
     #[must_use]
     pub fn template_sentence_in(text: &Text, applied: &Applied) -> Self {
         match applied.template {
-            "block" => fixed(ports_settings::Fixed::TemplateBlock),
-            "devices" => page(ports_settings::Page::TemplateDevices {
+            Shape::Block => fixed(ports_settings::Fixed::TemplateBlock),
+            Shape::Devices => page(ports_settings::Page::TemplateDevices {
                 count: u64::try_from(applied.devices).unwrap_or(u64::MAX),
             }),
-            "kind" => page(ports_settings::Page::TemplateKind {
+            Shape::Kind => page(ports_settings::Page::TemplateKind {
                 kind: applied
                     .kind
                     .map_or_else(String::new, |kind| text.show(&Self::PortKind(kind)).text),
             }),
-            _ => fixed(ports_settings::Fixed::TemplateChanged),
+            Shape::Custom => fixed(ports_settings::Fixed::TemplateChanged),
         }
+    }
+
+    /// The first choice of the side list: the side the firmware gives the port, or that it gives none.
+    #[must_use]
+    pub fn firmware_side(side: Option<Side>) -> Self {
+        Self::firmware_side_in(current(), side)
+    }
+
+    /// [`Message::firmware_side`] with the words in `text`.
+    #[must_use]
+    pub fn firmware_side_in(text: &Text, side: Option<Side>) -> Self {
+        side.map_or_else(
+            || fixed(ports_settings::Fixed::NoFirmwareSide),
+            |side| {
+                page(ports_settings::Page::FirmwareSide {
+                    side: text.show(&Self::PortSide(side)).text,
+                })
+            },
+        )
+    }
+
+    /// A rule of the policy that names the port, as its dialog lists it: what it does and the device or its text.
+    #[must_use]
+    pub fn port_rule_line(row: &rules_view::Row) -> Self {
+        Self::port_rule_line_in(current(), row)
+    }
+
+    /// [`Message::port_rule_line`] with the words in `text`.
+    #[must_use]
+    pub fn port_rule_line_in(text: &Text, row: &rules_view::Row) -> Self {
+        page(ports_settings::Page::RuleLine {
+            target: text.show(&Self::rule_target(row.target)).text,
+            rule: row.line_label().to_owned(),
+        })
+    }
+
+    /// The heading of the ports the outline does not list by side: the other ports when it places some, else the
+    /// ports.
+    #[must_use]
+    pub const fn unplaced_ports(placed: bool) -> Self {
+        fixed(if placed {
+            ports_settings::Fixed::OtherPorts
+        } else {
+            ports_settings::Fixed::Ports
+        })
+    }
+
+    /// How many ports are hidden from the outline.
+    #[must_use]
+    pub fn hidden_ports(count: usize) -> Self {
+        page(ports_settings::Page::HiddenPorts {
+            count: u64::try_from(count).unwrap_or(u64::MAX),
+        })
     }
 
     /// Why Apply is off or comes with a catch.
@@ -198,6 +324,26 @@ impl Message {
             ApplyHint::AppliesSaved => presets_text::Fixed::AppliesSaved,
         };
         Self::Fixed(pages::Fixed::Presets(fixed))
+    }
+
+    /// What the Presets page says it waits for.
+    #[must_use]
+    pub const fn presets_busy(busy: Busy) -> Self {
+        Self::Fixed(pages::Fixed::Presets(match busy {
+            Busy::ReadingDevices => presets_text::Fixed::ReadingDevices,
+            Busy::Working => presets_text::Fixed::Working,
+            Busy::ReadingSaved => presets_text::Fixed::ReadingSaved,
+        }))
+    }
+
+    /// What Export of a row of the presets does, or why it is off.
+    #[must_use]
+    pub const fn export_hint(row: &ListRow) -> Self {
+        Self::Fixed(pages::Fixed::Presets(if row.can_export {
+            presets_text::Fixed::ExportHint
+        } else {
+            presets_text::Fixed::NotUnderstood
+        }))
     }
 }
 
@@ -236,7 +382,8 @@ mod tests {
         Plugged {
             handle: None,
             label: label.to_owned(),
-            state: "allowed",
+            state: Some(crate::daemon::DeviceTarget::Allow),
+            unreadable: false,
         }
     }
 
@@ -285,6 +432,70 @@ mod tests {
     }
 
     #[test]
+    fn a_ports_row_says_its_title_its_state_and_what_it_is() {
+        let mut entry = entry();
+        assert_eq!(
+            said(&Message::port_facts_in(&english(), &entry)),
+            "Port 1-1, 2-1 · Empty"
+        );
+        entry.correction.name = "Left".to_owned();
+        entry.correction.hidden = true;
+        entry.port.behind_removable_hub = true;
+        entry.port.connect_type = ConnectType::Hardwired;
+        entry.port.halves[1].super_speed = true;
+        assert_eq!(
+            said(&Message::port_facts_in(&english(), &entry)),
+            "Left · Empty · Internal · On a hub · Hidden · USB 3"
+        );
+    }
+
+    #[test]
+    fn the_layouts_are_listed_by_name_or_as_the_firmware_says() {
+        let mut layouts = Layouts::default();
+        assert_eq!(
+            layout_choices_in(&english(), &layouts),
+            ["As the firmware says"]
+        );
+        layouts.current_mut();
+        layouts.add("Dock", false);
+        assert_eq!(layout_choices_in(&english(), &layouts).len(), 2);
+        assert_eq!(layout_choices_in(&english(), &layouts)[1], "Dock");
+    }
+
+    #[test]
+    fn the_presets_page_says_what_it_waits_for() {
+        assert_eq!(
+            said(&Message::presets_busy(Busy::ReadingDevices)),
+            said(&Message::Fixed(pages::Fixed::Presets(
+                presets_text::Fixed::ReadingDevices
+            )))
+        );
+        assert_ne!(
+            said(&Message::presets_busy(Busy::Working)),
+            said(&Message::presets_busy(Busy::ReadingSaved))
+        );
+    }
+
+    #[test]
+    fn only_the_kind_a_stick_that_types_belongs_to_has_a_warning() {
+        for kind in PortKind::ALL {
+            let warning = Message::kind_warning(kind);
+            assert_eq!(warning.is_some(), kind == PortKind::Input, "{kind:?}");
+        }
+        let warning = Message::kind_warning(PortKind::Input).expect("a warning");
+        assert!(said(&warning).contains("BadUSB"));
+    }
+
+    #[test]
+    fn a_port_holds_the_devices_in_either_of_its_halves() {
+        let entry = entry();
+        assert!(entry.holds("1-1"));
+        assert!(entry.holds("2-1"));
+        assert!(!entry.holds("1-10"), "a longer name is another port");
+        assert!(!entry.holds(""));
+    }
+
+    #[test]
     fn something_without_a_name_has_the_word_for_none() {
         assert_eq!(device_name_in(&english(), ""), "Unnamed device");
         assert_eq!(device_name_in(&english(), "Mouse"), "Mouse");
@@ -303,17 +514,32 @@ mod tests {
         let sentence =
             |applied: &Applied| said(&Message::template_sentence_in(&english(), applied));
         assert_eq!(
-            sentence(&applied("block", None, 0)),
+            sentence(&applied(Shape::Block, None, 0)),
             "Blocks every device in this port."
         );
-        assert!(sentence(&applied("devices", None, 2)).contains("2 listed devices"));
-        assert!(sentence(&applied("kind", Some(PortKind::Storage), 0)).contains("one kind"));
+        assert!(sentence(&applied(Shape::Devices, None, 2)).contains("2 listed devices"));
+        assert!(sentence(&applied(Shape::Kind, Some(PortKind::Storage), 0)).contains("one kind"));
         // the old page said the kind's sentence for any kind, with no name
-        assert!(sentence(&applied("kind", None, 0)).contains("one kind"));
+        assert!(sentence(&applied(Shape::Kind, None, 0)).contains("one kind"));
         assert_eq!(
-            sentence(&applied("custom", None, 0)),
+            sentence(&applied(Shape::Custom, None, 0)),
             "This port's template rules were changed by hand."
         );
+    }
+
+    #[test]
+    fn the_headings_and_the_first_side_choice_say_what_the_ports_are() {
+        assert_eq!(said(&Message::unplaced_ports(true)), "Other ports");
+        assert_eq!(said(&Message::unplaced_ports(false)), "Ports");
+        assert_eq!(
+            said(&Message::hidden_ports(1)),
+            "1 port is hidden. Show as Tree to see it."
+        );
+        assert_eq!(
+            said(&Message::firmware_side_in(&english(), None)),
+            "As the firmware says (none)"
+        );
+        assert!(said(&Message::firmware_side_in(&english(), Some(Side::Left))).contains("Left"));
     }
 
     #[test]

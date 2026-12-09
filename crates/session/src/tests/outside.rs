@@ -120,7 +120,7 @@ fn handle_of(ui: &mut Frontend, name: &str) -> DeviceHandle {
 }
 
 fn protection(ui: &mut Frontend, shown: Protection) {
-    ui.protection(shown.key(), |view| view.shown == Some(shown));
+    ui.protection(&format!("{shown:?}"), |view| view.shown == Some(shown));
 }
 
 fn pause_menu(enabled: bool) -> MenuItem {
@@ -349,6 +349,7 @@ fn a_chosen_item_does_what_it_says() {
         Order::ShowDevice {
             handle: keyboard,
             ask: DeviceAsk::Look,
+            raise: true,
         }
     );
     ui.mark();
@@ -514,6 +515,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         [Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::Nothing,
+            raise: false,
         }]
     );
     assert_eq!(
@@ -532,6 +534,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::AllowAlways,
+            raise: true,
         }
     );
     ui.mark();
@@ -544,6 +547,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::Look,
+            raise: true,
         }
     );
     // from another page of the window, the same
@@ -554,6 +558,7 @@ fn allow_from_a_notification_acts_and_allow_always_asks_in_the_window() {
         Order::ShowDevice {
             handle: stick,
             ask: DeviceAsk::AllowAlways,
+            raise: true,
         }
     );
 }
@@ -952,7 +957,7 @@ fn a_frontend_without_a_status_icon_is_told_a_change_of_state_by_a_notification(
     protection(&mut ui, Protection::Protected);
     ui.run_for(Duration::from_millis(100));
     assert_eq!(notes(&desktop, 0), [], "the first state is no news");
-    ui.session.protect(Wanted::Locked, false, false);
+    ui.session.protect(Wanted::Locked, false);
     protection(&mut ui, Protection::Locked);
     assert_eq!(
         note(&mut ui, &desktop, 0, "protection"),
@@ -973,7 +978,7 @@ fn a_frontend_with_a_status_icon_shows_a_change_of_state_on_it_only() {
     let mut ui = Frontend::start_with(&bus, desktop.desktop(true), None);
     ui.connected();
     protection(&mut ui, Protection::Protected);
-    ui.session.protect(Wanted::Locked, false, false);
+    ui.session.protect(Wanted::Locked, false);
     protection(&mut ui, Protection::Locked);
     icon(&mut ui, &desktop, 0, |look, _| look.icon == "object-locked");
     assert_eq!(notes(&desktop, 0), []);

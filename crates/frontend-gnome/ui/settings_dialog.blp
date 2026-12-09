@@ -1,0 +1,50 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $UsbguardGuiSettingsDialog: Adw.PreferencesDialog {
+  Adw.PreferencesPage page {
+    icon-name: "preferences-system-symbolic";
+
+    Adw.PreferencesGroup problem_group {
+      visible: false;
+
+      Label problem {
+        xalign: 0;
+        wrap: true;
+
+        styles [
+          "warning",
+        ]
+      }
+    }
+
+    Adw.PreferencesGroup startup {
+      Adw.SwitchRow autostart {
+        use-underline: true;
+      }
+
+      Adw.SwitchRow background {
+        use-underline: true;
+      }
+    }
+
+    Adw.PreferencesGroup screen_lock {
+      visible: false;
+
+      Adw.SwitchRow lock {
+        use-underline: true;
+      }
+
+      Label lock_out {
+        xalign: 0;
+        wrap: true;
+        visible: false;
+        margin-top: 12;
+
+        styles [
+          "warning",
+        ]
+      }
+    }
+  }
+}

@@ -15,44 +15,29 @@ import dev.marcosfarias.usbguardgui
 Kirigami.Page {
     id: page
 
-    required property DaemonConnection connection
     required property PresetRules rules
-    required property ActivePreset active
 
     // Apply the preset: the Presets page shows what changes and applies it.
-    signal applyRequested(string id, string name)
+    signal applyRequested(string id)
 
-    // The text as saved when the page loaded it or saved it last: what a save expects to replace.
-    property string original: ""
-    property string lockoutNames: ""
-    // The text was saved with a lock-out confirmed, or is being saved.
+    // The text is being saved: a lock-out question asked meanwhile is this page's.
     property bool saving: false
-
-    readonly property bool changed: textArea.text !== page.original
+    // Why the text cannot be saved shows once the user paused typing.
     readonly property bool checked: !checkTimer.running
-    readonly property bool valid: page.checked && page.rules.textProblem.length === 0
-    readonly property bool canSave: page.rules.found && page.changed && page.valid && !page.rules.busy
-    readonly property bool isActive: page.rules.found && page.rules.presetId === page.active.activeId
 
     title: page.rules.found ? PresetsText.ruleTextOf(page.rules.presetName) : Words.presetsRuleTextTitle
 
+    // What the text offers (Save, Discard, Apply) is core's, from what is typed against what was loaded.
     function load() {
-        page.original = page.rules.text();
-        textArea.text = page.original;
+        textArea.text = page.rules.loadText();
         checkTimer.stop();
-        page.rules.checkText(textArea.text);
     }
 
-    function save(confirmed) {
+    // Saves the text. Text that would leave no keyboard or mouse waits for the session's question (lockoutDialog).
+    function save() {
         message.visible = false;
         page.saving = true;
-        page.rules.saveText(textArea.text, page.original, confirmed);
-    }
-
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
+        page.rules.saveText();
     }
 
     // Puts the cursor where the parser stopped.
@@ -67,12 +52,12 @@ Kirigami.Page {
     }
 
     Component.onCompleted: {
-        page.rules.reload();
+        page.rules.opened();
         page.load();
     }
 
     onBackRequested: event => {
-        if (page.changed) {
+        if (page.rules.unsaved) {
             event.accepted = true;
             discardDialog.open();
         }
@@ -82,28 +67,32 @@ Kirigami.Page {
         id: checkTimer
 
         interval: 300
-        onTriggered: page.rules.checkText(textArea.text)
     }
 
     Connections {
         target: page.rules
 
-        function onEdited(action, key, names, position, text) {
+        // a save that went through gives the text back in the form the preset keeps
+        function onTextLoaded(text) {
+            textArea.text = text;
+            checkTimer.stop();
+        }
+
+        // what saving ended with and how it is shown (tone) are the session's
+        function onEdited(action, key, position, text, tone) {
             if (action !== "text" || !page.saving) {
                 return;
             }
             page.saving = false;
             switch (key) {
             case "":
-                page.load();
-                page.show(Kirigami.MessageType.Positive, page.isActive ? Words.presetsSavedActive : Words.presetsSavedInactive);
+                message.tell(tone, text);
                 break;
             case "lockout":
-                page.lockoutNames = names;
-                lockoutDialog.open();
+                // the user cancelled the lock-out question
                 break;
             default:
-                page.show(Kirigami.MessageType.Error, text);
+                message.tell(tone, text);
             }
         }
     }
@@ -112,15 +101,15 @@ Kirigami.Page {
         Kirigami.Action {
             text: Words.presetsSave
             icon.name: "document-save"
-            enabled: page.canSave
+            enabled: page.rules.canSave
             shortcut: StandardKey.Save
             tooltip: Words.presetsSaveTextHint
-            onTriggered: page.save(false)
+            onTriggered: page.save()
         },
         Kirigami.Action {
             text: Words.presetsDiscardChangesNow
             icon.name: "edit-undo"
-            enabled: page.changed
+            enabled: page.rules.canDiscard
             onTriggered: {
                 message.visible = false;
                 page.rules.reload();
@@ -130,30 +119,20 @@ Kirigami.Page {
         Kirigami.Action {
             text: Words.presetsApplyAsks
             icon.name: "dialog-ok-apply"
-            visible: page.isActive && page.active.status === "modified"
-            enabled: !page.changed && page.connection.connected && page.connection.protection !== "paused" && !page.active.busy && page.rules.unreadableLines === 0
-            tooltip: page.changed ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
-            onTriggered: page.applyRequested(page.rules.presetId, page.rules.presetName)
+            // whether the rules moved away from this preset, and whether Apply can be asked now, are the session's
+            visible: page.rules.modified
+            enabled: page.rules.canApplyText
+            tooltip: page.rules.unsaved ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
+            onTriggered: page.applyRequested(page.rules.presetId)
         }
     ]
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        title: LockoutText.presetTextTitle()
-        plainSubtitle: LockoutText.presetTextText(page.lockoutNames)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.presetsSaveAnyway
-                icon.name: "dialog-warning"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.save(true);
-                }
-            }
-        ]
+        asking: "edit"
+        mine: page.saving
+        confirmIcon: "dialog-warning"
     }
 
     KirigamiDialogs.PromptDialog {
@@ -169,7 +148,7 @@ Kirigami.Page {
                 icon.name: "edit-delete-remove"
                 onTriggered: {
                     discardDialog.close();
-                    textArea.text = page.original;
+                    page.load();
                     applicationWindow().pageStack.pop();
                 }
             }
@@ -191,7 +170,7 @@ Kirigami.Page {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.isActive && page.active.status === "modified" && !page.changed
+            visible: page.rules.modifiedNotice
             type: Kirigami.MessageType.Information
             text: PresetsText.changedActive(page.rules.presetName)
             Accessible.role: Accessible.AlertMessage
@@ -246,7 +225,10 @@ Kirigami.Page {
                 persistentSelection: true
                 placeholderText: Words.presetsRulesPlaceholder
                 Accessible.name: Words.presetsRuleTextAccessible
-                onTextChanged: checkTimer.restart()
+                onTextChanged: {
+                    page.rules.typeText(textArea.text);
+                    checkTimer.restart();
+                }
             }
         }
     }

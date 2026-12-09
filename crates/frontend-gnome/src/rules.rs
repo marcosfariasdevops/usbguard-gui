@@ -1,0 +1,433 @@
+//! The Rules page (`ui/rules_page.blp`, `ui/rule_row.blp`): the rules of the policy, live from `USBGuard`, in the
+//! order it decides in, each described in words with its text on demand, and Delete, with the warning before a delete
+//! that may leave no keyboard or mouse. The session lists the rules (when the daemon is reached, when the window gains
+//! focus, every few minutes, after every change the app makes, and when this page is shown) and works out the changes
+//! between two listings; the page plays them. A rule's words about a device are plain text, which core has cleaned.
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gtk::glib;
+use usbguard_gui_core::devices::Change;
+use usbguard_gui_core::mark::Mark;
+use usbguard_gui_core::rules_view::{RemoveOutcome, Row, Status};
+use usbguard_gui_core::text::pages::app;
+use usbguard_gui_core::text::pages::devices::Fixed;
+use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
+use usbguard_gui_session::{Asking, RuleId, Rules, RulesOffer, Session};
+
+use crate::mark::mark_icon;
+use crate::session;
+use crate::text;
+use crate::window::Window;
+
+mod imp {
+    use std::cell::{Cell, RefCell};
+
+    use adw::subclass::prelude::*;
+    use gtk::glib;
+    use usbguard_gui_core::rules_view::Row;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/rules_page.ui")]
+    pub struct RulesPage {
+        #[template_child]
+        pub busy: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub problem: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub list: TemplateChild<gtk::ListBox>,
+        #[template_child]
+        pub status: TemplateChild<adw::StatusPage>,
+        /// The rows as the session sent them last, in the list's order.
+        pub rows: RefCell<Vec<Row>>,
+        pub connected: Cell<bool>,
+        /// A listing has arrived since the daemon was reached.
+        pub loaded: Cell<bool>,
+        /// A delete, or a device request, waits for its password prompt.
+        /// Delete takes no click now, as the session said last.
+        pub delete_off: Cell<bool>,
+        /// The session's question before a delete that may leave no keyboard or mouse.
+        pub lockout: RefCell<Option<crate::question::Open>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for RulesPage {
+        const NAME: &'static str = "UsbguardGuiRulesPage";
+        type Type = super::RulesPage;
+        type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for RulesPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().set_up();
+        }
+    }
+
+    impl WidgetImpl for RulesPage {}
+    impl BinImpl for RulesPage {}
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/rule_row.ui")]
+    pub struct RuleRow {
+        #[template_child]
+        pub icon: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub title: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub decision: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub maker: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub details: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub rule_text: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub show_text: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
+        pub delete: TemplateChild<gtk::Button>,
+        pub id: Cell<u32>,
+        /// The rule's name, as a sentence names it; empty when it names no device.
+        pub label: RefCell<String>,
+        pub readable: Cell<bool>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for RuleRow {
+        const NAME: &'static str = "UsbguardGuiRuleRow";
+        type Type = super::RuleRow;
+        type ParentType = gtk::ListBoxRow;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for RuleRow {}
+    impl WidgetImpl for RuleRow {}
+    impl ListBoxRowImpl for RuleRow {}
+}
+
+glib::wrapper! {
+    pub struct RulesPage(ObjectSubclass<imp::RulesPage>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+glib::wrapper! {
+    pub struct RuleRow(ObjectSubclass<imp::RuleRow>)
+        @extends gtk::ListBoxRow, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
+}
+
+impl RuleRow {
+    fn new() -> Self {
+        let this: Self = glib::Object::new();
+        let imp = this.imp();
+        imp.delete.set_label(&text::show_devices(Fixed::Delete));
+        imp.show_text
+            .set_label(&text::show_devices(Fixed::ShowRuleText));
+        imp.rule_text
+            .update_property(&[gtk::accessible::Property::Label(&text::devices(
+                Fixed::RuleText,
+            ))]);
+        imp.show_text.connect_toggled(glib::clone!(
+            #[weak(rename_to = row)]
+            this,
+            move |toggle| {
+                let shown = toggle.is_active();
+                toggle.set_label(&text::show_devices(if shown {
+                    Fixed::HideRuleText
+                } else {
+                    Fixed::ShowRuleText
+                }));
+                row.imp()
+                    .rule_text
+                    .set_visible(shown || !row.imp().readable.get());
+            }
+        ));
+        imp.delete.connect_clicked(glib::clone!(
+            #[weak(rename_to = row)]
+            this,
+            move |_| delete(row.imp().id.get())
+        ));
+        this
+    }
+
+    /// Shows `row`, the rule at `position` in the policy (from 1).
+    fn show(&self, row: &Row, position: usize) {
+        let imp = self.imp();
+        imp.id.set(row.id.0);
+        imp.label.replace(row.label().to_owned());
+        imp.readable.set(row.readable());
+        imp.icon
+            .set_icon_name(Some(mark_icon(Mark::of_target(row.target))));
+        let title = text::row(&RowText::rule_title(row, RulePage::Rules));
+        imp.title.set_label(&title);
+        let decision = text::row(&RowText::rule_decision(row));
+        imp.decision.set_label(&decision);
+        let second = text::row(&RowText::rule_maker(row, RulePage::Rules));
+        imp.maker.set_label(&second);
+        imp.maker.set_visible(!second.is_empty());
+        let details = Message::rule_details(row).map(|details| text::plain(&details));
+        imp.details
+            .set_label(details.as_deref().unwrap_or_default());
+        imp.details.set_visible(details.is_some());
+        imp.rule_text.set_label(&row.text);
+        // a rule that cannot be read shows its text: there is nothing else to show of it
+        imp.show_text.set_visible(row.readable());
+        imp.rule_text
+            .set_visible(imp.show_text.is_active() || !row.readable());
+        self.update_property(&[
+            gtk::accessible::Property::Label(&text::plain(&Message::rule_accessible(
+                row, position,
+            ))),
+            gtk::accessible::Property::Description(&row.maker()),
+        ]);
+    }
+
+    /// Whether Delete takes a click, as the session says.
+    fn set_delete(&self, delete: bool) {
+        self.imp().delete.set_sensitive(delete);
+    }
+}
+
+impl RulesPage {
+    fn set_up(&self) {
+        let imp = self.imp();
+        imp.busy.set_title(&text::devices(Fixed::WaitingForPrompt));
+        imp.problem
+            .set_button_label(Some(&text::app(app::Fixed::Retry)));
+        imp.problem
+            .connect_button_clicked(|_| session::with(Session::refresh_rules));
+        self.show_status();
+    }
+
+    /// The daemon is reached, or no longer is.
+    pub fn set_connected(&self, connected: bool) {
+        self.imp().connected.set(connected);
+        self.show_status();
+    }
+
+    /// The rules, as the session listed them.
+    pub fn show_rules(&self, rules: &Rules) {
+        let imp = self.imp();
+        match rules {
+            Rules::Listed { rows, changes, .. } => {
+                imp.loaded.set(true);
+                imp.problem.set_revealed(false);
+                self.play(rows, changes.as_deref());
+            }
+            Rules::Failed(error) => {
+                imp.problem
+                    .set_title(&text::plain(&Message::rules_not_listed_because(error)));
+                imp.problem.set_revealed(true);
+            }
+            Rules::Cleared => {
+                imp.loaded.set(false);
+                imp.problem.set_revealed(false);
+                self.play(&[], None);
+            }
+        }
+        self.show_status();
+    }
+
+    /// Plays `changes`, which turn the rows now into `rows`, so that the list keeps its place; with none, the rows are
+    /// made again as a whole.
+    fn play(&self, rows: &[Row], changes: Option<&[Change]>) {
+        let imp = self.imp();
+        if let Some(changes) = changes {
+            for change in changes {
+                self.play_one(*change);
+            }
+        } else {
+            imp.list.remove_all();
+            for _ in rows {
+                let widget = RuleRow::new();
+                widget.set_delete(!self.imp().delete_off.get());
+                imp.list.append(&widget);
+            }
+        }
+        // why: an insert or a removal moves every rule after it, and each row's name says its place in the policy
+        for (at, row) in rows.iter().enumerate() {
+            if let Some(widget) = imp.list.row_at_index(index(at)).and_downcast::<RuleRow>() {
+                widget.show(row, at + 1);
+            }
+        }
+        imp.rows.replace(rows.to_vec());
+    }
+
+    /// Plays one change of the rows into the list; an update is shown with the rest.
+    fn play_one(&self, change: Change) {
+        let list = &self.imp().list;
+        match change {
+            Change::Remove(at) => {
+                if let Some(widget) = list.row_at_index(index(at)) {
+                    list.remove(&widget);
+                }
+            }
+            Change::Insert(at) => {
+                let widget = RuleRow::new();
+                widget.set_delete(!self.imp().delete_off.get());
+                list.insert(&widget, index(at));
+            }
+            Change::Update(_) => {}
+        }
+    }
+
+    /// The list, or the page that says why there is none.
+    fn show_status(&self) {
+        let imp = self.imp();
+        let status = Status::of(
+            imp.connected.get(),
+            imp.loaded.get(),
+            imp.problem.is_revealed(),
+            imp.rows.borrow().len(),
+        );
+        if let Some(status) = status {
+            imp.status
+                .set_title(&text::plain(&Message::rules_status(status)));
+            imp.status.set_description(
+                Message::rules_status_explained(status)
+                    .map(|explained| glib::markup_escape_text(&text::plain(&explained)))
+                    .as_deref(),
+            );
+            imp.stack.set_visible_child_name("status");
+        } else {
+            imp.stack.set_visible_child_name("list");
+        }
+    }
+
+    /// What the page offers while requests wait for their password prompt, as the session says: its banner while a
+    /// delete waits, and whether Delete takes a click.
+    pub fn set_offer(&self, offer: RulesOffer) {
+        let imp = self.imp();
+        imp.delete_off.set(!offer.delete);
+        imp.busy.set_revealed(offer.waiting);
+        let mut child = imp.list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<RuleRow>() {
+                row.set_delete(offer.delete);
+            }
+            child = widget.next_sibling();
+        }
+    }
+
+    /// What came of a delete; `label` names the rule as the listing it was deleted from showed it.
+    pub fn removed(&self, outcome: &RemoveOutcome, label: &str) {
+        match outcome {
+            // one that needs confirmation is the session's question, which follows
+            RemoveOutcome::Done | RemoveOutcome::Busy | RemoveOutcome::NeedsConfirmation { .. } => {
+            }
+            _ => self.say_removed(outcome, label),
+        }
+    }
+
+    /// Says why a delete did nothing: that the rule changed meanwhile, or what failed.
+    fn say_removed(&self, outcome: &RemoveOutcome, label: &str) {
+        let rule = text::row(&RowText::rule_in_outcome(label));
+        let (Some(message), Some(window)) = (
+            Message::removal_outcome(&rule, outcome),
+            self.root().and_downcast::<Window>(),
+        ) else {
+            return;
+        };
+        window.tell(&text::plain(&message), outcome.tone());
+    }
+
+    /// The session's question before a delete without which no keyboard or mouse may work.
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
+        let imp = self.imp();
+        crate::question::close(&imp.lockout);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Delete, serial, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().lockout.take();
+            }
+        });
+        open.dialog.present(self.root().as_ref());
+        imp.lockout.replace(Some(open));
+    }
+
+    /// The session withdrew its question before a delete.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.imp().lockout);
+    }
+}
+
+/// Asks the session to delete the rule `id`.
+fn delete(id: u32) {
+    session::with(|session| session.remove_rule(RuleId(id)));
+}
+
+fn index(at: usize) -> i32 {
+    i32::try_from(at).unwrap_or(i32::MAX)
+}
+
+#[cfg(test)]
+impl RulesPage {
+    /// The titles of the rows on the list, in order.
+    pub fn titles(&self) -> Vec<String> {
+        let mut titles = Vec::new();
+        let mut child = self.imp().list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<RuleRow>() {
+                titles.push(row.imp().title.label().to_string());
+            }
+            child = widget.next_sibling();
+        }
+        titles
+    }
+
+    /// What each row says under its title, the decision and the facts line (empty when hidden), and whether its
+    /// Delete takes a click, in order.
+    pub fn lines(&self) -> Vec<(String, String, bool)> {
+        let mut lines = Vec::new();
+        let mut child = self.imp().list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<RuleRow>() {
+                let imp = row.imp();
+                let details = if imp.details.get_visible() {
+                    imp.details.label().to_string()
+                } else {
+                    String::new()
+                };
+                lines.push((
+                    imp.decision.label().to_string(),
+                    details,
+                    imp.delete.is_sensitive(),
+                ));
+            }
+            child = widget.next_sibling();
+        }
+        lines
+    }
+
+    /// The page on screen (`list` or `status`), whether the busy and problem banners show, and whether the warning
+    /// before a delete is open.
+    pub fn open_state(&self) -> (String, bool, bool, bool) {
+        let imp = self.imp();
+        (
+            imp.stack
+                .visible_child_name()
+                .map_or_else(String::new, |name| name.to_string()),
+            imp.busy.is_revealed(),
+            imp.problem.is_revealed(),
+            imp.lockout.borrow().is_some(),
+        )
+    }
+}

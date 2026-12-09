@@ -11,6 +11,7 @@
 //! from that thread or from `zbus`'s; [`Desktop`] takes the app's requests from any thread. The
 //! session reaches it through its desktop seam (ADR 0024), whose default implementation this is.
 
+pub mod action;
 pub mod autostart;
 pub mod background;
 pub mod instance;
@@ -18,6 +19,7 @@ mod notify;
 mod owner;
 mod proxy;
 mod screen;
+pub mod status;
 #[cfg(test)]
 mod tests;
 mod tray;
@@ -32,7 +34,9 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream};
 use zbus::Connection;
 
+use crate::daemon::DeviceTarget;
 use crate::devices::{Kind, Row};
+use crate::policy::Scope;
 
 pub use notify::{Note, NoteAction};
 pub use tray::{Look, MenuItem};
@@ -56,6 +60,8 @@ pub enum Event {
     /// Another launch asked this app to show its window, with the activation token it was given
     /// (empty when none).
     Raise(String),
+    /// Another launch, or the desktop, asked for an action of the desktop file (ADR 0033).
+    Action(action::Action),
 }
 
 /// What the app asks of the desktop.
@@ -66,6 +72,8 @@ enum Request {
     Tray(Look, Vec<MenuItem>),
     Notify(String, Note),
     Close(String),
+    /// Set the Background portal's status message, in the Flatpak.
+    Status(String),
 }
 
 /// Whether the app runs in the Flatpak sandbox, where the portals stand in for host services.
@@ -82,10 +90,10 @@ pub struct DeviceSummary {
     pub port: String,
     /// The first kind of the device, [`Kind::Other`] when it has none.
     pub kind: Kind,
-    /// [`Row::scope_key`].
-    pub scope: &'static str,
-    /// [`Row::state_key`].
-    pub state: &'static str,
+    /// How wide Allow always is for it.
+    pub scope: Scope,
+    /// What the daemon does with it.
+    pub state: DeviceTarget,
     pub input: bool,
 }
 
@@ -96,9 +104,9 @@ pub fn describe_row(row: &Row) -> DeviceSummary {
         label: row.label().to_owned(),
         vendor: row.vendor.clone(),
         port: row.port.clone(),
-        kind: row.kinds.first().copied().unwrap_or(Kind::Other),
-        scope: row.scope_key(),
-        state: row.state_key(),
+        kind: row.kind(),
+        scope: row.scope,
+        state: row.state,
         input: row.input,
     }
 }
@@ -159,6 +167,13 @@ impl Desktop {
         self.send(Request::Close(key.to_owned()));
     }
 
+    /// Says `message` as the app's status where the desktop lists the apps that run in the
+    /// background: the Background portal's status message in the Flatpak ([`status`]), nothing
+    /// natively, where no such list is served.
+    pub fn status(&self, message: &str) {
+        self.send(Request::Status(message.to_owned()));
+    }
+
     fn send(&self, request: Request) {
         // why: a send fails only when the thread has ended, and then there is nothing to ask
         self.requests.unbounded_send(request).ok();
@@ -204,6 +219,8 @@ struct Services {
     app_id: String,
     tray: Option<tray::Tray>,
     notifier: notify::Notifier,
+    /// The app runs in the Flatpak, where the Background portal takes its status message.
+    sandboxed: bool,
     events: std::sync::Arc<dyn Fn(Event) + Send + Sync>,
 }
 
@@ -230,6 +247,13 @@ impl Services {
             }
             Request::Notify(key, note) => self.notifier.notify(&key, &note).await,
             Request::Close(key) => self.notifier.close(&key).await,
+            Request::Status(message) => {
+                if self.sandboxed
+                    && let Err(error) = status::set(&self.conn, &message).await
+                {
+                    log::info!("cannot set the background status: {error}");
+                }
+            }
         }
         None
     }
@@ -323,6 +347,7 @@ async fn start(
             app_id: app_id.to_owned(),
             tray,
             notifier,
+            sandboxed,
             events,
         },
         signals,

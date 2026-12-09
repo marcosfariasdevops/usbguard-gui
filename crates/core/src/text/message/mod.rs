@@ -8,6 +8,7 @@ mod outcomes;
 pub mod pages;
 pub mod ports;
 mod presets;
+mod rows;
 
 use super::{Entry, Value, tr};
 use crate::activity::Event;
@@ -20,8 +21,10 @@ use crate::rule::Target;
 use crate::rules_view::Reach;
 use crate::store::Problem;
 pub use desktop::DeviceButton;
+pub use lockout::Question;
 use outcomes::AppFile;
 pub use outcomes::Fault;
+pub use rows::{RowText, RulePage};
 
 /// What a frontend shows, by a typed id: a variant per message, its values as fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +36,8 @@ pub enum Message {
     /// An action that asks for more before it acts, with the ellipsis after it, which an adapter adds where its
     /// guidelines put one.
     Ellipsis { label: String },
+    /// Facts about one thing, in the order given, in one summary line; empty when there is none.
+    Facts(Vec<Value>),
     /// The words of a page without values, by page group ([`pages`]).
     Fixed(pages::Fixed),
     /// The words of a page made from values, by page group ([`pages`]).
@@ -86,6 +91,8 @@ pub enum Message {
     ProtectionEndFailedHint,
     /// What Paused does, before it is turned on.
     PauseExplained,
+    /// How long Paused lasts, as the question before it offers it (`protection::pause_choices`).
+    PauseLength { minutes: u64 },
     /// What quitting means: with the `minutes` Paused has left (0 when it is not on), and whether
     /// this app runs in the background (`background`), so that no notifications come once it quits.
     QuitExplained { minutes: u64, background: bool },
@@ -96,34 +103,37 @@ pub enum Message {
     // The lock-out warnings: what blocking or removing something would leave without a keyboard or mouse.
     /// The title of the question before blocking a device that may be the last keyboard or mouse.
     LockoutBlockTitle(crate::guard::Certainty),
-    /// Why blocking a device is risky.
+    /// Why blocking a device is risky: `device` is how a sentence names it.
     LockoutBlockWhy {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
     },
     /// The question before blocking: why, and the devices that would stop working.
     LockoutBlock {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
         names: Vec<String>,
     },
     /// The title of the question before deleting the rule of a device that may be the last keyboard or mouse.
     LockoutDeleteTitle(crate::guard::Certainty),
-    /// Why deleting a device's rule is risky.
+    /// Why deleting a device's rule is risky: `device` is how a sentence names the rule.
     LockoutDeleteWhy {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
     },
     /// The question before deleting a rule: why, and the devices that would stop working.
     LockoutDelete {
         certainty: crate::guard::Certainty,
-        device: String,
+        device: Box<RowText>,
         names: Vec<String>,
     },
     /// The title of the question before a change to a preset's rule that leaves no keyboard or mouse.
     LockoutChangeTitle(lockout::RuleChange),
-    /// The question before a change to the rule for a device in a preset.
-    LockoutChange { device: String, names: Vec<String> },
+    /// The question before a change to the rule for a device in a preset: `device` is how a sentence names the rule.
+    LockoutChange {
+        device: Box<RowText>,
+        names: Vec<String>,
+    },
     /// The title of the question before saving the text of a preset that leaves no keyboard or mouse.
     LockoutPresetTextTitle,
     /// The question before saving the text of a preset.
@@ -305,7 +315,7 @@ pub enum Message {
     /// The USB devices of the first run could not be listed, for the reason the system gives.
     DevicesNotListed { detail: String },
     /// The first-run rules were not written: no keyboard or mouse would work after the next restart.
-    WriteLockedOut { names: String },
+    WriteLockedOut { names: Vec<String> },
     /// The first-run rules were not written: no device is chosen.
     WriteNothingChosen,
     /// The password prompt for the first-run rules was refused or cancelled.
@@ -347,6 +357,19 @@ pub enum Message {
     MenuDevice { device: String, state: DeviceTarget },
     /// The tray menu's Quit.
     MenuQuit,
+    /// An action of the app's desktop file, as a launcher shows it on the app's icon.
+    DesktopAction(crate::desktop::action::Action),
+    /// The title of the notification that an action of the desktop file changed nothing.
+    NoteActionFailedTitle,
+    /// Why the desktop file's Pause changed nothing: Paused cannot be offered on this system.
+    PauseUnavailable,
+    /// Why an action of the desktop file changed nothing: the daemon is reached, and the
+    /// protection state was not known by the time the action gave up waiting for it.
+    ActionStateUnknown,
+    /// Why the desktop file's Pause changed nothing: the state is Paused already.
+    ActionPausedAlready,
+    /// Why the desktop file's Pause changed nothing: Paused is not offered from Custom.
+    ActionPauseFromCustom,
     /// How long Paused has left, in minutes rounded up; 0 when it is ending now.
     PausedLeft { minutes: u64 },
     /// A device as a notification names it: its name, its maker (empty when not known), its kind and its port.
@@ -423,6 +446,7 @@ impl Message {
                 "{label}…",
             )
             .with("label", label.as_str()),
+            Self::Facts(parts) => facts(parts),
             Self::Fixed(fixed) => fixed.entry(),
             Self::Page(page) => page.entry(),
             Self::DeviceKind(kind) => kind_name(*kind),
@@ -456,6 +480,7 @@ impl Message {
             Self::ProtectionNotConnectedHint => names::protection_not_connected_hint(),
             Self::ProtectionEndFailedHint => names::protection_end_failed_hint(),
             Self::PauseExplained => names::pause_explained(),
+            Self::PauseLength { minutes } => names::pause_length(*minutes),
             Self::QuitExplained {
                 minutes,
                 background,
@@ -622,6 +647,12 @@ impl Message {
             Self::MenuDevices => desktop::menu_devices(),
             Self::MenuDevice { device, state } => desktop::menu_device(device, *state),
             Self::MenuQuit => desktop::menu_quit(),
+            Self::DesktopAction(action) => desktop::desktop_action(*action),
+            Self::NoteActionFailedTitle => desktop::note_action_failed_title(),
+            Self::PauseUnavailable => desktop::pause_unavailable(),
+            Self::ActionStateUnknown => desktop::action_state_unknown(),
+            Self::ActionPausedAlready => desktop::action_paused_already(),
+            Self::ActionPauseFromCustom => desktop::action_pause_from_custom(),
             Self::PausedLeft { minutes } => desktop::paused_left(*minutes),
             Self::NoteDevice {
                 device,
@@ -688,6 +719,8 @@ pub fn samples() -> Vec<Message> {
             kind: Kind::Keyboard,
             also: vec![Kind::Storage, Kind::Audio],
         },
+        Message::Facts(Vec::new()),
+        Message::Facts(vec!["Port 1-2".into(), "USB 3".into()]),
     ])
     .collect();
     all.extend(names::samples());
@@ -697,6 +730,20 @@ pub fn samples() -> Vec<Message> {
     all.extend(desktop::samples());
     all.extend(pages::samples());
     all
+}
+
+/// Facts in one line, one after the other: the first, then the rest joined the same way.
+fn facts(parts: &[Value]) -> Entry {
+    match parts {
+        [] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", ""),
+        [only] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", only.clone()),
+        [first, rest @ ..] => tr(
+            "@info {first} is a fact about one thing and {rest} the facts that follow it, in one summary line",
+            "{first} · {rest}",
+        )
+        .with("first", first.clone())
+        .with("rest", Message::Facts(rest.to_vec())),
+    }
 }
 
 fn kind_name(kind: Kind) -> Entry {

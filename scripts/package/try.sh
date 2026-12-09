@@ -103,7 +103,45 @@ code=0
 command -v runuser >/dev/null || dnf install -y -q util-linux
 # why: an app whose QML fails to load exits non-zero at once (it must not keep running windowless), which the check below
 # reports as an early exit; the grep names the likely cause
-(cd / && runuser -u tester -- env HOME=/home/tester QT_QPA_PLATFORM=offscreen timeout 10 "$app") > "$log" 2>&1 || code=$?
+# why: Qt draws offscreen without a display server; GTK has no such platform, so a GTK frontend starts on a virtual X display, a
+# test tool like runuser
+display=QT_QPA_PLATFORM=offscreen
+case $FRONTEND in
+  kde) ;;
+  *)
+    if ! command -v Xvfb >/dev/null; then
+      case $format in
+        deb) DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb >/dev/null ;;
+        rpm) dnf install -y -q xorg-x11-server-Xvfb ;;
+        arch) pacman -S --noconfirm --needed --disable-download-timeout xorg-server-xvfb >/dev/null ;;
+      esac
+    fi
+    xlog=$(mktemp)
+    # why: the CI containers share the host's network namespace, where an abstract socket of another Xvfb on :99 would clash; the
+    # socket file in this container's /tmp is enough
+    Xvfb :99 -nolisten tcp -nolisten local >"$xlog" 2>&1 &
+    xvfb=$!
+    display="DISPLAY=:99 GDK_BACKEND=x11 GSK_RENDERER=cairo"
+    # why: on a loaded host the server takes longer than a fixed second to listen; the app started before it fails to open the display
+    tries=0
+    until [ -S /tmp/.X11-unix/X99 ]; do
+      tries=$((tries + 1))
+      if ! kill -0 "$xvfb" 2>/dev/null; then
+        cat "$xlog" >&2
+        echo "Xvfb exited before it listened" >&2
+        exit 1
+      fi
+      if [ "$tries" -gt 300 ]; then
+        cat "$xlog" >&2
+        echo "Xvfb did not listen within 30 s" >&2
+        exit 1
+      fi
+      sleep 0.1
+    done ;;
+esac
+# why: $display is one or more NAME=value words for env, split on purpose
+# shellcheck disable=SC2086
+(cd / && runuser -u tester -- env HOME=/home/tester $display timeout 10 "$app") > "$log" 2>&1 || code=$?
 cat "$log"
 if grep -Eq 'is not installed|failed to load|Cannot load library|error while loading shared libraries' "$log"; then
   echo "the app is missing a runtime dependency" >&2

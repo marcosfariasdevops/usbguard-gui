@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
 // why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
@@ -20,97 +19,30 @@ Kirigami.ScrollablePage {
     required property DaemonConnection connection
     required property RulesModel rules
 
-    // The rule the last Delete was for, to name it in the message and the dialog that follow.
-    property int actingId: -1
-    property string actingLabel: ""
-    // The input devices that deleting it would stop, one per line, and how sure that is.
-    property string lockoutNames: ""
-    property bool lockoutCertain: false
-
-    readonly property bool windowActive: Window.window !== null && Window.window.active
-
     title: Words.devicesRulesTitle
 
-    function targetIcon(key) {
-        switch (key) {
-        case "allow":
-            return "emblem-success";
-        case "block":
-            return "emblem-locked";
-        case "reject":
-            return "emblem-error";
-        case "unreadable":
-            return "dialog-warning";
-        default:
-            return "view-filter";
-        }
-    }
-
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.devicesThisRule;
-    }
-
-    function begin(ruleId, label) {
-        message.visible = false;
-        page.actingId = ruleId;
-        page.actingLabel = page.nameOf(label);
-    }
-
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
-    function finished(ruleId, result, detail, names, text) {
+    // What came of a delete: its words and how they are shown (tone) are core's. A delete that would leave no keyboard
+    // or mouse ("asked") is the session's question (lockoutDialog).
+    function finished(ruleId, result, tone, text) {
         switch (result) {
         case "done":
             message.visible = false;
             break;
-        case "confirmCertain":
-        case "confirmPossible":
-            page.lockoutCertain = result === "confirmCertain";
-            page.lockoutNames = names;
-            lockoutDialog.open();
-            break;
-        case "changed":
-            page.show(Kirigami.MessageType.Warning, text);
-            break;
-        case "busy":
+        case "asked":
             break;
         default:
-            // denied, notRunning and any other failure
-            page.show(Kirigami.MessageType.Error, text);
-        }
-    }
-
-    Component.onCompleted: page.rules.refresh()
-
-    Connections {
-        target: page.rules
-
-        function onRemovalFinished(ruleId, result, detail, names, text) {
-            page.finished(ruleId, result, detail, names, text);
-        }
-    }
-
-    Connections {
-        target: page.Window.window
-
-        function onActiveChanged() {
-            if (page.windowActive) {
-                page.rules.refresh();
+            if (text.length > 0) {
+                message.tell(tone, text);
             }
         }
     }
 
-    // The daemon has no signal for rules, so a rule added with the usbguard command shows within this time even
-    // when the window keeps focus.
-    Timer {
-        interval: 10000
-        repeat: true
-        running: page.visible && page.windowActive && page.connection.connected
-        onTriggered: page.rules.refresh()
+    Connections {
+        target: page.rules
+
+        function onRemovalFinished(ruleId, result, tone, text) {
+            page.finished(ruleId, result, tone, text);
+        }
     }
 
     header: ColumnLayout {
@@ -150,23 +82,11 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        title: LockoutText.deleteTitle(page.lockoutCertain)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: LockoutText.deleteText(page.lockoutCertain, page.actingLabel, page.lockoutNames)
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.devicesDeleteAnyway
-                icon.name: "edit-delete"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.rules.removeRule(page.actingId, true);
-                }
-            }
-        ]
+        asking: "delete"
+        confirmIcon: "edit-delete"
     }
 
     ListView {
@@ -176,29 +96,14 @@ Kirigami.ScrollablePage {
         spacing: Kirigami.Units.smallSpacing
         reuseItems: false
 
+        // why there is no list to show (not connected, loading, no rules), as core says
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: !page.connection.connected
+            visible: page.rules.statusText.length > 0
             icon.name: "view-list-details"
-            text: Words.devicesRulesNotConnected
-        }
-
-        Kirigami.PlaceholderMessage {
-            anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.connected && !page.rules.loaded && page.rules.problem.length === 0
-            icon.name: "view-list-details"
-            text: Words.devicesLoadingRules
-        }
-
-        Kirigami.PlaceholderMessage {
-            anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: page.connection.connected && page.rules.loaded && list.count === 0
-            icon.name: "view-list-details"
-            text: Words.devicesNoRules
-            explanation: Words.devicesNoRulesExplained
+            text: page.rules.statusText
+            explanation: page.rules.statusExplained
         }
 
         delegate: QQC2.ItemDelegate {
@@ -208,57 +113,32 @@ Kirigami.ScrollablePage {
             required property int ruleId
             required property string ruleText
             required property string target
-            required property string targetText
-            required property string deviceName
-            required property string vendor
-            required property string product
-            required property string deviceId
-            required property string reach
-            required property string reachText
-            required property string port
-            required property string kindsText
-            required property bool conditional
-            required property string comment
-            required property string reason
-            required property string label
+            // what heads the row: the name or ID the rule names, or the words for a rule that names none
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the maker with the USB ID, or the ID alone
+            required property string makerLine
+            // what the rule does with which devices, or why this app cannot read it
+            required property string decision
+            // its facts in one line: the port, the kinds, a condition, its comment; empty for none
+            required property string details
+            // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
+            required property string sentenceName
             required property bool readable
+            // its place in the policy, what heads it and what it does, as core says them
+            required property string accessibleName
+            // what marks what the rule does, an icon name
+            required property string markIcon
 
             property bool expanded: false
-
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
-            readonly property string title: {
-                if (!readable) {
-                    return Words.devicesRuleNotUnderstood;
-                }
-                if (reach === "everyDevice") {
-                    return Words.devicesEveryDevice;
-                }
-                return label.length > 0 ? label : Words.devicesMatchingDevices;
-            }
-            readonly property string decision: readable ? DevicesText.ruleDecision(targetText, reachText) : reason
-            readonly property string details: {
-                const parts = [];
-                if (port.length > 0) {
-                    parts.push(DevicesText.port(port));
-                }
-                if (kindsText.length > 0) {
-                    parts.push(kindsText);
-                }
-                if (conditional) {
-                    parts.push(Words.devicesUnderCondition);
-                }
-                if (comment.length > 0) {
-                    parts.push(comment);
-                }
-                return parts.join(" · ");
-            }
 
             width: ListView.view.width
             hoverEnabled: false
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: DevicesText.ruleAccessible(index + 1, title, decision)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -266,7 +146,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: page.targetIcon(row.target)
+                    source: row.markIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop
@@ -294,8 +174,8 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        visible: row.maker.length > 0 || row.deviceId.length > 0
-                        text: row.maker.length > 0 ? DevicesText.makerAndId(row.maker, row.deviceId) : row.deviceId
+                        visible: text.length > 0
+                        text: row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -337,10 +217,10 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: Words.devicesDelete
                             icon.name: "edit-delete"
-                            enabled: !page.rules.busy && !page.connection.busy
+                            enabled: page.rules.canDelete
                             onTriggered: {
-                                page.begin(row.ruleId, row.label);
-                                page.rules.removeRule(row.ruleId, false);
+                                message.visible = false;
+                                page.rules.removeRule(row.ruleId);
                             }
                         }
                     ]

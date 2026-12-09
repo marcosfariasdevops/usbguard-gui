@@ -13,15 +13,10 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
-    required property DaemonConnection connection
     required property PolicySetup setup
 
     // The user chose to carry on without making a policy.
     signal skipped
-
-    // True from the confirmation until the answer: the password prompts are open.
-    property bool applying: false
-    readonly property bool canApply: setup.ruleCount > 0 && setup.lockout.length === 0 && !setup.busy
 
     title: Words.guideSetUpTitle
 
@@ -29,97 +24,40 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.guideApplyRules
             icon.name: "dialog-ok-apply"
-            enabled: page.canApply
+            enabled: page.setup.canApply
             onTriggered: confirm.open()
         },
         Kirigami.Action {
             text: Words.guideNotNow
             icon.name: "dialog-cancel"
-            enabled: !page.setup.busy
+            enabled: page.setup.canSkip
             onTriggered: page.skipped()
         }
     ]
 
-    function nameOf(label) {
-        return label.length > 0 ? label : Words.guideUnnamedDevice;
-    }
-
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
-    function loaded(result, text) {
-        switch (result) {
-        case "ok":
-            message.visible = false;
-            break;
-        case "notEmpty":
-            // someone else made a policy meanwhile
-            page.connection.retry();
-            break;
-        default:
-            page.show(Kirigami.MessageType.Error, text);
+    // What the session tells of an answer, if anything; what follows the answer is the session's.
+    function told(text, tone) {
+        if (text.length > 0) {
+            message.tell(tone, text);
         }
     }
-
-    function generated(result, text, unfinished, prompts) {
-        page.applying = false;
-        switch (result) {
-        case "done":
-            // the connection reads the policy again and the window moves on
-            page.connection.retry();
-            break;
-        case "notEmpty":
-            page.connection.retry();
-            break;
-        case "pending":
-            page.setup.checkPending();
-            break;
-        case "lockout":
-        case "nothingChosen":
-            page.show(Kirigami.MessageType.Warning, text);
-            break;
-        case "denied":
-            if (unfinished) {
-                page.setup.checkPending();
-            } else {
-                page.show(Kirigami.MessageType.Error, text);
-            }
-            break;
-        case "notRunning":
-            page.show(unfinished ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
-            if (unfinished) {
-                page.setup.checkPending();
-            }
-            break;
-        default:
-            if (unfinished) {
-                page.setup.checkPending();
-            } else {
-                page.show(Kirigami.MessageType.Error, text);
-            }
-        }
-    }
-
-    Component.onCompleted: page.setup.load()
 
     Connections {
         target: page.setup
 
-        function onLoadDone(result, text) {
-            page.loaded(result, text);
-        }
-
-        function onReviewDone(result, text) {
-            if (result !== "ok") {
-                page.loaded(result, text);
+        function onLoadDone(result, text, tone) {
+            if (result === "ok") {
+                message.visible = false;
             }
+            page.told(text, tone);
         }
 
-        function onGenerateDone(result, text, unfinished, prompts) {
-            page.generated(result, text, unfinished, prompts);
+        function onReviewDone(result, text, tone) {
+            page.told(text, tone);
+        }
+
+        function onGenerateDone(result, text, tone, unfinished, prompts) {
+            page.told(text, tone);
         }
     }
 
@@ -128,7 +66,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.applying
+            visible: page.setup.applying
             type: Kirigami.MessageType.Information
             text: Words.guideWaitingForPrompt
             Accessible.role: Accessible.AlertMessage
@@ -145,9 +83,9 @@ Kirigami.ScrollablePage {
 
         PlainMessage {
             Layout.fillWidth: true
-            visible: page.setup.lockout.length > 0 && !page.applying
+            visible: page.setup.lockoutWarning.length > 0
             type: Kirigami.MessageType.Warning
-            plainText: LockoutText.generateText(page.setup.lockout)
+            plainText: page.setup.lockoutWarning
         }
     }
 
@@ -163,8 +101,7 @@ Kirigami.ScrollablePage {
                 icon.name: "dialog-ok-apply"
                 onTriggered: {
                     confirm.close();
-                    page.applying = true;
-                    page.setup.generate(Words.guideGenerateChange);
+                    page.setup.generate();
                 }
             }
         ]
@@ -200,46 +137,32 @@ Kirigami.ScrollablePage {
 
             required property int index
             required property int handle
-            required property string label
-            required property string vendor
-            required property string product
-            required property string deviceId
-            required property string kindName
+            // what heads the row: the device's name or ID, or the words for a device without one
+            required property string title
+            // the vendor and product from the USB ID database, the ones that are known
+            required property string maker
+            // the maker with the USB ID, or the ID alone
+            required property string makerLine
+            required property string details
             required property string kindIcon
             required property string port
-            required property bool external
-            required property bool storage
-            required property bool always
+            required property string callOut
+            required property bool callOutWarns
+            required property bool tickable
             required property bool chosen
             required property string rule
-
-            readonly property string title: page.nameOf(label)
-            readonly property string maker: [vendor, product].filter(part => part.length > 0).join(" ")
-            readonly property string callOut: {
-                if (always) {
-                    return Words.guideCallOutAlways;
-                }
-                if (external && storage) {
-                    return Words.guideCallOutExternalStorage;
-                }
-                if (storage) {
-                    return Words.guideCallOutStorage;
-                }
-                if (external) {
-                    return Words.guideCallOutExternal;
-                }
-                return "";
-            }
+            // the row's name for a screen reader, as core builds it
+            required property string accessibleName
 
             width: ListView.view.width
             hoverEnabled: false
-            enabled: !row.always && !page.setup.busy
+            enabled: row.tickable
             onClicked: page.setup.setChecked(row.index, !row.chosen)
 
             Accessible.role: Accessible.CheckBox
             Accessible.checkable: true
             Accessible.checked: row.chosen
-            Accessible.name: GuideText.device(title, kindName, port, callOut)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -276,7 +199,7 @@ Kirigami.ScrollablePage {
                     QQC2.Label {
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        text: row.maker.length > 0 ? GuideText.maker(row.maker, row.deviceId) : row.deviceId
+                        text: row.makerLine
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -284,7 +207,7 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: GuideText.kindPort(row.kindName, row.port)
+                        text: row.details
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Kirigami.Theme.disabledTextColor
@@ -296,7 +219,7 @@ Kirigami.ScrollablePage {
 
                         Kirigami.Icon {
                             Accessible.ignored: true
-                            source: row.always ? "dialog-information" : "dialog-warning"
+                            source: row.callOutWarns ? "dialog-warning" : "dialog-information"
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                         }
@@ -305,7 +228,7 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             text: row.callOut
                             wrapMode: Text.Wrap
-                            color: row.always ? Kirigami.Theme.textColor : Kirigami.Theme.neutralTextColor
+                            color: row.callOutWarns ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
                         }
                     }
                 }

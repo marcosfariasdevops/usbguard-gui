@@ -1,5 +1,5 @@
 //! The bridge of the `Words` object, `words.rs`, from core's page messages without values
-//! (`usbguard_gui_core::text::pages::Fixed::all`): a constant property each, named after its group and variant
+//! (`usbguard_gui_core::text::pages::Fixed::all`), less the ones the shared code or a row says finished: a constant property each, named after its group and variant
 //! (`app::Fixed::Quit` is `Words.appQuit`), its value the message in KDE's form. A test, since only Rust can list
 //! the enum: it fails while `words.rs` is not what it gives, and with `UPDATE_WORDS` set prints it between two marks
 //! for `scripts/i18n/words.sh`, which writes it (a frontend reads no file, `scripts/check/boundary.sh`).
@@ -11,7 +11,154 @@ const BEGIN: &str = "// BEGIN words.rs";
 const END: &str = "// END words.rs";
 /// Clippy's `too-many-lines-threshold` in `clippy.toml`.
 const TOO_MANY_LINES: usize = 100;
-use usbguard_gui_core::text::pages::{Fixed, GROUPS};
+use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_settings, presets};
+
+/// The words the shared code hands the QML finished, so no page names them and they have no property: a banner's text
+/// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), which rules
+/// an interrupted change left live (`PolicySetup.pending`), what the Rules page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
+/// screen lock's option (`AppSettings.lockNote`), the title and the word of the button of a question the session asks
+/// before a change (`SessionQuestion.title`, `SessionQuestion.confirm`), the facts in the line of
+/// a rule (`RulesModel`'s `details`) and of a port (`facts` of a port in `variant.rs`), the line of the list of layouts
+/// while there is none (`choices`), what the Presets page waits for (`PresetLibrary.busyText`), why a change of the
+/// protection state changed nothing (`DaemonConnection.protectFinished`), what a saved rule text means for the rules
+/// in use (`PresetRules.edited`), the targets Change to offers (`PresetRules`' `targets`), the lines of the Apply and
+/// Save reviews and of the broad rules (`ActivePreset.reviewLines`, `PresetLibrary.saveReview`, `saveAllReview` and
+/// `importedBroad`), and what the dialogs of the Ports page and the preset names say (`port_details`,
+/// `layout_dialog`, `PresetLibrary.nameDialog`, `Outline`'s `unplacedTitle`, a port's `sideChoices` and `moves`).
+const SAID_FINISHED: [Fixed; 117] = [
+    Fixed::App(app::Fixed::NoProtected),
+    Fixed::App(app::Fixed::BroadBare),
+    Fixed::App(app::Fixed::BroadInterfaceOnly),
+    Fixed::App(app::Fixed::BroadNoId),
+    Fixed::App(app::Fixed::BroadCondition),
+    Fixed::App(app::Fixed::BroadUnappliable),
+    Fixed::App(app::Fixed::BroadInPolicy),
+    Fixed::Presets(presets::Fixed::ImportedBroad),
+    Fixed::Presets(presets::Fixed::BroadBeforeApply),
+    Fixed::Presets(presets::Fixed::RemovesEverything),
+    Fixed::Presets(presets::Fixed::SaveNew),
+    Fixed::Presets(presets::Fixed::SaveChanged),
+    Fixed::App(app::Fixed::LockedBanner),
+    Fixed::App(app::Fixed::PausedBanner),
+    Fixed::App(app::Fixed::PausedNoHelper),
+    Fixed::App(app::Fixed::CustomBanner),
+    Fixed::App(app::Fixed::CustomNoProtected),
+    Fixed::App(app::Fixed::Connecting),
+    Fixed::App(app::Fixed::NotRunning),
+    Fixed::App(app::Fixed::NotInstalled),
+    Fixed::App(app::Fixed::ReadsDenied),
+    Fixed::App(app::Fixed::NoAnswer),
+    Fixed::App(app::Fixed::NotChangedDenied),
+    Fixed::App(app::Fixed::NotChangedNotRunning),
+    Fixed::App(app::Fixed::NotChangedBusy),
+    Fixed::App(app::Fixed::NotChangedNoHelper),
+    Fixed::Devices(devices::Fixed::RulesNotConnected),
+    Fixed::Devices(devices::Fixed::LoadingRules),
+    Fixed::Devices(devices::Fixed::NoRules),
+    Fixed::Devices(devices::Fixed::NoRulesExplained),
+    Fixed::Devices(devices::Fixed::UnderCondition),
+    Fixed::Presets(presets::Fixed::ReadingDevices),
+    Fixed::Presets(presets::Fixed::Working),
+    Fixed::Presets(presets::Fixed::ReadingSaved),
+    Fixed::PortsSettings(ports_settings::Fixed::Internal),
+    Fixed::PortsSettings(ports_settings::Fixed::OnHub),
+    Fixed::PortsSettings(ports_settings::Fixed::Hidden),
+    Fixed::PortsSettings(ports_settings::Fixed::Usb3),
+    Fixed::PortsSettings(ports_settings::Fixed::AsTheFirmwareSays),
+    Fixed::PortsSettings(ports_settings::Fixed::KeyboardWarning),
+    Fixed::PortsSettings(ports_settings::Fixed::LockUnavailable),
+    Fixed::PortsSettings(ports_settings::Fixed::LockHelperOld),
+    Fixed::PortsSettings(ports_settings::Fixed::LockNote),
+    Fixed::Guide(guide::Fixed::InstallTitle),
+    Fixed::Guide(guide::Fixed::NotInstalled),
+    Fixed::Guide(guide::Fixed::NotInstalledText),
+    Fixed::Guide(guide::Fixed::Fedora),
+    Fixed::Guide(guide::Fixed::DebianUbuntu),
+    Fixed::Guide(guide::Fixed::Arch),
+    Fixed::Guide(guide::Fixed::StartTitle),
+    Fixed::Guide(guide::Fixed::NotRunning),
+    Fixed::Guide(guide::Fixed::NotRunningText),
+    Fixed::Guide(guide::Fixed::CreateThenStart),
+    Fixed::Guide(guide::Fixed::WhenDone),
+    Fixed::Guide(guide::Fixed::UpdateTitle),
+    Fixed::Guide(guide::Fixed::Incompatible),
+    Fixed::Guide(guide::Fixed::IncompatibleText),
+    Fixed::Guide(guide::Fixed::ShowVersion),
+    Fixed::Guide(guide::Fixed::AllowReadingTitle),
+    Fixed::Guide(guide::Fixed::ReadsDenied),
+    Fixed::Guide(guide::Fixed::ReadsDeniedText),
+    Fixed::Guide(guide::Fixed::AllowReading),
+    Fixed::Guide(guide::Fixed::StillOld),
+    Fixed::Guide(guide::Fixed::AtTarget),
+    Fixed::Guide(guide::Fixed::Mixed),
+    Fixed::Presets(presets::Fixed::Allow),
+    Fixed::Presets(presets::Fixed::Block),
+    Fixed::Presets(presets::Fixed::Reject),
+    Fixed::Presets(presets::Fixed::SavedActive),
+    Fixed::Presets(presets::Fixed::SavedInactive),
+    Fixed::Presets(presets::Fixed::DeleteAnyway),
+    Fixed::Presets(presets::Fixed::EnableAnyway),
+    Fixed::Presets(presets::Fixed::DisableAnyway),
+    Fixed::Presets(presets::Fixed::MoveAnyway),
+    Fixed::Presets(presets::Fixed::ChangeAnyway),
+    Fixed::Presets(presets::Fixed::SaveAnyway),
+    Fixed::PortsSettings(ports_settings::Fixed::WriteAnyway),
+    Fixed::App(app::Fixed::LockedTitle),
+    Fixed::App(app::Fixed::LockAnyway),
+    Fixed::Devices(devices::Fixed::BlockAnyway),
+    Fixed::Devices(devices::Fixed::DeleteAnyway),
+    Fixed::Guide(guide::Fixed::ContinueAnyway),
+    Fixed::Presets(presets::Fixed::Apply),
+    Fixed::Presets(presets::Fixed::ApplyAnyway),
+    Fixed::PortsSettings(ports_settings::Fixed::BlockEverything),
+    Fixed::PortsSettings(ports_settings::Fixed::Create),
+    Fixed::PortsSettings(ports_settings::Fixed::DuplicateLayoutTitle),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveDown),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveLeft),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveRight),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveUp),
+    Fixed::PortsSettings(ports_settings::Fixed::NewLayoutHint),
+    Fixed::PortsSettings(ports_settings::Fixed::NewLayoutTitle),
+    Fixed::PortsSettings(ports_settings::Fixed::NoActivePreset),
+    Fixed::PortsSettings(ports_settings::Fixed::NoFirmwareSide),
+    Fixed::PortsSettings(ports_settings::Fixed::NoTemplate),
+    Fixed::PortsSettings(ports_settings::Fixed::OnlyDevices),
+    Fixed::PortsSettings(ports_settings::Fixed::OnlyKind),
+    Fixed::PortsSettings(ports_settings::Fixed::OtherPorts),
+    Fixed::PortsSettings(ports_settings::Fixed::Regenerate),
+    Fixed::PortsSettings(ports_settings::Fixed::RemoveTemplate),
+    Fixed::PortsSettings(ports_settings::Fixed::Rename),
+    Fixed::PortsSettings(ports_settings::Fixed::RenameLayoutHint),
+    Fixed::PortsSettings(ports_settings::Fixed::RenameLayoutTitle),
+    Fixed::PortsSettings(ports_settings::Fixed::TemplateStale),
+    Fixed::Presets(presets::Fixed::Create),
+    Fixed::Presets(presets::Fixed::DefaultCurrent),
+    Fixed::Presets(presets::Fixed::DefaultGenerated),
+    Fixed::Presets(presets::Fixed::Duplicate),
+    Fixed::Presets(presets::Fixed::DuplicateTitle),
+    Fixed::Presets(presets::Fixed::Generate),
+    Fixed::Presets(presets::Fixed::GenerateExplained),
+    Fixed::Presets(presets::Fixed::GenerateTitle),
+    Fixed::Presets(presets::Fixed::NewTitle),
+    Fixed::Presets(presets::Fixed::Rename),
+    Fixed::Presets(presets::Fixed::RenameTitle),
+    Fixed::Presets(presets::Fixed::SaveLiveTitle),
+];
+
+/// The words core says as what heads a row and as how a sentence names a device or a rule (`RowText`), which a model
+/// hands the QML finished: no page names them either.
+const SAID_BY_A_ROW: [Fixed; 10] = [
+    Fixed::Devices(devices::Fixed::UnnamedDevice),
+    Fixed::Devices(devices::Fixed::UnreadableDevice),
+    Fixed::Devices(devices::Fixed::ThisRule),
+    Fixed::Presets(presets::Fixed::ThisRule),
+    Fixed::Devices(devices::Fixed::RuleNotUnderstood),
+    Fixed::Devices(devices::Fixed::EveryDevice),
+    Fixed::Devices(devices::Fixed::MatchingDevices),
+    Fixed::Presets(presets::Fixed::EveryDevice),
+    Fixed::Presets(presets::Fixed::MatchingDevices),
+    Fixed::Guide(guide::Fixed::UnnamedDevice),
+];
 
 /// `ports_settings` as `PortsSettings`.
 fn camel(snake: &str) -> String {
@@ -42,6 +189,8 @@ fn snake(camel: &str) -> String {
 fn names() -> Vec<(String, String, String, &'static str)> {
     Fixed::all()
         .into_iter()
+        .filter(|fixed| !SAID_FINISHED.contains(fixed))
+        .filter(|fixed| !SAID_BY_A_ROW.contains(fixed))
         .map(|fixed| {
             let (group, variant) = fixed.name();
             let property = format!("{}{variant}", camel(group));

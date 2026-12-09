@@ -9,16 +9,20 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use usbguard_gui_core::active::Failure;
 use usbguard_gui_core::daemon::Error as DaemonError;
-use usbguard_gui_core::devices::UsbIds;
-use usbguard_gui_core::editor;
-use usbguard_gui_core::ports::{PortId, templates};
-use usbguard_gui_core::presets::{Error, Preset, Presets, Saved, StoreError};
-use usbguard_gui_core::rules_view::Row;
+use usbguard_gui_core::devices::Row;
+use usbguard_gui_core::first_run;
+use usbguard_gui_core::presets::{ApplyFacts, ApplyHint, Error, Preset, Presets, Saved};
+use usbguard_gui_core::protection::Protection;
+use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::store::{File, State};
 use usbguard_gui_core::text::Message;
 
-use super::{Answer, PresetsEvent, SavedStore, Services, Turn};
+use super::view::Shelf;
+use super::{
+    Answer, PresetsEvent, PresetsStanding, PresetsView, Problem, SavedStore, Services, Turn,
+};
 use crate::{Event, run};
 
 /// What is known of the Helper's store.
@@ -44,18 +48,6 @@ pub enum StoreState {
     Unreadable(String),
 }
 
-impl StoreState {
-    /// A stable name a frontend decides by: `loading`, `unreadable`, or empty when known.
-    #[must_use]
-    pub const fn key(&self) -> &'static str {
-        match self {
-            Self::Loading => "loading",
-            Self::Known => "",
-            Self::Unreadable(_) => "unreadable",
-        }
-    }
-}
-
 /// A change of the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetAction {
@@ -71,90 +63,6 @@ pub enum PresetAction {
     Discard,
 }
 
-impl PresetAction {
-    /// A stable name a frontend decides by.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Create => "create",
-            Self::Generate => "generate",
-            Self::Rename => "rename",
-            Self::Duplicate => "duplicate",
-            Self::Remove => "remove",
-            Self::Import => "import",
-            Self::Export => "export",
-            Self::Save => "save",
-            Self::SaveAll => "saveAll",
-            Self::Discard => "discard",
-        }
-    }
-}
-
-/// The presets as the frontend shows them: read-only, a new value after each change.
-#[derive(Clone, Debug)]
-pub struct PresetsView {
-    pub presets: Arc<Presets>,
-    /// Whether the saved presets can be used now; until they can nothing is saved or applied.
-    pub store: StoreState,
-    /// A change waits for the Helper and its password prompt.
-    pub waiting: bool,
-    /// The connected devices are being read for a preset made from them.
-    pub generating: bool,
-    ids: Arc<UsbIds>,
-}
-
-impl PartialEq for PresetsView {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.presets, &other.presets)
-            && self.store == other.store
-            && self.waiting == other.waiting
-            && self.generating == other.generating
-    }
-}
-
-/// One preset's rules, as the rule editor lists them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PresetRules {
-    pub name: String,
-    /// In the order `USBGuard` decides in, each with whether it is disabled.
-    pub rows: Vec<(Row, bool)>,
-    /// The lines the parser does not understand, which are kept and not listed.
-    pub unreadable: usize,
-}
-
-impl PresetsView {
-    /// The rules of the preset `id`, or `None` when no preset has that id.
-    #[must_use]
-    pub fn rules(&self, id: &str) -> Option<PresetRules> {
-        let preset = self.presets.get(id)?;
-        Some(PresetRules {
-            name: preset.name().to_owned(),
-            rows: editor::rows(preset.document(), &self.ids),
-            unreadable: preset.unparsed_count(),
-        })
-    }
-}
-
-impl PresetsView {
-    /// The preset `id` as rule text, empty when no preset has that id.
-    #[must_use]
-    pub fn text_of(&self, id: &str) -> String {
-        self.presets.get(id).map_or_default(Preset::text)
-    }
-
-    /// The template of the port `port`, whose kernel names are `via`, in the preset `id`.
-    #[must_use]
-    pub fn port_template(
-        &self,
-        id: &str,
-        port: &PortId,
-        via: &[String],
-    ) -> Option<templates::Applied> {
-        let preset = self.presets.get(id)?;
-        templates::applied(preset.document(), port, via)
-    }
-}
-
 /// What the services thread keeps of the library.
 pub(super) struct Library {
     known: Known,
@@ -167,6 +75,16 @@ pub(super) struct Library {
     /// The drafts made from the live policy (Save live as), which become the active preset once
     /// they are saved: the Helper names only a saved preset.
     adopt: Vec<String>,
+    /// The daemon is reached, as the session last said.
+    connected: bool,
+    /// The protection state as the session last said it, `None` while it is not known.
+    protection: Option<Protection>,
+    /// The connected devices as the session last said them.
+    devices: Vec<Row>,
+    /// The broad rules of the preset the last action imported: shown until the next one.
+    imported: Vec<BroadRule>,
+    /// The view the frontend was last given.
+    shown: Option<PresetsView>,
 }
 
 impl Library {
@@ -179,6 +97,11 @@ impl Library {
             waiting: false,
             generating: false,
             adopt: Vec::new(),
+            connected: false,
+            protection: None,
+            devices: Vec::new(),
+            imported: Vec::new(),
+            shown: None,
         }
     }
 }
@@ -197,35 +120,6 @@ fn fetch(store: &dyn SavedStore) -> Known {
 
 fn stopped() -> DaemonError {
     DaemonError::Other("the job stopped unexpectedly".to_owned())
-}
-
-/// A stable name a frontend decides by, for how a change through the Helper failed.
-fn failure(error: &DaemonError) -> &'static str {
-    match error {
-        DaemonError::NotAuthorized => "denied",
-        DaemonError::NotRunning | DaemonError::NotReady => "noHelper",
-        DaemonError::Refused(message) => store_key(StoreError::key_of(message)),
-        _ => "error",
-    }
-}
-
-/// The store's key as a frontend knows it; `error` for one it does not.
-fn store_key(key: &str) -> &'static str {
-    const KEYS: [&str; 12] = [
-        "unsafeStore",
-        "unwritable",
-        "invalidId",
-        "notFound",
-        "damaged",
-        "emptyName",
-        "invalidName",
-        "nameTaken",
-        "nameDiffers",
-        "full",
-        "invalidRules",
-        "changed",
-    ];
-    KEYS.into_iter().find(|k| *k == key).unwrap_or("error")
 }
 
 /// What a change through the Helper hands back once the store was read again: what it was, the
@@ -253,25 +147,131 @@ impl Services {
         self.library.presets = self.open_presets();
     }
 
-    pub(super) fn show_library(&self) {
+    /// What the session knows beside the presets that they are shown against: the connection and the
+    /// protection as it last said them, and the active preset as the tracker has it.
+    fn standing(&self) -> PresetsStanding {
+        let presets = &self.library.presets;
+        let tracker = &self.active.tracker;
+        let active_id = tracker.shown(presets).unwrap_or_default().to_owned();
+        PresetsStanding {
+            active_name: self.name_of(&active_id),
+            facts: ApplyFacts {
+                connected: self.library.connected,
+                protection: self.library.protection,
+                busy: self.active.busy,
+                active_id,
+                active_status: tracker.status(presets),
+            },
+            live_unsaved: tracker.offers_save(presets),
+            unreviewed: tracker.unreviewed().to_vec(),
+            imported_broad: self.library.imported.clone(),
+        }
+    }
+
+    /// The view of the presets as they are now, handing out `shared`, a copy of them.
+    fn view(&self, shared: Arc<Presets>) -> PresetsView {
         let library = &self.library;
         let store = match &library.known {
             Known::Loading => StoreState::Loading,
             Known::NoStore | Known::Saved(_) => StoreState::Known,
             Known::Unreadable(why) => StoreState::Unreadable(why.clone()),
         };
-        self.emit(Event::Presets(PresetsEvent::Library(PresetsView {
-            presets: Arc::new(library.presets.clone()),
+        let kept = Shelf {
             store,
             waiting: library.waiting,
             generating: library.generating,
+            editing: !self.editing.is_empty(),
+            devices: library.devices.clone(),
             ids: Arc::clone(&self.ids),
-        })));
+        };
+        PresetsView::build(shared, &library.presets, kept, &self.standing())
     }
 
-    /// Whether the saved presets are known, so a change can go into the store.
-    const fn store_known(&self) -> bool {
-        matches!(self.library.known, Known::NoStore | Known::Saved(_))
+    /// Sends the presets as they are now.
+    pub(super) fn show_library(&mut self) {
+        let view = self.view(Arc::new(self.library.presets.clone()));
+        self.library.shown = Some(view.clone());
+        self.emit(Event::Presets(PresetsEvent::Library(view)));
+    }
+
+    /// Sends the presets again when what they are shown against changed what the view says of them: the
+    /// connection, the protection, the active preset or the preset just imported.
+    pub(super) fn refresh_library(&mut self) {
+        let Some(shown) = &self.library.shown else {
+            return;
+        };
+        if self.view(Arc::clone(&shown.presets)) != *shown {
+            self.show_library();
+        }
+    }
+
+    /// The daemon is reached, or no longer is.
+    pub(super) fn library_connected(&mut self, connected: bool) {
+        if self.library.connected == connected {
+            return;
+        }
+        self.library.connected = connected;
+        self.refresh_library();
+    }
+
+    /// The connected devices, which an editor's Add rule offers.
+    pub(super) fn library_devices(&mut self, devices: Vec<Row>) {
+        if self.library.devices == devices {
+            return;
+        }
+        self.library.devices = devices;
+        // why: the presets did not change, so the view goes out over the copy of them the frontend already has
+        // and no new copy is made for a device that came or went
+        let Some(shown) = &self.library.shown else {
+            return;
+        };
+        let view = self.view(Arc::clone(&shown.presets));
+        if view != *shown {
+            self.library.shown = Some(view.clone());
+            self.emit(Event::Presets(PresetsEvent::Library(view)));
+        }
+    }
+
+    /// The protection state, `None` while it is not known: nothing is applied while it is Paused.
+    pub(super) fn library_protection(&mut self, protection: Option<Protection>) {
+        // why: the protection is said again every second while Paused, as its time left changes
+        if self.library.protection == protection {
+            return;
+        }
+        self.library.protection = protection;
+        self.refresh_library();
+    }
+
+    /// Why no preset is reviewed or applied now, when the window does not let one be: Paused is on, or the
+    /// daemon is not reached. A frontend hears of either a moment after the session, so it may still ask.
+    pub(super) fn shut(&self) -> Option<Failure> {
+        if self.library.protection == Some(Protection::Paused) {
+            Some(Failure::Paused)
+        } else if self.library.connected {
+            None
+        } else {
+            Some(Failure::Change(first_run::Failure::Daemon {
+                error: DaemonError::NotRunning,
+                unfinished: false,
+            }))
+        }
+    }
+
+    /// The user's next action after an import: the broad rules of what it imported are no longer shown.
+    pub(super) fn forget_imported(&mut self) {
+        self.library.imported.clear();
+    }
+
+    /// Why a change cannot go into the store now, when the saved presets are not known. A frontend offers
+    /// none until they are, but hears of them a moment after the session, so it may still ask: it is
+    /// answered, so that nobody waits for an answer that never comes.
+    fn store_refusal(&self) -> Option<Answer> {
+        let message = match self.library.known {
+            Known::NoStore | Known::Saved(_) => return None,
+            Known::Loading => Message::apply_hint(ApplyHint::StoreNotRead),
+            Known::Unreadable(_) => Message::store_unreadable(),
+        };
+        Some(Answer::failed(Problem::Error, Some(message)))
     }
 
     /// Reads the saved presets again. When a read is running another one follows it, so a change
@@ -348,18 +348,13 @@ impl Services {
                     PresetAction::Generate => Some(Message::Generated { preset }),
                     _ => None,
                 };
-                (id, Answer::new("", message))
+                (id, Answer::done(message))
             }
             Err(error) => {
-                log::warn!(
-                    "presets: {}: {}: {}",
-                    action.key(),
-                    error.key(),
-                    error.detail()
-                );
+                log::warn!("presets: {action:?}: {}: {}", error.key(), error.detail());
                 (
                     String::new(),
-                    Answer::new(error.key(), Some(Message::library_error(&error))),
+                    Answer::failed(&error, Some(Message::library_error(&error))),
                 )
             }
         };
@@ -377,14 +372,14 @@ impl Services {
                     PresetAction::SaveAll => Some(Message::PresetsSaved { count }),
                     _ => None,
                 };
-                (id, Answer::new("", message))
+                (id, Answer::done(message))
             }
             Err(error) => {
-                let key = failure(&error);
-                log::warn!("presets: {}: {key}: {error}", action.key());
+                let problem = Problem::of_helper(&error);
+                log::warn!("presets: {action:?}: {problem:?}: {error}");
                 (
                     String::new(),
-                    Answer::new(key, Some(Message::helper_failure(&error))),
+                    Answer::failed(problem, Some(Message::helper_failure(&error))),
                 )
             }
         };
@@ -551,13 +546,18 @@ impl Services {
         let (id, answer) = match result {
             Ok(id) => {
                 let preset = self.name_of(&id);
-                (id, Answer::new("", Some(Message::Imported { preset })))
+                self.library.imported = self
+                    .library
+                    .presets
+                    .get(&id)
+                    .map_or_default(Preset::broad_rules);
+                (id, Answer::done(Some(Message::Imported { preset })))
             }
             Err(error) => {
                 log::warn!("presets: import: {}: {}", error.key(), error.detail());
                 (
                     String::new(),
-                    Answer::new(error.key(), Some(Message::import_error(&error))),
+                    Answer::failed(&error, Some(Message::import_error(&error))),
                 )
             }
         };
@@ -570,7 +570,9 @@ impl Services {
     }
 
     pub(super) fn save(&mut self, id: String) {
-        if !self.store_known() {
+        if let Some(answer) = self.store_refusal() {
+            log::info!("presets: not saved: the saved presets are not known");
+            self.announce(PresetAction::Save, String::new(), answer);
             return;
         }
         let Some((sent, name, text)) = self.library.presets.save_request(&id) else {
@@ -592,7 +594,9 @@ impl Services {
     }
 
     pub(super) fn save_all(&mut self) {
-        if !self.store_known() {
+        if let Some(answer) = self.store_refusal() {
+            log::info!("presets: not saved: the saved presets are not known");
+            self.announce(PresetAction::SaveAll, String::new(), answer);
             return;
         }
         let presets = &self.library.presets;
@@ -666,7 +670,7 @@ impl Services {
                             failure.raw()
                         );
                         let answer =
-                            Answer::new(failure.key(), Some(Message::devices_failure(&failure)));
+                            Answer::failed(&failure, Some(Message::devices_failure(&failure)));
                         s.announce(PresetAction::Generate, String::new(), answer);
                     }
                 }

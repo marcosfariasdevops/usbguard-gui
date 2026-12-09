@@ -22,56 +22,81 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
+use usbguard_gui_core::connection::State;
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
-use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
-use usbguard_gui_core::protection::{self, Wanted, pause_minutes};
+use usbguard_gui_core::ports::dialog::{LayoutAsk, LayoutDialog, SideChoices, devices_usable};
+use usbguard_gui_core::ports::{Layouts, Outline, PortId};
+use usbguard_gui_core::protection::{self, pause_minutes};
 use usbguard_gui_session::{
-    DeviceChoice, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, ProtectionView,
+    Answer, DeviceHandle, Event, LayoutForm, PortCorrection, PortsView, PresetsEvent,
+    ProtectionView, connection_banner,
 };
 
+use crate::keys;
 use crate::session;
 use crate::text as words;
-use crate::variant::{ToVariant, map};
-use usbguard_gui_core::text::Message;
+use crate::variant::{
+    OfferVariant, ToVariant, banner, changed_span, choices, layout_dialog, map, pause_choices,
+    port_details, port_kinds,
+};
+use usbguard_gui_core::mark::Mark;
+use usbguard_gui_core::text::{Message, RowText};
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
 fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
-    let device = device_name(row.map_or("", Row::label));
+    let device = words::row(&RowText::device_in_sentence(row.map_or("", Row::label)));
     Message::device_outcome(&device, outcome)
         .map_or_else(String::new, |message| words::show(&message))
-}
-
-/// How a sentence names a device with this label.
-fn device_name(label: &str) -> String {
-    if label.is_empty() {
-        words::show(&Message::DeviceWithoutName)
-    } else {
-        label.to_owned()
-    }
 }
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 15] = [
+const ROLES: [&str; 21] = [
     "handle",
-    "deviceName",
-    "vendor",
-    "product",
+    "title",
+    "maker",
+    "makerLine",
+    "makerAlone",
     "deviceId",
     "kindText",
     "kindIcon",
     "port",
-    "deviceState",
-    "scope",
+    "anyOfModel",
     "input",
-    "label",
-    "unreadable",
+    "sentenceName",
+    "offersAllowAlways",
     "linkText",
     "stateText",
+    "canAllow",
+    "canBlock",
+    "canAllowAlways",
+    "details",
+    "accessibleName",
+    "markIcon",
 ];
+
+/// The roles that say what a row offers (`usbguard_gui_core::devices::Offer`), which a device request that waits
+/// for its password prompt changes for every row.
+const OFFER_ROLES: [&str; 5] = [
+    "anyOfModel",
+    "offersAllowAlways",
+    "canAllow",
+    "canBlock",
+    "canAllowAlways",
+];
+
+/// [`OFFER_ROLES`] as the numbers a `dataChanged` takes: each by its place in [`ROLES`].
+fn offer_roles() -> Vec<i32> {
+    OFFER_ROLES
+        .iter()
+        .filter_map(|name| ROLES.iter().position(|role| role == name))
+        .filter_map(|place| i32::try_from(place).ok())
+        .map(|place| USER_ROLE + place)
+        .collect()
+}
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -92,41 +117,40 @@ mod ffi {
 
     #[auto_cxx_name]
     unsafe extern "RustQt" {
-        /// Whether USBGuard can be reached, and the devices it lists. `state` is one of `connecting`,
-        /// `connected`, `notRunning`, `notInstalled`, `incompatible`, `readsDenied` and `error`; `detail`
-        /// is the system's text for `incompatible` and `error`; `policyEmpty` is true while the daemon holds
-        /// no rules; `connected` is true while `state` is `connected`; `busy` is true while a device action waits for its password prompt. `protection` is
-        /// `protected`, `locked`, `paused` or `custom` while connected and empty otherwise; `helper` says
-        /// whether the helper that turns protection back on without a prompt is installed (ADR 0007);
-        /// `baselineGuarded` is false when the baseline allows unknown devices: Protected cannot be reached then;
-        /// `pausedUntil` is when the Helper ends Paused, in seconds since the epoch, or 0 (ADR 0025);
-        /// `pausedLeft` is how many seconds it has left while it is shown, refreshed by the session;
-        /// `canPause`: the Helper can keep a deadline, so Paused is offered; `endFailed`: the Helper
-        /// could not end Paused and tries again, so the tray shows an error, never Protected;
-        /// `blockLetInAt` is when the devices Paused let in are blocked, or 0 (#61);
-        /// `screenRetryAt` is when a switch for the screen lock that failed is asked again, or 0 (#68);
+        /// Whether USBGuard can be reached, and the devices it lists. `connected` is true while it is reached;
+        /// `policyEmpty` is true while the daemon holds no rules; `busy` is true while a device action waits for
+        /// its password prompt. `protection` is `protected`, `locked`, `paused` or `custom` while connected and
+        /// empty otherwise; `helper` says whether the helper that turns protection back on without a prompt is
+        /// installed (ADR 0007);
+        /// `protectionIcon` is the key of the state's icon (`protected`, `locked`, `paused`, `custom`, `failed`, `notConnected`);
+        /// `protectionChoices` is what the menu offers, as a JS object `{protected, locked, paused}` of `{enabled, checked, hint}`;
+        /// `protectionBanner` and `connectionBanner` are the banners as the session says them, each a JS object
+        /// `{shown, text, tone, action}` (`banner` in `variant.rs`);
         /// `portMap` is the computer's USB ports with what is in
         /// them, as a JS object (`Outline` in `variant.rs`), read again by the session
         /// whenever the devices change (ADR 0013) and when `refreshPorts` asks, with the user's
         /// corrections from `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
-        /// `portLayouts` is the layouts as a JS object `{active, names}` (`Layouts` in `variant.rs`).
+        /// `portLayouts` is the layouts as a JS object `{active, hasLayout, choices, activeName}` (`Layouts` in `variant.rs`).
+        /// What a port's dialog says beside what is plugged in is the session's too (#344): `portDetails` is, by port id,
+        /// what it says of its rule template, with the buttons that work now, and the rules of the policy that name it
+        /// (`port_details` in `variant.rs`), the buttons that write off while a template waits for its answer.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
-        #[qproperty(QString, state)]
         #[qproperty(bool, connected)]
-        #[qproperty(QString, detail)]
         #[qproperty(i32, device_count)]
         #[qproperty(bool, policy_empty)]
         #[qproperty(bool, busy)]
         #[qproperty(QString, protection)]
         #[qproperty(bool, helper)]
-        #[qproperty(bool, baseline_guarded)]
-        #[qproperty(QString, paused_left_text)]
-        #[qproperty(bool, can_pause)]
+        #[qproperty(QString, protection_icon)]
+        #[qproperty(QVariant, protection_choices)]
+        #[qproperty(QVariant, protection_banner)]
+        #[qproperty(QVariant, connection_banner)]
         #[qproperty(QVariant, port_map)]
         #[qproperty(QString, ports_problem)]
         #[qproperty(QVariant, port_layouts)]
+        #[qproperty(QVariant, port_details)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -178,41 +202,65 @@ mod ffi {
         );
 
         /// A device action ended. `result` is `done`, `denied`, `notRunning`, `error`, `gone`, `busy`,
-        /// `shadowed`, or `confirmCertain` and `confirmPossible` when blocking would lock the user out
-        /// (nothing was changed; `names` are the input devices that would stop working, one per line).
+        /// `shadowed`, or `asked` when blocking would lock the user out: nothing was changed, and the session asks
+        /// (`SessionQuestion` of `block`).
         /// `text` says in words what happened, for the outcomes that have a sentence; empty for the others.
+        /// `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
         fn action_finished(
             self: Pin<&mut DaemonConnection>,
             handle: i32,
             result: &QString,
-            detail: &QString,
-            names: &QString,
+            tone: &QString,
             text: &QString,
         );
 
-        /// A change of state ended. `wanted` is `protected`, `locked` or `paused`; `result` is
+        /// A change of state ended. `result` is
         /// `done`, `denied`, `notRunning`, `noHelper` (unattended, and a change needed a prompt),
-        /// `busy`, `error`, or `confirm` when Locked would block every input device as it is next
-        /// plugged in (nothing was changed; `names` one per line).
+        /// `busy`, `error`, or `asked` when Locked would block every input device as it is next
+        /// plugged in: nothing was changed, and the session asks (`SessionQuestion` of `lock`). `text` says why nothing changed, for
+        /// the outcomes that have a sentence; empty for the others. `tone` is how to show it, as for
+        /// `actionFinished`, and `stays` whether it is told until the user dismisses it and not in passing.
         #[qsignal]
         fn protect_finished(
             self: Pin<&mut DaemonConnection>,
-            wanted: &QString,
             result: &QString,
-            detail: &QString,
-            names: &QString,
+            text: &QString,
+            tone: &QString,
+            stays: bool,
         );
 
-        /// The answer to `checkLockOut`: the input devices Locked would block as they are next
-        /// plugged in, one per line, or empty when another keyboard or mouse would keep working.
+        /// A port template asked for with `writePortTemplate` ended. `key` is empty when it was written, else
+        /// `lockout` (it would leave no keyboard or mouse, and the user cancelled the session's question), or why not, as an edit of a preset's rules names it (`PresetRules.edited`); `text` is the finished sentence
+        /// (which preset it was written into, or that it was not written and why), empty for a lock-out, and `tone`
+        /// how to show it, as for `actionFinished`.
         #[qsignal]
-        fn lock_out_checked(self: Pin<&mut DaemonConnection>, names: &QString);
+        fn port_template_written(
+            self: Pin<&mut DaemonConnection>,
+            key: &QString,
+            text: &QString,
+            tone: &QString,
+        );
 
-        /// A device in the list as a JS object `{label, vendor, port, kind, kindName, scope, state, input}`, with its
+        /// A device in the list as a JS object `{label, sentenceName, vendor, port, kind, kindName, input}`, with its
         /// strings cleaned as the list shows them; `{}` when it is not connected.
         #[qinvokable]
         fn describe(self: &DaemonConnection, handle: i32) -> QVariant;
+
+        /// What Allow always's question says of the rule it writes for the device `handle`, with "only in this port"
+        /// ticked (`onlyPort`) or not, as core says (`Message::always_question`); empty when it is not connected.
+        #[qinvokable]
+        fn always_question(self: &DaemonConnection, handle: i32, only_port: bool) -> QString;
+
+        /// What the layout dialog for `mode` (`new`, `duplicate` or `rename`) says, as core offers it:
+        /// `{title, hint, button, firstName}`, null for none.
+        #[qinvokable]
+        fn layout_dialog(self: &DaemonConnection, mode: &QString) -> QVariant;
+
+        /// Whether the layout dialog can be accepted with `name` as typed, as the session says
+        /// (`PortCorrection::layout_name_usable`).
+        #[qinvokable]
+        fn layout_name_usable(self: &DaemonConnection, name: &QString) -> bool;
 
         /// Try to connect now.
         #[qinvokable]
@@ -226,13 +274,39 @@ mod ffi {
         #[qinvokable]
         fn refresh_ports(self: &DaemonConnection);
 
+        /// Whether a device the daemon lists in the port `devicePort` is plugged into the port `id` of the map, which is
+        /// what "Only devices I list" ticks at first, as core says.
+        #[qinvokable]
+        fn port_holds(self: &DaemonConnection, id: &QString, device_port: &QString) -> bool;
+
+        /// Whether "Only devices I list" can be written with `count` devices ticked, as core says: it needs one.
+        #[qinvokable]
+        fn devices_usable(self: &DaemonConnection, count: i32) -> bool;
+
+        /// Writes a rule template for the port `portId` of the map at the top of the active preset, in place of the
+        /// port's old one (#21); the session names the preset and makes the edit. `choice` is `block`, `devices`
+        /// (the connected devices `handles`, comma-separated), `kind:<key>` (a `key` of `portKinds`), `regenerate`
+        /// (the port's template with its names now) or `remove`, read by `keys::template_choice`. One at a time; ends with `portTemplateWritten`.
+        #[qinvokable]
+        fn write_port_template(
+            self: Pin<&mut DaemonConnection>,
+            port_id: &QString,
+            choice: &QString,
+            handles: &QString,
+        );
+
+        /// The kinds a port template can keep a port for, as a JS array of `{key, name, warning}` in the order to
+        /// offer them.
+        #[qinvokable]
+        fn port_kinds(self: &DaemonConnection) -> QVariant;
+
         /// Names the port `id`; an empty name removes it.
         #[qinvokable]
         fn rename_port(self: &DaemonConnection, id: &QString, name: &QString);
 
-        /// Puts the port `id` on a side (`left`, `right`, `back`, `front`), or "" for the firmware's.
+        /// Puts the port `id` on the side the choice at `index` of its side list stands for (`sideChoices` of the port).
         #[qinvokable]
-        fn place_port(self: &DaemonConnection, id: &QString, side: &QString);
+        fn place_port(self: &DaemonConnection, id: &QString, index: i32);
 
         #[qinvokable]
         fn hide_port(self: &DaemonConnection, id: &QString, hidden: bool);
@@ -261,28 +335,27 @@ mod ffi {
         #[qinvokable]
         fn switch_layout(self: &DaemonConnection, index: i32);
 
-        /// Move to a protection state: `protected`, `locked` or `paused`. `confirmed`: the user has seen
-        /// the lock-out warning. `unattended`: nobody can answer a password prompt.
+        /// Move to a protection state: `protected`, `locked` or `paused`. `unattended`: nobody can answer a password prompt.
         #[qinvokable]
-        fn protect(self: &DaemonConnection, wanted: &QString, confirmed: bool, unattended: bool);
+        fn protect(self: &DaemonConnection, wanted: &QString, unattended: bool);
 
-        /// Paused for `minutes` (5, 15 or 60; anything else is 15), through the Helper's password
-        /// prompt; the Helper ends it at the deadline. Answered by `protectFinished` for `paused`.
+        /// Paused for `minutes` (one of `pauseChoices`; anything else is the default), through the Helper's
+        /// password prompt; the Helper ends it at the deadline. Answered by `protectFinished` for `paused`.
         #[qinvokable]
         fn pause(self: &DaemonConnection, minutes: i32);
 
-        /// Runs the lock-out guard for Locked without changing anything. Answered by
-        /// `lockOutChecked`.
+        /// The lengths Paused offers, as a JS array of `{minutes, text, chosen}` in the order to offer them, `chosen`
+        /// the one chosen at first.
         #[qinvokable]
-        fn check_lock_out(self: &DaemonConnection);
+        fn pause_choices(self: &DaemonConnection) -> QVariant;
 
         /// Allow the device now; no rule is written.
         #[qinvokable]
         fn allow(self: &DaemonConnection, handle: i32);
 
-        /// Block the device and write a block rule. `confirmed`: the user has seen the lock-out warning.
+        /// Block the device and write a block rule.
         #[qinvokable]
-        fn block(self: &DaemonConnection, handle: i32, confirmed: bool);
+        fn block(self: &DaemonConnection, handle: i32);
 
         /// Add a rule that allows the device, then allow it now.
         #[qinvokable]
@@ -305,43 +378,53 @@ mod ffi {
     reason = "each bool is a QML property the bridge declares, one field apiece"
 )]
 pub struct DaemonConnectionRust {
-    state: QString,
     connected: bool,
-    detail: QString,
     device_count: i32,
     policy_empty: bool,
     busy: bool,
     protection: QString,
     helper: bool,
-    baseline_guarded: bool,
-    paused_left_text: QString,
-    can_pause: bool,
+    protection_icon: QString,
+    protection_choices: QVariant,
+    protection_banner: QVariant,
+    connection_banner: QVariant,
     port_map: QVariant,
+    /// The ports `port_map` shows, for what the page asks about one of them.
+    outline: Outline,
     ports_problem: QString,
     port_layouts: QVariant,
     /// How many layouts the session last said there are, to tell a rename of one that is gone.
     layout_count: usize,
+    port_details: QVariant,
+    /// What the session last said of the ports, for the dialogs that are made from it.
+    ports: PortsView,
+    /// The tag of the port template that waits for its answer.
+    template_waiting: Option<u64>,
     rows: Vec<Row>,
 }
 
 impl Default for DaemonConnectionRust {
     fn default() -> Self {
+        let protection = ProtectionView::default();
         Self {
-            state: QString::from("connecting"),
             connected: false,
-            detail: QString::default(),
             device_count: 0,
             policy_empty: false,
             busy: false,
             protection: QString::default(),
             helper: false,
-            baseline_guarded: true,
-            paused_left_text: QString::default(),
-            can_pause: false,
+            protection_icon: QString::from(keys::state_icon(protection.headline(words::show).icon)),
+            protection_choices: choices(&protection),
+            protection_banner: banner(protection.banner(words::show).as_ref()),
+            connection_banner: banner(connection_banner(&State::Connecting).as_ref()),
             port_map: Outline::default().to_variant(),
+            outline: Outline::default(),
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
             layout_count: 0,
+            port_details: port_details(&PortsView::default(), true),
+            ports: PortsView::default(),
+            template_waiting: None,
             rows: Vec::new(),
         }
     }
@@ -360,6 +443,14 @@ const fn heard(event: &Event) -> bool {
     !matches!(
         event,
         Event::Rules(_)
+            | Event::Presets(
+                PresetsEvent::Library(_)
+                    | PresetsEvent::Done { .. }
+                    | PresetsEvent::Active(_)
+                    | PresetsEvent::Reviewed { .. }
+                    | PresetsEvent::Applied { .. }
+                    | PresetsEvent::ActiveSaved { .. }
+            )
             | Event::RulesBusy(_)
             | Event::RuleRemoved { .. }
             | Event::Activity(_)
@@ -379,23 +470,26 @@ impl ffi::DaemonConnection {
         };
         match role - USER_ROLE {
             0 => QVariant::from(&handle_of(row.handle)),
-            1 => text(&row.name),
-            2 => text(&row.vendor),
-            3 => text(&row.product),
-            4 => text(&row.id),
-            5 => text(&words::show(&Message::DeviceKinds {
-                kind: row.kinds[0],
-                also: row.kinds[1..].to_vec(),
-            })),
-            6 => text(row.kinds[0].icon()),
-            7 => text(&row.port),
-            8 => text(row.state_key()),
-            9 => text(row.scope_key()),
+            1 => text(&words::row(&RowText::device_title(row))),
+            2 => text(&row.maker()),
+            3 => text(&words::row(&RowText::device_maker(row, true))),
+            4 => text(&words::row(&RowText::device_maker(row, false))),
+            5 => text(&row.id),
+            6 => text(&words::show(&Message::device_kinds(row))),
+            7 => text(row.kind().icon()),
+            8 => text(&row.port),
+            9 => QVariant::from(&row.offer(self.rust().busy).any_of_model),
             10 => QVariant::from(&row.input),
-            11 => text(row.label()),
-            12 => QVariant::from(&row.unreadable),
+            11 => text(&words::row(&RowText::device_in_sentence(row.label()))),
+            12 => QVariant::from(&row.offer(self.rust().busy).always_offered),
             13 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
             14 => text(&words::show(&Message::DeviceState(row.state))),
+            15 => QVariant::from(&row.offer(self.rust().busy).allow),
+            16 => QVariant::from(&row.offer(self.rust().busy).block),
+            17 => QVariant::from(&row.offer(self.rust().busy).allow_always),
+            18 => text(&words::show(&Message::device_details(row))),
+            19 => text(&words::show(&Message::device_accessible(row))),
+            20 => text(keys::mark_icon(Mark::of_device(row.state))),
             _ => QVariant::default(),
         }
     }
@@ -417,11 +511,61 @@ impl ffi::DaemonConnection {
         names
     }
 
+    fn port_holds(&self, id: &QString, device_port: &QString) -> bool {
+        self.rust()
+            .outline
+            .entry(&id.to_string())
+            .is_some_and(|entry| entry.holds(&device_port.to_string()))
+    }
+
     fn describe(&self, handle: i32) -> QVariant {
         let row = u32::try_from(handle)
             .ok()
             .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
         row.map_or_else(|| map([]), |row| describe_row(row).to_variant())
+    }
+
+    fn always_question(&self, handle: i32, only_port: bool) -> QString {
+        let row = u32::try_from(handle)
+            .ok()
+            .and_then(|handle| self.rust().rows.iter().find(|row| row.handle.0 == handle));
+        row.map_or_else(QString::default, |row| {
+            let device = words::row(&RowText::device_in_sentence(row.label()));
+            let question = Message::always_question(row, &device, only_port);
+            QString::from(words::show(&question).as_str())
+        })
+    }
+
+    // why: a Qt invokable has to take self; the answer is the session's and needs no state
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the answer is the session's and needs no state"
+    )]
+    fn layout_name_usable(&self, name: &QString) -> bool {
+        PortCorrection::layout_name_usable(&name.to_string())
+    }
+
+    // why: a Qt invokable has to take self; the answer is core's and needs no state
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the answer is core's and needs no state"
+    )]
+    fn devices_usable(&self, count: i32) -> bool {
+        devices_usable(usize::try_from(count).unwrap_or_default())
+    }
+
+    fn layout_dialog(&self, mode: &QString) -> QVariant {
+        let ask = match mode.to_string().as_str() {
+            "new" => LayoutAsk::New,
+            "duplicate" => LayoutAsk::Duplicate,
+            "rename" => LayoutAsk::Rename,
+            other => {
+                // why: the QML only asks for these three, so this is a mismatch between the page and the bridge
+                log::error!("the Ports page asked for a layout dialog there is none of: {other}");
+                return QVariant::default();
+            }
+        };
+        layout_dialog(LayoutDialog::of(ask, &self.rust().ports.layouts).as_ref())
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -457,6 +601,60 @@ impl ffi::DaemonConnection {
         session::with(|session| session.correct_ports(correction));
     }
 
+    fn write_port_template(
+        mut self: Pin<&mut Self>,
+        port_id: &QString,
+        choice: &QString,
+        handles: &QString,
+    ) {
+        if self.rust().template_waiting.is_some() {
+            return;
+        }
+        let Some(choice) = keys::template_choice(&choice.to_string(), &handles.to_string()) else {
+            // why: the QML only sends block, devices, regenerate, remove and kind:<key>, so this is a mismatch
+            // between the page and the bridge, not something to tell the user; the bridge makes no answer of its own
+            log::error!("the Ports page chose a template there is none of: {choice}");
+            return;
+        };
+        let Some(entry) = self.rust().outline.entry(&port_id.to_string()).cloned() else {
+            // the port left the map while its dialog was open: the page closes it with the next map
+            return;
+        };
+        let mut tag = None;
+        session::with(|session| {
+            tag = Some(session.write_port_template(&entry, choice));
+        });
+        self.as_mut().rust_mut().template_waiting = tag;
+        self.show_port_details();
+    }
+
+    // why: the kinds are a fixed list of core
+    #[expect(clippy::unused_self, reason = "the kinds are a fixed list of core")]
+    fn port_kinds(&self) -> QVariant {
+        port_kinds()
+    }
+
+    // why: the lengths are a fixed list of core
+    #[expect(clippy::unused_self, reason = "the lengths are a fixed list of core")]
+    fn pause_choices(&self) -> QVariant {
+        pause_choices()
+    }
+
+    /// Tells the page how the template it asked for ended.
+    fn template_written(mut self: Pin<&mut Self>, answer: &Answer) {
+        self.as_mut().rust_mut().template_waiting = None;
+        self.as_mut().show_port_details();
+        let text = answer
+            .message
+            .as_ref()
+            .map_or_else(String::new, words::show);
+        self.port_template_written(
+            &QString::from(keys::answer(answer, "")),
+            &QString::from(text.as_str()),
+            &QString::from(keys::tone(answer.tone)),
+        );
+    }
+
     fn rename_port(&self, id: &QString, name: &QString) {
         self.correct(PortCorrection::Rename {
             id: PortId::from_string(id.to_string()),
@@ -464,10 +662,10 @@ impl ffi::DaemonConnection {
         });
     }
 
-    fn place_port(&self, id: &QString, side: &QString) {
+    fn place_port(&self, id: &QString, index: i32) {
         self.correct(PortCorrection::Place {
             id: PortId::from_string(id.to_string()),
-            side: Side::from_key(&side.to_string()),
+            side: usize::try_from(index).ok().and_then(SideChoices::side_at),
         });
     }
 
@@ -533,12 +731,12 @@ impl ffi::DaemonConnection {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn protect(&self, wanted: &QString, confirmed: bool, unattended: bool) {
-        let Some(wanted) = Wanted::from_key(&wanted.to_string()) else {
+    fn protect(&self, wanted: &QString, unattended: bool) {
+        let Some(wanted) = keys::wanted_named(&wanted.to_string()) else {
             log::warn!("unknown protection state asked for: {wanted}");
             return;
         };
-        session::with(|session| session.protect(wanted, confirmed, unattended));
+        session::with(|session| session.protect(wanted, unattended));
     }
 
     #[expect(
@@ -549,24 +747,16 @@ impl ffi::DaemonConnection {
         session::with(|session| session.pause(pause_minutes(i64::from(minutes))));
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn check_lock_out(&self) {
-        session::with(usbguard_gui_session::Session::check_lock_out);
-    }
-
     fn allow(&self, handle: i32) {
-        self.act(handle, Action::Allow, false);
+        self.act(handle, Action::Allow);
     }
 
-    fn block(&self, handle: i32, confirmed: bool) {
-        self.act(handle, Action::Block, confirmed);
+    fn block(&self, handle: i32) {
+        self.act(handle, Action::Block);
     }
 
     fn allow_always(&self, handle: i32, only_port: bool) {
-        self.act(handle, Action::AllowAlways { only_port }, false);
+        self.act(handle, Action::AllowAlways { only_port });
     }
 
     #[expect(
@@ -574,7 +764,7 @@ impl ffi::DaemonConnection {
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
     fn choose(&self, handle: i32, action: &QString) {
-        let choice = DeviceChoice::from_key(&action.to_string());
+        let choice = keys::device_choice(&action.to_string());
         if let Ok(handle) = u32::try_from(handle) {
             session::with(|session| session.choose_device(DeviceHandle(handle), choice));
         }
@@ -584,9 +774,9 @@ impl ffi::DaemonConnection {
         clippy::unused_self,
         reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
     )]
-    fn act(&self, handle: i32, action: Action, confirmed: bool) {
+    fn act(&self, handle: i32, action: Action) {
         if let Ok(handle) = u32::try_from(handle) {
-            session::with(|session| session.act(DeviceHandle(handle), action, confirmed));
+            session::with(|session| session.act(DeviceHandle(handle), action));
         }
     }
 
@@ -594,14 +784,12 @@ impl ffi::DaemonConnection {
     fn hear(mut self: Pin<&mut Self>, event: Event) {
         match event {
             Event::Connection(state) => {
-                // `connected` first: a handler of `stateChanged` that reads it sees the new value
                 self.as_mut().set_connected(state.is_connected());
-                self.as_mut().set_state(QString::from(state.key()));
-                self.set_detail(QString::from(state.detail().as_str()));
+                self.set_connection_banner(banner(connection_banner(&state).as_ref()));
             }
             Event::PolicyEmpty(empty) => self.set_policy_empty(empty),
             Event::Devices { rows, changes } => self.replace(&rows, changes),
-            Event::Busy(busy) => self.set_busy(busy),
+            Event::Busy(busy) => self.show_busy(busy),
             Event::DeviceFinished {
                 handle,
                 outcome,
@@ -609,26 +797,51 @@ impl ffi::DaemonConnection {
                 ..
             } => self.finished(handle, &outcome, row.as_ref()),
             Event::Protection(view) => self.show_protection(&view),
-            Event::Protected { wanted, outcome } => self.protected(wanted, &outcome),
-            Event::LockOutChecked(names) => {
-                self.lock_out_checked(&QString::from(names.join("\n").as_str()));
-            }
+            Event::Protected { outcome, .. } => self.protected(&outcome),
             Event::Ports(view) => self.show_ports(&view),
+            Event::Presets(PresetsEvent::Edited { tag, answer, .. })
+                if self.rust().template_waiting == Some(tag) =>
+            {
+                self.template_written(&answer);
+            }
             _ => {}
         }
     }
 
+    /// A device request waits for its password prompt, or no longer does: what each row of the list and each device
+    /// of a port offers follows it.
+    fn show_busy(mut self: Pin<&mut Self>, busy: bool) {
+        self.as_mut().set_busy(busy);
+        let roles = offer_roles();
+        if let Some((first, last, roles)) = changed_span(self.rust().rows.len(), &roles) {
+            let no_parent = QModelIndex::default();
+            let (first, last) = (
+                self.index(first, 0, &no_parent),
+                self.index(last, 0, &no_parent),
+            );
+            self.as_mut().data_changed(&first, &last, &roles);
+        }
+        let map = self.rust().outline.variant(busy);
+        self.set_port_map(map);
+    }
+
     fn show_protection(mut self: Pin<&mut Self>, view: &ProtectionView) {
-        let shown = view.shown.map_or("", |shown| shown.key());
+        let shown = view.shown.map_or("", keys::protection);
         self.as_mut().set_protection(QString::from(shown));
         self.as_mut().set_helper(view.helper);
-        self.as_mut().set_baseline_guarded(view.baseline_guarded);
-        self.as_mut().set_can_pause(view.can_pause);
-        let left = view
-            .left()
-            .map_or_else(String::new, |left| words::show(&left));
+        let icon = view.headline(words::show).icon;
         self.as_mut()
-            .set_paused_left_text(QString::from(left.as_str()));
+            .set_protection_icon(QString::from(keys::state_icon(icon)));
+        self.as_mut().set_protection_choices(choices(view));
+        self.as_mut()
+            .set_protection_banner(banner(view.banner(words::show).as_ref()));
+    }
+
+    /// What each port's dialog says beside what is plugged into it, as the last ports and the template waiting now
+    /// have it.
+    fn show_port_details(mut self: Pin<&mut Self>) {
+        let details = port_details(&self.rust().ports, self.rust().template_waiting.is_none());
+        self.as_mut().set_port_details(details);
     }
 
     fn show_ports(mut self: Pin<&mut Self>, view: &PortsView) {
@@ -636,26 +849,31 @@ impl ffi::DaemonConnection {
         self.as_mut().set_ports_problem(QString::from(problem));
         self.as_mut().set_port_layouts(view.layouts.to_variant());
         self.as_mut().rust_mut().layout_count = view.layouts.layouts.len();
-        self.set_port_map(view.outline.to_variant());
+        self.as_mut().rust_mut().outline = view.outline.clone();
+        let map = view.outline.variant(self.rust().busy);
+        self.as_mut().set_port_map(map);
+        self.as_mut().rust_mut().ports = view.clone();
+        self.show_port_details();
     }
 
-    fn protected(self: Pin<&mut Self>, wanted: Wanted, outcome: &protection::Outcome) {
+    fn protected(self: Pin<&mut Self>, outcome: &protection::Outcome) {
+        // why nothing changed and how it is told are core's
+        let text = Message::protect_outcome(outcome)
+            .map_or_else(String::new, |message| words::show(&message));
         self.protect_finished(
-            &QString::from(wanted.key()),
-            &QString::from(outcome.key()),
-            &QString::from(outcome.detail().as_str()),
-            &QString::from(outcome.names().join("\n").as_str()),
+            &QString::from(keys::protect_outcome(outcome)),
+            &QString::from(text.as_str()),
+            &QString::from(keys::tone(outcome.tone())),
+            outcome.tone().stays(),
         );
     }
 
     fn finished(self: Pin<&mut Self>, handle: DeviceHandle, outcome: &Outcome, row: Option<&Row>) {
-        let names = outcome.names().join("\n");
         let text = outcome_text(row, outcome);
         self.action_finished(
             handle_of(handle),
-            &QString::from(outcome.key()),
-            &QString::from(outcome.detail().as_str()),
-            &QString::from(names.as_str()),
+            &QString::from(keys::device_outcome(outcome)),
+            &QString::from(keys::tone(outcome.tone())),
             &QString::from(text.as_str()),
         );
     }

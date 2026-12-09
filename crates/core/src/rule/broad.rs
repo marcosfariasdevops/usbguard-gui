@@ -44,20 +44,6 @@ pub enum Broad {
     Unappliable,
 }
 
-impl Broad {
-    /// A stable name for the QML: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Bare => "bare",
-            Self::InterfaceOnly => "interfaceOnly",
-            Self::NoId => "noId",
-            Self::Condition => "condition",
-            Self::Unappliable => "unappliable",
-        }
-    }
-}
-
 /// The ways `rule` is broad, in the order of [`Broad`]; empty when it is not.
 #[must_use]
 pub fn broad_kinds(rule: &Rule) -> Vec<Broad> {

@@ -604,6 +604,24 @@ fn a_preset_file_with_too_many_rules_is_damaged() {
 }
 
 #[test]
+fn the_file_dialogs_patterns_are_the_ones_the_filters_words_list() {
+    use crate::text::pages::{Fixed, presets::Fixed as PresetsFixed};
+    use crate::text::{Message, Text};
+    let said = |fixed| Text::english().show(&Message::Fixed(fixed)).text;
+    let rules = said(Fixed::Presets(PresetsFixed::RuleFiles));
+    let conf = said(Fixed::Presets(PresetsFixed::ConfFiles));
+    assert!(
+        rules.contains(&format!("({})", IMPORT_PATTERNS.join(" "))),
+        "{rules}"
+    );
+    assert!(
+        conf.contains(&format!("({})", EXPORT_PATTERNS.join(" "))),
+        "{conf}"
+    );
+    assert_eq!(EXPORT_PATTERNS, [format!("*.{EXPORT_EXTENSION}")]);
+}
+
+#[test]
 fn an_exported_file_name_reads_back_as_the_preset_name() {
     assert_eq!(export_file_name("Home dock"), "Home dock.conf");
     assert_eq!(export_file_name("a/b\\c\td"), "a-b-c-d.conf");
@@ -912,7 +930,8 @@ mod drafts {
         }
     }
 
-    fn store() -> Saved {
+    /// A store with two presets and a file that is not used, `broken`.
+    pub(super) fn store() -> Saved {
         saved(&[("home", "Home", KEYBOARD), ("travel", "Travel", STICK)])
     }
 
@@ -1138,6 +1157,12 @@ mod drafts {
 
 mod listing {
     use super::*;
+    use crate::presets::{ApplyFacts, ListRow};
+
+    /// The list with nothing known of the rest of the window.
+    fn listed(presets: &Presets) -> Vec<ListRow> {
+        presets.rows(&ApplyFacts::default().context(false), &[])
+    }
 
     #[test]
     fn the_list_has_the_presets_then_the_files_that_are_not_used() {
@@ -1146,7 +1171,7 @@ mod listing {
         let id = presets.create("Desk", "allow id 046d:c31c\n").unwrap();
         fs::write(dir.file("broken"), "not toml at all = = =").unwrap();
         let presets = dir.open();
-        let rows = presets.list();
+        let rows = listed(&presets);
         assert_eq!(rows.len(), 2, "{rows:?}");
         assert_eq!(
             (rows[0].id.as_str(), rows[0].name.as_str()),
@@ -1161,6 +1186,122 @@ mod listing {
         assert_eq!(presets.row_of("broken"), None);
         assert_eq!(presets.row_of("none"), None);
         assert_eq!(presets.unsaved_count(), 0);
+    }
+
+    #[test]
+    fn discard_is_offered_for_a_saved_preset_with_a_draft_only() {
+        let dir = Dir::new("listing-discard");
+        let fresh = dir.open().create("Office", KEYBOARD).unwrap();
+        let mut presets = Presets::open_with(
+            Some(dir.presets()),
+            Some(drafts::store()),
+            Some(dir.state()),
+        );
+        let offers = |presets: &Presets, id: &str| {
+            listed(presets)
+                .into_iter()
+                .find(|row| row.id == id)
+                .map(|row| row.can_discard)
+        };
+        // a preset never saved is only its draft: there is nothing to go back to
+        assert_eq!(offers(&presets, &fresh), Some(false));
+        // a saved preset with no changes has nothing to discard
+        assert_eq!(offers(&presets, "home"), Some(false));
+        presets
+            .set_document(
+                "home",
+                rule::Document::parse(&format!("{KEYBOARD}\n{STICK}\n")),
+            )
+            .unwrap();
+        assert_eq!(offers(&presets, "home"), Some(true));
+        // a file that is not used is no preset
+        assert_eq!(offers(&presets, "broken"), Some(false));
+    }
+
+    #[test]
+    fn the_page_says_one_thing_it_waits_for_the_devices_first() {
+        use crate::presets::Busy;
+        assert_eq!(Busy::of(false, false, false), None);
+        assert_eq!(Busy::of(true, true, true), Some(Busy::ReadingDevices));
+        assert_eq!(Busy::of(false, true, true), Some(Busy::Working));
+        assert_eq!(Busy::of(false, false, true), Some(Busy::ReadingSaved));
+    }
+
+    #[test]
+    fn a_row_says_how_its_preset_stands_in_the_window() {
+        use crate::active::Status;
+        use crate::presets::{ApplyHint, ApplyOffer};
+        use crate::protection::Protection;
+        let dir = Dir::new("listing-standing");
+        let mut presets = dir.open();
+        let desk = presets.create("Desk", "allow id 046d:c31c\n").unwrap();
+        let open = presets.create("Open", "allow\n").unwrap();
+        fs::write(dir.file("broken"), "not toml at all = = =").unwrap();
+        let presets = dir.open();
+        let facts = ApplyFacts {
+            connected: true,
+            protection: Some(Protection::Protected),
+            busy: false,
+            active_id: desk.clone(),
+            active_status: Status::Modified,
+        };
+        let unreviewed = [open.clone(), "broken".to_owned()];
+        let rows = presets.rows(&facts.context(true), &unreviewed);
+        let [first, second, broken] = rows.as_slice() else {
+            panic!("{rows:?}");
+        };
+        assert_eq!(
+            (first.id.as_str(), second.id.as_str()),
+            (desk.as_str(), open.as_str())
+        );
+        // the active preset the live policy has moved away from: Apply puts it back
+        assert!(first.active && first.modified && !first.not_reviewed && !first.warns());
+        assert!(first.can_export && !broken.can_export);
+        assert_eq!(
+            first.apply,
+            ApplyOffer {
+                enabled: true,
+                hint: None
+            }
+        );
+        // an imported preset with a broad rule carries the warning until it is applied
+        assert!(!second.active && !second.modified && second.not_reviewed);
+        assert_eq!(second.broad_count, 1);
+        assert!(second.warns());
+        assert!(second.apply.enabled);
+        // a file that is not used is no preset: it warns, and is never active, reviewed or applied
+        assert!(broken.warns() && !broken.active && !broken.not_reviewed);
+        assert_eq!(broken.apply, ApplyOffer::default());
+
+        // in effect: the active one is not modified and has nothing to apply; not reviewed without a broad
+        // rule is no warning
+        let in_effect = ApplyFacts {
+            active_status: Status::Active,
+            ..facts.clone()
+        };
+        let rows = presets.rows(&in_effect.context(true), std::slice::from_ref(&desk));
+        assert!(rows[0].active && !rows[0].modified && !rows[0].apply.enabled);
+        assert!(rows[0].not_reviewed && !rows[0].warns());
+        // while Paused every row says to end it first
+        let paused = ApplyFacts {
+            protection: Some(Protection::Paused),
+            ..facts
+        };
+        for row in &presets.rows(&paused.context(true), &[])[..2] {
+            assert_eq!(
+                row.apply,
+                ApplyOffer {
+                    enabled: false,
+                    hint: Some(ApplyHint::EndPausedFirst)
+                }
+            );
+        }
+        // with nothing known of the window no preset is active
+        assert!(
+            listed(&presets)
+                .iter()
+                .all(|row| !row.active && !row.apply.enabled)
+        );
     }
 
     #[test]
@@ -1181,9 +1322,42 @@ mod listing {
         assert!(review.saved);
         assert_eq!(review.diff.added.len(), 1);
         assert_eq!(presets.unsaved_count(), 1);
-        assert!(presets.list()[0].unsaved);
+        assert!(listed(&presets)[0].unsaved);
         let all = presets.save_all_review();
         assert_eq!(all, [review]);
+    }
+
+    #[test]
+    fn the_save_reviews_come_as_lines() {
+        let dir = Dir::new("listing-save-lines");
+        let saved = Saved {
+            presets: vec![Preset::from_text("desk", "Desk", "allow id 046d:c31c\n")],
+            damaged: Vec::new(),
+        };
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(saved), Some(dir.state()));
+        presets
+            .set_rules("desk", "allow id 046d:c31c\nblock id 1234:5678\n")
+            .unwrap();
+        let say = |message: &crate::text::Message| crate::text::Text::english().show(message).text;
+        let lines = presets.save_review("desk").expect("a draft").lines();
+        assert!(say(&lines.intro).starts_with("The saved copy changes as below"));
+        assert_eq!(lines.changes.len(), 1, "only the list with rules");
+        assert_eq!(say(&lines.changes[0].heading), "1 rule added");
+        let all = presets.save_all_lines();
+        assert_eq!(
+            say(&all.intro),
+            "This preset is saved with one password prompt. Check that the prompt counts the same."
+        );
+        assert_eq!(all.presets.len(), 1);
+        assert!(
+            say(&all.presets[0]).contains("Desk"),
+            "{:?}",
+            say(&all.presets[0])
+        );
+        // a preset never saved is kept as new, whatever its diff holds
+        let id = presets.create("Fresh", "allow id 1:2\n").unwrap();
+        let new = presets.save_review(&id).expect("a draft");
+        assert!(say(&new.lines().intro).starts_with("The preset is kept where only a password"));
     }
 }
 
@@ -1229,14 +1403,21 @@ mod offer {
     }
 
     #[test]
-    fn the_facts_a_frontend_hands_over_make_the_offer() {
+    fn the_facts_the_session_keeps_make_the_offer() {
         use crate::presets::ApplyFacts;
         let dir = Dir::new("offer-facts");
         let (presets, id) = desk(&dir);
-        let facts = ApplyFacts::from_keys(true, "protected", false, "", "modified");
+        let facts = ApplyFacts {
+            connected: true,
+            protection: Some(Protection::Protected),
+            busy: false,
+            active_id: String::new(),
+            active_status: Status::Modified,
+        };
         assert!(facts.open());
+        assert_eq!(facts.context(true), READY);
         assert_eq!(
-            facts.offer(&presets, &id, true),
+            presets.apply_offer(&id, &facts.context(true)),
             ApplyOffer {
                 enabled: true,
                 hint: None
@@ -1244,16 +1425,19 @@ mod offer {
         );
         // the saved presets not read yet
         assert_eq!(
-            facts.offer(&presets, &id, false),
+            presets.apply_offer(&id, &facts.context(false)),
             ApplyOffer {
                 enabled: false,
                 hint: Some(ApplyHint::StoreNotRead)
             }
         );
-        let paused = ApplyFacts::from_keys(true, "paused", false, "", "modified");
+        let paused = ApplyFacts {
+            protection: Some(Protection::Paused),
+            ..facts.clone()
+        };
         assert!(!paused.open());
         assert_eq!(
-            paused.offer(&presets, &id, true),
+            presets.apply_offer(&id, &paused.context(true)),
             ApplyOffer {
                 enabled: false,
                 hint: Some(ApplyHint::EndPausedFirst)
@@ -1261,26 +1445,32 @@ mod offer {
         );
         // not connected, busy, or the preset already in effect: off with nothing to tell
         for facts in [
-            ApplyFacts::from_keys(false, "protected", false, "", "modified"),
-            ApplyFacts::from_keys(true, "protected", true, "", "modified"),
-            ApplyFacts::from_keys(true, "protected", false, &id, "active"),
+            ApplyFacts {
+                connected: false,
+                ..facts.clone()
+            },
+            ApplyFacts {
+                busy: true,
+                ..facts.clone()
+            },
+            ApplyFacts {
+                active_id: id.clone(),
+                active_status: Status::Active,
+                ..facts
+            },
         ] {
             assert_eq!(
-                facts.offer(&presets, &id, true),
+                presets.apply_offer(&id, &facts.context(true)),
                 ApplyOffer {
                     enabled: false,
                     hint: None
                 }
             );
         }
-        // keys nobody knows: not known, so nothing is paused
-        assert_eq!(
-            ApplyFacts::from_keys(true, "", false, "", ""),
-            ApplyFacts {
-                connected: true,
-                ..ApplyFacts::default()
-            }
-        );
+        // before the session has heard anything: not connected, and nothing is paused
+        let unknown = ApplyFacts::default();
+        assert!(!unknown.open());
+        assert_eq!(presets.apply_offer(&id, &unknown.context(true)).hint, None);
     }
 
     #[test]
@@ -1386,15 +1576,5 @@ mod offer {
         let offer = presets.apply_offer(&id, &READY);
         assert!(!offer.enabled);
         assert_eq!(offer.hint, Some(ApplyHint::NotUnderstood));
-    }
-
-    #[test]
-    fn only_what_the_user_can_put_right_is_a_warning() {
-        for key in ["notFound", "emptyName", "invalidName", "nameTaken"] {
-            assert!(Error::key_warns(key), "{key}");
-        }
-        for key in ["unwritable", "unparsed", "denied", ""] {
-            assert!(!Error::key_warns(key), "{key}");
-        }
     }
 }

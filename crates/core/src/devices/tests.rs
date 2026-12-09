@@ -213,8 +213,8 @@ fn a_row_says_whether_a_device_is_built_in_in_a_port_of_the_computer_or_behind_a
     assert_eq!(link(lost), Link::Hub(String::new()));
     assert_eq!(link(odd), Link::Unknown);
     assert_eq!(
-        (link(behind).key(), link(behind).hub(), link(hub).hub()),
-        ("hub", "Genesys Logic, Inc. Hub", "")
+        (link(behind).hub(), link(hub).hub()),
+        ("Genesys Logic, Inc. Hub", "")
     );
 }
 
@@ -287,6 +287,34 @@ fn the_diff_inserts_removes_and_updates_in_place() {
         [Change::Remove(0), Change::Update(0), Change::Insert(1)]
     );
     assert_eq!(diff(&new, &new), []);
+}
+
+#[test]
+fn a_row_offers_allow_unless_allowed_and_nothing_while_a_request_waits() {
+    let offer = |state, busy| Offer::of(Some(state), true, false, busy);
+    let blocked = offer(DeviceTarget::Block, false);
+    assert!(blocked.allow && blocked.block && blocked.always_offered && blocked.allow_always);
+    let allowed = offer(DeviceTarget::Allow, false);
+    assert!(!allowed.allow, "it is allowed already");
+    assert!(allowed.block && allowed.allow_always);
+    assert!(offer(DeviceTarget::Reject, false).allow);
+    let waiting = offer(DeviceTarget::Block, true);
+    assert!(!waiting.allow && !waiting.block && !waiting.allow_always);
+    assert!(waiting.always_offered, "the button stays on the row");
+    assert!(
+        Offer::of(None, true, false, false).allow,
+        "a device the daemon says nothing of can be allowed"
+    );
+}
+
+#[test]
+fn a_device_that_cannot_be_read_is_not_offered_allow_always_or_its_badge() {
+    let unreadable = Offer::of(Some(DeviceTarget::Block), false, true, false);
+    assert!(unreadable.allow && unreadable.block);
+    assert!(!unreadable.always_offered && !unreadable.allow_always);
+    assert!(!unreadable.any_of_model, "no rule, so nothing to say of it");
+    assert!(Offer::of(Some(DeviceTarget::Block), true, true, false).any_of_model);
+    assert!(!Offer::of(Some(DeviceTarget::Block), true, false, false).any_of_model);
 }
 
 #[test]
@@ -621,14 +649,12 @@ fn a_device_that_is_gone_is_reported() {
 }
 
 #[test]
-fn outcomes_and_rows_have_stable_keys() {
+fn outcomes_have_stable_keys() {
     let denied = Outcome::Failed {
         error: Error::NotAuthorized,
         policy_changed: false,
     };
     assert_eq!(denied.key(), "denied");
-    assert_eq!(denied.detail(), "the system did not allow it");
-    assert_eq!(Outcome::Done.detail(), "");
     let keys = [
         Outcome::Done,
         Outcome::Gone,
@@ -640,14 +666,6 @@ fn outcomes_and_rows_have_stable_keys() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), keys.len());
-
-    let daemon = FakeDaemon::new();
-    let _ = daemon.plug(stick("stick"));
-    let row = &rows(&listed(&daemon), &UsbIds::default())[0];
-    assert_eq!(
-        (row.state_key(), row.scope_key()),
-        ("blocked", "anyOfModel")
-    );
 }
 
 /// Only the outcome that asks first names devices.
@@ -663,4 +681,15 @@ fn an_outcome_names_the_devices_only_when_it_asks() {
     };
     assert_eq!(asks.names(), ["Keyboard"]);
     assert_eq!(Outcome::Gone.names(), [] as [String; 0]);
+}
+
+#[test]
+fn a_row_says_the_first_of_its_kinds_and_other_when_it_has_none() {
+    let daemon = FakeDaemon::new();
+    let _handle = daemon.plug(PluggedDevice::new(0x046d, 0xc31c, "USB Keyboard"));
+    let mut row = rows(&listed(&daemon), &UsbIds::parse("")).remove(0);
+    row.kinds = vec![Kind::Mouse, Kind::Storage];
+    assert_eq!(row.kind(), Kind::Mouse);
+    row.kinds.clear();
+    assert_eq!(row.kind(), Kind::Other);
 }

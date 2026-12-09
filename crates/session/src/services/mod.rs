@@ -10,13 +10,16 @@
 //! UI thread. A job that panics still answers, as a failure.
 
 mod active;
+mod answer;
 mod editor;
 mod first_run;
 mod jobs;
 mod library;
+mod questions;
 mod store;
 #[cfg(test)]
 pub mod tests;
+mod view;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -27,19 +30,23 @@ use std::thread;
 use usbguard_gui_core::apply::Store;
 use usbguard_gui_core::daemon::{DeviceHandle, SystemBus};
 use usbguard_gui_core::devices::UsbIds;
+use usbguard_gui_core::editor::Action;
+use usbguard_gui_core::ports::Entry;
+use usbguard_gui_core::ports::templates::Choice;
 use usbguard_gui_core::presets::presets_dir;
 use usbguard_gui_core::store::Dirs;
-use usbguard_gui_core::text::Message;
 
 use crate::run::{self, Out};
-use crate::{Event, Session};
+use crate::{Event, Section, Session};
 
 pub use active::ActiveView;
+pub use answer::{Answer, Problem};
 pub use editor::{EditChange, EditRequest};
 pub use first_run::{FirstRunEvent, Guide};
 pub use jobs::{Jobs, Reach};
-pub use library::{PresetAction, PresetRules, PresetsView, StoreState};
+pub use library::{PresetAction, StoreState};
 pub use store::{SavedStore, SystemStore};
+pub use view::{ModifiedNotice, PresetRules, PresetsStanding, PresetsView};
 
 /// What the services run on: the real system ([`ServiceParts::system`]), or fakes in a test.
 pub struct ServiceParts<C> {
@@ -70,32 +77,6 @@ impl ServiceParts<SystemBus> {
     }
 }
 
-/// How a request ended: `key` is a stable name a frontend decides by (an icon, a dialog), empty
-/// when it went through with nothing to tell; `message` is what to tell the user, if anything.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Answer {
-    pub key: &'static str,
-    pub message: Option<Message>,
-}
-
-impl Answer {
-    #[must_use]
-    pub const fn new(key: &'static str, message: Option<Message>) -> Self {
-        Self { key, message }
-    }
-
-    /// What to tell about an interrupted change whose journal could not be read, `None` for any
-    /// other answer.
-    #[must_use]
-    pub fn journal_problem(&self) -> Option<&Message> {
-        if self.key == "journal" {
-            self.message.as_ref()
-        } else {
-            None
-        }
-    }
-}
-
 /// What the preset services tell the frontend.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PresetsEvent {
@@ -109,32 +90,35 @@ pub enum PresetsEvent {
     },
     /// The active preset and how the live policy stands against it.
     Active(ActiveView),
-    /// A review of applying the preset `id` ended: what applying it would do, or why not
-    /// (`answer.key` is `ok` when there is a review).
+    /// A review of applying the preset `id` ended: what applying it would do, or why not. It answers
+    /// [`Session::review_preset`], and follows by itself an apply that was refused for a lock-out:
+    /// each answers the user's Apply, so a frontend tells why one did not go through and keeps no
+    /// preset of its own to match it against. One asked while another review or an apply runs is
+    /// not made. One that went through is followed by Apply's question ([`crate::Asking::Apply`]).
     Reviewed {
         id: String,
         answer: Answer,
         review: Option<Box<usbguard_gui_core::active::Review>>,
     },
-    /// Applying the preset `id` ended (`answer.key` is `done` when it did). `names`: the input
-    /// devices that would stop working, for `lockout`; `unfinished`: some writes went through and
-    /// the change is left to settle.
+    /// Applying the preset `id` ended. After [`Problem::Lockout`] the session reviews the preset
+    /// again by itself, and Apply's question follows that review; `unfinished`: some writes went
+    /// through and the change is left to settle.
     Applied {
         id: String,
         answer: Answer,
-        names: Vec<String>,
         unfinished: bool,
     },
     /// Save into preset (`into`) or the live rules saved as a preset ended.
     ActiveSaved { into: bool, answer: Answer },
-    /// An edit of the rule editor ended. `tag` is the request's; `action` names the edit (`add`,
-    /// `target`, `enabled`, `delete`, `moveUp`, `moveDown`, `text`, `portTemplate`); `names` are
-    /// the input devices a lock-out would stop; `position` is the rule's place after the edit.
+    /// An edit of the rule editor ended. `tag` is the request's; `action` is what the edit was;
+    /// `position` is the rule's place after the edit. An edit that would leave no keyboard or
+    /// mouse waits for the answer to its question ([`crate::Asking::Edit`], or
+    /// [`crate::Asking::Template`] for a port's template) and ends after it; cancelled, it ends
+    /// as [`Problem::Lockout`] with nothing to tell.
     Edited {
         tag: u64,
-        action: &'static str,
+        action: Action,
         answer: Answer,
-        names: Vec<String>,
         position: Option<usize>,
     },
 }
@@ -163,6 +147,8 @@ pub const fn hears(event: &Event) -> bool {
         event,
         Event::Connection(_)
             | Event::PolicyEmpty(_)
+            | Event::Devices { .. }
+            | Event::Protection(_)
             | Event::Rules(_)
             | Event::Helper(_)
             | Event::AllowAlwaysStarted
@@ -199,7 +185,9 @@ pub struct Services {
     active: active::Active,
     first: first_run::FirstRun,
     /// The edits waited for, by tag, with the action each answer names.
-    editing: Vec<(u64, &'static str)>,
+    editing: Vec<(u64, Action)>,
+    /// The changes that wait for the answer to their question.
+    held: questions::Held,
 }
 
 /// Runs the services thread until the session is stopped. A panic in what it runs is logged and
@@ -248,6 +236,7 @@ impl Services {
             active,
             first: first_run::FirstRun::default(),
             editing: Vec::new(),
+            held: questions::Held::default(),
         }
     }
 
@@ -301,8 +290,14 @@ impl Services {
 
     fn hear(&mut self, event: Event) {
         match event {
-            Event::Connection(state) => self.connection(&state),
+            Event::Connection(state) => {
+                self.connection(&state);
+                self.library_connected(state.is_connected());
+                self.withdraw_gone(None, Some(state.is_connected()));
+            }
             Event::PolicyEmpty(empty) => self.policy_empty(empty),
+            Event::Devices { rows, .. } => self.library_devices(rows),
+            Event::Protection(view) => self.library_protection(view.shown),
             Event::Rules(rules) => self.listed(rules),
             Event::Helper(state) => self.helper_state(state),
             Event::AllowAlwaysStarted => self.allow_always_started(),
@@ -313,67 +308,79 @@ impl Services {
 
     /// The presets changed: every service sees them as they are now.
     fn presets_changed(&mut self) {
+        self.check_marks();
         self.show_library();
-        self.check_active();
+        self.show_active();
+        self.withdraw_gone(None, None);
     }
 }
 
 /// The preset library, the active preset, the rule editor and the first run (#233).
 impl Session {
-    fn service(&self, work: impl FnOnce(&mut Services) + Send + 'static) {
+    pub(crate) fn service(&self, work: impl FnOnce(&mut Services) + Send + 'static) {
         // why: a failed send means the services thread has ended, and there is nothing left to ask
         self.services.send(Input::Do(Box::new(work))).ok();
+    }
+
+    /// An action of the user's on the presets: the broad rules of a preset imported before it are no longer
+    /// shown, and the presets are sent again when that changed their view.
+    fn preset_action(&self, work: impl FnOnce(&mut Services) + Send + 'static) {
+        self.service(move |s| {
+            s.forget_imported();
+            work(s);
+            s.refresh_library();
+        });
     }
 
     /// A preset made from the text of a rule file (empty: no rules). Answered by
     /// [`PresetsEvent::Done`], as is every change of the library.
     pub fn create_preset(&self, name: String, rules: String) {
-        self.service(move |s| s.create(&name, &rules));
+        self.preset_action(move |s| s.create(&name, &rules));
     }
 
     /// A preset that allows the devices connected and allowed now.
     pub fn generate_preset(&self, name: String) {
-        self.service(move |s| s.generate(name));
+        self.preset_action(move |s| s.generate(name));
     }
 
     /// Renames a preset: a draft here, a saved one through the Helper (one password prompt).
     pub fn rename_preset(&self, id: String, name: String) {
-        self.service(move |s| s.rename(id, &name));
+        self.preset_action(move |s| s.rename(id, &name));
     }
 
     /// A copy of a preset under another name.
     pub fn duplicate_preset(&self, id: String, name: String) {
-        self.service(move |s| s.duplicate(&id, &name));
+        self.preset_action(move |s| s.duplicate(&id, &name));
     }
 
     /// Deletes a preset: a draft here, a saved one through the Helper (one password prompt).
     pub fn remove_preset(&self, id: String) {
-        self.service(move |s| s.remove(id));
+        self.preset_action(move |s| s.remove(id));
     }
 
     /// Makes a preset from the rule file at `path`, named after the file; it is never applied.
     pub fn import_preset(&self, path: PathBuf) {
-        self.service(move |s| s.import(&path));
+        self.preset_action(move |s| s.import(&path));
     }
 
     /// Writes the preset `id` to `path` as `USBGuard` rule text.
     pub fn export_preset(&self, id: String, path: PathBuf) {
-        self.service(move |s| s.export(id, &path));
+        self.preset_action(move |s| s.export(id, &path));
     }
 
     /// Save: the draft `id` goes into the Helper's store (one password prompt).
     pub fn save_preset(&self, id: String) {
-        self.service(move |s| s.save(id));
+        self.preset_action(move |s| s.save(id));
     }
 
     /// Save All: every draft in turn, until one is refused or dismissed.
     pub fn save_all_presets(&self) {
-        self.service(Services::save_all);
+        self.preset_action(Services::save_all);
     }
 
     /// Drops the unsaved changes of a saved preset, or a draft never saved.
     pub fn discard_preset(&self, id: String) {
-        self.service(move |s| s.discard(id));
+        self.preset_action(move |s| s.discard(id));
     }
 
     /// Reads the Helper's store again, after it could not be read.
@@ -381,42 +388,73 @@ impl Session {
         self.service(Services::read_store);
     }
 
-    /// Reads the preset files again, after they may have changed outside this session.
+    /// The user's Discard of what is typed in a preset's text: reads the preset files again, so
+    /// the text shown is the file's.
     pub fn reload_presets(&self) {
         self.service(Services::reload);
     }
 
-    /// What applying the preset `id` would do, from reads only; answered by
-    /// [`PresetsEvent::Reviewed`].
-    pub fn review_preset(&self, id: String) {
-        self.service(move |s| s.review(id));
+    /// A frontend opened the editor of a preset: the session reads the preset files again, since
+    /// one may have changed outside the app since it was read. Answered by
+    /// [`PresetsEvent::Library`] when that changed anything.
+    pub fn preset_editor_opened(&self) {
+        self.service(Services::reload);
     }
 
-    /// Moves the live policy to the preset `id`; `confirmed`: the user saw the lock-out. Answered
-    /// by [`PresetsEvent::Applied`].
-    pub fn apply_preset(&self, id: String, confirmed: bool) {
-        self.service(move |s| s.apply(id, confirmed));
+    /// The window shows `section`, which the user chose. The session does what its page needs:
+    /// the rules are listed again for Rules, since the daemon says nothing when they change, and
+    /// the devices to choose from are listed again when the first run's page comes up over the
+    /// section ([`Guide::over`]) and was not over the one shown before, so what the user ticked
+    /// stays while the page does.
+    pub fn section_shown(&self, section: Section) {
+        self.service(move |s| s.section_shown(section));
+    }
+
+    /// What applying the preset `id` would do, from reads only; answered by
+    /// [`PresetsEvent::Reviewed`] and, when it could be reviewed, Apply's question
+    /// ([`crate::Asking::Apply`]), which the session holds the apply for.
+    pub fn review_preset(&self, id: String) {
+        self.preset_action(move |s| s.review(id));
+    }
+
+    /// Moves the live policy to the preset `id` without its review; answered by
+    /// [`PresetsEvent::Applied`]. One that would leave no keyboard or mouse is refused, and the
+    /// review that follows asks Apply's question. A frontend asks for the review first
+    /// ([`Session::review_preset`]) and answers that question.
+    pub fn apply_preset(&self, id: String) {
+        self.preset_action(move |s| s.apply(id, false));
     }
 
     /// Save into preset: the active preset's rules become the live ones. Answered by
     /// [`PresetsEvent::ActiveSaved`].
     pub fn save_into_preset(&self) {
-        self.service(Services::save_into);
+        self.preset_action(Services::save_into);
     }
 
     /// Makes a preset of the live rules, which becomes the active one with the Helper.
     pub fn save_live_as(&self, name: String) {
-        self.service(move |s| s.save_live_as(&name));
+        self.preset_action(move |s| s.save_live_as(&name));
     }
 
-    /// An edit of a preset's rules; answered by [`PresetsEvent::Edited`].
+    /// An edit of a preset's rules; answered by [`PresetsEvent::Edited`], after
+    /// [`crate::Asking::Edit`]'s question when it would leave no keyboard or mouse.
     pub fn edit_preset(&self, request: EditRequest) {
-        self.service(move |s| s.edit(request));
+        self.preset_action(move |s| s.edit(request));
     }
 
-    /// Lists the connected devices to choose from, while the policy is empty.
-    pub fn list_candidates(&self) {
-        self.service(Services::load);
+    /// Writes a rule template for `port`, a port of the last [`crate::PortsView`], at the top of the active
+    /// preset in place of the port's old one (#21). The session names the preset and makes the edit from its
+    /// rules as they are now. Answered by [`PresetsEvent::Edited`] with the tag this returns and
+    /// [`Action::PortTemplate`], then by [`Event::Ports`] with the port's template; one that would leave no
+    /// keyboard or mouse asks [`crate::Asking::Template`]'s question first.
+    pub fn write_port_template(&self, port: &Entry, choice: Choice) -> u64 {
+        let tag = editor::next_tag();
+        let named = (
+            port.port.id.clone(),
+            port.port.via_ports().map(str::to_owned).collect(),
+        );
+        self.preset_action(move |s| s.port_template(tag, named, choice));
+        tag
     }
 
     /// Reviews what writing the rules for the `chosen` devices would do; only the latest choice
@@ -425,21 +463,20 @@ impl Session {
         self.service(move |s| s.review_choice(chosen));
     }
 
-    /// Writes the rules for the `chosen` devices and allows them now; `label` names the change in
-    /// the Helper's password prompt.
-    pub fn generate_policy(&self, chosen: Vec<DeviceHandle>, label: String) {
-        self.service(move |s| s.generate_policy(chosen, label));
+    /// Writes the rules for the `chosen` devices and allows them now.
+    pub fn generate_policy(&self, chosen: Vec<DeviceHandle>) {
+        self.service(move |s| s.generate_policy(chosen));
     }
 
-    /// Looks for the record an interrupted change left.
-    pub fn check_interrupted(&self) {
-        self.service(Services::check_interrupted);
+    /// The Retry of the interrupted change's page: looks for the record again and connects again.
+    pub fn retry_interrupted(&self) {
+        self.service(|s| s.follow(first_run::Next::CheckAndReconnect));
     }
 
-    /// Settles an interrupted change: `restore` the old rules, or finish it. `confirmed`: the user
-    /// saw the lock-out; `label` names the change in the password prompt.
-    pub fn settle_interrupted(&self, restore: bool, confirmed: bool, label: String) {
-        self.service(move |s| s.settle(restore, confirmed, label));
+    /// Settles an interrupted change: `restore` the old rules, or finish it. One that would leave
+    /// no keyboard or mouse asks [`crate::Asking::Settle`]'s question first.
+    pub fn settle_interrupted(&self, restore: bool) {
+        self.service(move |s| s.settle(restore, false));
     }
 
     /// The user skipped writing a first policy: the guide leaves that page until the next

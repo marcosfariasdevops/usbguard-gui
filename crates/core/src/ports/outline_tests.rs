@@ -2,6 +2,7 @@ use super::fixture::Tree;
 use super::*;
 use crate::daemon::{DeviceHandle, DeviceTarget};
 use crate::devices::{Kind, Link, Row};
+use crate::mark::Mark;
 use crate::policy::Scope;
 
 fn map_of(name: &str) -> Map {
@@ -85,7 +86,7 @@ fn the_daemon_decides_a_devices_name_and_state_in_either_half() {
     // the flash drive sits in the USB 3 half, 2-1, of the socket named by 1-2
     assert_eq!(left[1].port.via_ports().collect::<Vec<_>>(), ["1-2", "2-1"]);
     assert_eq!(left[1].status, Status::Blocked);
-    assert_eq!(left[1].devices[0].state, "blocked");
+    assert_eq!(left[1].devices[0].state, Some(DeviceTarget::Block));
 }
 
 #[test]
@@ -193,13 +194,24 @@ fn a_port_is_named_by_the_user_else_by_the_kernel_in_either_half() {
 }
 
 #[test]
-fn a_state_has_an_icon_and_an_unknown_one_a_question() {
-    assert_eq!(state_icon("allowed"), "emblem-success");
-    assert_eq!(state_icon("blocked"), "emblem-locked");
-    assert_eq!(state_icon("rejected"), "emblem-locked");
-    assert_eq!(state_icon("empty"), "drive-removable-media-usb");
-    assert_eq!(state_icon("unknown"), "dialog-question");
-    assert_eq!(state_icon("anything"), "dialog-question");
+fn a_state_has_a_mark_and_an_unknown_one_a_question() {
+    let plugged = |state| {
+        Plugged {
+            handle: None,
+            label: String::new(),
+            state,
+            unreadable: false,
+        }
+        .mark()
+    };
+    assert_eq!(plugged(Some(DeviceTarget::Allow)), Mark::Allowed);
+    assert_eq!(plugged(Some(DeviceTarget::Block)), Mark::Blocked);
+    assert_eq!(plugged(Some(DeviceTarget::Reject)), Mark::Blocked);
+    assert_eq!(plugged(None), Mark::Unknown);
+    assert_eq!(Status::Allowed.mark(), Some(Mark::Allowed));
+    assert_eq!(Status::Blocked.mark(), Some(Mark::Blocked));
+    assert_eq!(Status::Empty.mark(), None);
+    assert_eq!(Status::Unknown.mark(), Some(Mark::Unknown));
 }
 
 #[test]
@@ -231,6 +243,63 @@ fn the_back_and_the_front_run_across() {
 }
 
 #[test]
+fn a_device_in_a_port_offers_what_its_state_and_a_waiting_request_leave() {
+    let plugged = |handle, state, unreadable| Plugged {
+        handle,
+        label: String::new(),
+        state,
+        unreadable,
+    };
+    // nothing can be asked for a device the daemon does not list
+    assert_eq!(
+        plugged(None, Some(DeviceTarget::Block), false).offer(false),
+        None
+    );
+    let blocked = plugged(Some(7), Some(DeviceTarget::Block), false)
+        .offer(false)
+        .expect("a listed device");
+    assert!(blocked.allow && blocked.block && blocked.always_offered && blocked.allow_always);
+    // no Allow for one allowed already
+    let allowed = plugged(Some(7), Some(DeviceTarget::Allow), false)
+        .offer(false)
+        .expect("a listed device");
+    assert!(!allowed.allow && allowed.block && allowed.allow_always);
+    // a device request that waits for its password prompt turns all three off
+    let waiting = plugged(Some(7), Some(DeviceTarget::Block), false)
+        .offer(true)
+        .expect("a listed device");
+    assert!(!waiting.allow && !waiting.block && !waiting.allow_always);
+    assert!(waiting.always_offered, "still on the row");
+    // no rule can be written for a device this app cannot read
+    let unreadable = plugged(Some(7), Some(DeviceTarget::Block), true)
+        .offer(false)
+        .expect("a listed device");
+    assert!(unreadable.allow && unreadable.block);
+    assert!(!unreadable.always_offered && !unreadable.allow_always);
+}
+
+#[test]
+fn the_outline_says_which_device_in_a_port_cannot_be_read() {
+    let mut stick = row(7, "Stick", "1-1", DeviceTarget::Block);
+    stick.unreadable = true;
+    let outline = Outline::new(&map_of("vm"), &[stick], None);
+    let listed: Vec<&Plugged> = outline
+        .entries()
+        .flat_map(|entry| &entry.devices)
+        .filter(|device| device.handle == Some(7))
+        .collect();
+    assert!(!listed.is_empty(), "the device is in a port of the map");
+    assert!(listed.iter().all(|device| device.unreadable));
+    assert!(
+        outline
+            .entries()
+            .flat_map(|entry| &entry.devices)
+            .filter(|device| device.handle.is_none())
+            .all(|device| !device.unreadable)
+    );
+}
+
+#[test]
 fn a_port_says_what_is_in_it_and_how_it_is_called() {
     let outline = Outline::new(&map_of("vm"), &[], None);
     let mut entry = outline.entries().next().expect("a port").clone();
@@ -239,7 +308,8 @@ fn a_port_says_what_is_in_it_and_how_it_is_called() {
     let plugged = |label: &str| Plugged {
         handle: None,
         label: label.into(),
-        state: "allowed",
+        state: Some(DeviceTarget::Allow),
+        unreadable: false,
     };
     entry.devices = vec![plugged("Mouse")];
     assert_eq!(entry.contents(), Contents::One("Mouse"));
@@ -251,7 +321,10 @@ fn a_port_says_what_is_in_it_and_how_it_is_called() {
             others: 2
         }
     );
-    assert_eq!(entry.title(), Title::Kernel(entry.via_names()));
+    assert_eq!(
+        entry.title(),
+        Title::Kernel(entry.port.via_ports().map(str::to_owned).collect())
+    );
     entry.correction.name = "Left dock".into();
     assert_eq!(entry.title(), Title::Named("Left dock"));
 }

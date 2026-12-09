@@ -175,9 +175,9 @@ impl Headless {
                 self.show(false);
                 self.window.exit = Some(code);
             }
-            Order::ShowDevice { handle, ask } => {
+            Order::ShowDevice { handle, ask, raise } => {
                 self.window.device = Some((handle, ask));
-                if ask != DeviceAsk::Nothing {
+                if raise {
                     self.show(true);
                 }
             }

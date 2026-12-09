@@ -1,0 +1,108 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $UsbguardGuiPresetsPage: Adw.Bin {
+  child: Box {
+    orientation: vertical;
+    // why: every banner's words, core's, are set in Rust (presets.rs), as the .blp holds no words
+    Adw.Banner busy {
+      use-markup: false;
+    }
+
+    Adw.Banner store_problem {
+      use-markup: false;
+    }
+
+    Adw.Banner problem {
+      use-markup: false;
+    }
+
+    ScrolledWindow {
+      vexpand: true;
+      hscrollbar-policy: never;
+
+      child: Adw.Clamp {
+        maximum-size: 800;
+        margin-top: 24;
+        margin-bottom: 24;
+        margin-start: 12;
+        margin-end: 12;
+
+        child: Box {
+          orientation: vertical;
+          spacing: 24;
+          // why: the buttons' labels and tooltips, core's words, are set in Rust (presets.rs)
+          Box {
+            spacing: 6;
+
+            Button new_preset {
+              use-underline: true;
+            }
+
+            Button import {
+              use-underline: true;
+            }
+
+            Button from_devices {
+              use-underline: true;
+            }
+
+            Box {
+              hexpand: true;
+            }
+
+            Button save_all {
+              use-underline: true;
+            }
+          }
+
+          Label unprotected {
+            xalign: 0;
+            wrap: true;
+
+            styles [
+              "dimmed",
+            ]
+          }
+
+          ListBox notices {
+            selection-mode: none;
+            valign: start;
+
+            styles [
+              "boxed-list",
+            ]
+          }
+
+          ListBox list {
+            selection-mode: none;
+            valign: start;
+
+            styles [
+              "boxed-list",
+            ]
+          }
+
+          // why: its title, description and button, core's words, are set in Rust (presets.rs)
+          Adw.StatusPage empty {
+            icon-name: "emblem-documents-symbolic";
+
+            styles [
+              "compact",
+            ]
+
+            child: Button empty_new {
+              halign: center;
+              use-underline: true;
+
+              styles [
+                "pill",
+                "suggested-action",
+              ]
+            };
+          }
+        };
+      };
+    }
+  };
+}

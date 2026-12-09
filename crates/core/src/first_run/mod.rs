@@ -3,7 +3,8 @@
 //! The connection loop ([`crate::connection`]) tells the states apart from the bus alone; this
 //! module is what the pages for them need:
 //!
-//! - [`commands`]: the commands the user copies. The app never runs them.
+//! - [`commands`]: the commands the user copies. The app never runs them. [`Explained::content`] is the page
+//!   of each state that has one, with the commands and lines it shows.
 //! - an empty policy, with the daemon running: [`load`] lists the connected devices as
 //!   [`Candidate`]s, [`review`] shows the rules a choice would write and what it costs, and
 //!   [`generate`] writes them with [`crate::apply`] (D-Bus, never `rules.conf`), which then allows
@@ -32,7 +33,9 @@
 //! lock-out guard stops the change until a keyboard or mouse is checked ([`Review::lockout`]).
 
 pub mod commands;
+mod explained;
 mod selection;
+pub use explained::{Content, Emblem, Explained, Piece};
 pub use selection::Selection;
 #[cfg(test)]
 mod tests;
@@ -47,6 +50,7 @@ use crate::devices::{Kind, Row, UsbIds};
 use crate::guard::{self, Fate, Lockout};
 use crate::policy::{Options as PolicyOptions, generate_from};
 use crate::rule::{Attribute, Rule, Target};
+use crate::text::pages::{self, guide};
 use crate::text::{Fault, Message};
 
 /// The longest a rule is shown, in characters.
@@ -66,7 +70,43 @@ pub struct Candidate {
     pub rule: String,
 }
 
+/// What is said about a device to choose from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallOut {
+    /// A root hub: always allowed.
+    Always,
+    ExternalStorage,
+    Storage,
+    External,
+}
+
+impl CallOut {
+    /// Whether it is a warning, and not a note.
+    #[must_use]
+    pub const fn warns(self) -> bool {
+        !matches!(self, Self::Always)
+    }
+}
+
 impl Candidate {
+    /// Who made it and what it is ([`Row::maker`]); empty when the USB ID database does not say.
+    #[must_use]
+    pub fn maker(&self) -> String {
+        self.row.maker()
+    }
+
+    /// What is said about it in the list, if anything.
+    #[must_use]
+    pub const fn call_out(&self) -> Option<CallOut> {
+        match (self.required, self.external, self.storage) {
+            (true, ..) => Some(CallOut::Always),
+            (false, true, true) => Some(CallOut::ExternalStorage),
+            (false, false, true) => Some(CallOut::Storage),
+            (false, true, false) => Some(CallOut::External),
+            (false, false, false) => None,
+        }
+    }
+
     /// External or storage: shown with a warning and unchecked.
     #[must_use]
     pub const fn called_out(&self) -> bool {
@@ -153,7 +193,8 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// A stable name for the QML to switch on: no UI text.
+    /// A stable name for the logs, which the KDE frontend's keys for its QML agree with: no UI
+    /// text. A frontend decides by the session's `Problem`, not by this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
@@ -369,6 +410,83 @@ pub struct Review {
     pub lockout: Option<Vec<String>>,
 }
 
+impl Review {
+    /// Whether the choice can be written: it writes a rule, and leaves a keyboard or mouse working.
+    #[must_use]
+    pub fn writable(&self) -> bool {
+        !self.rules.is_empty() && self.lockout.as_ref().is_none_or(Vec::is_empty)
+    }
+}
+
+/// What of the first run runs, as far as its page goes by it; the session says it (`FirstRunEvent::Busy`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Work {
+    /// Nothing runs.
+    #[default]
+    Idle,
+    /// A job runs: the devices are listed, or an interrupted change is looked for or settled.
+    Busy,
+    /// The rules for the choice are written: from the confirmed Apply until its answer, while its password prompts
+    /// are open.
+    Writing,
+}
+
+impl Work {
+    /// Whether a job of the first run runs, writing the rules too.
+    #[must_use]
+    pub const fn busy(self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+}
+
+/// What the first run's page offers at a moment, from the latest review and what runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a separate answer the page shows on its own"
+)]
+pub struct Offer {
+    /// Apply can be used: the latest choice was reviewed and can be written ([`Review::writable`]), and no
+    /// job of the first run runs.
+    pub apply: bool,
+    /// Not now can be used: no job of the first run runs.
+    pub skip: bool,
+    /// The devices can be ticked and unticked: no job of the first run runs.
+    pub choose: bool,
+    /// The note that the password prompts wait shows: the rules are being written.
+    pub waiting: bool,
+    /// The warning that the choice would leave no keyboard or mouse working; `None` when it leaves one, and
+    /// while the rules are being written, when the answer says what happened.
+    pub lockout: Option<Message>,
+}
+
+impl Offer {
+    /// The offer for the latest `review`, if there is one, while `work` runs.
+    #[must_use]
+    pub fn of(review: Option<&Review>, work: Work) -> Self {
+        let busy = work.busy();
+        let writing = work == Work::Writing;
+        let names = review
+            .and_then(|review| review.lockout.as_ref())
+            .filter(|names| !names.is_empty() && !writing);
+        Self {
+            apply: !busy && review.is_some_and(Review::writable),
+            skip: !busy,
+            choose: !busy,
+            waiting: writing,
+            lockout: names.map(|names| Message::LockoutGenerate {
+                names: names.clone(),
+            }),
+        }
+    }
+
+    /// Whether `candidate`'s box can be ticked or unticked: a device that is always allowed is not a choice.
+    #[must_use]
+    pub const fn may_tick(&self, candidate: &Candidate) -> bool {
+        self.choose && !candidate.required
+    }
+}
+
 /// The dry run of [`generate`]; `helper`: the helper is installed, so writing is one prompt.
 ///
 /// # Errors
@@ -399,7 +517,7 @@ pub async fn review<D: Daemon>(
 }
 
 /// Writes the rules for `checked` (and the root hubs), then allows those devices now: through the
-/// `helper` in one password prompt that names `label`, or without it over D-Bus, one prompt per
+/// `helper` in one password prompt (`label` goes with it and is not shown, ADR 0020), or without it over D-Bus, one prompt per
 /// write. Only while the policy is empty, and never with a lock-out.
 ///
 /// # Errors
@@ -456,15 +574,61 @@ pub struct Interrupted {
 }
 
 impl Interrupted {
-    /// A stable name for what is live, for the QML to switch on: no UI text.
+    /// What the page of the change says of it: what is live now, and each way out with its line and the warning
+    /// it carries.
     #[must_use]
-    pub const fn live_key(&self) -> &'static str {
-        match self.live {
-            Live::Old => "old",
-            Live::Target => "target",
-            Live::Mixed => "mixed",
+    pub fn explained(&self) -> Settling {
+        let live = match self.live {
+            Live::Old => guide::Fixed::StillOld,
+            Live::Target => guide::Fixed::AtTarget,
+            Live::Mixed => guide::Fixed::Mixed,
+        };
+        let way = |line: guide::Page, choice: &Choice| WayOut {
+            line: Message::Page(pages::Page::Guide(line)),
+            warning: Message::settle_warning(choice.lockout.as_deref()),
+        };
+        Settling {
+            live: Message::Fixed(pages::Fixed::Guide(live)),
+            restore: way(
+                guide::Page::Restore {
+                    rules: count(self.old),
+                    prompts: count(self.restore.prompts),
+                },
+                &self.restore,
+            ),
+            finish: way(
+                guide::Page::Finish {
+                    rules: count(self.target),
+                    prompts: count(self.finish.prompts),
+                },
+                &self.finish,
+            ),
         }
     }
+}
+
+/// What the page of an interrupted change says of it ([`Interrupted::explained`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settling {
+    /// Which rules are live now.
+    pub live: Message,
+    /// Restore the old rules.
+    pub restore: WayOut,
+    /// Finish the change.
+    pub finish: WayOut,
+}
+
+/// One way out of an interrupted change, as its page says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WayOut {
+    /// How many rules it leaves and how many password prompts it takes.
+    pub line: Message,
+    /// That it would leave no keyboard or mouse after the next restart; `None` when it leaves one.
+    pub warning: Option<Message>,
+}
+
+fn count(value: usize) -> u64 {
+    u64::try_from(value).unwrap_or(u64::MAX)
 }
 
 async fn choice<D: Daemon>(
@@ -533,8 +697,8 @@ pub async fn interrupted<D: Daemon>(
     }))
 }
 
-/// Settles the journal the way the user chose, through the `helper` in one prompt that names
-/// `label` (or, finishing an apply of the saved preset `preset`, that preset's apply) or without
+/// Settles the journal the way the user chose, through the `helper` in one prompt, with `label`,
+/// which is not shown (ADR 0020; or, finishing an apply of the saved preset `preset`, as that preset's apply), or without
 /// it one prompt per write; `confirmed`: they saw the lock-out.
 ///
 /// # Errors

@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.kirigami.dialogs as KirigamiDialogs
 import dev.marcosfarias.usbguardgui
 
 // An earlier change to the rules (writing a policy, restoring one) did not end: a record of it is kept so
@@ -10,69 +9,45 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
-    required property DaemonConnection connection
     required property PolicySetup setup
 
     // What is said when the record itself cannot be read; empty otherwise.
     property string unreadable: ""
-    // The way the user chose, to carry on after the lock-out question.
+    // The way the user chose, to say which once it is settled.
     property bool restoring: false
-    property string lockoutNames: ""
 
     // The change was settled: `restored` the old rules, else finished.
     signal changeSettled(bool restored)
 
     title: Words.guideUnfinishedTitle
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
-    // What the helper's password prompt calls the change.
-    function promptLabel(restore) {
-        return restore ? Words.guideRestoreChange : Words.guideFinishChange;
-    }
-
+    // When the way chosen would leave no keyboard or mouse the session holds it (settleDone with "lockout") and asks
+    // (lockoutDialog); a confirm settles it as chosen.
     function ask(restore) {
         page.restoring = restore;
-        page.lockoutNames = restore ? page.setup.restoreLockout : page.setup.finishLockout;
-        if (page.lockoutNames.length > 0) {
-            lockoutDialog.open();
-        } else {
-            page.setup.settle(restore, false, page.promptLabel(restore));
-        }
+        page.setup.settle(restore);
     }
 
-    function settled(result, text, names) {
+    function settled(result, text, tone) {
         switch (result) {
         case "done":
+            // the session looks again and reads the policy again: the window moves on by itself
             message.visible = false;
             page.changeSettled(page.restoring);
-            // read the policy again: the window moves on by itself
-            page.setup.checkPending();
-            page.connection.retry();
             break;
         case "lockout":
-            page.lockoutNames = names;
-            lockoutDialog.open();
-            break;
-        case "denied":
-            page.show(Kirigami.MessageType.Error, text);
-            page.setup.checkPending();
             break;
         default:
-            // notRunning and any other failure
-            page.show(Kirigami.MessageType.Error, text);
+            // a refused password prompt, a stopped service and any other failure, shown as the session says
+            message.tell(tone, text);
         }
     }
 
     Connections {
         target: page.setup
 
-        function onSettleDone(result, text, names) {
-            page.settled(result, text, names);
+        function onSettleDone(result, text, tone) {
+            page.settled(result, text, tone);
         }
     }
 
@@ -81,10 +56,7 @@ Kirigami.ScrollablePage {
             text: Words.appRetry
             icon.name: "view-refresh"
             enabled: !page.setup.busy
-            onTriggered: {
-                page.setup.checkPending();
-                page.connection.retry();
-            }
+            onTriggered: page.setup.retry()
         }
     ]
 
@@ -109,23 +81,11 @@ Kirigami.ScrollablePage {
         }
     }
 
-    PlainPromptDialog {
+    QuestionDialog {
         id: lockoutDialog
 
-        title: LockoutText.settleTitle(page.restoring)
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: LockoutText.settleText(page.lockoutNames)
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.guideContinueAnyway
-                icon.name: "dialog-warning"
-                onTriggered: {
-                    lockoutDialog.close();
-                    page.setup.settle(page.restoring, true, page.promptLabel(page.restoring));
-                }
-            }
-        ]
+        asking: "settle"
+        confirmIcon: "dialog-warning"
     }
 
     ColumnLayout {
@@ -144,16 +104,7 @@ Kirigami.ScrollablePage {
             visible: page.unreadable.length === 0
             icon.name: "dialog-warning"
             text: Words.guideNotFinished
-            explanation: {
-                switch (page.setup.pending) {
-                case "old":
-                    return Words.guideStillOld;
-                case "target":
-                    return Words.guideAtTarget;
-                default:
-                    return Words.guideMixed;
-                }
-            }
+            explanation: page.setup.pending
         }
 
         Kirigami.Card {
@@ -171,7 +122,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: GuideText.restore(page.setup.pendingOld, page.setup.restorePrompts)
+                    text: page.setup.restoreLine
                 }
 
                 QQC2.Label {
@@ -179,7 +130,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.restoreLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: LockoutText.nextRestart()
+                    text: page.setup.restoreLockout
                 }
 
                 QQC2.Button {
@@ -206,7 +157,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: GuideText.finish(page.setup.pendingTarget, page.setup.finishPrompts)
+                    text: page.setup.finishLine
                 }
 
                 QQC2.Label {
@@ -214,7 +165,7 @@ Kirigami.ScrollablePage {
                     visible: page.setup.finishLockout.length > 0
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
-                    text: LockoutText.nextRestart()
+                    text: page.setup.finishLockout
                 }
 
                 QQC2.Button {

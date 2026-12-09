@@ -2,8 +2,10 @@
 //! what a frontend sees from connecting to a daemon restart. The UI thread is this test's thread,
 //! which runs the closures the session hands it; the Helper's clock is the session's.
 
+mod action;
 mod desktop;
 mod outside;
+mod questions;
 mod raw_log;
 mod window;
 
@@ -13,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::desktop::Desktop;
 use crate::fake::{FakeClock, FakeLink};
-use crate::{Event, Job, Launch, Parts, ProtectionView, Rules, Session};
+use crate::{Event, Job, Launch, Parts, ProtectionView, Rules, RulesOffer, Session};
 use futures_channel::mpsc::UnboundedSender;
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::connection::fake::FakeBus;
@@ -66,6 +68,16 @@ impl Frontend {
         Self::launch_waiting(bus, desktop, settings_file, launch, ICON_WAIT)
     }
 
+    /// [`Self::launch`] with the wait of an action of the desktop file set to `action_wait`.
+    fn launch_acting(
+        bus: &FakeBus,
+        desktop: Desktop,
+        launch: Launch,
+        action_wait: Duration,
+    ) -> Self {
+        Self::launch_timed(bus, desktop, None, launch, ICON_WAIT, action_wait)
+    }
+
     /// [`Self::launch`] with the wait for a status icon set to `icon_wait`.
     fn launch_waiting(
         bus: &FakeBus,
@@ -73,6 +85,19 @@ impl Frontend {
         settings_file: Option<PathBuf>,
         launch: Launch,
         icon_wait: Duration,
+    ) -> Self {
+        let action_wait = crate::ACTION_WAIT;
+        Self::launch_timed(bus, desktop, settings_file, launch, icon_wait, action_wait)
+    }
+
+    /// [`Self::launch`] with both waits set.
+    fn launch_timed(
+        bus: &FakeBus,
+        desktop: Desktop,
+        settings_file: Option<PathBuf>,
+        launch: Launch,
+        icon_wait: Duration,
+        action_wait: Duration,
     ) -> Self {
         let (helper, state_changed) = FakeLink::new(bus);
         let (jobs_in, jobs) = channel::<Job>();
@@ -89,6 +114,7 @@ impl Frontend {
             desktop,
             launch,
             icon_wait,
+            action_wait,
             tick: Duration::from_millis(10),
             listing_every: Duration::from_secs(3600),
             services: crate::fake::without_files(bus),
@@ -265,8 +291,12 @@ fn blocked_then_allowed(ui: &mut Frontend, bus: &FakeBus) -> DeviceHandle {
 
     // Allow
     ui.mark();
-    ui.session.act(stick, Action::Allow, false);
+    ui.session.act(stick, Action::Allow);
     ui.until("busy", |event| (*event == Event::Busy(true)).then_some(()));
+    // one prompt at a time: no rule is deleted while the device request waits, and the Rules page says nothing waits
+    ui.until("Delete to be off", |event| {
+        (*event == Event::RulesBusy(RulesOffer::of(false, true))).then_some(())
+    });
     let outcome = ui.until("Allow to end", |event| match event {
         Event::DeviceFinished {
             handle, outcome, ..
@@ -410,12 +440,18 @@ fn a_daemon_that_restarts_behind_its_bridge_is_found_again_at_the_next_listing()
     let mut ui = Frontend::start(&bus);
     ui.connected();
     bus.bus().sleep_parks = true;
+    let slept = bus.bus().slept.len();
     ui.mark();
     bus.fake.set_bridge_connected(false);
     // the window gains focus: the listing finds the daemon gone
     ui.session.window_active(true);
     ui.until("not running", |event| {
         (*event == Event::Connection(State::NotRunning)).then_some(())
+    });
+    // the loop, on its own thread, asks again by itself and waits between two goes: a wake before it waits
+    // would wake nobody
+    ui.settle("the loop's wait for the bridge", || {
+        bus.bus().slept.len() > slept
     });
     // it is back, on its configuration and with new handles, and the loop finds it by itself
     ui.mark();
@@ -456,9 +492,9 @@ fn a_second_device_request_while_one_waits_is_busy() {
     ui.connected();
     bus.fake
         .hold_next(usbguard_gui_core::daemon::Call::ApplyDevicePolicy);
-    ui.session.act(stick, Action::Allow, false);
+    ui.session.act(stick, Action::Allow);
     ui.until("busy", |event| (*event == Event::Busy(true)).then_some(()));
-    ui.session.act(stick, Action::Block, false);
+    ui.session.act(stick, Action::Block);
     let outcome = ui.until("the second to be refused", |event| match event {
         Event::DeviceFinished {
             action: Action::Block,
@@ -502,7 +538,7 @@ fn the_rules_are_listed_on_focus_and_a_removal_is_answered() {
     let mut ui = Frontend::start(&bus);
     ui.connected();
     ui.session
-        .act(stick, Action::AllowAlways { only_port: false }, false);
+        .act(stick, Action::AllowAlways { only_port: false });
     ui.until("Allow always started", |event| {
         (*event == Event::AllowAlwaysStarted).then_some(())
     });
@@ -516,9 +552,9 @@ fn the_rules_are_listed_on_focus_and_a_removal_is_answered() {
         _ => None,
     });
     ui.mark();
-    ui.session.remove_rule(id, false);
+    ui.session.remove_rule(id);
     ui.until("the removal busy", |event| {
-        (*event == Event::RulesBusy(true)).then_some(())
+        (*event == Event::RulesBusy(RulesOffer::of(true, false))).then_some(())
     });
     let (key, label) = ui.until("the removal to end", |event| match event {
         Event::RuleRemoved { outcome, label, .. } => Some((outcome.key(), label.clone())),
@@ -576,17 +612,6 @@ fn the_activity_can_be_cleared() {
     });
 }
 
-/// A frontend's word for a device choice names it; any other word shows the device.
-#[test]
-fn a_device_choice_is_named_by_its_key() {
-    use crate::DeviceChoice;
-    assert_eq!(DeviceChoice::from_key("allow"), DeviceChoice::Allow);
-    assert_eq!(DeviceChoice::from_key("block"), DeviceChoice::Block);
-    assert_eq!(DeviceChoice::from_key("always"), DeviceChoice::AllowAlways);
-    assert_eq!(DeviceChoice::from_key(""), DeviceChoice::Show);
-    assert_eq!(DeviceChoice::from_key("other"), DeviceChoice::Show);
-}
-
 /// The layout dialog's answer: a blank name does nothing, a rename needs a layout to rename.
 #[test]
 fn the_layout_dialog_makes_a_correction_from_its_form() {
@@ -620,4 +645,36 @@ fn the_layout_dialog_makes_a_correction_from_its_form() {
         PortCorrection::from_layout_form(LayoutForm::Rename(0), ""),
         None
     );
+    // what the dialog's Save follows as the name is typed
+    assert!(PortCorrection::layout_name_usable(" Dock "));
+    assert!(!PortCorrection::layout_name_usable(""));
+    assert!(!PortCorrection::layout_name_usable("  \t"));
+}
+
+/// The layout dialog core offers has the form the session's correction is made from.
+#[test]
+fn a_layout_dialog_of_core_has_its_form() {
+    use crate::LayoutForm;
+    use usbguard_gui_core::ports::Layouts;
+    use usbguard_gui_core::ports::dialog::{LayoutAsk, LayoutDialog};
+    let mut layouts = Layouts::default();
+    layouts.add("Dock", false);
+    let form = |ask| LayoutDialog::of(ask, &layouts).and_then(|dialog| LayoutForm::of(&dialog));
+    assert_eq!(form(LayoutAsk::New), Some(LayoutForm::New));
+    assert_eq!(form(LayoutAsk::Duplicate), Some(LayoutForm::Duplicate));
+    let active = layouts.active_index().expect("a layout");
+    assert_eq!(form(LayoutAsk::Rename), Some(LayoutForm::Rename(active)));
+}
+
+/// Delete on the Rules page takes a click only while no prompt is waited for, whoever asked for it.
+#[test]
+fn delete_is_off_while_a_rule_or_a_device_waits_for_its_prompt() {
+    let idle = RulesOffer::default();
+    assert!(idle.delete && !idle.waiting);
+    let removing = RulesOffer::of(true, false);
+    assert!(!removing.delete && removing.waiting);
+    let device = RulesOffer::of(false, true);
+    assert!(!device.delete);
+    assert!(!device.waiting, "the page's own banner is for a delete");
+    assert!(!RulesOffer::of(true, true).delete);
 }

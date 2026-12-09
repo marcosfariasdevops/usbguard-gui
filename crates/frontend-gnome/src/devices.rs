@@ -1,0 +1,517 @@
+//! The Devices page (`ui/devices_page.blp`, `ui/device_row.blp`): the connected devices in a boxed list, each with its
+//! kind, how it is connected, its port and its state, and Allow, Block and Allow always; the question Allow always asks,
+//! the lock-out warning before a Block, and what came of an action. The session decides and acts; the page shows the
+//! rows it sends, as they change, and forwards what the user chose.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gtk::glib;
+use usbguard_gui_core::devices::{Action, Change, Kind, Offer, Outcome, Row};
+use usbguard_gui_core::mark::Mark;
+use usbguard_gui_core::text::pages::app;
+use usbguard_gui_core::text::pages::devices::Fixed;
+use usbguard_gui_core::text::{Message, Question, RowText};
+use usbguard_gui_session::{Asking, DeviceAsk, DeviceHandle};
+
+use crate::mark::{mark_icon, state_style};
+use crate::session;
+use crate::text;
+use crate::window::Window;
+
+mod imp {
+    use std::cell::{Cell, RefCell};
+
+    use adw::subclass::prelude::*;
+    use gtk::glib;
+    use usbguard_gui_core::devices::Row;
+    use usbguard_gui_session::DeviceHandle;
+
+    /// A dialog open for a device; `closed` once the page has closed it, so that its response does nothing.
+    pub struct Open {
+        pub handle: DeviceHandle,
+        pub dialog: adw::AlertDialog,
+        pub closed: std::rc::Rc<std::cell::Cell<bool>>,
+    }
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/devices_page.ui")]
+    pub struct DevicesPage {
+        #[template_child]
+        pub busy: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub list: TemplateChild<gtk::ListBox>,
+        #[template_child]
+        pub empty: TemplateChild<adw::StatusPage>,
+        /// The rows as the session sent them last, in the list's order.
+        pub rows: RefCell<Vec<Row>>,
+        /// A device request waits for its password prompt.
+        pub waiting: Cell<bool>,
+        pub always: RefCell<Option<Open>>,
+        /// The session's question before a Block that may leave no keyboard or mouse.
+        pub lockout: RefCell<Option<crate::question::Open>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for DevicesPage {
+        const NAME: &'static str = "UsbguardGuiDevicesPage";
+        type Type = super::DevicesPage;
+        type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for DevicesPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().set_up();
+        }
+    }
+
+    impl WidgetImpl for DevicesPage {}
+    impl BinImpl for DevicesPage {}
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/device_row.ui")]
+    pub struct DeviceRow {
+        #[template_child]
+        pub icon: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub title: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub maker: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub details: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub state_icon: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub state: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub any_of_model: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub allow: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub block: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub always: TemplateChild<gtk::Button>,
+        pub handle: Cell<u32>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for DeviceRow {
+        const NAME: &'static str = "UsbguardGuiDeviceRow";
+        type Type = super::DeviceRow;
+        type ParentType = gtk::ListBoxRow;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for DeviceRow {}
+    impl WidgetImpl for DeviceRow {}
+    impl ListBoxRowImpl for DeviceRow {}
+}
+
+glib::wrapper! {
+    pub struct DevicesPage(ObjectSubclass<imp::DevicesPage>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+glib::wrapper! {
+    pub struct DeviceRow(ObjectSubclass<imp::DeviceRow>)
+        @extends gtk::ListBoxRow, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
+}
+
+/// The symbolic icon of a kind of device: core's name, or the one GNOME's icon theme has where it has not that one.
+pub fn kind_icon(kind: Kind) -> String {
+    match kind {
+        Kind::Storage | Kind::Other => "media-removable-symbolic".to_owned(),
+        Kind::SmartCard => "auth-smartcard-symbolic".to_owned(),
+        _ => format!("{}-symbolic", kind.icon()),
+    }
+}
+
+impl DeviceRow {
+    fn new(page: &DevicesPage) -> Self {
+        let this: Self = glib::Object::new();
+        let imp = this.imp();
+        imp.allow.set_label(&text::show_devices(Fixed::Allow));
+        imp.block.set_label(&text::show_devices(Fixed::Block));
+        imp.always
+            .set_label(&text::show_devices(Fixed::AllowAlways));
+        let handle = |button: &gtk::Button| {
+            button
+                .ancestor(Self::static_type())
+                .and_downcast::<Self>()
+                .map(|row| DeviceHandle(row.imp().handle.get()))
+        };
+        imp.allow.connect_clicked(move |button| {
+            if let Some(handle) = handle(button) {
+                act(handle, Action::Allow);
+            }
+        });
+        imp.block.connect_clicked(move |button| {
+            if let Some(handle) = handle(button) {
+                act(handle, Action::Block);
+            }
+        });
+        imp.always.connect_clicked(glib::clone!(
+            #[weak]
+            page,
+            move |button| {
+                if let Some(handle) = handle(button) {
+                    page.ask_always(handle);
+                }
+            }
+        ));
+        this
+    }
+
+    /// Shows `row`, with what it offers while a device request waits for its password prompt (`busy`) or not.
+    fn show(&self, row: &Row, busy: bool) {
+        let imp = self.imp();
+        imp.handle.set(row.handle.0);
+        imp.icon.set_icon_name(Some(&kind_icon(row.kind())));
+        let title = text::row(&RowText::device_title(row));
+        imp.title.set_label(&title);
+        let second = text::row(&RowText::device_maker(row, true));
+        imp.maker.set_label(&second);
+        imp.maker.set_visible(!second.is_empty());
+        imp.details
+            .set_label(&text::plain(&Message::device_details(row)));
+        let mark = Mark::of_device(row.state);
+        imp.state_icon.set_icon_name(Some(mark_icon(mark)));
+        imp.state_icon.set_css_classes(state_style(mark).as_slice());
+        imp.state
+            .set_label(&text::plain(&Message::DeviceState(row.state)));
+        imp.any_of_model
+            .set_label(&text::devices(Fixed::AnyOfModel));
+        self.offer(row.offer(busy));
+        self.update_property(&[
+            gtk::accessible::Property::Label(&text::plain(&Message::device_accessible(row))),
+            gtk::accessible::Property::Description(&row.maker()),
+        ]);
+    }
+
+    /// Shows what the row offers, as core says of its device.
+    fn offer(&self, offer: Offer) {
+        let imp = self.imp();
+        imp.allow.set_sensitive(offer.allow);
+        imp.block.set_sensitive(offer.block);
+        imp.always.set_visible(offer.always_offered);
+        imp.always.set_sensitive(offer.allow_always);
+        imp.any_of_model.set_visible(offer.any_of_model);
+    }
+}
+
+impl DevicesPage {
+    fn set_up(&self) {
+        let imp = self.imp();
+        imp.busy.set_title(&text::devices(Fixed::WaitingForPrompt));
+        imp.empty.set_title(&text::devices(Fixed::NoDevices));
+        imp.stack.set_visible_child_name("empty");
+    }
+
+    /// The devices now, and the changes from the rows before, in order.
+    pub fn show_rows(&self, rows: &[Row], changes: &[Change]) {
+        let imp = self.imp();
+        for change in changes {
+            match *change {
+                Change::Remove(at) => {
+                    if let Some(widget) = imp.list.row_at_index(index(at)) {
+                        imp.list.remove(&widget);
+                    }
+                }
+                Change::Insert(at) => {
+                    if let Some(row) = rows.get(at) {
+                        let widget = DeviceRow::new(self);
+                        widget.show(row, imp.waiting.get());
+                        imp.list.insert(&widget, index(at));
+                    }
+                }
+                Change::Update(at) => {
+                    if let (Some(row), Some(widget)) = (
+                        rows.get(at),
+                        imp.list.row_at_index(index(at)).and_downcast::<DeviceRow>(),
+                    ) {
+                        widget.show(row, imp.waiting.get());
+                    }
+                }
+            }
+        }
+        imp.rows.replace(rows.to_vec());
+        imp.stack
+            .set_visible_child_name(if rows.is_empty() { "empty" } else { "list" });
+        // a dialog for a device that is not in the list any more has nothing to act on; the session withdraws its own
+        let gone = imp
+            .always
+            .borrow()
+            .as_ref()
+            .is_some_and(|open| !rows.iter().any(|row| row.handle == open.handle));
+        if gone {
+            close(&imp.always);
+        }
+    }
+
+    /// A device request waits for its password prompt, or no longer does.
+    pub fn set_busy(&self, busy: bool) {
+        let imp = self.imp();
+        imp.waiting.set(busy);
+        imp.busy.set_revealed(busy);
+        for (at, row) in imp.rows.borrow().iter().enumerate() {
+            if let Some(widget) = imp.list.row_at_index(index(at)).and_downcast::<DeviceRow>() {
+                widget.offer(row.offer(busy));
+            }
+        }
+    }
+
+    /// The app is connected to the daemon, or no longer is: without it, Allow always's question has nothing to act on.
+    pub fn set_connected(&self, connected: bool) {
+        if !connected {
+            close(&self.imp().always);
+        }
+    }
+
+    /// The row of `handle`, as the session sent it last.
+    fn row(&self, handle: DeviceHandle) -> Option<Row> {
+        self.imp()
+            .rows
+            .borrow()
+            .iter()
+            .find(|row| row.handle == handle)
+            .cloned()
+    }
+
+    /// Shows the device `handle` as the session orders, if it is in the list: `ask` says whether to ask Allow always's
+    /// question.
+    pub fn show_device(&self, handle: DeviceHandle, ask: DeviceAsk) {
+        let imp = self.imp();
+        let Some(at) = imp
+            .rows
+            .borrow()
+            .iter()
+            .position(|row| row.handle == handle)
+        else {
+            return;
+        };
+        if let Some(widget) = imp.list.row_at_index(index(at)) {
+            widget.grab_focus();
+        }
+        if ask == DeviceAsk::AllowAlways {
+            self.ask_always(handle);
+        }
+    }
+
+    /// Asks Allow always's question for `handle`: which devices the rule lets in, and how many password prompts follow.
+    pub fn ask_always(&self, handle: DeviceHandle) {
+        let Some(row) = self.row(handle) else {
+            return;
+        };
+        let imp = self.imp();
+        close(&imp.always);
+        let device = text::row(&RowText::device_in_sentence(row.label()));
+        let body = gtk::Label::builder().wrap(true).xalign(0.0).build();
+        let only_port = gtk::CheckButton::builder()
+            .label(text::show_devices(Fixed::OnlyThisPort))
+            .use_underline(true)
+            .build();
+        let words = move |only: bool| text::plain(&Message::always_question(&row, &device, only));
+        body.set_label(&words(false));
+        only_port.connect_toggled(glib::clone!(
+            #[weak]
+            body,
+            move |check| body.set_label(&words(check.is_active()))
+        ));
+        let prompts = gtk::Label::builder()
+            .label(text::devices(Fixed::TwoPrompts))
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        prompts.add_css_class("dimmed");
+        let extra = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .build();
+        extra.append(&body);
+        extra.append(&only_port);
+        extra.append(&prompts);
+
+        let dialog = adw::AlertDialog::new(Some(&text::devices(Fixed::AlwaysTitle)), None);
+        dialog.set_extra_child(Some(&extra));
+        dialog.add_responses(&[
+            ("cancel", &text::show_fixed(app::Fixed::Cancel)),
+            ("always", &text::show_devices(Fixed::AlwaysButton)),
+        ]);
+        dialog.set_response_appearance("always", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("always"));
+        dialog.set_close_response("cancel");
+        let closed = Rc::new(Cell::new(false));
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                #[strong]
+                closed,
+                move |_, response| {
+                    if closed.get() {
+                        return;
+                    }
+                    page.imp().always.take();
+                    if response == "always" {
+                        act(
+                            handle,
+                            Action::AllowAlways {
+                                only_port: only_port.is_active(),
+                            },
+                        );
+                    }
+                }
+            ),
+        );
+        self.open(&imp.always, handle, dialog, closed);
+    }
+
+    /// The session's question before a Block that may leave the computer without a keyboard or mouse.
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
+        let imp = self.imp();
+        crate::question::close(&imp.lockout);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Block, serial, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().lockout.take();
+            }
+        });
+        open.dialog.present(self.root().as_ref());
+        imp.lockout.replace(Some(open));
+    }
+
+    /// The session withdrew its question before a Block.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.imp().lockout);
+    }
+
+    /// Presents `dialog` for `handle`, kept in `slot` so that the page can close it.
+    fn open(
+        &self,
+        slot: &RefCell<Option<imp::Open>>,
+        handle: DeviceHandle,
+        dialog: adw::AlertDialog,
+        closed: Rc<Cell<bool>>,
+    ) {
+        dialog.present(self.root().as_ref());
+        slot.replace(Some(imp::Open {
+            handle,
+            dialog,
+            closed,
+        }));
+    }
+
+    /// What came of an action on `handle`; `row` is the device as it was when it was asked for.
+    pub fn finished(&self, handle: DeviceHandle, outcome: &Outcome, row: Option<&Row>) {
+        let label = row
+            .map(|row| row.label().to_owned())
+            .or_else(|| self.row(handle).map(|row| row.label().to_owned()))
+            .unwrap_or_default();
+        let device = text::row(&RowText::device_in_sentence(&label));
+        // a Block that needs confirmation is the session's question, which follows
+        if let (Some(message), Some(window)) = (
+            Message::device_outcome(&device, outcome),
+            self.root().and_downcast::<Window>(),
+        ) {
+            // what came of it and how it is told are core's
+            window.tell(&text::plain(&message), outcome.tone());
+        }
+    }
+}
+
+/// Closes the dialog in `slot`, if one is open, so that it does nothing.
+fn close(slot: &RefCell<Option<imp::Open>>) {
+    if let Some(open) = slot.take() {
+        open.closed.set(true);
+        open.dialog.force_close();
+    }
+}
+
+/// Asks the session for `action` on `handle`.
+fn act(handle: DeviceHandle, action: Action) {
+    session::with(|session| session.act(handle, action));
+}
+
+fn index(at: usize) -> i32 {
+    i32::try_from(at).unwrap_or(i32::MAX)
+}
+
+#[cfg(test)]
+impl DevicesPage {
+    /// The titles of the rows on the list, in order.
+    pub fn titles(&self) -> Vec<String> {
+        let mut titles = Vec::new();
+        let mut child = self.imp().list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<DeviceRow>() {
+                titles.push(row.imp().title.label().to_string());
+            }
+            child = widget.next_sibling();
+        }
+        titles
+    }
+
+    /// What each row offers, in order: whether Allow, Block and Allow always take a click, and whether Allow always
+    /// and the "any of model" badge show.
+    pub fn offers(&self) -> Vec<[bool; 5]> {
+        let mut offers = Vec::new();
+        let mut child = self.imp().list.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<DeviceRow>() {
+                let imp = row.imp();
+                offers.push([
+                    imp.allow.is_sensitive(),
+                    imp.block.is_sensitive(),
+                    imp.always.is_sensitive(),
+                    imp.always.get_visible(),
+                    imp.any_of_model.get_visible(),
+                ]);
+            }
+            child = widget.next_sibling();
+        }
+        offers
+    }
+
+    /// What Allow always's question says, when it is open.
+    pub fn always_says(&self) -> Option<String> {
+        let open = self.imp().always.borrow();
+        let extra = open.as_ref()?.dialog.extra_child()?;
+        extra
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .map(|label| label.label().to_string())
+    }
+
+    /// Whether the busy banner shows, and whether a dialog is open: Allow always's question, the lock-out warning.
+    pub fn open_state(&self) -> (bool, bool, bool) {
+        let imp = self.imp();
+        (
+            imp.busy.is_revealed(),
+            imp.always.borrow().is_some(),
+            imp.lockout.borrow().is_some(),
+        )
+    }
+}

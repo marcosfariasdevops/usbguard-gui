@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/dev/marcosfarias/UsbguardGui/Gnome">
+    <file preprocess="xml-stripblanks">window.ui</file>
+    <file preprocess="xml-stripblanks">guide_page.ui</file>
+    <file preprocess="xml-stripblanks">command_box.ui</file>
+    <file preprocess="xml-stripblanks">devices_page.ui</file>
+    <file preprocess="xml-stripblanks">device_row.ui</file>
+    <file preprocess="xml-stripblanks">activity_page.ui</file>
+    <file preprocess="xml-stripblanks">rules_page.ui</file>
+    <file preprocess="xml-stripblanks">rule_row.ui</file>
+    <file preprocess="xml-stripblanks">interrupted_page.ui</file>
+    <file preprocess="xml-stripblanks">generate_page.ui</file>
+    <file preprocess="xml-stripblanks">settings_dialog.ui</file>
+    <file preprocess="xml-stripblanks">ports_page.ui</file>
+    <file preprocess="xml-stripblanks">presets_page.ui</file>
+  </gresource>
+</gresources>

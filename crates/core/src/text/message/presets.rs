@@ -3,14 +3,17 @@
 //! Each message is made from the core value that says what happened ([`Message::library_error`] and the others
 //! below), so a frontend hands the typed result over and shows the sentence.
 
+use std::path::Path;
+
 use super::super::{Entry, tr, trn};
 use super::Message;
-use super::outcomes::Fault;
+use super::outcomes::{Fault, shown};
+use super::pages::presets::{Page as PresetsPage, PresetFacts};
 use crate::active::Failure as ApplyFailure;
 use crate::daemon::Error as DaemonError;
 use crate::editor::EditError;
 use crate::first_run::Failure as ChangeFailure;
-use crate::presets::{Error, ImportError, MAX_PRESETS, NameProblem, StoreError};
+use crate::presets::{Error, ImportError, ListRow, MAX_PRESETS, NameProblem, StoreError};
 use crate::store::Problem;
 
 /// A count as the number that picks a plural form.
@@ -95,9 +98,15 @@ impl Message {
     /// Why a preset could not be made from the connected devices.
     #[must_use]
     pub fn devices_failure(failure: &ChangeFailure) -> Self {
-        match failure.key() {
-            "denied" => Self::DevicesDenied,
-            "notRunning" => Self::DevicesNotRunning,
+        match failure {
+            ChangeFailure::Daemon {
+                error: DaemonError::NotAuthorized,
+                ..
+            } => Self::DevicesDenied,
+            ChangeFailure::Daemon {
+                error: DaemonError::NotRunning | DaemonError::NotReady,
+                ..
+            } => Self::DevicesNotRunning,
             _ => Self::ChangeNotMade {
                 detail: failure.detail(),
             },
@@ -121,12 +130,16 @@ impl Message {
                 rule: rule.clone(),
                 detail: Self::explain_fault(Fault::Refused),
             },
-            _ => match change.key() {
-                "denied" => Self::PasswordRefused,
-                "notRunning" => Self::ApplyNotRunning,
-                _ => Self::ApplyFailed {
-                    detail: change.detail(),
-                },
+            ChangeFailure::Daemon {
+                error: DaemonError::NotAuthorized,
+                ..
+            } => Self::PasswordRefused,
+            ChangeFailure::Daemon {
+                error: DaemonError::NotRunning | DaemonError::NotReady,
+                ..
+            } => Self::ApplyNotRunning,
+            _ => Self::ApplyFailed {
+                detail: change.detail(),
             },
         })
     }
@@ -171,6 +184,78 @@ impl Message {
         })
     }
 
+    /// What saving a preset's rule text says once it went through; `active`: it is the active preset, whose
+    /// rules `USBGuard` takes when it is applied again.
+    #[must_use]
+    pub const fn text_saved(active: bool) -> Self {
+        use super::pages::{Fixed, presets};
+        Self::Fixed(Fixed::Presets(if active {
+            presets::Fixed::SavedActive
+        } else {
+            presets::Fixed::SavedInactive
+        }))
+    }
+
+    /// What writing a port's template into the active preset says once it went through; `preset` is the preset's
+    /// name.
+    #[must_use]
+    pub const fn template_written(preset: String) -> Self {
+        use super::pages::{Page, ports_settings};
+        Self::Page(Page::PortsSettings(ports_settings::Page::TemplateWritten {
+            preset,
+        }))
+    }
+
+    /// Why a port's template was not written into the active preset; `None` for a lock-out, which is asked about.
+    #[must_use]
+    pub fn template_error(error: &EditError) -> Option<Self> {
+        use super::pages::{Page, ports_settings};
+        let reason = Box::new(Self::edit_error(error, false)?);
+        Some(Self::Page(Page::PortsSettings(
+            ports_settings::Page::TemplateNotWritten { reason },
+        )))
+    }
+
+    /// The accessible name of a preset's row in the list: its name and what it holds, or, for a file that cannot be
+    /// used, that it cannot ([`Message::preset_row`] says why).
+    #[must_use]
+    pub fn preset_accessible(row: &ListRow) -> Self {
+        Self::Page(super::pages::Page::Presets(if row.damaged() {
+            PresetsPage::UnusableFile {
+                path: row.name.clone(),
+            }
+        } else {
+            PresetsPage::PresetAccessible {
+                preset: row.name.clone(),
+                summary: Self::preset_row(row).into(),
+            }
+        }))
+    }
+
+    /// What a row of the list of presets says under its name: what the preset holds and how it stands, or why
+    /// its file is not used.
+    #[must_use]
+    pub fn preset_row(row: &ListRow) -> Self {
+        row.damage.as_ref().map_or_else(
+            || {
+                Self::Page(super::pages::Page::Presets(PresetsPage::Summary(
+                    PresetFacts {
+                        active: row.active,
+                        modified: row.modified,
+                        unsaved: row.unsaved,
+                        saved: row.saved,
+                        not_reviewed: row.not_reviewed,
+                        rules: number(row.rule_count),
+                        broad: number(row.broad_count),
+                        disabled: number(row.disabled_count),
+                        unreadable: number(row.unreadable_lines),
+                    },
+                )))
+            },
+            |problem| Self::damaged_preset(problem, row.saved),
+        )
+    }
+
     /// Why a preset file cannot be used; `saved`: it is a file of the helper's store.
     #[must_use]
     pub fn damaged_preset(problem: &Problem, saved: bool) -> Self {
@@ -185,12 +270,12 @@ impl Message {
 
     /// Why the presets directory as a whole is not usable; `path` is the directory.
     #[must_use]
-    pub fn directory_problem(problem: &Problem, path: &str) -> Self {
+    pub fn directory_problem(problem: &Problem, path: Option<&Path>) -> Self {
         let detail = Self::explain_fault(Fault::from(problem));
         match problem {
             Problem::Unwritable(_) => Self::PresetsUnwritable { detail },
             _ => Self::PresetsUnlistable {
-                path: path.to_owned(),
+                path: shown(path),
                 detail,
             },
         }
@@ -747,6 +832,68 @@ mod tests {
     }
 
     #[test]
+    fn a_row_of_the_presets_says_what_it_holds_or_why_it_is_not_used() {
+        use crate::presets::{ApplyOffer, ListRow};
+        use crate::text::Text;
+        let row = ListRow {
+            id: "home".into(),
+            name: "Home".into(),
+            rule_count: 4,
+            unreadable_lines: 0,
+            disabled_count: 1,
+            broad_count: 2,
+            damage: None,
+            saved: true,
+            unsaved: true,
+            active: true,
+            modified: true,
+            not_reviewed: true,
+            apply: ApplyOffer::default(),
+            can_export: true,
+            can_discard: true,
+        };
+        let said = |row: &ListRow| Text::english().show(&Message::preset_row(row)).text;
+        assert_eq!(
+            said(&row),
+            "Active, modified · Unsaved changes · Not reviewed · 4 rules · 2 broad rules · 1 rule disabled"
+        );
+        assert_eq!(
+            Message::export_hint(&row),
+            Message::Fixed(crate::text::pages::Fixed::Presets(
+                crate::text::pages::presets::Fixed::ExportHint
+            ))
+        );
+        let accessible =
+            |row: &ListRow| Text::english().show(&Message::preset_accessible(row)).text;
+        assert!(
+            accessible(&row).starts_with("Preset "),
+            "{}",
+            accessible(&row)
+        );
+        assert!(
+            accessible(&row).ends_with("1 rule disabled"),
+            "{}",
+            accessible(&row)
+        );
+        let damaged = ListRow {
+            damage: Some(Problem::Newer(9)),
+            can_export: false,
+            ..row
+        };
+        assert_eq!(
+            Message::export_hint(&damaged),
+            Message::Fixed(crate::text::pages::Fixed::Presets(
+                crate::text::pages::presets::Fixed::NotUnderstood
+            ))
+        );
+        assert_eq!(
+            Message::preset_row(&damaged),
+            Message::damaged_preset(&Problem::Newer(9), true)
+        );
+        assert!(!accessible(&damaged).starts_with("Preset "));
+    }
+
+    #[test]
     fn a_lockout_has_a_warning_of_its_own() {
         assert_eq!(
             Message::review_failure(&ApplyFailure::Change(ChangeFailure::Lockout(Vec::new()))),
@@ -763,6 +910,23 @@ mod tests {
         assert_eq!(
             Message::edit_error(&EditError::Changed, false),
             Some(Message::PresetChanged)
+        );
+    }
+
+    #[test]
+    fn a_saved_text_says_whether_the_rules_in_use_follow_it() {
+        let said = |active| {
+            crate::text::Text::english()
+                .show(&Message::text_saved(active))
+                .text
+        };
+        assert_eq!(
+            said(true),
+            "Saved. USBGuard's rules change when the preset is applied."
+        );
+        assert_eq!(
+            said(false),
+            "Saved in the preset. USBGuard's rules do not change."
         );
     }
 

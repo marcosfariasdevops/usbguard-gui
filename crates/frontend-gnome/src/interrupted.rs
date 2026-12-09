@@ -1,0 +1,235 @@
+//! The page for a change to the rules that did not end (`ui/interrupted_page.blp`): writing a policy or applying a preset
+//! was cut off, and a record of it was kept. It says where the change stopped and offers both ways out, putting the old
+//! rules back or finishing it, each with its password prompts and the warning when it would leave no keyboard or mouse.
+//! The session found the record, settles it and looks again afterwards; this page shows what it found and forwards
+//! the choice.
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gtk::glib;
+use usbguard_gui_core::text::pages::{app, guide};
+use usbguard_gui_core::text::{Message, Question};
+use usbguard_gui_session::{Asking, FirstRunEvent, Problem, Session};
+
+use crate::session;
+use crate::text;
+use crate::window::Window;
+
+mod imp {
+    use std::cell::RefCell;
+
+    use adw::subclass::prelude::*;
+    use gtk::glib;
+    use usbguard_gui_core::first_run::Interrupted;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/interrupted_page.ui")]
+    pub struct InterruptedPage {
+        #[template_child]
+        pub busy: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub status: TemplateChild<adw::StatusPage>,
+        #[template_child]
+        pub ways: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub restore_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub restore_lockout: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub restore: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub finish_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub finish_lockout: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub finish: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub retry: TemplateChild<gtk::Button>,
+        /// What the session found, while the record can be read.
+        pub left: RefCell<Option<Interrupted>>,
+        /// Why the record cannot be read, in words; empty when it can.
+        pub unreadable: RefCell<String>,
+        /// The session's question before a way out that would leave no keyboard or mouse.
+        pub dialog: RefCell<Option<crate::question::Open>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for InterruptedPage {
+        const NAME: &'static str = "UsbguardGuiInterruptedPage";
+        type Type = super::InterruptedPage;
+        type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for InterruptedPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().set_up();
+        }
+    }
+
+    impl WidgetImpl for InterruptedPage {}
+    impl BinImpl for InterruptedPage {}
+}
+
+glib::wrapper! {
+    pub struct InterruptedPage(ObjectSubclass<imp::InterruptedPage>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl InterruptedPage {
+    fn set_up(&self) {
+        let imp = self.imp();
+        imp.busy.set_title(&text::guide(guide::Fixed::Working));
+        imp.restore_group
+            .set_title(&glib::markup_escape_text(&text::guide(
+                guide::Fixed::PutBack,
+            )));
+        imp.finish_group
+            .set_title(&glib::markup_escape_text(&text::guide(
+                guide::Fixed::Finish,
+            )));
+        imp.restore.set_label(&text::show(&Message::Fixed(
+            usbguard_gui_core::text::pages::Fixed::Guide(guide::Fixed::RestoreButton),
+        )));
+        imp.finish.set_label(&text::show(&Message::Fixed(
+            usbguard_gui_core::text::pages::Fixed::Guide(guide::Fixed::FinishButton),
+        )));
+        imp.retry.set_label(&text::show_fixed(app::Fixed::Retry));
+        imp.restore.connect_clicked(|_| settle(true));
+        imp.finish.connect_clicked(|_| settle(false));
+        imp.retry.connect_clicked(|_| {
+            session::with(Session::retry_interrupted);
+        });
+        self.show();
+    }
+
+    /// One event of the first run's: those about an interrupted change.
+    pub fn hear(&self, event: &FirstRunEvent) {
+        let imp = self.imp();
+        match event {
+            FirstRunEvent::Busy(work) => {
+                let busy = work.busy();
+                imp.busy.set_revealed(busy);
+                for button in [&imp.restore, &imp.finish, &imp.retry] {
+                    button.set_sensitive(!busy);
+                }
+            }
+            FirstRunEvent::Checked {
+                answer,
+                interrupted,
+            } => {
+                imp.left.replace(interrupted.clone());
+                imp.unreadable.replace(
+                    answer
+                        .journal_problem()
+                        .map_or_else(String::new, text::plain),
+                );
+                self.show();
+            }
+            // a lock-out is the session's question, which follows
+            FirstRunEvent::Settled { answer } if answer.problem != Some(Problem::Lockout) => {
+                if let (Some(message), Some(window)) =
+                    (&answer.message, self.root().and_downcast::<Window>())
+                {
+                    window.tell(&text::plain(message), answer.tone);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Shows what the session found: where the change stopped and both ways out, or why the record cannot be read.
+    fn show(&self) {
+        let imp = self.imp();
+        let unreadable = imp.unreadable.borrow().clone();
+        let left = imp.left.borrow().clone();
+        if !unreadable.is_empty() {
+            imp.status.set_icon_name(Some("dialog-error-symbolic"));
+            imp.status.set_title(&text::guide(guide::Fixed::Unreadable));
+            imp.status
+                .set_description(Some(&glib::markup_escape_text(&unreadable)));
+            imp.ways.set_visible(false);
+            return;
+        }
+        imp.status.set_icon_name(Some("dialog-warning-symbolic"));
+        imp.status
+            .set_title(&text::guide(guide::Fixed::NotFinished));
+        let Some(left) = left else {
+            imp.status.set_description(None);
+            imp.ways.set_visible(false);
+            return;
+        };
+        // what is live and what each way out says and warns of are core's
+        let explained = left.explained();
+        imp.status
+            .set_description(Some(&glib::markup_escape_text(&text::plain(
+                &explained.live,
+            ))));
+        for (group, label, way) in [
+            (&imp.restore_group, &imp.restore_lockout, &explained.restore),
+            (&imp.finish_group, &imp.finish_lockout, &explained.finish),
+        ] {
+            group.set_description(Some(&glib::markup_escape_text(&text::plain(&way.line))));
+            label.set_label(&way.warning.as_ref().map_or_else(String::new, text::plain));
+            label.set_visible(way.warning.is_some());
+        }
+        imp.ways.set_visible(true);
+    }
+
+    /// The session's question before a way out that would leave no keyboard or mouse.
+    pub fn ask_lockout(&self, serial: u64, question: &Question) {
+        let imp = self.imp();
+        crate::question::close(&imp.dialog);
+        let page = self.downgrade();
+        let open = crate::question::dialog(Asking::Settle, serial, question, move || {
+            if let Some(page) = page.upgrade() {
+                page.imp().dialog.take();
+            }
+        });
+        open.dialog.present(self.root().as_ref());
+        imp.dialog.replace(Some(open));
+    }
+
+    /// The session withdrew its question before a way out.
+    pub fn withdraw_lockout(&self) {
+        crate::question::close(&self.imp().dialog);
+    }
+}
+
+/// Settles the change the way the user chose: `restore` the old rules, or finish it. When that would leave no keyboard
+/// or mouse the session refuses it and asks its question.
+fn settle(restore: bool) {
+    session::with(|session| session.settle_interrupted(restore));
+}
+
+#[cfg(test)]
+impl InterruptedPage {
+    /// Chooses a way out, as a click on its button does: `restore` the old rules, or finish the change.
+    pub fn choose(&self, restore: bool) {
+        let imp = self.imp();
+        if restore {
+            imp.restore.emit_clicked();
+        } else {
+            imp.finish.emit_clicked();
+        }
+    }
+
+    /// The heading, whether the two ways out show, and whether the lock-out question is open.
+    pub fn open_state(&self) -> (String, bool, bool) {
+        let imp = self.imp();
+        (
+            imp.status.title().to_string(),
+            imp.ways.is_visible(),
+            imp.dialog.borrow().is_some(),
+        )
+    }
+}

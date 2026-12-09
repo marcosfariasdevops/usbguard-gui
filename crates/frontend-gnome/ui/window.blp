@@ -1,0 +1,165 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $UsbguardGuiWindow: Adw.ApplicationWindow {
+  default-width: 880;
+  default-height: 600;
+  width-request: 360;
+  height-request: 294;
+
+  Adw.Breakpoint {
+    condition ("max-width: 600sp")
+
+    setters {
+      split.collapsed: true;
+    }
+  }
+
+  content: Adw.ToastOverlay toasts {
+    child: Adw.NavigationSplitView split {
+      sidebar: Adw.NavigationPage sidebar_page {
+        tag: "sidebar";
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {
+            [end]
+            // why: its tooltip, core's words, is set in Rust (window.rs), as the .blp holds no words
+            MenuButton menu_button {
+              icon-name: "open-menu-symbolic";
+              primary: true;
+            }
+          }
+
+          content: ScrolledWindow {
+            hscrollbar-policy: never;
+            vexpand: true;
+
+            child: ListBox sections {
+              styles [
+                "navigation-sidebar",
+              ]
+            };
+          };
+
+          [bottom]
+          // why: the state's name, icon and hint, core's words, are set in Rust (protection.rs)
+          MenuButton protection_button {
+            direction: up;
+            margin-start: 6;
+            margin-end: 6;
+            margin-top: 6;
+            margin-bottom: 6;
+
+            styles [
+              "flat",
+            ]
+
+            child: Box {
+              spacing: 12;
+
+              Image protection_icon {}
+
+              Label protection_label {
+                xalign: 0;
+                hexpand: true;
+                ellipsize: end;
+              }
+            };
+          }
+        };
+      };
+
+      content: Adw.NavigationPage content_page {
+        tag: "content";
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {
+            [end]
+            // why: its tooltip and name, core's words, are set in Rust (window.rs), as the .blp holds no words
+            Button clear {
+              icon-name: "edit-clear-all-symbolic";
+              action-name: "win.clear-activity";
+              visible: false;
+            }
+          }
+
+          [top]
+          Adw.Banner banner {
+            use-markup: false;
+            action-name: "win.retry";
+          }
+
+          [top]
+          Adw.Banner protection_banner {
+            use-markup: false;
+            action-name: "win.back-to-protected";
+          }
+
+          content: Stack stack {
+            transition-type: crossfade;
+
+            StackPage {
+              name: "devices";
+
+              child: $UsbguardGuiDevicesPage devices {};
+            }
+
+            StackPage {
+              name: "rules";
+
+              child: $UsbguardGuiRulesPage rules {};
+            }
+
+            StackPage {
+              name: "presets";
+
+              child: $UsbguardGuiPresetsPage presets {};
+            }
+
+            StackPage {
+              name: "ports";
+
+              child: $UsbguardGuiPortsPage ports {};
+            }
+
+            StackPage {
+              name: "activity";
+
+              child: $UsbguardGuiActivityPage activity {};
+            }
+
+            StackPage {
+              name: "guide";
+
+              child: $UsbguardGuiGuidePage guide {};
+            }
+
+            StackPage {
+              name: "generate";
+
+              child: $UsbguardGuiGeneratePage generate {};
+            }
+
+            StackPage {
+              name: "interrupted";
+
+              child: $UsbguardGuiInterruptedPage interrupted {};
+            }
+
+            StackPage {
+              name: "checking";
+
+              child: Adw.StatusPage checking {
+                child: Adw.Spinner {
+                  height-request: 32;
+                };
+              };
+            }
+          };
+        };
+      };
+    };
+  };
+}

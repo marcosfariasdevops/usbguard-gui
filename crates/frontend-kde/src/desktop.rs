@@ -17,7 +17,7 @@ use cxx_qt_lib::QString;
 use usbguard_gui_session::{Event, Order};
 
 use crate::text as words;
-use crate::{platform, session};
+use crate::{keys, platform, session};
 use usbguard_gui_core::text::Message;
 
 #[cxx_qt::bridge]
@@ -54,11 +54,11 @@ mod ffi {
         #[qsignal]
         fn quit_now(self: Pin<&mut DesktopShell>, code: i32);
 
-        /// Show the device `handle` on the Devices page. `ask`: `look` (only show it, with the
-        /// window raised), `nothing` (the session acts on it now; the window is not raised) or
-        /// `allowAlways` (raise the window and ask Allow always's question).
+        /// Show the device `handle` on the Devices page. `ask`: `look` (only show it), `nothing`
+        /// (the session acts on it now) or `allowAlways` (ask Allow always's question). `raise`:
+        /// the session wants the window shown and in front for it.
         #[qsignal]
-        fn show_device(self: Pin<&mut DesktopShell>, handle: i32, ask: &QString);
+        fn show_device(self: Pin<&mut DesktopShell>, handle: i32, ask: &QString, raise: bool);
 
         /// Say `text` in passing.
         #[qsignal]
@@ -155,9 +155,9 @@ impl ffi::DesktopShell {
                 self.confirm_quit(&QString::from(text.as_str()));
             }
             Order::Quit { code } => self.quit_now(code),
-            Order::ShowDevice { handle, ask } => {
+            Order::ShowDevice { handle, ask, raise } => {
                 let handle = i32::try_from(handle.0).unwrap_or(i32::MAX);
-                self.show_device(handle, &QString::from(ask.key()));
+                self.show_device(handle, &QString::from(keys::device_ask(ask)), raise);
             }
             Order::Say(message) => self.say(&QString::from(words::show(&message).as_str())),
         }

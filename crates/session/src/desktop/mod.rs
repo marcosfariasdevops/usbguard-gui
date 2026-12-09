@@ -1,10 +1,11 @@
 //! The seam between the session and the desktop around the window (ADR 0024): one trait per part
 //! (the status icon, notifications, the screen lock, autostart, the single instance with its
-//! activation, and the background name that picks the one app per user session that runs the
-//! status icon, the notifications and the screen lock). The session reaches the desktop only through these traits and never names a
-//! toolkit or a bus interface; a frontend passes an implementation for each part it has, or none.
-//! [`system`] is the default one, `usbguard_gui_core::desktop`'s `zbus` code (ADR 0008), which the
-//! KDE frontend uses.
+//! activation, the status an app that runs in the background shows, and the background name that
+//! picks the one app per user session that runs the status icon, the notifications and the screen
+//! lock). The session reaches the desktop only through these traits and never names a toolkit or a
+//! bus interface; a frontend passes an implementation for each part it has, or none. [`system`] is
+//! the default one, `usbguard_gui_core::desktop`'s `zbus` code (ADR 0008), which the KDE frontend
+//! uses.
 //!
 //! A part tells the session what happened through the [`Report`] it is started with, from any
 //! thread; the session calls the parts from its own thread, so no call may block.
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use usbguard_gui_core::text::{self, Message};
 
 pub use system::system;
+pub use usbguard_gui_core::desktop::action::Action;
 pub use usbguard_gui_core::desktop::{Look, MenuItem, Note, NoteAction};
 
 /// What a part of the desktop tells the session.
@@ -39,6 +41,8 @@ pub enum Heard {
     ScreenLockAvailable(bool),
     /// Another launch asked for the window, with the activation token it was given, if any.
     Raise(Option<String>),
+    /// An action of the desktop file was asked for, by another launch or on the bus (ADR 0033).
+    Action(Action),
     /// The app that held the background name quit and the bus gave it to this one.
     BackgroundAcquired,
 }
@@ -83,14 +87,22 @@ pub trait Autostart: Send + Sync {
 }
 
 /// One app per frontend identity: the first launch claims it, a later one asks the first to show
-/// its window.
+/// its window, or to do the action of the desktop file it was started for.
 pub trait Instance: Send {
-    /// Claims the app id, or hands `token` (the activation token this launch was given) to the app
-    /// that holds it. Called once, by the frontend's `main`, before the session starts.
-    fn claim(&mut self, token: Option<&str>) -> Claim;
-    /// From now on a raise another launch asks for goes to `report`, those asked for since the
-    /// claim first.
+    /// Claims the app id, or hands `token` (the activation token this launch was given) and the
+    /// `action` it is for, if any, to the app that holds it. Called once, by the frontend's
+    /// `main`, before the session starts.
+    fn claim(&mut self, token: Option<&str>, action: Option<Action>) -> Claim;
+    /// From now on a raise or an action another launch asks for goes to `report`, those asked
+    /// for since the claim first.
     fn start(&mut self, report: Report);
+}
+
+/// The status of an app that runs in the background, where the desktop lists such apps (GNOME's
+/// Background Apps, through the Background portal in the Flatpak, ADR 0033).
+pub trait BackgroundStatus: Send {
+    /// Shows `status`, one line, in place of the one before.
+    fn show(&mut self, status: &str);
 }
 
 /// The background name (ADR 0024): asked for once per run, queued behind the app that holds it,
@@ -118,7 +130,7 @@ pub enum Hold {
 pub enum Claim {
     /// This is the first: run.
     First,
-    /// Another app was running and was asked to show its window: exit 0.
+    /// Another app was running and was asked to show its window, or to do the action: exit 0.
     Raised,
     /// Another app holds the id but did not answer: do not start a second one, exit 1.
     Unanswered,
@@ -143,6 +155,7 @@ pub struct Desktop {
     pub autostart: Option<Arc<dyn Autostart>>,
     pub instance: Option<Box<dyn Instance>>,
     pub background: Option<Box<dyn Background>>,
+    pub background_status: Option<Box<dyn BackgroundStatus>>,
 }
 
 impl Desktop {
@@ -153,10 +166,10 @@ impl Desktop {
     }
 
     /// Claims the single instance ([`Instance::claim`]); [`Claim::Alone`] without that part.
-    pub fn claim(&mut self, token: Option<&str>) -> Claim {
+    pub fn claim(&mut self, token: Option<&str>, action: Option<Action>) -> Claim {
         self.instance
             .as_mut()
-            .map_or(Claim::Alone, |instance| instance.claim(token))
+            .map_or(Claim::Alone, |instance| instance.claim(token, action))
     }
 
     /// Asks for the background name ([`Background::request`]); [`Hold::Alone`] without that part.

@@ -7,11 +7,14 @@
 //!
 //! - [`row`]: one listed rule as a row, and the changes between two listings.
 //! - [`removal`]: Delete as its call sequence, with the lock-out guard in front.
+//! - [`Status`]: what shows in place of the list when there is none to show.
 
 pub mod removal;
 pub mod row;
+mod status;
 #[cfg(test)]
 mod tests;
 
 pub use removal::{Removal, RemoveOutcome, perform_removal};
-pub use row::{Reach, Row, diff, error_key, rows};
+pub use row::{Reach, Row, diff, rows};
+pub use status::Status;

@@ -25,6 +25,7 @@ const fn arguments(autostart: bool) -> Arguments {
     Arguments {
         verbose: false,
         autostart,
+        action: None,
     }
 }
 
@@ -206,7 +207,7 @@ fn a_lock_out_question_shows_the_window_first() {
 
     // Block from a notification, with the window hidden
     ui.mark();
-    ui.session.act(keyboard, Action::Block, false);
+    ui.session.act(keyboard, Action::Block);
     let outcome = ui.until("the question", |event| match event {
         Event::DeviceFinished { outcome, .. } => Some(outcome.clone()),
         _ => None,
@@ -219,7 +220,7 @@ fn a_lock_out_question_shows_the_window_first() {
 
     // Locked from the status icon
     ui.mark();
-    ui.session.protect(Wanted::Locked, false, false);
+    ui.session.protect(Wanted::Locked, false);
     let outcome = ui.until("the question", |event| match event {
         Event::Protected { outcome, .. } => Some(outcome.clone()),
         _ => None,
@@ -271,6 +272,7 @@ fn a_second_launch_raises_the_first_or_fails_and_a_lone_one_runs() {
             autostarted: true,
             queued: false,
             without_icon: true,
+            action: None,
         }
     );
 }
@@ -396,7 +398,13 @@ fn start_up_reads_verbose_and_autostart_and_leaves_the_rest() {
         Arguments {
             verbose: true,
             autostart: true,
+            action: None,
         }
     );
+    assert_eq!(
+        Arguments::read(["--action=lock"]).action,
+        Some(crate::desktop::Action::Lock)
+    );
+    assert_eq!(Arguments::read(["--action=erase"]).action, None);
     assert_eq!(Arguments::read(["file"]), arguments(false));
 }

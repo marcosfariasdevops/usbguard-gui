@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 
 use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
-use crate::devices::Row;
+use crate::daemon::DeviceTarget;
+use crate::devices::{Offer, Row};
+use crate::mark::Mark;
 
 /// A side of the computer the outline draws ports on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,28 +50,11 @@ impl Side {
         }
     }
 
-    /// The side [`Side::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.key() == key)
-    }
-
     /// Whether the ports along this side run left to right (the back and the front) and not top to
     /// bottom: a move along the side is then a move left or right.
     #[must_use]
     pub const fn across(self) -> bool {
         matches!(self, Self::Back | Self::Front)
-    }
-
-    /// A stable name for the QML: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Right => "right",
-            Self::Back => "back",
-            Self::Front => "front",
-        }
     }
 }
 
@@ -87,27 +72,15 @@ pub enum Status {
 }
 
 impl Status {
-    /// A stable name for the QML: no UI text.
+    /// How the port is marked, taken together; `None` for an empty one, which has nothing to mark.
     #[must_use]
-    pub const fn key(self) -> &'static str {
+    pub const fn mark(self) -> Option<Mark> {
         match self {
-            Self::Empty => "empty",
-            Self::Allowed => "allowed",
-            Self::Blocked => "blocked",
-            Self::Unknown => "unknown",
+            Self::Empty => None,
+            Self::Allowed => Some(Mark::Allowed),
+            Self::Blocked => Some(Mark::Blocked),
+            Self::Unknown => Some(Mark::Unknown),
         }
-    }
-}
-
-/// The icon for a state of a port (`empty`, `allowed`, `blocked`, `unknown`) or of a device in it
-/// (`allowed`, `blocked`, `rejected`, `unknown`): an icon name of the freedesktop theme.
-#[must_use]
-pub fn state_icon(state: &str) -> &'static str {
-    match state {
-        "allowed" => "emblem-success",
-        "blocked" | "rejected" => "emblem-locked",
-        "empty" => "drive-removable-media-usb",
-        _ => "dialog-question",
     }
 }
 
@@ -118,8 +91,27 @@ pub struct Plugged {
     pub handle: Option<u32>,
     /// Its name or ID, empty when it has neither.
     pub label: String,
-    /// `allowed`, `blocked` or `rejected` as [`Row::state_key`], or `unknown`.
-    pub state: &'static str,
+    /// What the daemon does with it; `None` when the daemon does not list it.
+    pub state: Option<DeviceTarget>,
+    /// This app cannot read the daemon's description of it ([`Row::unreadable`]), so no rule can be written for
+    /// it; false when the daemon does not list it.
+    pub unreadable: bool,
+}
+
+impl Plugged {
+    /// How the device is marked.
+    #[must_use]
+    pub const fn mark(&self) -> Mark {
+        Mark::of_plugged(self.state)
+    }
+
+    /// What its row in a port's dialog offers, while a device request waits for its password prompt (`busy`) or
+    /// not; `None` for a device the daemon does not list, which nothing can be asked for.
+    #[must_use]
+    pub fn offer(&self, busy: bool) -> Option<Offer> {
+        self.handle
+            .map(|_| Offer::of(self.state, !self.unreadable, false, busy))
+    }
 }
 
 /// A port as the outline shows it.
@@ -151,8 +143,8 @@ pub enum Contents<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Title<'a> {
     Named(&'a str),
-    /// The kernel's names, as a rule's via-port writes them (`1-1, 1-2`).
-    Kernel(String),
+    /// The kernel's names for the port (`1-1`, `1-2`), one each.
+    Kernel(Vec<String>),
 }
 
 impl Entry {
@@ -184,6 +176,13 @@ impl Entry {
         self.port.via_ports().collect::<Vec<_>>().join(", ")
     }
 
+    /// Whether a device the daemon lists in `device_port` is plugged into this port. "Only devices I list" ticks
+    /// those at first: what is in the port now is what the user most likely means to keep it for.
+    #[must_use]
+    pub fn holds(&self, device_port: &str) -> bool {
+        self.port.via_ports().any(|via| via == device_port)
+    }
+
     /// What is in it, in a few words.
     #[must_use]
     pub fn contents(&self) -> Contents<'_> {
@@ -201,7 +200,7 @@ impl Entry {
     #[must_use]
     pub fn title(&self) -> Title<'_> {
         if self.correction.name.is_empty() {
-            Title::Kernel(self.via_names())
+            Title::Kernel(self.port.via_ports().map(str::to_owned).collect())
         } else {
             Title::Named(&self.correction.name)
         }
@@ -274,7 +273,8 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
         .map(|row| Plugged {
             handle: Some(row.handle.0),
             label: row.label().to_owned(),
-            state: row.state_key(),
+            state: Some(row.state),
+            unreadable: row.unreadable,
         })
         .collect();
     if devices.is_empty() {
@@ -286,17 +286,18 @@ fn entry(port: &Port, rows: &[Row], layout: Option<&Layout>) -> Entry {
             } else {
                 device.name.clone()
             },
-            state: "unknown",
+            state: None,
+            unreadable: false,
         }));
     }
     let status = if devices.is_empty() {
         Status::Empty
     } else if devices
         .iter()
-        .any(|d| d.state == "blocked" || d.state == "rejected")
+        .any(|d| matches!(d.state, Some(DeviceTarget::Block | DeviceTarget::Reject)))
     {
         Status::Blocked
-    } else if devices.iter().all(|d| d.state == "allowed") {
+    } else if devices.iter().all(|d| d.state == Some(DeviceTarget::Allow)) {
         Status::Allowed
     } else {
         Status::Unknown

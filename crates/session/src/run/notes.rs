@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::devices::{Action, Kind, Outcome, Row};
 use usbguard_gui_core::keeper::LetIn;
-use usbguard_gui_core::text::{DeviceButton, Message};
+use usbguard_gui_core::text::{DeviceButton, Message, RowText};
 
 use super::Inner;
 use crate::DeviceChoice;
@@ -55,12 +55,8 @@ const fn button_key(button: DeviceButton) -> &'static str {
     }
 }
 
-fn kind_of(row: &Row) -> Kind {
-    row.kinds.first().copied().unwrap_or(Kind::Other)
-}
-
 fn device_icon(row: &Row) -> &'static str {
-    if kind_of(row) == Kind::Keyboard {
+    if row.kind() == Kind::Keyboard {
         "input-keyboard"
     } else {
         "drive-removable-media-usb"
@@ -68,7 +64,7 @@ fn device_icon(row: &Row) -> &'static str {
 }
 
 /// A notification with no buttons.
-fn plain(title: String, body: String, icon: &str) -> Note {
+pub(super) fn plain(title: String, body: String, icon: &str) -> Note {
     Note {
         title,
         body,
@@ -85,11 +81,7 @@ impl Inner {
 
     /// How a sentence names a device with this label.
     fn device_name(&self, label: &str) -> String {
-        if label.is_empty() {
-            self.say(&Message::DeviceWithoutName)
-        } else {
-            label.to_owned()
-        }
+        RowText::device_in_sentence(label).shown(|message| self.say(message))
     }
 
     /// What a notification says of a device: its name, maker, kind and port.
@@ -97,7 +89,7 @@ impl Inner {
         Message::NoteDevice {
             device: self.device_name(row.label()),
             vendor: row.vendor.clone(),
-            kind: kind_of(row),
+            kind: row.kind(),
             port: row.port.clone(),
         }
     }
@@ -297,7 +289,7 @@ impl Inner {
                         body: self.say(&Message::NoteKept {
                             device: Box::new(device),
                         }),
-                        icon: if kind_of(&row) == Kind::Keyboard {
+                        icon: if row.kind() == Kind::Keyboard {
                             "input-keyboard"
                         } else {
                             "input-mouse"
@@ -462,10 +454,7 @@ impl Inner {
     /// change waits for its password.
     pub(super) fn choose(&mut self, handle: DeviceHandle, choice: DeviceChoice) {
         if self.row(handle).is_none() || choice == DeviceChoice::Show {
-            self.order(Order::ShowDevice {
-                handle,
-                ask: DeviceAsk::Look,
-            });
+            self.order(Order::show_device(handle, DeviceAsk::Look));
             return;
         }
         if self.busy {
@@ -477,17 +466,11 @@ impl Inner {
             DeviceChoice::Allow => Action::Allow,
             DeviceChoice::Block => Action::Block,
             DeviceChoice::AllowAlways | DeviceChoice::Show => {
-                self.order(Order::ShowDevice {
-                    handle,
-                    ask: DeviceAsk::AllowAlways,
-                });
+                self.order(Order::show_device(handle, DeviceAsk::AllowAlways));
                 return;
             }
         };
-        self.order(Order::ShowDevice {
-            handle,
-            ask: DeviceAsk::Nothing,
-        });
+        self.order(Order::show_device(handle, DeviceAsk::Nothing));
         self.act(handle, action, false);
     }
 }

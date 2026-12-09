@@ -9,7 +9,7 @@
 use cxx_qt_lib::QString;
 use usbguard_gui_core::text::pages::{Page, app::Page as App};
 
-use crate::text::{count, say_page as say};
+use crate::text::say_page as say;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -26,37 +26,9 @@ mod ffi {
         #[qml_singleton]
         type AppText = super::AppTextRust;
 
-        /// What Locked would stop: `names` the input devices, one per line.
-        #[qinvokable]
-        fn locked(self: &AppText, names: &QString) -> QString;
-
-        /// The protection state was not changed: `detail` is the reason, a clause.
-        #[qinvokable]
-        fn not_changed(self: &AppText, detail: &QString) -> QString;
-
-        /// What Paused means: `left` how long it has left in words, or empty; `helper` whether the helper is there.
-        #[qinvokable]
-        fn paused_banner(self: &AppText, left: &QString, helper: bool) -> QString;
-
-        /// The version of USBGuard is not supported.
-        #[qinvokable]
-        fn not_supported(self: &AppText) -> QString;
-
-        /// Not connected: `detail` is the reason, a clause.
-        #[qinvokable]
-        fn not_connected(self: &AppText, detail: &QString) -> QString;
-
         /// A command to copy, by what it is for.
         #[qinvokable]
         fn command(self: &AppText, label: &QString) -> QString;
-
-        /// The heading over `count` broad rules.
-        #[qinvokable]
-        fn broad_rules(self: &AppText, count: i32) -> QString;
-
-        /// The `count` broad rules not listed.
-        #[qinvokable]
-        fn broad_rules_more(self: &AppText, count: i32) -> QString;
     }
 }
 
@@ -72,46 +44,9 @@ fn app(page: App) -> QString {
     reason = "a Qt invokable has to take self; the words are core's and need no state"
 )]
 impl ffi::AppText {
-    fn locked(&self, names: &QString) -> QString {
-        app(App::Locked {
-            names: names.to_string(),
-        })
-    }
-
-    fn not_changed(&self, detail: &QString) -> QString {
-        app(App::NotChanged {
-            detail: detail.to_string(),
-        })
-    }
-
-    fn paused_banner(&self, left: &QString, helper: bool) -> QString {
-        app(App::PausedBanner {
-            left: left.to_string(),
-            helper,
-        })
-    }
-
-    fn not_supported(&self) -> QString {
-        app(App::NotSupported)
-    }
-
-    fn not_connected(&self, detail: &QString) -> QString {
-        app(App::NotConnected {
-            detail: detail.to_string(),
-        })
-    }
-
     fn command(&self, label: &QString) -> QString {
         app(App::Command {
             label: label.to_string(),
         })
-    }
-
-    fn broad_rules(&self, n: i32) -> QString {
-        app(App::BroadRules { count: count(n) })
-    }
-
-    fn broad_rules_more(&self, n: i32) -> QString {
-        app(App::BroadRulesMore { count: count(n) })
     }
 }

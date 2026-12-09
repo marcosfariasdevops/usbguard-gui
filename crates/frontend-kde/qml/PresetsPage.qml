@@ -25,58 +25,31 @@ Kirigami.ScrollablePage {
     required property ActivePreset active
     required property PresetRules presetRules
 
-    // The preset a review or an apply is for, and its name.
-    property string applyId: ""
-    property string applyName: ""
-    // The preset Save reviews, its name, and what it changes (from PresetLibrary.saveReview).
+    // The preset Save reviews, its name, and what the review shows (from PresetLibrary.saveReview).
     property string saveId: ""
     property string saveName: ""
     property var saveChanges: ({})
-    // What Save All saves (from PresetLibrary.saveAllReview).
-    property var saveAllChanges: []
-    // The saved presets are known: Save and Apply can be offered.
-    readonly property bool storeKnown: page.library.storeProblem === ""
+    // What the Save All review shows (from PresetLibrary.saveAllReview).
+    property var saveAllChanges: ({})
 
     // What the open dialog does: "new", "generate", "rename", or "duplicate"; and to which preset.
     property string mode: ""
     property string targetId: ""
     property string targetName: ""
-    // The broad rules of the preset just imported, shown under the message until the next action.
-    property var importedBroad: []
 
     title: Words.presetsTitle
 
-    // The rules a change adds, removes and moves, one list each, as the Apply and Save reviews show them.
+    // The rules a change adds, removes and moves, one list each under its heading, as the Apply and Save reviews show
+    // them: `changes` is the list the shared code gives, [{heading, rules}] (the rules one per line), with the lists that are not empty.
     component RuleChanges: ColumnLayout {
         id: changes
 
-        property string added: ""
-        property int addedCount: 0
-        property string removed: ""
-        property int removedCount: 0
-        property string moved: ""
-        property int movedCount: 0
+        property var lists: []
 
         spacing: Kirigami.Units.largeSpacing
 
         Repeater {
-            model: [
-                {
-                    "title": PresetsText.rulesAdded(changes.addedCount),
-                    "rules": changes.added,
-                    "count": changes.addedCount
-                },
-                {
-                    "title": PresetsText.rulesRemoved(changes.removedCount),
-                    "rules": changes.removed,
-                    "count": changes.removedCount
-                },
-                {
-                    "title": PresetsText.rulesMoved(changes.movedCount),
-                    "rules": changes.moved,
-                    "count": changes.movedCount
-                }
-            ]
+            model: changes.lists
 
             delegate: ColumnLayout {
                 id: section
@@ -84,12 +57,11 @@ Kirigami.ScrollablePage {
                 required property var modelData
 
                 Layout.fillWidth: true
-                visible: section.modelData.count > 0
                 spacing: Kirigami.Units.smallSpacing
 
                 Kirigami.Heading {
                     level: 4
-                    text: section.modelData.title
+                    text: section.modelData.heading
                 }
 
                 QQC2.ScrollView {
@@ -106,67 +78,34 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // What the library judges Apply by (the rows' applyEnabled and applyTooltip, and canApply): handed over when one of the facts changes.
-    function handOverApplyFacts() {
-        page.library.setApplyFacts(page.connection.connected, page.connection.protection, page.active.busy, page.active.activeId, page.active.status);
-    }
-
-    Connections {
-        target: page.connection
-
-        function onConnectedChanged() {
-            page.handOverApplyFacts();
-        }
-
-        function onProtectionChanged() {
-            page.handOverApplyFacts();
-        }
-    }
-
-    Connections {
-        target: page.active
-
-        function onBusyChanged() {
-            page.handOverApplyFacts();
-        }
-
-        function onActiveIdChanged() {
-            page.handOverApplyFacts();
-        }
-
-        function onStatusChanged() {
-            page.handOverApplyFacts();
-        }
-    }
-
-    Component.onCompleted: page.handOverApplyFacts()
-
-    readonly property bool takesRules: page.mode === "new"
-    readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
-    readonly property string nameText: page.library.nameProblemText(nameField.text, page.mode === "rename" ? page.targetId : "")
-    readonly property bool canSave: page.nameKey.length === 0
+    // What the name dialog says and offers for its mode, as core's name dialog; see name_dialog in the bridge.
+    property var nameView: ({
+            title: "",
+            button: "",
+            explained: "",
+            defaultName: "",
+            takesRules: false
+        })
+    // Whether the name typed can be used, and what to tell beside the field if it cannot.
+    readonly property var nameCheck: page.library.namesKnown && page.mode.length > 0 ? page.library.checkName(page.mode, page.targetId, nameField.text) : ({
+            usable: false,
+            problem: ""
+        })
+    readonly property bool takesRules: page.nameView.takesRules
+    readonly property string nameText: page.nameCheck.problem
+    readonly property bool canSave: page.nameCheck.usable
 
     function openDialog(mode, id, name) {
+        if (!page.library.namesKnown) {
+            return;
+        }
         page.mode = mode;
         page.targetId = id;
         page.targetName = name;
-        switch (mode) {
-        case "new":
-            nameField.text = "";
+        page.nameView = page.library.nameDialog(mode, id, name);
+        nameField.text = page.nameView.defaultName;
+        if (page.takesRules) {
             rulesField.text = "";
-            break;
-        case "generate":
-            nameField.text = Words.presetsDefaultGenerated;
-            break;
-        case "rename":
-            nameField.text = name;
-            break;
-        case "saveLive":
-            nameField.text = Words.presetsDefaultCurrent;
-            break;
-        case "duplicate":
-            nameField.text = PresetsText.copyName(name);
-            break;
         }
         editor.open();
         nameField.forceActiveFocus();
@@ -174,7 +113,7 @@ Kirigami.ScrollablePage {
     }
 
     function save() {
-        const name = nameField.text.trim();
+        const name = page.library.trimmedName(nameField.text);
         message.visible = false;
         editor.close();
         switch (page.mode) {
@@ -209,47 +148,15 @@ Kirigami.ScrollablePage {
     }
 
     // Leaves the editors and asks to apply.
-    function applyFromEditor(id, name) {
+    function applyFromEditor(id) {
         applicationWindow().pageStack.pop(page);
-        page.askApply(id, name);
+        page.askApply(id);
     }
 
-    // Apply: read what changes first, the dialog follows the answer.
-    function askApply(id, name) {
-        page.applyId = id;
-        page.applyName = name;
+    // Apply: read what changes first; the session asks after the review (applyDialog).
+    function askApply(id) {
         message.visible = false;
         page.active.review(id);
-    }
-
-    function dialogTitle() {
-        switch (page.mode) {
-        case "generate":
-            return Words.presetsGenerateTitle;
-        case "rename":
-            return Words.presetsRenameTitle;
-        case "duplicate":
-            return Words.presetsDuplicateTitle;
-        case "saveLive":
-            return Words.presetsSaveLiveTitle;
-        default:
-            return Words.presetsNewTitle;
-        }
-    }
-
-    function saveText() {
-        switch (page.mode) {
-        case "generate":
-            return Words.presetsGenerate;
-        case "rename":
-            return Words.presetsRename;
-        case "duplicate":
-            return Words.presetsDuplicate;
-        case "saveLive":
-            return Words.presetsSave;
-        default:
-            return Words.presetsCreate;
-        }
     }
 
     // Save: show what changes in the saved copy first; the dialog's Save asks for the password.
@@ -267,12 +174,6 @@ Kirigami.ScrollablePage {
         saveAllDialog.open();
     }
 
-    function show(type, text) {
-        message.type = type;
-        message.plainText = text;
-        message.visible = true;
-    }
-
     // Export: the file dialog proposes a file named after the preset.
     function askExport(id, name) {
         page.targetId = id;
@@ -281,20 +182,14 @@ Kirigami.ScrollablePage {
         exportDialog.open();
     }
 
-    // How a change that ended is shown: its words come with it, only the kind of message is decided here.
-    function finished(action, id, key, text) {
-        page.importedBroad = [];
-        if (key !== "") {
-            page.show(page.library.isWarning(key) ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error, text);
-            return;
-        }
-        if (action === "import") {
-            page.importedBroad = page.library.broadRules(id);
+    // How a change that ended is shown: its words and the kind of message (tone) come with it.
+    function finished(action, id, key, text, tone) {
+        if (key === "" && action === "import") {
             list.currentIndex = page.library.rowOf(id);
             list.positionViewAtIndex(list.currentIndex, ListView.Contain);
         }
         if (text !== "") {
-            page.show(Kirigami.MessageType.Positive, text);
+            message.tell(tone, text);
         }
     }
 
@@ -304,7 +199,7 @@ Kirigami.ScrollablePage {
             icon.name: "list-add"
             shortcut: StandardKey.New
             // why: the editors are pushed beside this page and keep it alive, so the shortcut only counts on the page in front
-            enabled: page.isCurrentPage
+            enabled: page.isCurrentPage && page.library.namesKnown
             onTriggered: page.openDialog("new", "", "")
         },
         Kirigami.Action {
@@ -319,7 +214,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsFromDevices
             icon.name: "drive-removable-media-usb"
-            enabled: page.connection.connected && !page.library.busy
+            enabled: page.library.canGenerate && page.library.namesKnown
             onTriggered: page.openDialog("generate", "", "")
         },
         Kirigami.Action {
@@ -327,7 +222,7 @@ Kirigami.ScrollablePage {
             icon.name: "document-save-all"
             tooltip: Words.presetsSaveAllHint
             visible: page.library.unsavedCount > 0
-            enabled: !page.library.waiting && page.storeKnown
+            enabled: page.library.canSave
             onTriggered: page.askSaveAll()
         }
     ]
@@ -335,82 +230,50 @@ Kirigami.ScrollablePage {
     Connections {
         target: page.library
 
-        function onFinished(action, id, key, text) {
-            page.finished(action, id, key, text);
+        function onFinished(action, id, key, text, tone) {
+            page.finished(action, id, key, text, tone);
         }
     }
 
     Connections {
         target: page.active
 
-        function onReviewDone(id, key, text) {
-            if (id !== page.applyId) {
-                return;
-            }
-            if (key === "ok") {
-                applyDialog.open();
-            } else {
-                page.show(Kirigami.MessageType.Error, text);
+        // every review answers the user's Apply: why one did not go through is said
+        function onReviewDone(id, key, text, tone) {
+            if (key !== "ok") {
+                message.tell(tone, text);
             }
         }
 
-        function onApplyDone(id, key, names, unfinished, text) {
-            switch (key) {
-            case "done":
-                page.show(Kirigami.MessageType.Positive, text);
-                break;
-            case "lockout":
-                page.active.review(id);
-                break;
-            default:
-                page.show(Kirigami.MessageType.Error, text);
-            }
+        // an apply refused for a lock-out says nothing: the session reviews the preset again by itself, reviewDone
+        // follows, and asks
+        function onApplyDone(id, key, unfinished, text, tone) {
+            page.finished("apply", id, key, text, tone);
         }
 
-        function onSaved(action, key, text) {
-            if (key === "") {
-                page.show(Kirigami.MessageType.Positive, text);
-            } else {
-                page.finished(action, "", key, text);
-            }
+        function onSaved(action, key, text, tone) {
+            page.finished(action, "", key, text, tone);
         }
     }
 
     header: ColumnLayout {
         spacing: 0
 
+        // the one thing the page waits for, as the session picks it
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.library.busy
+            visible: text.length > 0
             type: Kirigami.MessageType.Information
-            text: Words.presetsReadingDevices
+            text: page.library.busyText
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.library.waiting
-            type: Kirigami.MessageType.Information
-            text: Words.presetsWorking
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: !page.library.store && page.library.count > 0
+            visible: page.library.unprotected
             type: Kirigami.MessageType.Information
             text: Words.presetsUnprotected
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: page.library.storeProblem === "loading"
-            type: Kirigami.MessageType.Information
-            text: Words.presetsReadingSaved
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -433,18 +296,9 @@ Kirigami.ScrollablePage {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.active.busy
-            type: Kirigami.MessageType.Information
-            text: Words.presetsWorking
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: page.active.status === "modified"
+            visible: page.library.modified
             type: Kirigami.MessageType.Warning
-            text: PresetsText.activeModified(page.active.activeName)
+            text: PresetsText.activeModified(page.library.modifiedName)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
             actions: [
@@ -452,7 +306,7 @@ Kirigami.ScrollablePage {
                     text: Words.presetsSaveInto
                     icon.name: "document-save"
                     tooltip: Words.presetsSaveIntoHint
-                    enabled: !page.active.busy
+                    enabled: page.library.canSaveInto
                     onTriggered: {
                         message.visible = false;
                         page.active.saveIntoPreset();
@@ -463,14 +317,14 @@ Kirigami.ScrollablePage {
                     icon.name: "view-refresh"
                     tooltip: Words.presetsReapplyHint
                     enabled: page.library.canApply
-                    onTriggered: page.askApply(page.active.activeId, page.active.activeName)
+                    onTriggered: page.askApply(page.library.modifiedId)
                 }
             ]
         }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.active.offerSave && page.library.count > 0
+            visible: page.library.offerSave
             type: Kirigami.MessageType.Information
             text: Words.presetsNoneActive
             Accessible.role: Accessible.AlertMessage
@@ -504,10 +358,8 @@ Kirigami.ScrollablePage {
         BroadRules {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.largeSpacing
-            visible: message.visible && entries.length > 0
-            rules: page.importedBroad
-            limit: 5
-            intro: Words.presetsImportedBroad
+            visible: message.visible && entries.length > 0 && page.library.importedBroad.shown === true
+            lines: page.library.importedBroad
         }
     }
 
@@ -517,8 +369,7 @@ Kirigami.ScrollablePage {
         PresetRulesPage {
             connection: page.connection
             rules: page.presetRules
-            active: page.active
-            onApplyRequested: (id, name) => page.applyFromEditor(id, name)
+            onApplyRequested: id => page.applyFromEditor(id)
             onTextRequested: applicationWindow().pageStack.push(textEditor)
         }
     }
@@ -527,22 +378,20 @@ Kirigami.ScrollablePage {
         id: textEditor
 
         PresetTextPage {
-            connection: page.connection
             rules: page.presetRules
-            active: page.active
-            onApplyRequested: (id, name) => page.applyFromEditor(id, name)
+            onApplyRequested: id => page.applyFromEditor(id)
         }
     }
 
     KirigamiDialogs.Dialog {
         id: editor
 
-        title: page.dialogTitle()
+        title: page.nameView.title
         padding: Kirigami.Units.largeSpacing
         standardButtons: KirigamiDialogs.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: page.saveText()
+                text: page.nameView.button
                 icon.name: "dialog-ok-apply"
                 enabled: page.canSave
                 onTriggered: page.save()
@@ -555,9 +404,9 @@ Kirigami.ScrollablePage {
             QQC2.Label {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 28
-                visible: page.mode === "generate"
+                visible: page.nameView.explained.length > 0
                 wrapMode: Text.Wrap
-                text: Words.presetsGenerateExplained
+                text: page.nameView.explained
             }
 
             Kirigami.FormLayout {
@@ -612,26 +461,56 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // The session's question after a review, with what the review found; the session holds the apply, and a close
+    // without Apply cancels it.
     KirigamiDialogs.Dialog {
         id: applyDialog
 
-        readonly property bool lockedOut: page.active.lockout.length > 0
+        // The question was answered or withdrawn: a close then answers nothing.
+        property bool settled: true
 
-        title: PresetsText.applyTitle(page.applyName)
+        function answer(confirm) {
+            if (applyDialog.settled) {
+                return;
+            }
+            applyDialog.settled = true;
+            applyDialog.close();
+            applyQuestion.answer(confirm);
+        }
+
+        readonly property SessionQuestion question: SessionQuestion {
+            id: applyQuestion
+
+            asking: "apply"
+            onAsked: {
+                applyQuestion.claim();
+                applyDialog.settled = false;
+                if (!applyDialog.opened) {
+                    applyDialog.open();
+                }
+            }
+            onWithdrawn: {
+                applyDialog.settled = true;
+                applyDialog.close();
+            }
+        }
+
+        title: applyQuestion.title
         padding: Kirigami.Units.largeSpacing
         standardButtons: KirigamiDialogs.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: applyDialog.lockedOut ? Words.presetsApplyAnyway : Words.presetsApply
-                icon.name: applyDialog.lockedOut ? "dialog-warning" : "dialog-ok-apply"
+                text: applyQuestion.confirm
+                icon.name: applyQuestion.risky ? "dialog-warning" : "dialog-ok-apply"
                 enabled: page.library.canApply
                 onTriggered: {
-                    applyDialog.close();
                     message.visible = false;
-                    page.active.apply(page.applyId, applyDialog.lockedOut);
+                    applyDialog.answer(true);
                 }
             }
         ]
+        onClosed: applyDialog.answer(false)
+        Component.onDestruction: applyDialog.answer(false)
 
         ColumnLayout {
             spacing: Kirigami.Units.largeSpacing
@@ -640,72 +519,53 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 30
                 wrapMode: Text.Wrap
-                text: PresetsText.applyIntro(page.active.prompts)
+                text: applyQuestion.text
             }
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: applyDialog.lockedOut
+                visible: page.active.reviewLines.lockout?.shown === true
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.negativeTextColor
                 textFormat: Text.PlainText
-                text: LockoutText.applyText(page.active.lockout)
+                text: page.active.reviewLines.lockout?.text ?? ""
             }
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.active.heldHubCount > 0
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: PresetsText.heldHub(page.active.heldHubCount, page.active.heldHub)
-            }
+            Repeater {
+                model: page.active.reviewLines.held ?? []
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.active.heldConditionCount > 0
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: PresetsText.heldCondition(page.active.heldConditionCount, page.active.heldCondition)
-            }
+                delegate: QQC2.Label {
+                    required property string modelData
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.active.heldUnapplicableCount > 0
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: PresetsText.heldUnapplicable(page.active.heldUnapplicableCount, page.active.heldUnapplicable)
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: modelData
+                }
             }
 
             BroadRules {
                 Layout.fillWidth: true
-                rules: page.active.broad
-                intro: Words.presetsBroadBeforeApply
+                lines: page.active.reviewLines.broad ?? ({})
             }
 
             RuleChanges {
                 Layout.fillWidth: true
-                added: page.active.added
-                addedCount: page.active.addedCount
-                removed: page.active.removed
-                removedCount: page.active.removedCount
-                moved: page.active.moved
-                movedCount: page.active.movedCount
+                lists: page.active.reviewLines.changes ?? []
             }
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: page.active.removedCount > 0
+                visible: page.active.reviewLines.removesEverything?.shown === true
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.disabledTextColor
-                text: Words.presetsRemovesEverything
+                text: page.active.reviewLines.removesEverything?.text ?? ""
             }
         }
     }
 
     KirigamiDialogs.Dialog {
         id: saveDialog
-
-        readonly property bool isNew: page.saveChanges.saved === false
 
         title: PresetsText.saveTitle(page.saveName)
         padding: Kirigami.Units.largeSpacing
@@ -714,7 +574,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: Words.presetsSave
                 icon.name: "document-save"
-                enabled: !page.library.waiting && page.storeKnown
+                enabled: page.library.canSave
                 onTriggered: {
                     saveDialog.close();
                     page.library.save(page.saveId);
@@ -729,17 +589,12 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 30
                 wrapMode: Text.Wrap
-                text: saveDialog.isNew ? Words.presetsSaveNew : Words.presetsSaveChanged
+                text: page.saveChanges.intro ?? ""
             }
 
             RuleChanges {
                 Layout.fillWidth: true
-                added: page.saveChanges.added ?? ""
-                addedCount: page.saveChanges.addedCount ?? 0
-                removed: page.saveChanges.removed ?? ""
-                removedCount: page.saveChanges.removedCount ?? 0
-                moved: page.saveChanges.moved ?? ""
-                movedCount: page.saveChanges.movedCount ?? 0
+                lists: page.saveChanges.changes ?? []
             }
         }
     }
@@ -754,7 +609,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: Words.presetsSaveAll
                 icon.name: "document-save-all"
-                enabled: !page.library.waiting && page.storeKnown
+                enabled: page.library.canSave
                 onTriggered: {
                     saveAllDialog.close();
                     page.library.saveAll();
@@ -769,21 +624,21 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 30
                 wrapMode: Text.Wrap
-                text: PresetsText.saveAllIntro(page.saveAllChanges.length)
+                text: page.saveAllChanges.intro ?? ""
             }
 
             Repeater {
-                model: page.saveAllChanges
+                model: page.saveAllChanges.presets ?? []
 
                 delegate: QQC2.Label {
                     id: summary
 
-                    required property var modelData
+                    required property string modelData
 
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
-                    text: summary.modelData.saved ? PresetsText.saveAllSaved(summary.modelData.name, summary.modelData.added, summary.modelData.removed, summary.modelData.moved) : PresetsText.saveAllNew(summary.modelData.name, summary.modelData.added)
+                    text: summary.modelData
                 }
             }
         }
@@ -804,7 +659,7 @@ Kirigami.ScrollablePage {
 
         title: PresetsText.exportTitle(page.targetName)
         fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: "conf"
+        defaultSuffix: PresetsText.exportSuffix()
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
         nameFilters: [Words.presetsConfFiles]
         onAccepted: {
@@ -881,22 +736,24 @@ Kirigami.ScrollablePage {
             required property int index
             required property string presetId
             required property string name
-            required property int ruleCount
-            required property int unreadableLines
-            required property int disabledCount
-            required property int broadCount
+            required property bool canExport
+            required property string exportTooltip
             required property bool damaged
-            required property string reason
             required property bool saved
             required property bool unsaved
-
-            readonly property bool isActive: !damaged && presetId === page.active.activeId
-            // Whether Apply works and why not, decided by the shared code from the facts the window gives the library.
+            // its unsaved changes can be discarded, as the session says
+            required property bool canDiscard
+            // How the preset stands and what its row says, as the session gives it with the presets: whether it is the
+            // active one, imported and not applied since, carries the warning icon, what it holds in words, and
+            // whether Apply works and why not.
+            required property bool isActive
+            required property bool notReviewed
+            required property bool warns
+            required property string summary
             required property bool applyEnabled
             required property string applyTooltip
-            readonly property bool notReviewed: !damaged && page.active.unreviewed.split("\n").indexOf(presetId) >= 0
-
-            readonly property string summary: damaged ? reason : PresetsText.summary(row.isActive ? page.active.status : "", row.unsaved, row.saved, row.notReviewed, ruleCount, broadCount, disabledCount, unreadableLines)
+            // the row's name for a screen reader, as core builds it
+            required property string accessibleName
 
             width: ListView.view.width
             hoverEnabled: false
@@ -904,14 +761,14 @@ Kirigami.ScrollablePage {
             highlighted: ListView.isCurrentItem
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: damaged ? PresetsText.unusableFile(name) : PresetsText.presetAccessible(name, summary)
+            Accessible.name: accessibleName
 
             contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: row.damaged || (row.notReviewed && row.broadCount > 0) ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
+                    source: row.warns ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop
@@ -955,7 +812,7 @@ Kirigami.ScrollablePage {
                             text: Words.presetsSave
                             icon.name: "document-save"
                             visible: row.unsaved
-                            enabled: !page.library.waiting && page.storeKnown
+                            enabled: page.library.canSave
                             tooltip: Words.presetsSaveHint
                             onTriggered: page.askSave(row.presetId, row.name)
                         },
@@ -966,12 +823,12 @@ Kirigami.ScrollablePage {
                             // with the store only the saved copy is applied: a draft never saved cannot be
                             enabled: row.applyEnabled
                             tooltip: row.applyTooltip
-                            onTriggered: page.askApply(row.presetId, row.name)
+                            onTriggered: page.askApply(row.presetId)
                         },
                         Kirigami.Action {
                             text: Words.presetsDiscardChanges
                             icon.name: "edit-undo"
-                            visible: row.unsaved && row.saved
+                            visible: row.canDiscard
                             displayHint: Kirigami.DisplayHint.AlwaysHide
                             tooltip: Words.presetsDiscardHint
                             onTriggered: {
@@ -997,7 +854,7 @@ Kirigami.ScrollablePage {
                             text: Words.presetsRenameAsks
                             icon.name: "edit-rename"
                             visible: !row.damaged
-                            enabled: !page.library.waiting
+                            enabled: page.library.canRename
                             onTriggered: page.openDialog("rename", row.presetId, row.name)
                         },
                         Kirigami.Action {
@@ -1005,8 +862,8 @@ Kirigami.ScrollablePage {
                             icon.name: "document-export"
                             visible: !row.damaged
                             displayHint: Kirigami.DisplayHint.AlwaysHide
-                            enabled: row.unreadableLines === 0
-                            tooltip: row.unreadableLines > 0 ? Words.presetsNotUnderstood : Words.presetsExportHint
+                            enabled: row.canExport
+                            tooltip: row.exportTooltip
                             onTriggered: page.askExport(row.presetId, row.name)
                         },
                         Kirigami.Action {
@@ -1018,7 +875,7 @@ Kirigami.ScrollablePage {
                         Kirigami.Action {
                             text: Words.presetsDeleteAsks
                             icon.name: "edit-delete"
-                            enabled: !page.library.waiting
+                            enabled: page.library.canDelete
                             onTriggered: {
                                 page.targetId = row.presetId;
                                 page.targetName = row.name;

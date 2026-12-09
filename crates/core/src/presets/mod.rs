@@ -22,21 +22,23 @@
 
 mod edit;
 mod listing;
+mod name_dialog;
 mod offer;
 mod stored;
 #[cfg(test)]
 mod tests;
 mod transfer;
 
-pub use listing::{ListRow, SaveReview};
+pub use listing::{Busy, ListRow, SaveAllLines, SaveLines, SaveReview};
+pub use name_dialog::{NameCheck, NameDialog, NameMode};
 pub use offer::{ApplyContext, ApplyFacts, ApplyHint, ApplyOffer};
 pub use stored::{
     Entry, MAX_PRESETS, PresetStore, STATE_DIRECTORY, Saving, StoreError, parse_rules, plan_rename,
     plan_save, stored,
 };
 pub use transfer::{
-    EXPORT_EXTENSION, ImportError, check_rule_count, check_text, export_file_name, parse_strict,
-    read_text,
+    EXPORT_EXTENSION, EXPORT_PATTERNS, IMPORT_PATTERNS, ImportError, check_rule_count, check_text,
+    export_file_name, parse_strict, read_text,
 };
 
 use std::fs;
@@ -222,7 +224,8 @@ pub enum Error {
 }
 
 impl Error {
-    /// A stable name for the QML: no UI text.
+    /// A stable name for the logs, which the KDE frontend's keys for its QML agree with: no UI
+    /// text. A frontend decides by the session's `Problem`, not by this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {

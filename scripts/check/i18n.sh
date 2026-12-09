@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fails on words in the QML that do not come from the shared code, while po/<name>.pot is not what scripts/i18n/extract.sh
+# Fails on words in the QML and in the Blueprint files that do not come from the shared code, while po/<name>.pot is not what scripts/i18n/extract.sh
 # extracts now, and on a po/<lang>.po that is not in step with it (see "Each translation" below; untranslated and fuzzy
 # messages are only counted). For the Rust messages (ADR 0026) it also fails on a message without a context, on a glossary
 # term spelled otherwise than docs/glossary.md spells it, on a translation in po/<lang>.po whose placeholders are not the
@@ -76,6 +76,38 @@ find crates -name '*.qml' -not -path '*/target/*' | LC_ALL=C sort | while IFS= r
         }
     ' "$file"
 done > "$misses"
+
+# The Blueprint files of the GNOME frontend (ADR 0030: they hold no words; the widgets get core's in Rust) fail, line by
+# line, a comment left out, on a translation (_( ), C_( ) or "translatable"), on a string literal given to a user-visible
+# property (one of bprops below), and anywhere else on a string literal that reads like words, as for the QML. Style
+# classes, icon names, page names and the breakpoint's condition have no such run and pass.
+bprops='label|title|subtitle|description|text|tooltip-text|tooltip-markup|placeholder-text|heading|body|button-label|primary-button-label|secondary-button-label|accessible-name|accessible-description'
+find crates -path '*/ui/*.blp' -not -path '*/target/*' | LC_ALL=C sort | while IFS= read -r file; do
+    PROPS="$bprops" awk '
+        /^[ \t]*\/\// { next }
+        {
+            code = $0
+            sub(/[ \t]+\/\/.*$/, "", code)
+            if (code ~ /(^|[^A-Za-z0-9_])C?_[ \t]*\(|translatable/) {
+                print FILENAME ":" FNR ": a translation in a Blueprint file; set the words from core in Rust: " $0
+                next
+            }
+            if (code ~ "(^|[ \t])(" ENVIRON["PROPS"] ")[ \t]*:[ \t]*\"[^\"]") {
+                print FILENAME ":" FNR ": a string in a user-visible property; set the words from core in Rust: " $0
+                next
+            }
+            line = code
+            while (match(line, /"([^"\\]|\\.)*"/)) {
+                s = substr(line, RSTART + 1, RLENGTH - 2)
+                line = substr(line, RSTART + RLENGTH)
+                if (s ~ /[A-Za-z][a-z]+[ \t]+[A-Za-z][a-z]*/) {
+                    print FILENAME ":" FNR ": a string that reads like words; set the words from core in Rust: " $0
+                    next
+                }
+            }
+        }
+    ' "$file"
+done >> "$misses"
 
 # Rust text: a string literal outside crates/core/src/text that starts with a capital, has three words or more and is
 # not in a log, panic, assert or Display line (nor the macro call such a line opens) reads like words for the user, which

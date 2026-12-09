@@ -46,7 +46,7 @@ impl Home {
         &self.0
     }
 
-    fn dirs(&self) -> Dirs {
+    pub fn dirs(&self) -> Dirs {
         let xdg = ["config", "state", "data"].map(|dir| Some(self.0.join(dir).into_os_string()));
         Dirs::under(xdg, None, IDENTITY.dir_name)
     }
@@ -90,8 +90,24 @@ impl Frontend {
 
     /// As [`Frontend::start`], with the ports read from the sysfs tree at `sys`.
     pub fn start_on(home: &Home, bus: &FakeBus, store: Arc<FakeStore>, sys: Option<&Path>) -> Self {
+        Self::start_with(home, bus, store, sys, true)
+    }
+
+    /// As [`Frontend::start`] for a frontend that runs with no status icon, as the GNOME one does:
+    /// the desktop has none and the launch says so.
+    pub fn start_without_icon(home: &Home, bus: &FakeBus, store: Arc<FakeStore>) -> Self {
+        Self::start_with(home, bus, store, None, false)
+    }
+
+    fn start_with(
+        home: &Home,
+        bus: &FakeBus,
+        store: Arc<FakeStore>,
+        sys: Option<&Path>,
+        icon: bool,
+    ) -> Self {
         let desktop = FakeDesktop::default();
-        let StartUp::Run(started) = start_up(&IDENTITY, desktop.desktop(true), false) else {
+        let StartUp::Run(started) = start_up(&IDENTITY, desktop.desktop(icon), !icon) else {
             panic!("start-up did not run");
         };
         let (mut parts, _state_changed) =
@@ -176,7 +192,7 @@ impl Frontend {
 
     /// How a change of the library ended: the preset it made or changed, and the answer.
     pub fn done(&mut self, action: PresetAction) -> (String, Answer) {
-        self.until(action.key(), |event| match event {
+        self.until(&format!("{action:?}"), |event| match event {
             Event::Presets(PresetsEvent::Done {
                 action: done,
                 id,

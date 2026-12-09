@@ -33,31 +33,6 @@ mod ffi {
         #[qinvokable]
         fn rules_to_write(self: &GuideText, rules: i32, prompts: i32) -> QString;
 
-        /// The accessible name of a device to allow; `call_out` what is called out about it, or empty.
-        #[qinvokable]
-        fn device(
-            self: &GuideText,
-            name: &QString,
-            kind: &QString,
-            port: &QString,
-            call_out: &QString,
-        ) -> QString;
-
-        /// A device's vendor and product and its USB ID.
-        #[qinvokable]
-        fn maker(self: &GuideText, maker: &QString, id: &QString) -> QString;
-
-        /// A device's kind and port.
-        #[qinvokable]
-        fn kind_port(self: &GuideText, kind: &QString, port: &QString) -> QString;
-
-        /// Put back the `rules` old rules, with `prompts` password prompts.
-        #[qinvokable]
-        fn restore(self: &GuideText, rules: i32, prompts: i32) -> QString;
-
-        /// Finish the change that writes `rules` rules, with `prompts` password prompts.
-        #[qinvokable]
-        fn finish(self: &GuideText, rules: i32, prompts: i32) -> QString;
     }
 }
 
@@ -82,49 +57,6 @@ impl ffi::GuideText {
 
     fn rules_to_write(&self, rules: i32, prompts: i32) -> QString {
         guide(Guide::RulesToWrite {
-            rules: count(rules),
-            prompts: count(prompts),
-        })
-    }
-
-    fn device(
-        &self,
-        name: &QString,
-        kind: &QString,
-        port: &QString,
-        call_out: &QString,
-    ) -> QString {
-        guide(Guide::Device {
-            name: name.to_string(),
-            kind: kind.to_string(),
-            port: port.to_string(),
-            call_out: call_out.to_string(),
-        })
-    }
-
-    fn maker(&self, maker: &QString, id: &QString) -> QString {
-        guide(Guide::Maker {
-            maker: maker.to_string(),
-            id: id.to_string(),
-        })
-    }
-
-    fn kind_port(&self, kind: &QString, port: &QString) -> QString {
-        guide(Guide::KindPort {
-            kind: kind.to_string(),
-            port: port.to_string(),
-        })
-    }
-
-    fn restore(&self, rules: i32, prompts: i32) -> QString {
-        guide(Guide::Restore {
-            rules: count(rules),
-            prompts: count(prompts),
-        })
-    }
-
-    fn finish(&self, rules: i32, prompts: i32) -> QString {
-        guide(Guide::Finish {
             rules: count(rules),
             prompts: count(prompts),
         })

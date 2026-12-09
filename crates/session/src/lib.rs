@@ -23,16 +23,21 @@
 //! ADR 0024). Every event reaches the frontend's handler through the closure, in the order the
 //! session made them; the session never names a toolkit or a bus interface of the desktop.
 
+mod banner;
 pub mod desktop;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 mod helper;
 mod identity;
 mod logging;
+mod ports_view;
+mod question;
 mod run;
+mod section;
 mod services;
 mod settings;
 mod start;
+mod state_view;
 #[cfg(test)]
 mod tests;
 mod window;
@@ -49,26 +54,31 @@ use usbguard_gui_core::connection::{Connector, State};
 use usbguard_gui_core::daemon::SystemBus;
 /// The daemon's names a command and an event carry: a device, a rule, a listed rule line and why
 /// a call failed. A frontend takes them from here, never from the daemon client (ADR 0024).
-pub use usbguard_gui_core::daemon::{DeviceHandle, Error, RuleId, RuleLine};
+pub use usbguard_gui_core::daemon::{DeviceHandle, DeviceTarget, Error, RuleId, RuleLine};
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row, UsbIds};
 use usbguard_gui_core::keeper::LetIn;
-use usbguard_gui_core::ports::{Layouts, Outline, PortId, Side};
+use usbguard_gui_core::ports::{PortId, Side};
 use usbguard_gui_core::protect::HelperState;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rules_view::{self, Removal, RemoveOutcome};
-use usbguard_gui_core::store::{File, Problem};
+use usbguard_gui_core::store::{self, File};
 
+pub use banner::{Banner, Tone, connection_banner};
 use desktop::{Desktop, Heard, Report};
 pub use helper::{Changes, HelperLink, SystemHelper};
 pub use identity::Identity;
+pub use ports_view::{PortDetail, PortsView};
+pub use question::Asking;
 use run::{Inner, Input};
+pub use section::Section;
 pub use services::{
-    ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, PresetAction,
-    PresetRules, PresetsEvent, PresetsView, Reach, SavedStore, ServiceParts, StoreState,
-    SystemStore,
+    ActiveView, Answer, EditChange, EditRequest, FirstRunEvent, Guide, Jobs, ModifiedNotice,
+    PresetAction, PresetRules, PresetsEvent, PresetsStanding, PresetsView, Problem, Reach,
+    SavedStore, ServiceParts, StoreState, SystemStore,
 };
 pub use settings::{Setting, SettingsView};
 pub use start::{Arguments, Launch, StartUp, Started, start_up};
+pub use state_view::{Choice, Headline, StateIcon};
 use window::Window;
 pub use window::{DeviceAsk, ICON_WAIT, Order, QuitReason, ui_failed};
 
@@ -114,6 +124,9 @@ pub struct Parts<C, L> {
     pub launch: Launch,
     /// How long an app started with the session to stay out of sight waits for a status icon.
     pub icon_wait: Duration,
+    /// How long an action of the desktop file waits for the protection state to be known
+    /// (ADR 0033).
+    pub action_wait: Duration,
     /// How often the clock looks while something waits on it: the time left while Paused.
     pub tick: Duration,
     /// How often the rules are listed while connected: the daemon has no signal for them.
@@ -124,6 +137,9 @@ pub struct Parts<C, L> {
 
 /// The tick of a real session: the time left changes once a second.
 pub const TICK: Duration = Duration::from_secs(1);
+/// How long an action of the desktop file waits for the protection state in a real session. One
+/// that waited longer is not done: the user asked for it now, not for whenever the daemon answers.
+pub const ACTION_WAIT: Duration = Duration::from_secs(30);
 /// The rule listing of a real session.
 pub const LISTING_EVERY: Duration = Duration::from_mins(3);
 
@@ -146,6 +162,7 @@ impl Parts<SystemBus, SystemHelper> {
             desktop,
             launch,
             icon_wait: ICON_WAIT,
+            action_wait: ACTION_WAIT,
             tick: TICK,
             listing_every: LISTING_EVERY,
             services: ServiceParts::system(&dirs),
@@ -205,35 +222,13 @@ pub enum DeviceChoice {
     AllowAlways,
 }
 
-impl DeviceChoice {
-    /// The choice a frontend's word names (`allow`, `block`, `always`); any other asks to show the device.
-    #[must_use]
-    pub fn from_key(key: &str) -> Self {
-        match key {
-            "allow" => Self::Allow,
-            "block" => Self::Block,
-            "always" => Self::AllowAlways,
-            _ => Self::Show,
-        }
-    }
-}
-
-/// The ports with what is in them (ADR 0013) and the user's layouts (ADR 0016).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PortsView {
-    pub outline: Outline,
-    pub layouts: Layouts,
-    /// Why the last correction could not be saved, in the system's words.
-    pub problem: Option<String>,
-}
-
 /// The recent activity (#27).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityView {
     /// Oldest first.
     pub entries: Vec<Entry>,
     /// Why the file is not used, if it is not.
-    pub problem: Option<Problem>,
+    pub problem: Option<store::Problem>,
     pub path: Option<PathBuf>,
 }
 
@@ -251,6 +246,33 @@ pub enum Rules {
     Failed(Error),
     /// The daemon is out of reach: no rows, and the rules are not known.
     Cleared,
+}
+
+/// What the Rules page offers while requests wait for their password prompt: one prompt at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RulesOffer {
+    /// A rule removal waits for its password prompt: the page says so.
+    pub waiting: bool,
+    /// Delete takes a click: neither a rule removal nor a device request waits for its password prompt.
+    pub delete: bool,
+}
+
+impl RulesOffer {
+    /// The offer while a rule removal (`rules`) or a device request (`devices`) waits for its password prompt.
+    #[must_use]
+    pub const fn of(rules: bool, devices: bool) -> Self {
+        Self {
+            waiting: rules,
+            delete: !rules && !devices,
+        }
+    }
+}
+
+impl Default for RulesOffer {
+    /// Nothing waits.
+    fn default() -> Self {
+        Self::of(false, false)
+    }
 }
 
 /// What the session tells the frontend.
@@ -292,9 +314,6 @@ pub enum Event {
         wanted: Wanted,
         outcome: protection::Outcome,
     },
-    /// The answer to [`Session::check_lock_out`]: the input devices Locked would block as they
-    /// are next plugged in, or none when another keyboard or mouse would keep working.
-    LockOutChecked(Vec<String>),
     /// Paused has ended. `late`: while no frontend saw it running. `let_in`: the devices connected
     /// and allowed that were not there when it began. `block_at`: when those the policy would not
     /// let in are blocked, in seconds since the epoch.
@@ -309,8 +328,8 @@ pub enum Event {
     Unlocked { blocked: Vec<DeviceHandle> },
     /// The rules, as listed.
     Rules(Rules),
-    /// A rule removal waits for its password prompt.
-    RulesBusy(bool),
+    /// What the Rules page offers while requests wait, whenever it changes.
+    RulesBusy(RulesOffer),
     /// A rule removal ended. `label` names the rule as the listing it was removed from showed it
     /// (`rules_view::Row::label`), so a sentence can name a rule that is gone since.
     RuleRemoved {
@@ -318,7 +337,8 @@ pub enum Event {
         outcome: RemoveOutcome,
         label: String,
     },
-    /// The ports, read again after the devices changed, a correction, or [`Session::refresh_ports`].
+    /// The ports, read again after the devices changed, a correction, or [`Session::refresh_ports`], and sent again
+    /// when the rules listed or the active preset change what a port's dialog says.
     Ports(PortsView),
     /// The activity log, after each change.
     Activity(ActivityView),
@@ -341,6 +361,16 @@ pub enum Event {
     StatusIcon(bool),
     /// Whether the screen is locked now; the keeper has it already.
     ScreenLocked(bool),
+    /// A question before a change, finished (#365): the session holds the change until the frontend answers it
+    /// ([`Session::answer`]) with this `serial`. It takes the place of an open question of the same `asking`. A
+    /// frontend that cannot show it (no page of its own is there to ask) answers it cancelled.
+    Asked {
+        asking: Asking,
+        serial: u64,
+        question: usbguard_gui_core::text::Question,
+    },
+    /// The question of this kind no longer applies: the frontend closes it, and an answer to it does nothing.
+    Withdrawn(Asking),
     /// What to do with the window or the app (ADR 0024): the answer to what the frontend reported,
     /// or the session's own rule at the start, after the wait for a status icon, on a raise asked
     /// for by another launch, and before a lock-out question that needs the window.
@@ -398,16 +428,36 @@ pub enum LayoutForm {
     Rename(usize),
 }
 
+impl LayoutForm {
+    /// What the layout dialog `dialog` does with the name it asks for; `None` for a rename of no layout, which
+    /// core does not offer.
+    #[must_use]
+    pub const fn of(dialog: &usbguard_gui_core::ports::dialog::LayoutDialog) -> Option<Self> {
+        use usbguard_gui_core::ports::dialog::LayoutAsk;
+        match (dialog.ask, dialog.renames) {
+            (LayoutAsk::New, _) => Some(Self::New),
+            (LayoutAsk::Duplicate, _) => Some(Self::Duplicate),
+            (LayoutAsk::Rename, Some(index)) => Some(Self::Rename(index)),
+            (LayoutAsk::Rename, None) => None,
+        }
+    }
+}
+
 impl PortCorrection {
+    /// Whether the layout dialog can be accepted with `name` as typed: a layout needs a name, and blanks are none.
+    #[must_use]
+    pub fn layout_name_usable(name: &str) -> bool {
+        !name.trim().is_empty()
+    }
+
     /// What the layout dialog asks for once the user accepts it: the correction for `form` with
     /// `name` as typed (blanks around it do not count). `None` when the name is blank.
     #[must_use]
     pub fn from_layout_form(form: LayoutForm, name: &str) -> Option<Self> {
-        let name = name.trim();
-        if name.is_empty() {
+        if !Self::layout_name_usable(name) {
             return None;
         }
-        let name = name.to_owned();
+        let name = name.trim().to_owned();
         Some(match form {
             LayoutForm::Rename(index) => Self::RenameLayout { index, name },
             LayoutForm::New => Self::AddLayout { name, copy: false },
@@ -489,6 +539,7 @@ impl Session {
             mut desktop,
             launch,
             icon_wait,
+            action_wait,
             tick,
             listing_every,
             services: service_parts,
@@ -564,6 +615,7 @@ impl Session {
                     outside: run::Outside::new(
                         Window::new(launch),
                         icon_wait,
+                        action_wait,
                         desktop,
                         report,
                         settings_file,
@@ -598,25 +650,30 @@ impl Session {
     }
 
     /// Allow, Block or Allow always for a device; answered by [`Event::DeviceFinished`], at once
-    /// with [`Outcome::Busy`] while another device request waits. `confirmed`: the user has seen
-    /// the lock-out warning of a Block.
-    pub fn act(&self, handle: DeviceHandle, action: Action, confirmed: bool) {
-        self.send(Input::Act {
-            handle,
-            action,
-            confirmed,
-        });
+    /// with [`Outcome::Busy`] while another device request waits. A Block that may leave no
+    /// keyboard or mouse ends as [`Outcome::NeedsConfirmation`] and asks [`Asking::Block`]'s
+    /// question.
+    pub fn act(&self, handle: DeviceHandle, action: Action) {
+        self.send(Input::Act { handle, action });
     }
 
-    /// Move to Protected or Locked, or Paused for its default length. `confirmed`: the user has
-    /// seen the lock-out warning; `unattended`: nobody can answer a password prompt. Answered by
-    /// [`Event::Protected`].
-    pub fn protect(&self, wanted: Wanted, confirmed: bool, unattended: bool) {
-        self.send(Input::Protect {
-            wanted,
-            confirmed,
-            unattended,
-        });
+    /// Move to Protected or Locked, or Paused for its default length. `unattended`: nobody can
+    /// answer a password prompt. Answered by [`Event::Protected`]; a Locked that would leave no
+    /// keyboard or mouse asks [`Asking::Lock`]'s question.
+    pub fn protect(&self, wanted: Wanted, unattended: bool) {
+        self.send(Input::Protect { wanted, unattended });
+    }
+
+    /// The user's answer to the question of `asking` asked with `serial` ([`Event::Asked`]):
+    /// `confirm` makes the change it waits on, as asked; otherwise the change is dropped. Nothing
+    /// happens when that question is no longer open: withdrawn ([`Event::Withdrawn`]), answered,
+    /// or replaced by a newer one of its kind.
+    pub fn answer(&self, asking: Asking, serial: u64, confirm: bool) {
+        if asking.on_services() {
+            self.service(move |s| s.answer(asking, serial, confirm));
+        } else {
+            self.send(Input::Answer(asking, serial, confirm));
+        }
     }
 
     /// Paused for `minutes` (5, 15 or 60; anything else is 15) through the Helper's password
@@ -625,10 +682,11 @@ impl Session {
         self.send(Input::Pause(minutes));
     }
 
-    /// Runs the lock-out guard for Locked without changing anything; answered by
-    /// [`Event::LockOutChecked`].
-    pub fn check_lock_out(&self) {
-        self.send(Input::CheckLockOut);
+    /// A frontend opened its Settings: the session looks again at what Locked while the screen is locked would
+    /// stop, when that option is offered and on, without changing anything; answered by [`Event::Settings`]
+    /// with [`SettingsView::lock_out`] when that changed.
+    pub fn settings_opened(&self) {
+        self.send(Input::SettingsOpened);
     }
 
     /// The settings as the session last sent them ([`Event::Settings`]), for a frontend that needs
@@ -659,7 +717,8 @@ impl Session {
         self.send(Input::WindowShown(shown));
     }
 
-    /// Lists the rules again now.
+    /// The user's Refresh or Retry on the Rules page: lists the rules again now. A frontend whose
+    /// page only comes up says so instead ([`Session::section_shown`]).
     pub fn refresh_rules(&self) {
         self.send(Input::RefreshRules);
     }
@@ -684,10 +743,11 @@ impl Session {
         self.send(Input::WindowActive(active));
     }
 
-    /// Deletes the rule `id` as the last listing showed it; answered by [`Event::RuleRemoved`].
-    /// Nothing happens while another removal waits, or for a rule the listing did not have.
-    pub fn remove_rule(&self, id: RuleId, confirmed: bool) {
-        self.send(Input::RemoveRule { id, confirmed });
+    /// Deletes the rule `id` as the last listing showed it; answered by [`Event::RuleRemoved`], and
+    /// by [`Asking::Delete`]'s question when that may leave no keyboard or mouse. Nothing happens
+    /// while another removal waits, or for a rule the listing did not have.
+    pub fn remove_rule(&self, id: RuleId) {
+        self.send(Input::RemoveRule(id));
     }
 
     /// Reads the ports again, for a page that opens with no device event to go by.
@@ -703,22 +763,6 @@ impl Session {
     /// Forgets the recent activity.
     pub fn clear_activity(&self) {
         self.send(Input::ClearActivity);
-    }
-
-    /// Sends the activity log as it is now.
-    pub fn show_activity(&self) {
-        self.send(Input::ShowActivity);
-    }
-
-    /// Reads the Helper's state again; answered by [`Event::Helper`].
-    pub fn read_helper(&self) {
-        self.send(Input::ReadHelper);
-    }
-
-    /// Asks the Helper to make this saved preset the active one; it checks that it equals the live
-    /// policy. Answered by [`Event::Helper`].
-    pub fn set_active_preset(&self, id: String) {
-        self.send(Input::SetActivePreset(id));
     }
 }
 

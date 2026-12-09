@@ -30,9 +30,6 @@ Kirigami.ApplicationWindow {
     // What the Quit dialog says beside the question, in the session's words.
     property string quitText: ""
 
-    // The input devices Locked would stop when they are next plugged in, one per line.
-    property string lockedNames: ""
-
     // Shows the window and brings it to the front.
     function raiseWindow() {
         root.show_();
@@ -46,29 +43,27 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    function lockedText() {
-        return AppText.locked(root.lockedNames);
-    }
-
     // The session answers with the question (onConfirmQuit).
     function askQuit() {
         appDesktop.askQuit();
     }
 
     // A device the session shows on the Devices page: from a notification, the status icon's menu or
-    // another page. "look" only shows it; "nothing" shows the change the session makes now, without
-    // raising the window; "allowAlways" asks Allow always's question.
-    function showDevice(handle, ask) {
+    // another page. "look" only shows it; "nothing" shows the change the session makes now;
+    // "allowAlways" asks Allow always's question. Whether the window comes to the front for it is the
+    // session's (raise).
+    function showDevice(handle, ask, raise) {
         root.show("devices", devicesPage);
+        if (raise) {
+            root.raiseWindow();
+        }
         const page = pageStack.currentItem as DevicesPage;
         const device = appConnection.describe(handle);
         if (page === null || device.label === undefined || ask === "look") {
-            root.raiseWindow();
             return;
         }
-        page.begin(handle, device.label, device.port, device.scope);
+        page.begin();
         if (ask === "allowAlways") {
-            root.raiseWindow();
             page.askAlways(handle);
         }
     }
@@ -82,9 +77,15 @@ Kirigami.ApplicationWindow {
     }
 
     // The first-run page the state calls for, as the session says, or "" when the pages of the drawer
-    // apply. The pages of the drawer only make sense while connected with a policy; the About page
-    // always does.
+    // apply. Which of the drawer's pages it covers is the session's too (pageOver).
     readonly property string guide: appSetup.guide
+
+    // What the guide page that explains a state of the connection says, as core gives it (PolicySetup.explained); set
+    // before that page is put on the stack, and left as it is once another page shows.
+    property var explained: null
+
+    // What the protection menu offers, as the session says: {protected, locked, paused}, each {enabled, checked, hint}.
+    readonly property var choices: appConnection.protectionChoices
 
     function show(page, component) {
         if (root.current === page && pageStack.depth > 0) {
@@ -93,23 +94,27 @@ Kirigami.ApplicationWindow {
         root.current = page;
         root.shown = component;
         root.place();
+        // the session does what the section's page needs: the rules or the first run's devices listed again
+        appSetup.sectionShown(page);
     }
 
-    // Puts the page for the state, or else the current page of the drawer, on the stack.
+    // Puts the page the session says the state calls for over the current page of the drawer, or else that page, on
+    // the stack.
     function place() {
         pageStack.clear();
         const pages = {
-            "notInstalled": notInstalledPage,
-            "notRunning": notRunningPage,
-            "incompatible": incompatiblePage,
-            "readsDenied": readsDeniedPage,
             "checking": checkingPage,
             "interrupted": interruptedPage,
             "generate": generatePage
         };
-        // an unfinished change shows over the presets too: applying one may have left it
-        const guided = root.guide in pages && (root.guide === "interrupted" || (root.current !== "about" && root.current !== "settings" && root.current !== "presets" && root.current !== "activity"));
-        pageStack.push(guided ? pages[root.guide] : root.shown);
+        const explained = appSetup.explained(root.current);
+        if (explained) {
+            root.explained = explained;
+            pageStack.push(explainedPage);
+            return;
+        }
+        const over = appSetup.pageOver(root.current);
+        pageStack.push(over in pages ? pages[over] : root.shown);
     }
 
     onGuideChanged: root.place()
@@ -141,7 +146,7 @@ Kirigami.ApplicationWindow {
     }
 
     // USBGuard says nothing when its rules change: the session lists them on connecting, when the
-    // window gets focus and every few minutes while connected.
+    // window gets focus, when the Rules section is shown and every few minutes while connected.
     onActiveChanged: appConnection.windowActive(root.active)
     // the session tells a failed change in a notification of its own while the window is hidden
     onVisibleChanged: appDesktop.windowShown(root.visible)
@@ -152,7 +157,7 @@ Kirigami.ApplicationWindow {
         onShowWindow: root.raiseWindow()
         onHideWindow: root.hide()
         onRaiseRequested: root.raiseWindow()
-        onShowDevice: (handle, ask) => root.showDevice(handle, ask)
+        onShowDevice: (handle, ask, raise) => root.showDevice(handle, ask, raise)
         onSay: text => root.showPassiveNotification(text)
         onConfirmQuit: text => {
             root.quitText = text;
@@ -174,54 +179,49 @@ Kirigami.ApplicationWindow {
         id: appSettings
     }
 
+    // an edit's or a port template's question whose page has left, or that no editor page sent, is answered
+    // cancelled, so the presets and the ports are not left waiting for it
+    SessionQuestion {
+        asking: "edit"
+        fallback: true
+    }
+
+    SessionQuestion {
+        asking: "template"
+        fallback: true
+    }
+
     Connections {
         target: appConnection
 
-        // the session shows the window first: the question may come from the tray with the window hidden
-        function onProtectFinished(wanted, result, detail, names) {
-            switch (result) {
-            case "confirm":
-                root.lockedNames = names;
-                lockedDialog.open();
-                break;
-            case "denied":
-                root.showPassiveNotification(Words.appNotChangedDenied);
-                break;
-            case "notRunning":
-                root.showPassiveNotification(Words.appNotChangedNotRunning);
-                break;
-            case "busy":
-                root.showPassiveNotification(Words.appNotChangedBusy);
-                break;
-            case "noHelper":
-                root.showPassiveNotification(Words.appNotChangedNoHelper);
-                break;
-            case "error":
-                root.showPassiveNotification(AppText.notChanged(detail));
-                break;
-            default:
-                break;
+        // why nothing changed, and whether it stays or is said in passing, are core's; a Locked that would leave no
+        // keyboard or mouse is asked about (lockedDialog)
+        function onProtectFinished(result, text, tone, stays) {
+            windowMessage.visible = false;
+            if (text.length > 0) {
+                if (stays)
+                    windowMessage.tell(tone, text);
+                else
+                    root.showPassiveNotification(text);
             }
         }
     }
 
-    PlainPromptDialog {
+    // the session shows the window first: these questions may come from the tray or a notification with the window
+    // hidden
+    QuestionDialog {
         id: lockedDialog
 
-        title: Words.appLockedTitle
-        dialogType: KirigamiDialogs.PromptDialog.Warning
-        plainSubtitle: root.lockedText()
-        standardButtons: KirigamiDialogs.PromptDialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: Words.appLockAnyway
-                icon.name: "object-locked"
-                onTriggered: {
-                    lockedDialog.close();
-                    appConnection.protect("locked", true, false);
-                }
-            }
-        ]
+        asking: "lock"
+        confirmIcon: "object-locked"
+    }
+
+    // a Block from the Devices page, a notification or the status icon's menu; the session says so when it is cancelled
+    QuestionDialog {
+        id: blockDialog
+
+        asking: "block"
+        confirmIcon: "dialog-cancel"
     }
 
     KirigamiDialogs.PromptDialog {
@@ -245,6 +245,11 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: pauseDialog
 
+        // the lengths, their words and the one chosen at first are core's
+        readonly property var lengths: appConnection.pauseChoices()
+        // the length chosen now, in minutes
+        property int minutes: -1
+
         title: Words.appPauseTitle
         subtitle: appDesktop.pauseExplained()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -254,34 +259,40 @@ Kirigami.ApplicationWindow {
                 icon.name: "security-low"
                 onTriggered: {
                     pauseDialog.close();
-                    appConnection.pause(five.checked ? 5 : hour.checked ? 60 : 15);
+                    appConnection.pause(pauseDialog.minutes);
                 }
             }
         ]
 
         ColumnLayout {
-            QQC2.RadioButton {
-                id: five
+            Repeater {
+                id: pauseLengths
 
-                text: Words.appPauseFive
-            }
+                model: pauseDialog.lengths
 
-            QQC2.RadioButton {
-                id: quarter
+                QQC2.RadioButton {
+                    required property var modelData
 
-                checked: true
-                text: Words.appPauseQuarter
-            }
-
-            QQC2.RadioButton {
-                id: hour
-
-                text: Words.appPauseHour
+                    text: modelData.text
+                    checked: modelData.chosen
+                    onCheckedChanged: {
+                        if (checked) {
+                            pauseDialog.minutes = modelData.minutes;
+                        }
+                    }
+                }
             }
         }
 
-        // 15 minutes is the default every time
-        onClosed: quarter.checked = true
+        // the one chosen at first is chosen again every time
+        onClosed: {
+            for (let at = 0; at < pauseLengths.count; at++) {
+                const button = pauseLengths.itemAt(at) as QQC2.RadioButton;
+                if (button) {
+                    button.checked = pauseDialog.lengths[at].chosen;
+                }
+            }
+        }
     }
 
     AppIdentity {
@@ -299,7 +310,16 @@ Kirigami.ApplicationWindow {
         ProtectionBanner {
             Layout.fillWidth: true
             connection: appConnection
-            pausedLeft: appConnection.pausedLeftText
+        }
+
+        // what the session tells of the whole window and says stays: until the user closes it
+        PlainMessage {
+            id: windowMessage
+
+            Layout.fillWidth: true
+            visible: false
+            showCloseButton: true
+            position: Kirigami.InlineMessage.Position.Header
         }
     }
 
@@ -370,36 +390,34 @@ Kirigami.ApplicationWindow {
                 text: Words.appProtected
                 icon.name: "security-high"
                 checkable: true
-                checked: appConnection.protection === "protected"
-                // Protected means the baseline: in Custom, with a baseline that allows unknown devices, it changes nothing
-                enabled: appConnection.connected && appConnection.baselineGuarded
-                tooltip: appConnection.baselineGuarded ? "" : Words.appNoProtected
+                checked: root.choices.protected.checked
+                enabled: root.choices.protected.enabled
+                tooltip: root.choices.protected.hint
                 onTriggered: {
-                    appConnection.protect("protected", false, false);
-                    checked = Qt.binding(() => appConnection.protection === "protected");
+                    appConnection.protect("protected", false);
+                    checked = Qt.binding(() => root.choices.protected.checked);
                 }
             },
             Kirigami.Action {
                 text: Words.appLocked
                 icon.name: "object-locked"
                 checkable: true
-                checked: appConnection.protection === "locked"
-                enabled: appConnection.connected
+                checked: root.choices.locked.checked
+                enabled: root.choices.locked.enabled
                 onTriggered: {
-                    appConnection.protect("locked", false, false);
-                    checked = Qt.binding(() => appConnection.protection === "locked");
+                    appConnection.protect("locked", false);
+                    checked = Qt.binding(() => root.choices.locked.checked);
                 }
             },
             Kirigami.Action {
                 text: Words.appPaused
                 icon.name: "security-low"
                 checkable: true
-                checked: appConnection.protection === "paused"
-                // the helper starts and ends Paused; it is offered only when the helper can keep the deadline (ADR 0025)
-                enabled: appConnection.connected && appConnection.canPause && appConnection.protection !== "paused" && appConnection.protection !== "custom"
+                checked: root.choices.paused.checked
+                enabled: root.choices.paused.enabled
                 onTriggered: {
                     pauseDialog.open();
-                    checked = Qt.binding(() => appConnection.protection === "paused");
+                    checked = Qt.binding(() => root.choices.paused.checked);
                 }
             },
             Kirigami.Action {
@@ -448,8 +466,6 @@ Kirigami.ApplicationWindow {
 
         PortsPage {
             connection: appConnection
-            rules: appRules
-            active: activePreset
             onDeviceAction: (handle, action) => appConnection.choose(handle, action)
             onShowPresets: root.show("presets", presetsPage)
         }
@@ -484,38 +500,11 @@ Kirigami.ApplicationWindow {
     }
 
     Component {
-        id: notInstalledPage
+        id: explainedPage
 
-        NotInstalledPage {
+        GuidePage {
             connection: appConnection
-            setup: appSetup
-        }
-    }
-
-    Component {
-        id: notRunningPage
-
-        NotRunningPage {
-            connection: appConnection
-            setup: appSetup
-        }
-    }
-
-    Component {
-        id: incompatiblePage
-
-        IncompatiblePage {
-            connection: appConnection
-            setup: appSetup
-        }
-    }
-
-    Component {
-        id: readsDeniedPage
-
-        ReadsDeniedPage {
-            connection: appConnection
-            setup: appSetup
+            content: root.explained
         }
     }
 
@@ -536,7 +525,6 @@ Kirigami.ApplicationWindow {
         id: interruptedPage
 
         InterruptedChangePage {
-            connection: appConnection
             setup: appSetup
             unreadable: appSetup.journalError
         }
@@ -546,7 +534,6 @@ Kirigami.ApplicationWindow {
         id: generatePage
 
         GeneratePolicyPage {
-            connection: appConnection
             setup: appSetup
             onSkipped: appSetup.skip()
         }
@@ -557,7 +544,6 @@ Kirigami.ApplicationWindow {
 
         SettingsPage {
             settings: appSettings
-            connection: appConnection
         }
     }
 
@@ -578,8 +564,8 @@ Kirigami.ApplicationWindow {
                     programLogo: identity.appId,
                     licenses: [
                         {
-                            name: "GPL-3.0-or-later",
-                            spdx: "GPL-3.0-or-later"
+                            name: identity.license,
+                            spdx: identity.license
                         }
                     ],
                     authors: [

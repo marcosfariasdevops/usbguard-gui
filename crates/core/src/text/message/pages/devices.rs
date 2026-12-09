@@ -1,8 +1,9 @@
 //! The Devices, Rules and Activity pages. See [`super`] for how a group declares its words.
 
-#[cfg(all(test, feature = "catalog"))]
-use crate::text::Message;
-use crate::text::{Entry, tr};
+use crate::activity::Event;
+use crate::rule::Target;
+use crate::rules_view::Reach;
+use crate::text::{Entry, Message, RowText, Value, tr};
 
 fixed! {
     // the Devices page
@@ -70,54 +71,54 @@ fixed! {
     ),
 }
 
-/// A device in the list, as its accessible name tells it.
+/// The parts of a device's accessible name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Device {
-    pub name: String,
-    pub kind: String,
-    /// How it is connected, in words; empty when the daemon does not say.
-    pub link: String,
+pub struct DeviceNamed {
+    pub title: Value,
+    pub kinds: Value,
+    /// How it is connected; `None` when the daemon does not say.
+    pub link: Option<Value>,
     pub port: String,
-    pub state: String,
+    pub state: Value,
 }
 
 /// The words of these pages made from values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
-    /// A Block was cancelled: `device` is the device's name.
-    NotBlocked { device: String },
+    /// A Block was cancelled: `device` is how a sentence names the device.
+    NotBlocked { device: Box<RowText> },
     /// Allow always for a device without a serial number: its rule allows any device of the model.
     AlwaysAnyOfModel { device: String },
     /// Allow always only in the port `port`.
     AlwaysOnlyPort { device: String, port: String },
     /// Allow always in any port.
     AlwaysAnyPort { device: String },
-    /// The accessible name of a device in the list (boxed, so that it does not make every message bigger).
-    DeviceAccessible(Box<Device>),
+    /// The accessible name of a device in the list: what heads its row (`title`), what it is (`kinds`), how it is
+    /// connected when the daemon says (`link`), its `port` and its `state`; [`Message::device_accessible`] builds it
+    /// from the row. Boxed, so that it does not make every message bigger.
+    DeviceAccessible(Box<DeviceNamed>),
     /// The vendor and product from the USB ID database (`maker`) with the USB ID.
     MakerAndId { maker: String, id: String },
-    /// A device's kind, how it is connected (`link`, empty when the daemon does not say) and its port, in one line.
-    KindLinkPort {
-        kind: String,
-        link: String,
-        port: String,
-    },
     /// A port, by its name.
     Port { port: String },
-    /// What a rule does: `target` Allow, Block or Reject, `reach` which devices.
-    RuleDecision { target: String, reach: String },
-    /// The accessible name of a rule: its `position` in the policy from 1, the devices it is about (`rule`) and what it
-    /// does (`decision`).
+    /// What a rule does: its `target` (Allow, Block or Reject) and its `reach`, which devices.
+    RuleDecision {
+        target: Option<Target>,
+        reach: Reach,
+    },
+    /// The accessible name of a rule: its `position` in the policy from 1, what heads its row (`title`) and what it does
+    /// (`decision`); [`Message::rule_accessible`] builds it from the row.
     RuleAccessible {
         position: u64,
-        rule: String,
-        decision: String,
+        title: Value,
+        decision: Value,
     },
-    /// The accessible name of an activity entry: the device, what happened (`outcome`), its port and time (`details`).
+    /// The accessible name of an activity entry: what heads it (`title`), what happened (`event`) and its port and time
+    /// (`details`); [`Message::activity_accessible`] builds it from the entry.
     ActivityAccessible {
-        device: String,
-        outcome: String,
-        details: String,
+        title: Value,
+        event: Event,
+        details: Value,
     },
 }
 
@@ -130,7 +131,7 @@ impl Page {
                 "@info {device} is a device name",
                 "“{device}” was not blocked and stays allowed.",
             )
-            .with("device", device.as_str()),
+            .with("device", (**device).clone()),
             Self::AlwaysAnyOfModel { device } => tr(
                 "@info {device} is a device name",
                 "“{device}” has no serial number, so the rule allows any device of this model, in any port.",
@@ -154,95 +155,81 @@ impl Page {
             )
             .with("maker", maker.as_str())
             .with("id", id.as_str()),
-            Self::KindLinkPort { kind, link, port } if link.is_empty() => tr(
-                "@info {kind} is the kind of device, {port} the port",
-                "{kind} · port {port}",
-            )
-            .with("kind", kind.as_str())
-            .with("port", port.as_str()),
-            Self::KindLinkPort { kind, link, port } => tr(
-                "@info {kind} is the kind of device, {link} how it is connected, {port} the port",
-                "{kind} · {link} · port {port}",
-            )
-            .with("kind", kind.as_str())
-            .with("link", link.as_str())
-            .with("port", port.as_str()),
             Self::Port { port } => {
                 tr("@info {port} is a port name", "Port {port}").with("port", port.as_str())
             }
+            // nothing is known of the devices of a rule that could not be read: only what it is
+            Self::RuleDecision {
+                target,
+                reach: Reach::Unknown,
+            } => Message::rule_target(*target).entry(),
             Self::RuleDecision { target, reach } => tr(
                 "@info {target} is Allow, Block or Reject, {reach} which devices",
                 "{target} {reach}",
             )
-            .with("target", target.as_str())
-            .with("reach", reach.as_str()),
+            .with("target", Message::rule_target(*target))
+            .with("reach", Message::RuleReach(*reach)),
             Self::RuleAccessible {
                 position,
-                rule,
+                title,
                 decision,
             } => tr(
                 "@info:accessible the name of a rule: {position} its position, {rule} the devices it is about, {decision} what it does",
                 "Rule {position}, {rule}, {decision}",
             )
             .with("position", position.to_string())
-            .with("rule", rule.as_str())
-            .with("decision", decision.as_str()),
+            .with("rule", title.clone())
+            .with("decision", decision.clone()),
             Self::ActivityAccessible {
-                device,
-                outcome,
+                title,
+                event,
                 details,
             } => tr(
                 "@info:accessible the name of an activity entry: {device} the device, {outcome} what happened, {details} its port and time",
                 "{device}, {outcome}, {details}",
             )
-            .with("device", device.as_str())
-            .with("outcome", outcome.as_str())
-            .with("details", details.as_str()),
+            .with("device", title.clone())
+            .with("outcome", Message::ActivityEvent(*event))
+            .with("details", details.clone()),
         }
     }
 }
 
-/// The accessible name of a device in the list, without how it is connected when `link` is empty.
-fn device_accessible(device: &Device) -> Entry {
-    let entry = if device.link.is_empty() {
-        tr(
+/// The accessible name of a device in the list, without how it is connected when there is none to say.
+fn device_accessible(device: &DeviceNamed) -> Entry {
+    let entry = match &device.link {
+        None => tr(
             "@info:accessible the name of a device: {name} its name, {kind} its kind, {port} its port, {state} its state",
             "{name}, {kind}, port {port}, {state}",
-        )
-    } else {
-        tr(
+        ),
+        Some(link) => tr(
             "@info:accessible the name of a device: {name} its name, {kind} its kind, {link} how it is connected, {port} its port, {state} its state",
             "{name}, {kind}, {link}, port {port}, {state}",
         )
-        .with("link", device.link.as_str())
+        .with("link", link.clone()),
     };
     entry
-        .with("name", device.name.as_str())
-        .with("kind", device.kind.as_str())
+        .with("name", device.title.clone())
+        .with("kind", device.kinds.clone())
         .with("port", device.port.as_str())
-        .with("state", device.state.as_str())
+        .with("state", device.state.clone())
 }
 
 /// One message of each variant of [`Page`], and each form of those with two.
 #[cfg(all(test, feature = "catalog"))]
 pub(super) fn samples() -> Vec<Message> {
-    let device = |link: &str| {
-        Page::DeviceAccessible(Box::new(Device {
-            name: "Keyboard".into(),
-            kind: "Keyboard".into(),
-            link: link.into(),
+    let device = |link: Option<&str>| {
+        Page::DeviceAccessible(Box::new(DeviceNamed {
+            title: "Keyboard".into(),
+            kinds: "Keyboard".into(),
+            link: link.map(Into::into),
             port: "1-2".into(),
             state: "Allowed".into(),
         }))
     };
-    let line = |link: &str| Page::KindLinkPort {
-        kind: "Storage".into(),
-        link: link.into(),
-        port: "1-2".into(),
-    };
     [
         Page::NotBlocked {
-            device: "Keyboard".into(),
+            device: Box::new(RowText::Own("Keyboard".into())),
         },
         Page::AlwaysAnyOfModel {
             device: "Keyboard".into(),
@@ -254,27 +241,25 @@ pub(super) fn samples() -> Vec<Message> {
         Page::AlwaysAnyPort {
             device: "Keyboard".into(),
         },
-        device(""),
-        device("Plugged into the computer"),
+        device(None),
+        device(Some("Plugged into the computer")),
         Page::MakerAndId {
             maker: "Logitech USB Receiver".into(),
             id: "046d:c52b".into(),
         },
-        line(""),
-        line("Behind a hub"),
         Page::Port { port: "1-2".into() },
         Page::RuleDecision {
-            target: "Allow".into(),
-            reach: "this device".into(),
+            target: Some(Target::Allow),
+            reach: Reach::ThisUnit,
         },
         Page::RuleAccessible {
             position: 3,
-            rule: "Keyboard".into(),
+            title: "Keyboard".into(),
             decision: "Allow this device".into(),
         },
         Page::ActivityAccessible {
-            device: "Keyboard".into(),
-            outcome: "Allowed when plugged in".into(),
+            title: "Keyboard".into(),
+            event: Event::Allow,
             details: "Port 1-2 · 12/3/26 10:00".into(),
         },
     ]
@@ -285,7 +270,7 @@ pub(super) fn samples() -> Vec<Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::Page as Group, Device, Page};
+    use super::{super::Page as Group, DeviceNamed, Page};
     use crate::text::{Message, Text};
 
     fn english(page: Page) -> String {
@@ -296,29 +281,20 @@ mod tests {
 
     #[test]
     fn a_device_without_a_link_leaves_it_out() {
-        let device = |link: &str| {
-            english(Page::DeviceAccessible(Box::new(Device {
-                name: "Keyboard".into(),
-                kind: "Input".into(),
-                link: link.into(),
+        let device = |link: Option<&str>| {
+            english(Page::DeviceAccessible(Box::new(DeviceNamed {
+                title: "Keyboard".into(),
+                kinds: "Input".into(),
+                link: link.map(Into::into),
                 port: "1-2".into(),
                 state: "Allowed".into(),
             })))
         };
-        assert_eq!(device(""), "Keyboard, Input, port 1-2, Allowed");
+        assert_eq!(device(None), "Keyboard, Input, port 1-2, Allowed");
         assert_eq!(
-            device("Built in"),
+            device(Some("Built in")),
             "Keyboard, Input, Built in, port 1-2, Allowed"
         );
-        let line = |link: &str| {
-            english(Page::KindLinkPort {
-                kind: "Input".into(),
-                link: link.into(),
-                port: "3".into(),
-            })
-        };
-        assert_eq!(line(""), "Input · port 3");
-        assert_eq!(line("Behind a hub"), "Input · Behind a hub · port 3");
     }
 
     #[test]
@@ -326,7 +302,7 @@ mod tests {
         assert_eq!(
             english(Page::RuleAccessible {
                 position: 2,
-                rule: "Every device".into(),
+                title: "Every device".into(),
                 decision: "Block every device".into(),
             }),
             "Rule 2, Every device, Block every device"

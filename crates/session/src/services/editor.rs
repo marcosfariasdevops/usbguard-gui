@@ -10,16 +10,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use usbguard_gui_core::daemon::DeviceHandle;
 use usbguard_gui_core::editor::{
-    Edit, EditError, Request, Surroundings, apply_edit, parse_one, parse_text, rule_for_device,
-    split_list,
+    Action, Edit, EditError, Request, Surroundings, apply_edit, parse_one, parse_text,
+    rule_for_device,
 };
 use usbguard_gui_core::ports::PortId;
-use usbguard_gui_core::ports::templates;
+use usbguard_gui_core::ports::templates::{self, Choice};
 use usbguard_gui_core::presets::Preset;
-use usbguard_gui_core::text::Message;
+use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
 
 use super::{Answer, PresetsEvent, Services};
 use crate::Event;
+use crate::question::Asking;
 
 /// What an edit changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,15 +36,18 @@ pub enum EditChange {
         handle: DeviceHandle,
         only_port: bool,
     },
-    /// A rule template for the port `port`, whose kernel names are `via`, at the top of the
-    /// preset in place of the port's old one (#21). `choice` is `block`, `devices` (the connected
-    /// devices `handles`), `kind:<key>`, `regenerate` or `remove`.
-    PortTemplate {
-        port: PortId,
-        via: Vec<String>,
-        choice: String,
-        handles: Vec<DeviceHandle>,
-    },
+}
+
+impl EditChange {
+    /// What the edit is, as its answer names it.
+    #[must_use]
+    pub const fn action(&self) -> Action {
+        match self {
+            Self::Rule(edit) => edit.action(),
+            Self::Text(_) => Action::Text,
+            Self::Add(_) | Self::Device { .. } => Action::Add,
+        }
+    }
 }
 
 /// An edit of the preset `preset`'s rules.
@@ -56,8 +60,10 @@ pub struct EditRequest {
     /// The text the edit was made from (a rule as stored, or the preset's whole text), so a
     /// preset changed meanwhile is not overwritten; empty for an edit that adds.
     pub expected: String,
-    /// The user saw the lock-out.
-    pub confirmed: bool,
+    /// The label of the rule the edit changes as its row shows it (`rules_view::Row::label`), or of
+    /// the device whose rule it adds; empty for the whole text. The question before an edit that
+    /// would leave no keyboard or mouse names the rule by it.
+    pub label: String,
 }
 
 /// The number of the next edit, unique among every list's.
@@ -66,45 +72,20 @@ static NEXT_TAG: AtomicU64 = AtomicU64::new(1);
 impl EditRequest {
     /// A request with a tag of its own, the next one this process has not used.
     #[must_use]
-    pub fn new(preset: String, change: EditChange, expected: String, confirmed: bool) -> Self {
+    pub fn new(preset: String, change: EditChange, expected: String, label: String) -> Self {
         Self {
-            tag: NEXT_TAG.fetch_add(1, Ordering::Relaxed),
+            tag: next_tag(),
             preset,
             change,
             expected,
-            confirmed,
+            label,
         }
     }
 }
 
-impl EditChange {
-    /// A template for the port `port`, from the texts a frontend has: `via` the port's kernel
-    /// names and `handles` the chosen devices' handles, each list between commas; a handle that is
-    /// no number is left out.
-    #[must_use]
-    pub fn port_template(port: &str, via: &str, choice: &str, handles: &str) -> Self {
-        Self::PortTemplate {
-            port: PortId::from_string(port.to_owned()),
-            via: split_list(via),
-            choice: choice.to_owned(),
-            handles: split_list(handles)
-                .iter()
-                .filter_map(|handle| handle.parse().ok().map(DeviceHandle))
-                .collect(),
-        }
-    }
-}
-
-const fn action_of(edit: &Edit) -> &'static str {
-    match edit {
-        Edit::Add(_) => "add",
-        Edit::SetTarget { .. } => "target",
-        Edit::Delete { .. } => "delete",
-        Edit::SetEnabled { .. } => "enabled",
-        Edit::MoveUp { .. } => "moveUp",
-        Edit::MoveDown { .. } => "moveDown",
-        Edit::Text(_) => "text",
-    }
+/// A tag no edit of this process has used.
+pub(super) fn next_tag() -> u64 {
+    NEXT_TAG.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Where the rule is once `edit` is made in a preset of `count` rules (before the edit).
@@ -129,42 +110,69 @@ enum Pending {
     PortTemplate {
         port: PortId,
         via: Vec<String>,
-        choice: String,
-        handles: Vec<DeviceHandle>,
+        choice: Choice,
     },
 }
 
-/// The action a page names an edit waiting for the connected devices by.
-const fn pending_action(pending: &Pending) -> &'static str {
+/// What an edit waiting for the connected devices is.
+const fn pending_action(pending: &Pending) -> Action {
     match pending {
-        Pending::Edit(edit) => action_of(edit),
-        Pending::Device { .. } => "add",
-        Pending::PortTemplate { .. } => "portTemplate",
+        Pending::Edit(edit) => edit.action(),
+        Pending::Device { .. } => Action::Add,
+        Pending::PortTemplate { .. } => Action::PortTemplate,
+    }
+}
+
+/// An edit on its way: its request's tag, the preset, the edit, the text it was made from and the label of the rule it
+/// changes ([`EditRequest::label`]). It waits for the connected devices, then, when it would leave no keyboard or
+/// mouse, for the user's answer ([`Services::ask_edit`]).
+#[derive(Clone)]
+pub struct Waiting {
+    pub(super) tag: u64,
+    pub(super) preset: String,
+    pending: Pending,
+    expected: String,
+    label: String,
+}
+
+impl Waiting {
+    /// What the edit is, as its answer names it.
+    pub(super) const fn action(&self) -> Action {
+        pending_action(&self.pending)
+    }
+
+    /// The question a port's template is asked under, else an edit's.
+    pub(super) const fn asking(&self) -> Asking {
+        if matches!(self.pending, Pending::PortTemplate { .. }) {
+            Asking::Template
+        } else {
+            Asking::Edit
+        }
+    }
+
+    /// The question before making the edit although it leaves `names` without a keyboard or mouse.
+    pub(super) fn lockout_question(&self, names: &[String]) -> Question {
+        let enabling = matches!(
+            self.pending,
+            Pending::Edit(Edit::SetEnabled { enabled: true, .. })
+        );
+        let rule = RowText::rule_in_sentence(&self.label, RulePage::Preset);
+        Message::edit_lockout(self.action(), enabling, rule, names)
     }
 }
 
 /// The edit `change` makes, its typed text parsed; the action and why when the text is no rule.
-fn parsed(change: EditChange) -> Result<Pending, (&'static str, EditError)> {
+fn parsed(change: EditChange) -> Result<Pending, (Action, EditError)> {
+    let action = change.action();
     match change {
         EditChange::Rule(edit) => Ok(Pending::Edit(edit)),
         EditChange::Text(text) => parse_text(&text)
             .map(|document| Pending::Edit(Edit::Text(document)))
-            .map_err(|error| ("text", error)),
+            .map_err(|error| (action, error)),
         EditChange::Add(text) => parse_one(&text)
             .map(|rule| Pending::Edit(Edit::Add(rule)))
-            .map_err(|error| ("add", error)),
+            .map_err(|error| (action, error)),
         EditChange::Device { handle, only_port } => Ok(Pending::Device { handle, only_port }),
-        EditChange::PortTemplate {
-            port,
-            via,
-            choice,
-            handles,
-        } => Ok(Pending::PortTemplate {
-            port,
-            via,
-            choice,
-            handles,
-        }),
     }
 }
 
@@ -175,36 +183,85 @@ impl Services {
             preset,
             change,
             expected,
-            confirmed,
+            label,
         } = request;
-        let pending = match parsed(change) {
-            Ok(pending) => pending,
-            Err((action, error)) => return self.edited(tag, action, None, &Err(error)),
+        match parsed(change) {
+            Ok(pending) => self.start_edit(
+                Waiting {
+                    tag,
+                    preset,
+                    pending,
+                    expected,
+                    label,
+                },
+                false,
+            ),
+            Err((action, error)) => self.edited(tag, action, None, &Err(error), None),
+        }
+    }
+
+    /// A rule template for the port `port`, whose kernel names are `via`, at the top of the active preset in
+    /// place of the port's old one (#21). The edit is made from the preset as it is now, so one changed on disk
+    /// since is not overwritten; without an active preset it ends as a preset that is not found.
+    pub(super) fn port_template(
+        &mut self,
+        tag: u64,
+        (port, via): (PortId, Vec<String>),
+        choice: Choice,
+    ) {
+        let presets = &self.library.presets;
+        let active = self
+            .active
+            .tracker
+            .shown(presets)
+            .and_then(|id| presets.get(id))
+            .map(|preset| (preset.id().to_owned(), preset.text()));
+        let Some((preset, expected)) = active else {
+            return self.edited(
+                tag,
+                Action::PortTemplate,
+                None,
+                &Err(EditError::NotFound),
+                None,
+            );
         };
-        self.editing.push((tag, pending_action(&pending)));
+        let waiting = Waiting {
+            tag,
+            preset,
+            pending: Pending::PortTemplate { port, via, choice },
+            expected,
+            label: String::new(),
+        };
+        self.start_edit(waiting, false);
+    }
+
+    /// Reads the connected devices, then makes the edit; `confirmed`: the user answered its lock-out question.
+    pub(super) fn start_edit(&mut self, waiting: Waiting, confirmed: bool) {
+        self.editing.push((waiting.tag, waiting.action()));
         let jobs = Arc::clone(&self.jobs);
-        let kept = (preset.clone(), pending.clone(), expected.clone());
+        let kept = waiting.clone();
         let started = self.job(
             "usbguard-rule-edit",
             move || jobs.surroundings(),
             || None,
-            move |s, around| s.make_edit(tag, preset, pending, (&expected, confirmed), around),
+            move |s, around| s.make_edit(waiting, confirmed, around),
         );
         if !started {
-            let (preset, pending, expected) = kept;
-            self.make_edit(tag, preset, pending, (&expected, confirmed), None);
+            self.make_edit(kept, confirmed, None);
         }
     }
 
-    /// Makes the edit, with the connected devices when they could be read.
-    fn make_edit(
-        &mut self,
-        tag: u64,
-        preset: String,
-        pending: Pending,
-        (expected, confirmed): (&str, bool),
-        around: Option<Surroundings>,
-    ) {
+    /// Makes the edit, with the connected devices when they could be read. One that would leave no keyboard or mouse
+    /// and is not confirmed waits for the answer to its question, and its request with it.
+    fn make_edit(&mut self, waiting: Waiting, confirmed: bool, around: Option<Surroundings>) {
+        let kept = waiting.clone();
+        let Waiting {
+            tag,
+            preset,
+            pending,
+            expected,
+            label: _,
+        } = waiting;
         if around.is_none() {
             log::warn!(
                 "rule editor: the connected devices cannot be read; saving without the lock-out guard"
@@ -216,32 +273,34 @@ impl Services {
         self.reopen();
         let edit = match pending {
             Pending::Edit(edit) => edit,
-            Pending::PortTemplate {
-                port,
-                via,
-                choice,
-                handles,
-            } => {
+            Pending::PortTemplate { port, via, choice } => {
                 let Some(document) = self.library.presets.get(&preset).map(Preset::document) else {
-                    return self.edited(tag, "portTemplate", None, &Err(EditError::NotFound));
+                    return self.edited(
+                        tag,
+                        Action::PortTemplate,
+                        None,
+                        &Err(EditError::NotFound),
+                        None,
+                    );
                 };
-                match templates::edited(document, (&port, &via, &choice, &handles), &around.devices)
-                {
+                match templates::edited(document, (&port, &via, &choice), &around.devices) {
                     Ok(document) => Edit::Text(document),
-                    Err(error) => return self.edited(tag, "portTemplate", None, &Err(error)),
+                    Err(error) => {
+                        return self.edited(tag, Action::PortTemplate, None, &Err(error), None);
+                    }
                 }
             }
             Pending::Device { handle, only_port } => {
                 match rule_for_device(&around.devices, handle, only_port) {
                     Ok(rule) => Edit::Add(rule),
-                    Err(error) => return self.edited(tag, "add", None, &Err(error)),
+                    Err(error) => return self.edited(tag, Action::Add, None, &Err(error), None),
                 }
             }
         };
         let request = Request {
             preset,
             edit,
-            expected: expected.to_owned(),
+            expected,
             confirmed,
         };
         let count = self
@@ -250,40 +309,68 @@ impl Services {
             .get(&request.preset)
             .map_or(0, Preset::entry_count);
         let result = apply_edit(&mut self.library.presets, &request, &around);
+        if let Err(EditError::Lockout { names, .. }) = &result {
+            log::info!("rule editor: {:?}: lockout: asked", kept.action());
+            return self.ask_edit(kept, names);
+        }
         let action = if templating {
-            "portTemplate"
+            Action::PortTemplate
         } else {
-            action_of(&request.edit)
+            request.edit.action()
         };
-        self.edited(tag, action, position_after(&request.edit, count), &result);
+        // a saved text says what it means for the rules in use and a template where it went; an edit of the list
+        // shows in the list
+        let saved = match action {
+            Action::Text => {
+                let presets = &self.library.presets;
+                let active = self.active.tracker.shown(presets) == Some(request.preset.as_str());
+                Some(Message::text_saved(active))
+            }
+            Action::PortTemplate => Some(Message::template_written(self.name_of(&request.preset))),
+            _ => None,
+        };
+        self.edited(
+            tag,
+            action,
+            position_after(&request.edit, count),
+            &result,
+            saved,
+        );
     }
 
-    /// After a panic on the services thread: each edit waited for ends as a failure.
+    /// After a panic on the services thread: the edits that wait for an answer are dropped and their questions
+    /// withdrawn, and each edit waited for ends as a failure.
     pub(super) fn editor_recover(&mut self) {
+        self.drop_held_edits();
         for (tag, action) in std::mem::take(&mut self.editing) {
             let stopped = EditError::Unwritable("the change stopped unexpectedly".to_owned());
-            self.edited(tag, action, None, &Err(stopped));
+            self.edited(tag, action, None, &Err(stopped), None);
         }
     }
 
     fn edited(
         &mut self,
         tag: u64,
-        action: &'static str,
+        action: Action,
         position: Option<usize>,
         result: &Result<(), EditError>,
+        saved: Option<Message>,
     ) {
         self.editing.retain(|(waiting, _)| *waiting != tag);
-        let (answer, names, position) = match result {
-            Ok(()) => (Answer::new("", None), Vec::new(), position),
+        let (answer, position) = match result {
+            Ok(()) => (Answer::done(saved), position),
             Err(error) => {
-                log::warn!("rule editor: {action}: {}: {}", error.key(), error.detail());
-                let names = match error {
-                    EditError::Lockout { names, .. } => names.clone(),
-                    _ => Vec::new(),
+                log::warn!(
+                    "rule editor: {action:?}: {}: {}",
+                    error.key(),
+                    error.detail()
+                );
+                let message = if action == Action::PortTemplate {
+                    Message::template_error(error)
+                } else {
+                    Message::edit_error(error, action == Action::Text)
                 };
-                let message = Message::edit_error(error, action == "text");
-                (Answer::new(error.key(), message), names, None)
+                (Answer::failed(error, message), None)
             }
         };
         self.presets_changed();
@@ -291,7 +378,6 @@ impl Services {
             tag,
             action,
             answer,
-            names,
             position,
         }));
     }

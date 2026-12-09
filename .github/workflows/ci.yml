@@ -101,6 +101,8 @@ jobs:
         run: docker exec box sh scripts/check/lint.sh
       - name: docs
         run: docker exec box sh scripts/check/docs.sh
+      - name: reuse
+        run: docker exec box sh scripts/check/reuse.sh
       # why: a change to the documentation alone builds nothing (scripts/ci/changes.sh), as on Forgejo
       - name: changes
         id: changes
@@ -190,6 +192,66 @@ jobs:
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' }}
         run: docker exec box sh scripts/check/rust.sh kde
+      # why: the cache and checkout steps clean up after the job as the runner's user; the container owns the files as root
+      - name: own
+        if: ${{ always() }}
+        run: docker exec box chown -R "$(id -u):$(id -g)" /ci-cache "$PWD" || true
+  gnome:
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # why: changes.sh reads the change from the base branch
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .forgejo
+          file: .forgejo/ci.Containerfile
+          target: gnome
+          tags: usbguard-gui-ci-gnome
+          load: true
+          cache-from: |
+            type=gha,scope=base
+            type=gha,scope=gnome
+          cache-to: type=gha,mode=max,scope=gnome
+      # why: nothing is pushed (the image is only loaded), so there is no artifact for a poisoned cache to reach; zizmor reads
+      # docker/build-push-action as a publisher
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
+        with:
+          path: ${{ runner.temp }}/ci-cache
+          key: cargo-gnome-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-gnome-${{ hashFiles('.forgejo/ci.Containerfile') }}-
+      - name: box
+        run: |
+          CACHE="$RUNNER_TEMP/ci-cache"
+          mkdir -p "$CACHE"
+          docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
+            -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-gnome sleep infinity
+          docker exec box chown -R 0:0 "$PWD"
+      - name: changes
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if docker exec -e EVENT -e BASE_REF box sh -c 'sh scripts/ci/changes.sh check gnome "$EVENT" "$BASE_REF"'; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
+      - name: rust
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        # why: the GNOME frontend's tests create and draw its windows, under a virtual X display with GTK's software renderer (ADR 0030)
+        run: docker exec -e GSK_RENDERER=cairo box xvfb-run -a -s "-nolisten tcp -nolisten local" sh scripts/check/rust.sh gnome
+      # why: the counterpart of qmllint for the GNOME frontend's UI (ADR 0030)
+      - name: blueprint
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        run: docker exec box sh scripts/check/blueprint.sh
       # why: the cache and checkout steps clean up after the job as the runner's user; the container owns the files as root
       - name: own
         if: ${{ always() }}

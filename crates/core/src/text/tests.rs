@@ -421,7 +421,7 @@ fn a_pseudo_translation_shows_in_an_error_a_kind_and_a_lockout_warning() {
         Message::DeviceKind(Kind::Keyboard),
         Message::LockoutBlockWhy {
             certainty: Certainty::Certain,
-            device: "Stick {count}".into(),
+            device: Box::new(super::RowText::Own("Stick {count}".into())),
         },
     ];
     let entries: Vec<Entry> = messages.iter().map(Message::entry).collect();

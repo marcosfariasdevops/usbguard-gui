@@ -22,19 +22,6 @@ Kirigami.ScrollablePage {
     title: Words.devicesActivityTitle
 
     // The outcome is never told by colour alone: each has its own icon and its own words.
-    function eventIcon(key) {
-        switch (key) {
-        case "pluggedAllowed":
-        case "allow":
-        case "allowAlways":
-            return "emblem-success";
-        case "pluggedRejected":
-            return "emblem-error";
-        default:
-            return "emblem-locked";
-        }
-    }
-
     function timeLabel(seconds) {
         return Qt.formatDateTime(new Date(seconds * 1000), Locale.ShortFormat);
     }
@@ -113,18 +100,13 @@ Kirigami.ScrollablePage {
         delegate: QQC2.ItemDelegate {
             id: row
 
+            required property int index
             required property var modelData
 
-            readonly property string name: modelData.device.length > 0 ? modelData.device : Words.devicesUnnamedDevice
+            readonly property string name: modelData.title
             readonly property string outcome: modelData.eventText
-            readonly property string details: {
-                const parts = [];
-                if (modelData.port.length > 0) {
-                    parts.push(DevicesText.port(modelData.port));
-                }
-                parts.push(page.timeLabel(modelData.time));
-                return parts.join(" · ");
-            }
+            // the line is core's; only how the time reads is the page's
+            readonly property string details: DevicesText.activityDetails(modelData.port, page.timeLabel(modelData.time))
 
             width: ListView.view.width
             hoverEnabled: false
@@ -135,14 +117,14 @@ Kirigami.ScrollablePage {
             // the ring, and a screen reader reads each entry by its name
             Accessible.role: Accessible.ListItem
             Accessible.focusable: true
-            Accessible.name: DevicesText.activityAccessible(name, outcome, details)
+            Accessible.name: page.log.accessibleName(index, page.timeLabel(modelData.time))
 
             contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: page.eventIcon(row.modelData.event)
+                    source: row.modelData.markIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop

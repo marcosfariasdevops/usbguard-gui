@@ -2,6 +2,12 @@
 //! converted for the QML. Which preset is active, whether the live policy still equals it, the
 //! review and the apply of a preset are the session's; this file converts and forwards.
 
+// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
+#![expect(
+    clippy::unnecessary_box_returns,
+    reason = "cxx-qt generates the boxed Rust struct of the QObject"
+)]
+
 use core::pin::Pin;
 
 use cxx_qt::Threading;
@@ -9,9 +15,10 @@ use cxx_qt_lib::{QString, QVariant};
 use usbguard_gui_core::active::Review;
 use usbguard_gui_session::{ActiveView, Answer, Event, PresetsEvent};
 
+use crate::keys;
 use crate::session;
 use crate::text as words;
-use crate::variant::{list, list_of};
+use crate::variant::{ToVariant, map};
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -25,77 +32,65 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// The active preset, as the Helper keeps it. `activeId` and `activeName` are empty when
-        /// there is none: without the Helper, or when the preset cannot be read. `status` is
-        /// `none`, `unknown` (the live rules are not known now), `active` or `modified`.
-        /// `offerSave`: there is no active preset and no preset equals the live rules, so saving them
-        /// as a preset is offered. `busy` is true while a review or an apply runs.
+        /// there is none: without the Helper, or when the preset cannot be read. How it stands against
+        /// the rules `USBGuard` has, and what the Presets page offers of it, come with the presets
+        /// (`PresetLibrary`).
         ///
-        /// The last review (`reviewDone`): `added`, `removed` and `moved` are rules, one per line,
-        /// with their counts; `prompts` is how many password prompts applying costs (one with the
-        /// helper); `lockout` names the input devices that would stop working, one per line;
-        /// `heldHub`, `heldCondition` and `heldUnapplicable` name the devices the change leaves as
-        /// they are, one per line, by reason (with `...Count`).
-        ///
-        /// `broad` is the broad rules the last review found among those the apply adds or moves,
-        /// as a JS array of `{rule, kinds, live}`. `unreviewed` is the ids of the imported presets not applied
-        /// since, one per line.
+        /// The last review (`reviewDone`): `prompts` is how many password prompts applying costs (one with the
+        /// helper); `reviewLines` is what it shows, finished by the shared code, as a JS object (`ReviewLines`):
+        /// `lockout` (`{shown, text}`, the warning that it would leave no keyboard or mouse), `held` (a line per
+        /// reason that holds devices back), `broad` (`{shown, heading, intro, rules: [{rule, inPolicy, why}], more}`),
+        /// `changes` (`[{heading, rules}]`, the lists that are not empty) and `removesEverything` (`{shown, text}`).
         #[qobject]
         #[qml_element]
         #[qproperty(QString, active_id)]
         #[qproperty(QString, active_name)]
-        #[qproperty(QString, status)]
-        #[qproperty(bool, offer_save)]
-        #[qproperty(bool, busy)]
-        #[qproperty(QString, added)]
-        #[qproperty(QString, removed)]
-        #[qproperty(QString, moved)]
-        #[qproperty(i32, added_count)]
-        #[qproperty(i32, removed_count)]
-        #[qproperty(i32, moved_count)]
         #[qproperty(i32, prompts)]
-        #[qproperty(QString, lockout)]
-        #[qproperty(QString, held_hub)]
-        #[qproperty(i32, held_hub_count)]
-        #[qproperty(QString, held_condition)]
-        #[qproperty(i32, held_condition_count)]
-        #[qproperty(QString, held_unapplicable)]
-        #[qproperty(i32, held_unapplicable_count)]
-        #[qproperty(QVariant, broad)]
-        #[qproperty(QString, unreviewed)]
+        #[qproperty(QVariant, review_lines)]
         type ActivePreset = super::ActivePresetRust;
 
         /// A review ended: `key` is `ok`, `notFound`, `notSaved` (with the helper's store, a draft
         /// never saved: only a saved preset is applied, ADR 0020), `unparsed`, `paused`, `denied`,
-        /// `notRunning` or `error`. `text` says what went wrong, empty for `ok`.
+        /// `notRunning` or `error`. `text` says what went wrong, empty for `ok`. `tone` says how to show it, as the shared code names how grave it is: `information`, `positive`, `warning` or `error`.
         #[qsignal]
-        fn review_done(self: Pin<&mut ActivePreset>, id: &QString, key: &QString, text: &QString);
+        fn review_done(
+            self: Pin<&mut ActivePreset>,
+            id: &QString,
+            key: &QString,
+            text: &QString,
+            tone: &QString,
+        );
 
-        /// An apply ended: `key` is `done`, as `reviewDone`, `lockout` (`names`, one per line),
+        /// An apply ended: `key` is `done`, as `reviewDone`, `lockout`,
         /// `pending`, `journal` or `rejected`. `unfinished`: some writes went through and the change is left to settle
-        /// on the interrupted-change page. `text` says what happened, empty for `lockout`.
+        /// on the interrupted-change page. `text` says what happened, empty for `lockout`, after which the session
+        /// reviews the preset again by itself and `reviewDone` follows. `tone` as for `reviewDone`.
         #[qsignal]
         fn apply_done(
             self: Pin<&mut ActivePreset>,
             id: &QString,
             key: &QString,
-            names: &QString,
             unfinished: bool,
             text: &QString,
+            tone: &QString,
         );
 
         /// A save ended: `action` is `saveInto` or `saveAs`; `key` is empty when it was made, else
-        /// `notFound`, `emptyName`, `invalidName`, `nameTaken` or `unwritable`. `text` says what happened.
+        /// `notFound`, `emptyName`, `invalidName`, `nameTaken` or `unwritable`. `text` says what happened,
+        /// `tone` as for `reviewDone`.
         #[qsignal]
-        fn saved(self: Pin<&mut ActivePreset>, action: &QString, key: &QString, text: &QString);
+        fn saved(
+            self: Pin<&mut ActivePreset>,
+            action: &QString,
+            key: &QString,
+            text: &QString,
+            tone: &QString,
+        );
 
-        /// What applying the preset would do, from reads only; answered by `reviewDone`.
+        /// What applying the preset would do, from reads only; answered by `reviewDone` and, when it can be applied,
+        /// by the session's question (`SessionQuestion` of `apply`), whose confirm applies it (`applyDone`).
         #[qinvokable]
         fn review(self: Pin<&mut ActivePreset>, id: &QString);
-
-        /// Moves the live policy to the preset; `confirmed`: the user saw the lock-out. Answered by
-        /// `applyDone`.
-        #[qinvokable]
-        fn apply(self: Pin<&mut ActivePreset>, id: &QString, confirmed: bool);
 
         /// Save into preset: the active preset's rules become the live ones.
         #[qinvokable]
@@ -113,25 +108,8 @@ mod ffi {
 pub struct ActivePresetRust {
     active_id: QString,
     active_name: QString,
-    status: QString,
-    offer_save: bool,
-    busy: bool,
-    added: QString,
-    removed: QString,
-    moved: QString,
-    added_count: i32,
-    removed_count: i32,
-    moved_count: i32,
     prompts: i32,
-    lockout: QString,
-    held_hub: QString,
-    held_hub_count: i32,
-    held_condition: QString,
-    held_condition_count: i32,
-    held_unapplicable: QString,
-    held_unapplicable_count: i32,
-    broad: QVariant,
-    unreviewed: QString,
+    review_lines: QVariant,
 }
 
 impl Default for ActivePresetRust {
@@ -139,35 +117,14 @@ impl Default for ActivePresetRust {
         Self {
             active_id: QString::default(),
             active_name: QString::default(),
-            status: QString::from("none"),
-            offer_save: false,
-            busy: false,
-            added: QString::default(),
-            removed: QString::default(),
-            moved: QString::default(),
-            added_count: 0,
-            removed_count: 0,
-            moved_count: 0,
             prompts: 0,
-            lockout: QString::default(),
-            held_hub: QString::default(),
-            held_hub_count: 0,
-            held_condition: QString::default(),
-            held_condition_count: 0,
-            held_unapplicable: QString::default(),
-            held_unapplicable_count: 0,
-            broad: list(std::iter::empty()),
-            unreviewed: QString::default(),
+            review_lines: map([]),
         }
     }
 }
 
 fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
-}
-
-fn lines(items: &[String]) -> QString {
-    QString::from(items.join("\n").as_str())
 }
 
 /// What to tell of an answer, in words; empty when there is nothing to tell.
@@ -182,16 +139,11 @@ fn said(answer: &Answer) -> QString {
 }
 
 impl ffi::ActivePreset {
-    /// Shows the active preset and its status as the session gives them.
+    /// Shows the active preset as the session gives it.
     fn show(mut self: Pin<&mut Self>, view: &ActiveView) {
         let id = view.id.clone().unwrap_or_default();
         self.as_mut().set_active_id(QString::from(id.as_str()));
-        self.as_mut()
-            .set_active_name(QString::from(view.name.as_str()));
-        self.as_mut().set_status(QString::from(view.status.key()));
-        self.as_mut().set_offer_save(view.offer_save);
-        self.as_mut().set_busy(view.busy);
-        self.set_unreviewed(lines(&view.unreviewed));
+        self.set_active_name(QString::from(view.name.as_str()));
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -206,43 +158,15 @@ impl ffi::ActivePreset {
 
     fn got_review(mut self: Pin<&mut Self>, id: &str, answer: &Answer, review: Option<&Review>) {
         if let Some(review) = review {
-            let diff = &review.diff;
-            self.as_mut().set_added(lines(&diff.added));
-            self.as_mut().set_removed(lines(&diff.removed));
-            self.as_mut().set_moved(lines(&diff.moved));
-            self.as_mut().set_added_count(count(diff.added.len()));
-            self.as_mut().set_removed_count(count(diff.removed.len()));
-            self.as_mut().set_moved_count(count(diff.moved.len()));
             self.as_mut().set_prompts(count(review.prompts));
-            self.as_mut().set_broad(list_of(&review.broad));
-            self.as_mut()
-                .set_lockout(lines(review.lockout.as_deref().unwrap_or_default()));
-            let held = &review.held_back;
-            self.as_mut().set_held_hub(lines(&held.hub));
-            self.as_mut().set_held_hub_count(count(held.hub.len()));
-            self.as_mut().set_held_condition(lines(&held.condition));
-            self.as_mut()
-                .set_held_condition_count(count(held.condition.len()));
-            self.as_mut()
-                .set_held_unapplicable(lines(&held.unapplicable));
-            self.as_mut()
-                .set_held_unapplicable_count(count(held.unapplicable.len()));
+            self.as_mut().set_review_lines(review.lines().to_variant());
         }
         self.review_done(
             &QString::from(id),
-            &QString::from(answer.key),
+            &QString::from(keys::answer(answer, "ok")),
             &said(answer),
+            &QString::from(keys::tone(answer.tone)),
         );
-    }
-
-    // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
-    #[expect(
-        clippy::unused_self,
-        reason = "a Qt invokable has to take self; the session it forwards to is the frontend's one"
-    )]
-    fn apply(self: Pin<&mut Self>, id: &QString, confirmed: bool) {
-        let id = id.to_string();
-        session::with(|session| session.apply_preset(id, confirmed));
     }
 
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
@@ -274,19 +198,20 @@ impl ffi::ActivePreset {
             PresetsEvent::Applied {
                 id,
                 answer,
-                names,
                 unfinished,
+                ..
             } => self.as_mut().apply_done(
                 &QString::from(id.as_str()),
-                &QString::from(answer.key),
-                &lines(&names),
+                &QString::from(keys::answer(&answer, "done")),
                 unfinished,
                 &said(&answer),
+                &QString::from(keys::tone(answer.tone)),
             ),
             PresetsEvent::ActiveSaved { into, answer } => self.saved(
                 &QString::from(if into { "saveInto" } else { "saveAs" }),
-                &QString::from(answer.key),
+                &QString::from(keys::answer(&answer, "")),
                 &said(&answer),
+                &QString::from(keys::tone(answer.tone)),
             ),
             PresetsEvent::Library(_) | PresetsEvent::Done { .. } | PresetsEvent::Edited { .. } => {}
         }

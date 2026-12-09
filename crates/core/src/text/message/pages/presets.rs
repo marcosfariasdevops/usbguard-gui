@@ -131,6 +131,8 @@ fixed! {
     ExportHint => tr("@info:tooltip", "Save this preset as a USBGuard rule file"),
     DuplicateAsks => tr("@action:button", "Duplicate").asks(),
     DeleteAsks => tr("@action:button", "Delete").asks(),
+    /// The button that opens the menu of a preset's or a rule's other actions.
+    MoreActions => tr("@info:tooltip the button that opens the menu of the other actions", "More actions"),
 
     // the rules of a preset
     RulesTitle => tr("@title", "Rules"),
@@ -224,11 +226,11 @@ pub enum Page {
     /// The title of the Apply review.
     ApplyTitle { preset: String },
     /// The devices Apply leaves blocked because their hub is not allowed, one per line.
-    HeldHub { count: u64, names: String },
+    HeldHub { names: Vec<String> },
     /// The devices a condition decides, which Apply leaves as they are, one per line.
-    HeldCondition { count: u64, names: String },
+    HeldCondition { names: Vec<String> },
     /// The devices a match or device rule decides, which Apply leaves as they are, one per line.
-    HeldUnapplicable { count: u64, names: String },
+    HeldUnapplicable { names: Vec<String> },
     /// The title of the Save review.
     SaveTitle { preset: String },
     /// What Save all does with `count` presets.
@@ -258,12 +260,10 @@ pub enum Page {
     DisabledCount { count: u64 },
     /// A preset's number of lines not understood, in its summary.
     UnreadableCount { count: u64 },
-    /// Facts about one thing, in the order given, in one summary line.
-    Facts(Vec<Value>),
     /// The accessible name of a preset file that cannot be used.
     UnusableFile { path: String },
     /// The accessible name of a preset: its name and its summary.
-    PresetAccessible { preset: String, summary: String },
+    PresetAccessible { preset: String, summary: Value },
     /// The title of the page of a preset's rules.
     RulesOf { preset: String },
     /// The title of the page of a preset's rule text.
@@ -274,22 +274,19 @@ pub enum Page {
     Unreadable { count: u64 },
     /// What deleting a rule from the preset does; `device` is what the rule is for.
     DeleteRuleText { device: String },
-    /// What a rule does: `target` Allow, Block or Reject, `reach` which devices, both in words.
-    Decision { target: String, reach: String },
-    /// What a rule says besides its decision.
-    Details(RuleFacts),
     /// The port a rule names, in its details.
     Port { port: String },
     /// The accessible name of a rule: its place in the order (from 1), its title, what it does, and whether it is
     /// disabled.
+    /// [`Message::preset_rule_accessible`] builds it from the row.
     RuleAccessible {
         position: u64,
-        title: String,
-        decision: String,
+        title: Value,
+        decision: Value,
         disabled: bool,
     },
     /// What a disabled rule does, in its accessible name.
-    DisabledDecision { decision: String },
+    DisabledDecision { decision: Value },
     /// A rule's place in the order, from 1.
     Position { position: u64 },
     /// The maker and product a rule names, from the USB ID database, and its USB ID.
@@ -323,40 +320,12 @@ pub struct PresetFacts {
     pub unreadable: u64,
 }
 
-/// What a rule's row says besides its decision.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RuleFacts {
-    pub disabled: bool,
-    /// The port it names, or empty.
-    pub port: String,
-    /// The kinds of device it is for, in words, or empty.
-    pub kinds: String,
-    /// A condition decides it.
-    pub conditional: bool,
-    /// Its comment, or empty.
-    pub comment: String,
-}
-
 const fn fixed(fixed: Fixed) -> Message {
     Message::Fixed(super::Fixed::Presets(fixed))
 }
 
 const fn page(page: Page) -> Message {
     Message::Page(super::Page::Presets(page))
-}
-
-/// Facts in one line, one after the other: the first, then the rest joined the same way.
-fn facts(parts: &[Value]) -> Entry {
-    match parts {
-        [] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", ""),
-        [only] => tr("@info {fact} is a fact about one thing, or nothing", "{fact}").with("fact", only.clone()),
-        [first, rest @ ..] => tr(
-            "@info {first} is a fact about one thing and {rest} the facts that follow it, in one summary line",
-            "{first} · {rest}",
-        )
-        .with("first", first.clone())
-        .with("rest", page(Page::Facts(rest.to_vec()))),
-    }
 }
 
 /// A message whose one value is the name of a preset.
@@ -412,34 +381,7 @@ impl PresetFacts {
                 .filter(|(n, _)| *n > 0)
                 .map(|(_, p)| page(p).into()),
         );
-        facts(&parts)
-    }
-}
-
-impl RuleFacts {
-    fn entry(&self) -> Entry {
-        let mut parts: Vec<Value> = Vec::new();
-        if self.disabled {
-            parts.push(fixed(Fixed::Disabled).into());
-        }
-        if !self.port.is_empty() {
-            parts.push(
-                page(Page::Port {
-                    port: self.port.clone(),
-                })
-                .into(),
-            );
-        }
-        if !self.kinds.is_empty() {
-            parts.push(self.kinds.as_str().into());
-        }
-        if self.conditional {
-            parts.push(fixed(Fixed::Conditional).into());
-        }
-        if !self.comment.is_empty() {
-            parts.push(self.comment.as_str().into());
-        }
-        facts(&parts)
+        Message::Facts(parts).entry()
     }
 }
 
@@ -456,9 +398,9 @@ impl Page {
             Self::ActiveModified { preset } => active_modified(preset),
             Self::CopyName { preset } => copy_name(preset),
             Self::ApplyTitle { preset } => apply_title(preset),
-            Self::HeldHub { count, names } => held_hub(*count, names),
-            Self::HeldCondition { count, names } => held_condition(*count, names),
-            Self::HeldUnapplicable { count, names } => held_unapplicable(*count, names),
+            Self::HeldHub { names } => held_hub(names),
+            Self::HeldCondition { names } => held_condition(names),
+            Self::HeldUnapplicable { names } => held_unapplicable(names),
             Self::SaveTitle { preset } => save_title(preset),
             Self::SaveAllIntro { count } => save_all_intro(*count),
             Self::SaveAllSaved {
@@ -476,7 +418,6 @@ impl Page {
             Self::BroadCount { count } => broad_count(*count),
             Self::DisabledCount { count } => disabled_count(*count),
             Self::UnreadableCount { count } => unreadable_count(*count),
-            Self::Facts(parts) => facts(parts),
             Self::UnusableFile { path } => unusable_file(path),
             Self::PresetAccessible { preset, summary } => preset_accessible(preset, summary),
             Self::RulesOf { preset } => rules_of(preset),
@@ -484,8 +425,6 @@ impl Page {
             Self::ChangedActive { preset } => changed_active(preset),
             Self::Unreadable { count } => unreadable(*count),
             Self::DeleteRuleText { device } => delete_rule_text(device),
-            Self::Decision { target, reach } => decision(target, reach),
-            Self::Details(facts) => facts.entry(),
             Self::Port { port } => {
                 tr("@info {port} is a port name", "Port {port}").with("port", port.as_str())
             }
@@ -495,7 +434,7 @@ impl Page {
                 decision,
                 disabled,
             } => rule_accessible(*position, title, decision, *disabled),
-            Self::DisabledDecision { decision } => disabled_decision(decision),
+            Self::DisabledDecision { decision } => disabled_decision(decision.clone()),
             Self::Position { position } => tr(
                 "@info the place of a rule in the order, {position} a number",
                 "{position}.",
@@ -575,34 +514,39 @@ fn apply_title(preset: &str) -> Entry {
     )
 }
 
-fn held_hub(count: u64, names: &str) -> Entry {
+/// How many names, as the number that picks a plural form.
+fn count(names: &[String]) -> u64 {
+    u64::try_from(names.len()).unwrap_or(u64::MAX)
+}
+
+fn held_hub(names: &[String]) -> Entry {
     trn(
         "@info {names} is a list of device names, one per line; {count} their number, which the English leaves out",
         "Apply leaves this device blocked: the hub it is plugged into is not allowed:\n{names}",
         "Apply leaves these devices blocked: the hub they are plugged into is not allowed:\n{names}",
-        count,
+        count(names),
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
-fn held_condition(count: u64, names: &str) -> Entry {
+fn held_condition(names: &[String]) -> Entry {
     trn(
         "@info {names} is a list of device names, one per line; {count} their number, which the English leaves out",
         "The rules do not settle this device (a condition decides), so Apply leaves it as it is:\n{names}",
         "The rules do not settle these devices (a condition decides), so Apply leaves them as they are:\n{names}",
-        count,
+        count(names),
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
-fn held_unapplicable(count: u64, names: &str) -> Entry {
+fn held_unapplicable(names: &[String]) -> Entry {
     trn(
         "@info {names} is a list of device names, one per line; {count} their number, which the English leaves out",
         "A match or device rule decides this device, which USBGuard cannot apply, so Apply leaves it as it is:\n{names}",
         "A match or device rule decides these devices, which USBGuard cannot apply, so Apply leaves them as they are:\n{names}",
-        count,
+        count(names),
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
 // the Save reviews and the other dialogs of the Presets page
@@ -744,7 +688,7 @@ fn unusable_file(path: &str) -> Entry {
     .with("path", path)
 }
 
-fn preset_accessible(preset: &str, summary: &str) -> Entry {
+fn preset_accessible(preset: &str, summary: &Value) -> Entry {
     named(
         tr(
             "@info:accessible the name of a preset in the list, {preset} its name, {summary} what it holds",
@@ -752,7 +696,7 @@ fn preset_accessible(preset: &str, summary: &str) -> Entry {
         ),
         preset,
     )
-    .with("summary", summary)
+    .with("summary", summary.clone())
 }
 
 // the pages of a preset's rules and text
@@ -804,34 +748,25 @@ fn delete_rule_text(device: &str) -> Entry {
     .with("device", device)
 }
 
-fn decision(target: &str, reach: &str) -> Entry {
-    tr(
-        "@info {target} is Allow, Block or Reject, {reach} which devices",
-        "{target} {reach}",
-    )
-    .with("target", target)
-    .with("reach", reach)
-}
-
-fn rule_accessible(position: u64, title: &str, decision: &str, disabled: bool) -> Entry {
+fn rule_accessible(position: u64, title: &Value, decision: &Value, disabled: bool) -> Entry {
     let decision: Value = if disabled {
         page(Page::DisabledDecision {
-            decision: decision.to_owned(),
+            decision: decision.clone(),
         })
         .into()
     } else {
-        decision.into()
+        decision.clone()
     };
     tr(
         "@info:accessible the name of a rule, {position} its place in the order, {title} its device, {decision} what it does",
         "Rule {position}, {title}, {decision}",
     )
     .with("position", position.to_string())
-    .with("title", title)
+    .with("title", title.clone())
     .with("decision", decision)
 }
 
-fn disabled_decision(decision: &str) -> Entry {
+fn disabled_decision(decision: Value) -> Entry {
     tr(
         "@info {decision} is what the rule does, the rule is disabled",
         "{decision}, disabled",
@@ -855,7 +790,9 @@ pub(super) fn samples() -> Vec<Message> {
         |preset| Page::ChangedActive { preset },
         |device| Page::DeleteRuleText { device },
         |port| Page::Port { port },
-        |decision| Page::DisabledDecision { decision },
+        |decision| Page::DisabledDecision {
+            decision: decision.into(),
+        },
     ];
     let counted: [fn(u64) -> Page; 11] = [
         |count| Page::RulesAdded { count },
@@ -870,10 +807,10 @@ pub(super) fn samples() -> Vec<Message> {
         |count| Page::UnreadableCount { count },
         |count| Page::Unreadable { count },
     ];
-    let held: [fn(u64, String) -> Page; 3] = [
-        |count, names| Page::HeldHub { count, names },
-        |count, names| Page::HeldCondition { count, names },
-        |count, names| Page::HeldUnapplicable { count, names },
+    let held: [fn(Vec<String>) -> Page; 3] = [
+        |names| Page::HeldHub { names },
+        |names| Page::HeldCondition { names },
+        |names| Page::HeldUnapplicable { names },
     ];
     let facts = |all: bool| PresetFacts {
         active: all,
@@ -886,16 +823,14 @@ pub(super) fn samples() -> Vec<Message> {
         disabled: 1,
         unreadable: u64::from(!all),
     };
-    let rule = |all: bool| RuleFacts {
-        disabled: all,
-        port: if all { "1-2".into() } else { String::new() },
-        kinds: "Keyboard".into(),
-        conditional: all,
-        comment: if all { "desk".into() } else { String::new() },
-    };
     let mut all: Vec<Page> = named.iter().map(|make| make("Home dock".into())).collect();
     all.extend(counted.iter().flat_map(|make| [make(0), make(1), make(3)]));
-    all.extend(held.iter().map(|make| make(2, "Keyboard\nMouse".into())));
+    all.extend(held.iter().flat_map(|make| {
+        [
+            make(vec!["Keyboard".into()]),
+            make(vec!["Keyboard".into(), "Mouse".into()]),
+        ]
+    }));
     all.extend([
         Page::SaveAllSaved {
             preset: "Home dock".into(),
@@ -909,7 +844,6 @@ pub(super) fn samples() -> Vec<Message> {
         },
         Page::Summary(facts(true)),
         Page::Summary(facts(false)),
-        Page::Facts(Vec::new()),
         Page::UnusableFile {
             path: "/home/me/.local/share/usbguard-gui/presets/x.json".into(),
         },
@@ -917,12 +851,6 @@ pub(super) fn samples() -> Vec<Message> {
             preset: "Home dock".into(),
             summary: "3 rules".into(),
         },
-        Page::Decision {
-            target: "Allow".into(),
-            reach: "this device".into(),
-        },
-        Page::Details(rule(true)),
-        Page::Details(rule(false)),
         Page::Position { position: 3 },
         Page::Maker {
             maker: "Acme Stick".into(),
@@ -943,7 +871,7 @@ pub(super) fn samples() -> Vec<Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::Page as Group, Page, PresetFacts, RuleFacts};
+    use super::{super::Page as Group, Page, PresetFacts};
     use crate::text::{Message, Text};
 
     fn english(page: Page) -> String {
@@ -986,26 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_s_details_and_name_read_as_before() {
-        let details = |port: &str, comment: &str| {
-            Page::Details(RuleFacts {
-                port: port.into(),
-                comment: comment.into(),
-                ..RuleFacts::default()
-            })
-        };
-        assert_eq!(english(details("", "")), "");
-        assert_eq!(english(details("", "desk")), "desk");
-        assert_eq!(
-            english(Page::Details(RuleFacts {
-                disabled: true,
-                port: "1-2".into(),
-                kinds: "Keyboard".into(),
-                conditional: true,
-                comment: "desk".into(),
-            })),
-            "Disabled, not applied · Port 1-2 · Keyboard · Only under a condition · desk"
-        );
+    fn a_rule_s_name_reads_as_before() {
         let accessible = |disabled| Page::RuleAccessible {
             position: 2,
             title: "Stick".into(),

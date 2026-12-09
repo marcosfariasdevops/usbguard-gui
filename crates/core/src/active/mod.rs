@@ -46,9 +46,11 @@
 //! lock-out guard and what the rules decide are judged against the live `ImplicitPolicyTarget`,
 //! which is allow while Paused. Locked does not stop them.
 
+mod lines;
 #[cfg(test)]
 mod tests;
 
+pub use lines::{BroadLine, BroadLines, ChangeList, ReviewLines};
 use std::collections::{HashMap, VecDeque};
 
 use crate::apply::{self, Helper, Resolution, Store, Via};
@@ -70,27 +72,6 @@ pub enum Status {
     Active,
     /// It no longer does.
     Modified,
-}
-
-impl Status {
-    /// The status [`Status::key`] names.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        [Self::None, Self::Unknown, Self::Active, Self::Modified]
-            .into_iter()
-            .find(|status| status.key() == key)
-    }
-
-    /// A stable name for the QML: no UI text.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Unknown => "unknown",
-            Self::Active => "active",
-            Self::Modified => "modified",
-        }
-    }
 }
 
 /// A live rule in canonical form, or as the daemon wrote it when the parser does not understand it.
@@ -671,7 +652,8 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// A stable name for the QML: no UI text.
+    /// A stable name for the logs, which the KDE frontend's keys for its QML agree with: no UI
+    /// text. A frontend decides by the session's `Problem`, not by this.
     #[must_use]
     pub const fn key(&self) -> &'static str {
         match self {
