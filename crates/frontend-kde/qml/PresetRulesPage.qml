@@ -91,7 +91,7 @@ Kirigami.ScrollablePage {
     function openAdd() {
         ruleField.text = "";
         deviceBox.currentIndex = deviceBox.count > 0 ? 0 : -1;
-        typed.checked = page.rules.addForm(deviceBox.count).typed;
+        typed.checked = page.rules.addForm(deviceBox.count, page.connection.connected).typed;
         fromDevice.checked = !typed.checked;
         onlyPort.checked = false;
         addDialog.open();
@@ -249,7 +249,7 @@ Kirigami.ScrollablePage {
         id: addDialog
 
         // what the form offers as it is filled in is core's: {fromDevice, deviceFields, ruleField, problem, canAdd}
-        readonly property var form: page.rules.addState(typed.checked, ruleField.text, deviceBox.currentIndex, deviceBox.count)
+        readonly property var form: page.rules.addState(typed.checked, ruleField.text, deviceBox.currentIndex, deviceBox.count, page.connection.connected, page.canEdit)
 
         title: Words.presetsAddRuleTitle
         padding: Kirigami.Units.largeSpacing
@@ -333,25 +333,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // One target under Change to, as the row offers it.
-    Component {
-        id: targetAction
-
-        Kirigami.Action {
-            required property var choice
-            // the rule's place, the rule as stored and how a sentence names it
-            required property int position
-            required property string rawText
-            required property string label
-
-            text: choice.text
-            icon.name: page.targetIcon(choice.key)
-            checkable: true
-            checked: choice.checked
-            onTriggered: page.begin("target", position, rawText, choice.key, label)
-        }
-    }
-
     ListView {
         id: list
 
@@ -402,6 +383,23 @@ Kirigami.ScrollablePage {
             required property var targets
 
             property bool expanded: false
+
+            // Change to's targets, one action each, as the row offers them
+            Instantiator {
+                id: targetActions
+
+                model: row.targets
+
+                Kirigami.Action {
+                    required property var modelData
+
+                    text: modelData.text
+                    icon.name: page.targetIcon(modelData.key)
+                    checkable: true
+                    checked: modelData.checked
+                    onTriggered: page.begin("target", row.index, row.rawText, modelData.key, row.sentenceName)
+                }
+            }
 
             width: ListView.view.width
             hoverEnabled: false
@@ -521,12 +519,14 @@ Kirigami.ScrollablePage {
                             text: Words.presetsChangeTo
                             icon.name: "document-edit"
                             enabled: page.canEdit
-                            children: row.targets.map(choice => targetAction.createObject(row, {
-                                    choice: choice,
-                                    position: row.index,
-                                    rawText: row.rawText,
-                                    label: row.sentenceName
-                                }))
+                            // the Instantiator owns them: they go with the row, or when its targets change
+                            children: {
+                                const made = [];
+                                for (let at = 0; at < targetActions.count; at++) {
+                                    made.push(targetActions.objectAt(at));
+                                }
+                                return made;
+                            }
                         },
                         Kirigami.Action {
                             text: row.expanded ? Words.presetsHideRuleText : Words.presetsShowRuleText

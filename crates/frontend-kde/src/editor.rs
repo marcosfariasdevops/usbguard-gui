@@ -11,6 +11,7 @@ use usbguard_gui_core::text::{Message, RowText, RulePage};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use usbguard_gui_core::editor::{Action, AddForm, Allowed, Edit, RuleOffer, TextEditor};
+use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
     Answer, DeviceHandle, EditChange, EditRequest, Event, PresetRules, PresetsEvent, PresetsView,
@@ -42,8 +43,8 @@ const ROLES: [&str; 14] = [
     "targets",
 ];
 
-/// The roles of what a row offers, which change with whether the preset can be edited now.
-const OFFER_ROLES: [i32; 3] = [USER_ROLE + 11, USER_ROLE + 12, USER_ROLE + 13];
+/// The roles of what a row offers that change with whether the preset can be edited now; Change to's targets do not.
+const OFFER_ROLES: [i32; 2] = [USER_ROLE + 11, USER_ROLE + 12];
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -158,14 +159,16 @@ mod ffi {
         #[qinvokable]
         fn reload(self: Pin<&mut PresetRules>);
 
-        /// How Add rule's form opens with `devices` connected devices listed: `{typed}`, true for a typed rule,
-        /// else From a device with the first one chosen. Core's (`AddForm`).
+        /// How Add rule's form opens with `devices` connected devices listed, `connected` when they can be read:
+        /// `{typed}`, true for a typed rule, else From a device with the first one chosen. Core's (`AddForm`).
         #[qinvokable]
-        fn add_form(self: &PresetRules, devices: i32) -> QVariant;
+        fn add_form(self: &PresetRules, devices: i32, connected: bool) -> QVariant;
 
         /// What Add rule's form offers as it is filled in (`typed`, the `rule` typed, the `device` chosen of
-        /// `devices`, -1 for none): `{fromDevice, deviceFields, ruleField, problem, canAdd}`, `problem` the words
-        /// of why the rule typed cannot be added, empty for none. Core's (`AddForm::state`).
+        /// `devices`, -1 for none), while the devices can be read (`connected`) and the preset edited (`canEdit`):
+        /// `{fromDevice, deviceFields, ruleField, problem, canAdd}`, `problem` the words of why the rule typed
+        /// cannot be added, empty for none. Core's (`AddForm::state`). Every value it goes by is an argument, so a
+        /// binding follows each.
         #[qinvokable]
         fn add_state(
             self: &PresetRules,
@@ -173,6 +176,8 @@ mod ffi {
             rule: &QString,
             device: i32,
             devices: i32,
+            connected: bool,
+            can_edit: bool,
         ) -> QVariant;
 
         /// The preset's whole text as it is stored, taken as the text page's start: its rules in canonical form,
@@ -450,26 +455,41 @@ impl ffi::PresetRules {
     }
 
     fn type_text(mut self: Pin<&mut Self>, text: &QString) {
-        self.as_mut().rust_mut().editor.set_typed(&text.to_string());
+        let typed = text.to_string();
+        if self.rust().editor.typed() == typed {
+            return;
+        }
+        self.as_mut().rust_mut().editor.set_typed(&typed);
         self.show_text();
     }
 
-    /// Whether the connected devices can be read, as the session last said.
-    fn connected(&self) -> bool {
-        self.rust().view.as_ref().is_some_and(|view| view.connected)
-    }
-
-    fn add_form(&self, devices: i32) -> QVariant {
-        let form = AddForm::new(self.connected(), usize::try_from(devices).unwrap_or(0));
+    // why: a QML invokable has to take self, though the form is the same for every list
+    #[expect(
+        clippy::unused_self,
+        reason = "a QML invokable has to take self, though the form is the same for every list"
+    )]
+    fn add_form(&self, devices: i32, connected: bool) -> QVariant {
+        let form = AddForm::new(connected, usize::try_from(devices).unwrap_or(0));
         map([("typed", QVariant::from(&form.typed))])
     }
 
-    fn add_state(&self, typed: bool, rule: &QString, device: i32, devices: i32) -> QVariant {
-        let mut form = AddForm::new(self.connected(), usize::try_from(devices).unwrap_or(0));
+    fn add_state(
+        &self,
+        typed: bool,
+        rule: &QString,
+        device: i32,
+        devices: i32,
+        connected: bool,
+        can_edit: bool,
+    ) -> QVariant {
+        let mut form = AddForm::new(connected, usize::try_from(devices).unwrap_or(0));
         form.typed = typed;
         form.rule = rule.to_string();
         form.device = usize::try_from(device).ok();
-        let state = form.state(self.rust().allowed);
+        let state = form.state(Allowed {
+            edit: can_edit,
+            ..self.rust().allowed
+        });
         map([
             ("fromDevice", QVariant::from(&state.from_device)),
             ("deviceFields", QVariant::from(&state.device_fields)),
@@ -533,9 +553,9 @@ impl ffi::PresetRules {
 
     fn set_target(self: Pin<&mut Self>, position: i32, expected: &QString, target: &QString) {
         // only a target Change to offers
-        let Some(target) = keys::target_named(&target.to_string()) else {
-            return;
-        };
+        // a target Change to does not offer goes as `match`, which the session refuses as deciding nothing, so the
+        // page hears how its edit ended
+        let target = keys::target_named(&target.to_string()).unwrap_or(Target::Match);
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         let rule = self.rule_at(at);
         self.start(
