@@ -1,5 +1,7 @@
 //! Errors and outcomes of the devices, the rules, the first run and the settings, state and activity files.
 
+use std::path::Path;
+
 use super::super::{Entry, tr};
 use super::Message;
 use crate::daemon::Error;
@@ -241,21 +243,21 @@ impl Message {
 
     /// Why the settings file is not used.
     #[must_use]
-    pub fn settings_problem(problem: &Problem, path: &str) -> Self {
+    pub fn settings_problem(problem: &Problem, path: Option<&Path>) -> Self {
         Self::file_problem(AppFile::Settings, problem, path)
     }
 
     /// Why the activity file is not used.
     #[must_use]
-    pub fn activity_problem(problem: &Problem, path: &str) -> Self {
+    pub fn activity_problem(problem: &Problem, path: Option<&Path>) -> Self {
         Self::file_problem(AppFile::Activity, problem, path)
     }
 
-    fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Self {
+    fn file_problem(file: AppFile, problem: &Problem, path: Option<&Path>) -> Self {
         Self::FileProblem {
             file,
             problem: problem.clone(),
-            path: path.to_owned(),
+            path: shown(path),
         }
     }
 
@@ -269,6 +271,11 @@ impl Message {
             _ => None,
         }
     }
+}
+
+/// A path as the words show it; empty when there is none.
+pub(super) fn shown(path: Option<&Path>) -> String {
+    path.map_or_else(String::new, |path| path.display().to_string())
 }
 
 pub(super) fn device_without_name() -> Entry {
@@ -853,10 +860,13 @@ mod tests {
             Problem::Unwritable(raw.to_owned()),
         ] {
             clean(&said(Some(Message::damaged_preset(&problem, false))));
-            clean(&said(Some(Message::directory_problem(&problem, "/dir"))));
+            clean(&said(Some(Message::directory_problem(
+                &problem,
+                Some(Path::new("/dir")),
+            ))));
             clean(&said(Some(Message::settings_problem(
                 &problem,
-                "/dir/settings.toml",
+                Some(Path::new("/dir/settings.toml")),
             ))));
         }
     }

@@ -258,13 +258,9 @@ impl PresetsPage {
         }
         imp.store_problem.set_revealed(unreadable);
         let problem = view.and_then(|view| {
-            let path = view
-                .presets
-                .dir()
-                .map_or_else(String::new, |dir| dir.display().to_string());
-            view.presets
-                .problem()
-                .map(|problem| text::plain(&Message::directory_problem(problem, &path)))
+            view.presets.problem().map(|problem| {
+                text::plain(&Message::directory_problem(problem, view.presets.dir()))
+            })
         });
         imp.problem
             .set_title(problem.as_deref().unwrap_or_default());

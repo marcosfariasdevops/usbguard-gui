@@ -101,14 +101,10 @@ impl ffi::ActivityLog {
 
     /// Shows the log as the session has it.
     fn show(mut self: Pin<&mut Self>, view: &ActivityView) {
-        let path = view
-            .path
-            .as_ref()
-            .map_or_else(String::new, |p| p.display().to_string());
         let (problem, problem_text) = view.problem.as_ref().map_or_else(Default::default, |p| {
             (
                 keys::store_problem(p).to_owned(),
-                words::show(&Words::activity_problem(p, &path)),
+                words::show(&Words::activity_problem(p, view.path.as_deref())),
             )
         });
         let mut rust = self.as_mut().rust_mut();

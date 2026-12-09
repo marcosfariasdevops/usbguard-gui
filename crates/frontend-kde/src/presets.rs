@@ -406,7 +406,9 @@ impl ffi::PresetLibrary {
             |p| {
                 (
                     QString::from(keys::store_problem(p)),
-                    QString::from(words::show(&Message::directory_problem(p, &path)).as_str()),
+                    QString::from(
+                        words::show(&Message::directory_problem(p, view.presets.dir())).as_str(),
+                    ),
                 )
             },
         );

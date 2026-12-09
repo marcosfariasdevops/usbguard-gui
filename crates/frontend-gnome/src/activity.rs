@@ -135,14 +135,10 @@ impl ActivityPage {
             } else {
                 "list"
             });
-        let path = view
-            .path
-            .as_ref()
-            .map_or_else(String::new, |path| path.display().to_string());
         let problem = view
             .problem
             .as_ref()
-            .map(|problem| text::plain(&Message::activity_problem(problem, &path)));
+            .map(|problem| text::plain(&Message::activity_problem(problem, view.path.as_deref())));
         imp.problem
             .set_title(problem.as_deref().unwrap_or_default());
         imp.problem.set_revealed(problem.is_some());

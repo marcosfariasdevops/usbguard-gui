@@ -3,9 +3,11 @@
 //! Each message is made from the core value that says what happened ([`Message::library_error`] and the others
 //! below), so a frontend hands the typed result over and shows the sentence.
 
+use std::path::Path;
+
 use super::super::{Entry, tr, trn};
 use super::Message;
-use super::outcomes::Fault;
+use super::outcomes::{Fault, shown};
 use super::pages::presets::{Page as PresetsPage, PresetFacts};
 use crate::active::Failure as ApplyFailure;
 use crate::daemon::Error as DaemonError;
@@ -252,12 +254,12 @@ impl Message {
 
     /// Why the presets directory as a whole is not usable; `path` is the directory.
     #[must_use]
-    pub fn directory_problem(problem: &Problem, path: &str) -> Self {
+    pub fn directory_problem(problem: &Problem, path: Option<&Path>) -> Self {
         let detail = Self::explain_fault(Fault::from(problem));
         match problem {
             Problem::Unwritable(_) => Self::PresetsUnwritable { detail },
             _ => Self::PresetsUnlistable {
-                path: path.to_owned(),
+                path: shown(path),
                 detail,
             },
         }
