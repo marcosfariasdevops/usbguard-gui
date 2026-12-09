@@ -151,8 +151,8 @@ pub enum Page {
     TemplateNotWritten { reason: Box<Message> },
     /// What is in a port: the `first` device's name and how many more (`count`).
     Contents { first: String, count: u64 },
-    /// A port the user did not name, by the kernel's `names` for it (`1-2`).
-    PortNamed { names: String },
+    /// A port the user did not name, by the kernel's `names` for it (`1-2`, one each; joined as a rule writes them).
+    PortNamed { names: Vec<String> },
     /// A duplicated layout starts with the corrections of the `layout` it copies.
     DuplicateLayoutHint { layout: String },
     /// A port template that allows `count` listed devices.
@@ -193,8 +193,8 @@ pub enum Page {
     DeviceAccessible { name: String, state: String },
     /// A rule that names the port: what it does (`target`) and the device or its text (`rule`).
     RuleLine { target: String, rule: String },
-    /// The only keyboard or mouse that work, `names` one per line, which a reconnect at the lock screen would block.
-    LockOut { names: String },
+    /// The only keyboard or mouse that work, `names` shown one per line, which a reconnect at the lock screen would block.
+    LockOut { names: Vec<String> },
 }
 
 impl Page {
@@ -229,7 +229,7 @@ impl Page {
                 "@label {names} is the kernel's names for a USB port, such as 1-2",
                 "Port {names}",
             )
-            .with("names", names.as_str()),
+            .with("names", names.join(", ")),
             Self::DuplicateLayoutHint { layout } => tr(
                 "@info {layout} is a layout's name",
                 "The new layout starts with the corrections of “{layout}”.",
@@ -291,7 +291,7 @@ impl Page {
                 "@info {names} is a list of device names, one per line",
                 "These are the only keyboard or mouse that work:\n{names}\nIf one reconnects while the screen is locked, as some do after suspend, it is blocked at the lock screen and you cannot type your password to unlock.",
             )
-            .with("names", names.as_str()),
+            .with("names", names.join("\n")),
         }
     }
 }
@@ -370,7 +370,9 @@ pub(super) fn samples() -> Vec<Message> {
             first: text("Keyboard"),
             count: 2,
         },
-        Page::PortNamed { names: text("1-2") },
+        Page::PortNamed {
+            names: vec![text("1-2")],
+        },
         Page::DuplicateLayoutHint {
             layout: text("Laptop alone"),
         },
@@ -420,7 +422,7 @@ pub(super) fn samples() -> Vec<Message> {
             rule: text("Keyboard"),
         },
         Page::LockOut {
-            names: text("Keyboard\nMouse"),
+            names: vec![text("Keyboard"), text("Mouse")],
         },
         Page::UnnamedDevice,
         Page::Empty,

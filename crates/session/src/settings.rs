@@ -69,7 +69,7 @@ impl SettingsView {
     pub fn lock_out_warning(&self) -> Option<Message> {
         (self.asks_lock_out() && !self.lock_out.is_empty()).then(|| {
             Message::Page(Page::PortsSettings(ports_settings::Page::LockOut {
-                names: self.lock_out.join("\n"),
+                names: self.lock_out.clone(),
             }))
         })
     }
@@ -180,7 +180,7 @@ mod tests {
             view.lock_out_warning(),
             Some(Message::Page(pages::Page::PortsSettings(
                 pages::ports_settings::Page::LockOut {
-                    names: "Keyboard\nMouse".into()
+                    names: vec!["Keyboard".into(), "Mouse".into()]
                 }
             )))
         );

@@ -202,7 +202,7 @@ impl Message {
         match failure {
             Failure::NotEmpty | Failure::Pending => None,
             Failure::Lockout(names) => Some(Self::WriteLockedOut {
-                names: names.join("\n"),
+                names: names.clone(),
             }),
             Failure::NothingChosen => Some(Self::WriteNothingChosen),
             Failure::Daemon {
@@ -448,12 +448,12 @@ pub(super) fn devices_not_listed(detail: &str) -> Entry {
     .with("detail", detail)
 }
 
-pub(super) fn write_locked_out(names: &str) -> Entry {
+pub(super) fn write_locked_out(names: &[String]) -> Entry {
     tr(
         "@info {names} is a list of device names, one per line",
         "Nothing was changed: no keyboard or mouse would work after the next restart. These would stop working:\n{names}",
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
 pub(super) fn write_nothing_chosen() -> Entry {
@@ -576,7 +576,7 @@ pub fn samples() -> Vec<Message> {
         Message::ServiceNotRunning,
         Message::DevicesNotListed { detail: detail() },
         Message::WriteLockedOut {
-            names: "Keyboard\nMouse".to_owned(),
+            names: vec!["Keyboard".to_owned(), "Mouse".to_owned()],
         },
         Message::WriteNothingChosen,
         Message::WriteDenied,

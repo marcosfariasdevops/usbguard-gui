@@ -146,8 +146,8 @@ pub enum Contents<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Title<'a> {
     Named(&'a str),
-    /// The kernel's names, as a rule's via-port writes them (`1-1, 1-2`).
-    Kernel(String),
+    /// The kernel's names for the port (`1-1`, `1-2`), one each.
+    Kernel(Vec<String>),
 }
 
 impl Entry {
@@ -203,7 +203,7 @@ impl Entry {
     #[must_use]
     pub fn title(&self) -> Title<'_> {
         if self.correction.name.is_empty() {
-            Title::Kernel(self.via_names())
+            Title::Kernel(self.port.via_ports().map(str::to_owned).collect())
         } else {
             Title::Named(&self.correction.name)
         }

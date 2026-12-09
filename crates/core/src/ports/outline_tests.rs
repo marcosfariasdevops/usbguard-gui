@@ -320,7 +320,10 @@ fn a_port_says_what_is_in_it_and_how_it_is_called() {
             others: 2
         }
     );
-    assert_eq!(entry.title(), Title::Kernel(entry.via_names()));
+    assert_eq!(
+        entry.title(),
+        Title::Kernel(entry.port.via_ports().map(str::to_owned).collect())
+    );
     entry.correction.name = "Left dock".into();
     assert_eq!(entry.title(), Title::Named("Left dock"));
 }
