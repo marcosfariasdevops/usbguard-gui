@@ -27,10 +27,6 @@ mod ffi {
         #[qml_singleton]
         type PortsSettingsText = super::PortsSettingsTextRust;
 
-        /// A duplicated layout starts with the corrections of the `layout` it copies.
-        #[qinvokable]
-        fn duplicate_layout_hint(self: &PortsSettingsText, layout: &QString) -> QString;
-
         /// The ports' corrections could not be saved, `detail` the reason, a clause.
         #[qinvokable]
         fn ports_not_saved(self: &PortsSettingsText, detail: &QString) -> QString;
@@ -42,7 +38,6 @@ mod ffi {
         /// A device to tick: its `device` name (the word for none when empty) and the `port` it is in.
         #[qinvokable]
         fn device_choice(self: &PortsSettingsText, device: &QString, port: &QString) -> QString;
-
     }
 }
 
@@ -58,12 +53,6 @@ fn page(page: Group) -> QString {
     reason = "a Qt invokable has to take self; the words are core's and need no state"
 )]
 impl ffi::PortsSettingsText {
-    fn duplicate_layout_hint(&self, layout: &QString) -> QString {
-        page(Group::DuplicateLayoutHint {
-            layout: layout.to_string(),
-        })
-    }
-
     fn ports_not_saved(&self, detail: &QString) -> QString {
         page(Group::PortsNotSaved {
             detail: detail.to_string(),

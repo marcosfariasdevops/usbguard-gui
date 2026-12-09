@@ -103,6 +103,7 @@ mod ffi {
         #[qproperty(bool, can_rename)]
         #[qproperty(bool, can_delete)]
         #[qproperty(bool, can_save)]
+        #[qproperty(bool, names_known)]
         #[qproperty(bool, can_apply)]
         #[qproperty(bool, unprotected)]
         #[qproperty(bool, modified)]
@@ -274,6 +275,8 @@ pub struct PresetLibraryRust {
     can_rename: bool,
     can_delete: bool,
     can_save: bool,
+    /// Whether the session has said what presets there are, which a name is checked against.
+    names_known: bool,
     can_apply: bool,
     unprotected: bool,
     modified: bool,
@@ -303,6 +306,7 @@ impl Default for PresetLibraryRust {
             can_rename: false,
             can_delete: false,
             can_save: false,
+            names_known: false,
             can_apply: false,
             unprotected: false,
             modified: false,
@@ -419,6 +423,7 @@ impl ffi::PresetLibrary {
         self.as_mut().show_rows(new);
         self.as_mut().show_offers(&view);
         self.as_mut().rust_mut().view = Some(view);
+        self.as_mut().set_names_known(true);
         self.as_mut().set_path(QString::from(path.as_str()));
         self.as_mut().set_store_problem(QString::from(store_key));
         self.as_mut()
@@ -679,8 +684,10 @@ impl ffi::PresetLibrary {
     }
 
     fn check_name(&self, mode: &QString, id: &QString, typed: &QString) -> QVariant {
-        let checked = Self::asked_name(mode, id, "")
-            .map(|dialog| dialog.check(self.presets(), &typed.to_string()));
+        // no mode yet, while the page has no dialog open: nothing to check, and nothing wrong
+        let checked = keys::name_mode_named(&mode.to_string()).map(|mode| {
+            NameDialog::check_for(mode, &id.to_string(), self.presets(), &typed.to_string())
+        });
         map([
             (
                 "usable",

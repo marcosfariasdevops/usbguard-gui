@@ -276,7 +276,7 @@ impl OfferVariant for Outline {
 }
 
 impl ToVariant for Layouts {
-    /// `{active, hasLayout, names: [..], choices: [..], activeName}`, `active` -1 while there is none. `hasLayout`
+    /// `{active, hasLayout, choices: [..], activeName}`, `active` -1 while there is none. `hasLayout`
     /// says whether there is a layout to switch from, duplicate, rename or delete, and `choices` is what the list of
     /// layouts shows, each layout by the name the page shows for it, as core says (`Layouts::has_layout`,
     /// `port_text::layout_choices`); `activeName` is the active one's.
@@ -291,7 +291,6 @@ impl ToVariant for Layouts {
                         .map_or(-1, |at| i32::try_from(at).unwrap_or(-1)),
                 ),
             ),
-            ("names", list(self.names().map(text))),
             (
                 "choices",
                 list(
@@ -680,7 +679,7 @@ mod tests {
         let variant = Layouts::default().to_variant();
         assert_eq!(
             keys(&variant),
-            ["active", "activeName", "choices", "hasLayout", "names"]
+            ["active", "activeName", "choices", "hasLayout"]
         );
         assert_eq!(member(&variant, "active").value::<i32>(), Some(-1));
         assert_eq!(member(&variant, "hasLayout").value::<bool>(), Some(false));

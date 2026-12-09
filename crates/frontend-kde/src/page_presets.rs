@@ -45,10 +45,6 @@ mod ffi {
         #[qinvokable]
         fn active_modified(self: &PresetsText, preset: &QString) -> QString;
 
-        /// The name a copy of `preset` is given first.
-        #[qinvokable]
-        fn copy_name(self: &PresetsText, preset: &QString) -> QString;
-
         /// The `count` devices Apply leaves blocked because their hub is not allowed: `names`, one per line.
         #[qinvokable]
         fn held_hub(self: &PresetsText, n: i32, names: &QString) -> QString;
@@ -164,12 +160,6 @@ impl ffi::PresetsText {
 
     fn active_modified(&self, preset: &QString) -> QString {
         presets(Presets::ActiveModified {
-            preset: preset.to_string(),
-        })
-    }
-
-    fn copy_name(&self, preset: &QString) -> QString {
-        presets(Presets::CopyName {
             preset: preset.to_string(),
         })
     }

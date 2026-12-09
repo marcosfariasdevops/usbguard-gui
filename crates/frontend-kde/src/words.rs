@@ -90,8 +90,6 @@ mod ffi {
         #[qproperty(QString, devices_nothing_yet_explained, cxx_name = "devicesNothingYetExplained", READ, CONSTANT)]
         // presets
         #[qproperty(QString, presets_title, cxx_name = "presetsTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_default_generated, cxx_name = "presetsDefaultGenerated", READ, CONSTANT)]
-        #[qproperty(QString, presets_default_current, cxx_name = "presetsDefaultCurrent", READ, CONSTANT)]
         #[qproperty(QString, presets_new_preset, cxx_name = "presetsNewPreset", READ, CONSTANT)]
         #[qproperty(QString, presets_import, cxx_name = "presetsImport", READ, CONSTANT)]
         #[qproperty(QString, presets_import_hint, cxx_name = "presetsImportHint", READ, CONSTANT)]
@@ -106,17 +104,7 @@ mod ffi {
         #[qproperty(QString, presets_none_active, cxx_name = "presetsNoneActive", READ, CONSTANT)]
         #[qproperty(QString, presets_save_as, cxx_name = "presetsSaveAs", READ, CONSTANT)]
         #[qproperty(QString, presets_imported_broad, cxx_name = "presetsImportedBroad", READ, CONSTANT)]
-        #[qproperty(QString, presets_generate_title, cxx_name = "presetsGenerateTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_rename_title, cxx_name = "presetsRenameTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_duplicate_title, cxx_name = "presetsDuplicateTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_save_live_title, cxx_name = "presetsSaveLiveTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_new_title, cxx_name = "presetsNewTitle", READ, CONSTANT)]
-        #[qproperty(QString, presets_generate, cxx_name = "presetsGenerate", READ, CONSTANT)]
-        #[qproperty(QString, presets_rename, cxx_name = "presetsRename", READ, CONSTANT)]
-        #[qproperty(QString, presets_duplicate, cxx_name = "presetsDuplicate", READ, CONSTANT)]
         #[qproperty(QString, presets_save, cxx_name = "presetsSave", READ, CONSTANT)]
-        #[qproperty(QString, presets_create, cxx_name = "presetsCreate", READ, CONSTANT)]
-        #[qproperty(QString, presets_generate_explained, cxx_name = "presetsGenerateExplained", READ, CONSTANT)]
         #[qproperty(QString, presets_name, cxx_name = "presetsName", READ, CONSTANT)]
         #[qproperty(QString, presets_name_accessible, cxx_name = "presetsNameAccessible", READ, CONSTANT)]
         #[qproperty(QString, presets_rules_explained, cxx_name = "presetsRulesExplained", READ, CONSTANT)]
@@ -214,11 +202,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_delete_layout, cxx_name = "portsSettingsDeleteLayout", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_reset_all, cxx_name = "portsSettingsResetAll", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_refresh, cxx_name = "portsSettingsRefresh", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_rename, cxx_name = "portsSettingsRename", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_create, cxx_name = "portsSettingsCreate", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_new_layout_hint, cxx_name = "portsSettingsNewLayoutHint", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_rename_layout_hint, cxx_name = "portsSettingsRenameLayoutHint", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_no_template, cxx_name = "portsSettingsNoTemplate", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_template_block, cxx_name = "portsSettingsTemplateBlock", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_template_changed, cxx_name = "portsSettingsTemplateChanged", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_go_to_presets, cxx_name = "portsSettingsGoToPresets", READ, CONSTANT)]
@@ -227,7 +210,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_no_ports, cxx_name = "portsSettingsNoPorts", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_no_ports_explained, cxx_name = "portsSettingsNoPortsExplained", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_this_computer, cxx_name = "portsSettingsThisComputer", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_other_ports, cxx_name = "portsSettingsOtherPorts", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_not_placed, cxx_name = "portsSettingsNotPlaced", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_on_hub_ports, cxx_name = "portsSettingsOnHubPorts", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_only_devices_title, cxx_name = "portsSettingsOnlyDevicesTitle", READ, CONSTANT)]
@@ -236,9 +218,6 @@ mod ffi {
         #[qproperty(QString, ports_settings_only_kind_title, cxx_name = "portsSettingsOnlyKindTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_only_kind_explained, cxx_name = "portsSettingsOnlyKindExplained", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_kind_of_device, cxx_name = "portsSettingsKindOfDevice", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_rename_layout_title, cxx_name = "portsSettingsRenameLayoutTitle", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_duplicate_layout_title, cxx_name = "portsSettingsDuplicateLayoutTitle", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_new_layout_title, cxx_name = "portsSettingsNewLayoutTitle", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_name, cxx_name = "portsSettingsName", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_layout_example, cxx_name = "portsSettingsLayoutExample", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_delete_layout_explained, cxx_name = "portsSettingsDeleteLayoutExplained", READ, CONSTANT)]
@@ -248,23 +227,11 @@ mod ffi {
         #[qproperty(QString, ports_settings_port_example, cxx_name = "portsSettingsPortExample", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_side_label, cxx_name = "portsSettingsSideLabel", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_side, cxx_name = "portsSettingsSide", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_no_firmware_side, cxx_name = "portsSettingsNoFirmwareSide", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_place_along, cxx_name = "portsSettingsPlaceAlong", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_left, cxx_name = "portsSettingsMoveLeft", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_up, cxx_name = "portsSettingsMoveUp", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_right, cxx_name = "portsSettingsMoveRight", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_move_down, cxx_name = "portsSettingsMoveDown", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_hide_port, cxx_name = "portsSettingsHidePort", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_hide_port_hint, cxx_name = "portsSettingsHidePortHint", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_reset_port, cxx_name = "portsSettingsResetPort", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_rule_template, cxx_name = "portsSettingsRuleTemplate", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_no_active_preset, cxx_name = "portsSettingsNoActivePreset", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_template_stale, cxx_name = "portsSettingsTemplateStale", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_regenerate, cxx_name = "portsSettingsRegenerate", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_block_everything, cxx_name = "portsSettingsBlockEverything", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_only_devices, cxx_name = "portsSettingsOnlyDevices", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_only_kind, cxx_name = "portsSettingsOnlyKind", READ, CONSTANT)]
-        #[qproperty(QString, ports_settings_remove_template, cxx_name = "portsSettingsRemoveTemplate", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_devices, cxx_name = "portsSettingsDevices", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_nothing_plugged, cxx_name = "portsSettingsNothingPlugged", READ, CONSTANT)]
         #[qproperty(QString, ports_settings_allow, cxx_name = "portsSettingsAllow", READ, CONSTANT)]
@@ -382,8 +349,6 @@ pub struct WordsRust {
     devices_nothing_yet_explained: QString,
     // presets
     presets_title: QString,
-    presets_default_generated: QString,
-    presets_default_current: QString,
     presets_new_preset: QString,
     presets_import: QString,
     presets_import_hint: QString,
@@ -398,17 +363,7 @@ pub struct WordsRust {
     presets_none_active: QString,
     presets_save_as: QString,
     presets_imported_broad: QString,
-    presets_generate_title: QString,
-    presets_rename_title: QString,
-    presets_duplicate_title: QString,
-    presets_save_live_title: QString,
-    presets_new_title: QString,
-    presets_generate: QString,
-    presets_rename: QString,
-    presets_duplicate: QString,
     presets_save: QString,
-    presets_create: QString,
-    presets_generate_explained: QString,
     presets_name: QString,
     presets_name_accessible: QString,
     presets_rules_explained: QString,
@@ -506,11 +461,6 @@ pub struct WordsRust {
     ports_settings_delete_layout: QString,
     ports_settings_reset_all: QString,
     ports_settings_refresh: QString,
-    ports_settings_rename: QString,
-    ports_settings_create: QString,
-    ports_settings_new_layout_hint: QString,
-    ports_settings_rename_layout_hint: QString,
-    ports_settings_no_template: QString,
     ports_settings_template_block: QString,
     ports_settings_template_changed: QString,
     ports_settings_go_to_presets: QString,
@@ -519,7 +469,6 @@ pub struct WordsRust {
     ports_settings_no_ports: QString,
     ports_settings_no_ports_explained: QString,
     ports_settings_this_computer: QString,
-    ports_settings_other_ports: QString,
     ports_settings_not_placed: QString,
     ports_settings_on_hub_ports: QString,
     ports_settings_only_devices_title: QString,
@@ -528,9 +477,6 @@ pub struct WordsRust {
     ports_settings_only_kind_title: QString,
     ports_settings_only_kind_explained: QString,
     ports_settings_kind_of_device: QString,
-    ports_settings_rename_layout_title: QString,
-    ports_settings_duplicate_layout_title: QString,
-    ports_settings_new_layout_title: QString,
     ports_settings_name: QString,
     ports_settings_layout_example: QString,
     ports_settings_delete_layout_explained: QString,
@@ -540,23 +486,11 @@ pub struct WordsRust {
     ports_settings_port_example: QString,
     ports_settings_side_label: QString,
     ports_settings_side: QString,
-    ports_settings_no_firmware_side: QString,
     ports_settings_place_along: QString,
-    ports_settings_move_left: QString,
-    ports_settings_move_up: QString,
-    ports_settings_move_right: QString,
-    ports_settings_move_down: QString,
     ports_settings_hide_port: QString,
     ports_settings_hide_port_hint: QString,
     ports_settings_reset_port: QString,
     ports_settings_rule_template: QString,
-    ports_settings_no_active_preset: QString,
-    ports_settings_template_stale: QString,
-    ports_settings_regenerate: QString,
-    ports_settings_block_everything: QString,
-    ports_settings_only_devices: QString,
-    ports_settings_only_kind: QString,
-    ports_settings_remove_template: QString,
     ports_settings_devices: QString,
     ports_settings_nothing_plugged: QString,
     ports_settings_allow: QString,
@@ -678,8 +612,6 @@ impl Default for WordsRust {
             devices_nothing_yet_explained: say(Fixed::Devices(pages::devices::Fixed::NothingYetExplained)),
             // presets
             presets_title: say(Fixed::Presets(pages::presets::Fixed::Title)),
-            presets_default_generated: say(Fixed::Presets(pages::presets::Fixed::DefaultGenerated)),
-            presets_default_current: say(Fixed::Presets(pages::presets::Fixed::DefaultCurrent)),
             presets_new_preset: say(Fixed::Presets(pages::presets::Fixed::NewPreset)),
             presets_import: say(Fixed::Presets(pages::presets::Fixed::Import)),
             presets_import_hint: say(Fixed::Presets(pages::presets::Fixed::ImportHint)),
@@ -694,17 +626,7 @@ impl Default for WordsRust {
             presets_none_active: say(Fixed::Presets(pages::presets::Fixed::NoneActive)),
             presets_save_as: say(Fixed::Presets(pages::presets::Fixed::SaveAs)),
             presets_imported_broad: say(Fixed::Presets(pages::presets::Fixed::ImportedBroad)),
-            presets_generate_title: say(Fixed::Presets(pages::presets::Fixed::GenerateTitle)),
-            presets_rename_title: say(Fixed::Presets(pages::presets::Fixed::RenameTitle)),
-            presets_duplicate_title: say(Fixed::Presets(pages::presets::Fixed::DuplicateTitle)),
-            presets_save_live_title: say(Fixed::Presets(pages::presets::Fixed::SaveLiveTitle)),
-            presets_new_title: say(Fixed::Presets(pages::presets::Fixed::NewTitle)),
-            presets_generate: say(Fixed::Presets(pages::presets::Fixed::Generate)),
-            presets_rename: say(Fixed::Presets(pages::presets::Fixed::Rename)),
-            presets_duplicate: say(Fixed::Presets(pages::presets::Fixed::Duplicate)),
             presets_save: say(Fixed::Presets(pages::presets::Fixed::Save)),
-            presets_create: say(Fixed::Presets(pages::presets::Fixed::Create)),
-            presets_generate_explained: say(Fixed::Presets(pages::presets::Fixed::GenerateExplained)),
             presets_name: say(Fixed::Presets(pages::presets::Fixed::Name)),
             presets_name_accessible: say(Fixed::Presets(pages::presets::Fixed::NameAccessible)),
             presets_rules_explained: say(Fixed::Presets(pages::presets::Fixed::RulesExplained)),
@@ -802,11 +724,6 @@ impl Default for WordsRust {
             ports_settings_delete_layout: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DeleteLayout)),
             ports_settings_reset_all: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ResetAll)),
             ports_settings_refresh: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Refresh)),
-            ports_settings_rename: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Rename)),
-            ports_settings_create: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Create)),
-            ports_settings_new_layout_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutHint)),
-            ports_settings_rename_layout_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RenameLayoutHint)),
-            ports_settings_no_template: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoTemplate)),
             ports_settings_template_block: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateBlock)),
             ports_settings_template_changed: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateChanged)),
             ports_settings_go_to_presets: say(Fixed::PortsSettings(pages::ports_settings::Fixed::GoToPresets)),
@@ -815,7 +732,6 @@ impl Default for WordsRust {
             ports_settings_no_ports: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoPorts)),
             ports_settings_no_ports_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoPortsExplained)),
             ports_settings_this_computer: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ThisComputer)),
-            ports_settings_other_ports: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OtherPorts)),
             ports_settings_not_placed: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NotPlaced)),
             ports_settings_on_hub_ports: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnHubPorts)),
             ports_settings_only_devices_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyDevicesTitle)),
@@ -824,9 +740,6 @@ impl Default for WordsRust {
             ports_settings_only_kind_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindTitle)),
             ports_settings_only_kind_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKindExplained)),
             ports_settings_kind_of_device: say(Fixed::PortsSettings(pages::ports_settings::Fixed::KindOfDevice)),
-            ports_settings_rename_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RenameLayoutTitle)),
-            ports_settings_duplicate_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DuplicateLayoutTitle)),
-            ports_settings_new_layout_title: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NewLayoutTitle)),
             ports_settings_name: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Name)),
             ports_settings_layout_example: say(Fixed::PortsSettings(pages::ports_settings::Fixed::LayoutExample)),
             ports_settings_delete_layout_explained: say(Fixed::PortsSettings(pages::ports_settings::Fixed::DeleteLayoutExplained)),
@@ -836,23 +749,11 @@ impl Default for WordsRust {
             ports_settings_port_example: say(Fixed::PortsSettings(pages::ports_settings::Fixed::PortExample)),
             ports_settings_side_label: say(Fixed::PortsSettings(pages::ports_settings::Fixed::SideLabel)),
             ports_settings_side: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Side)),
-            ports_settings_no_firmware_side: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoFirmwareSide)),
             ports_settings_place_along: say(Fixed::PortsSettings(pages::ports_settings::Fixed::PlaceAlong)),
-            ports_settings_move_left: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveLeft)),
-            ports_settings_move_up: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveUp)),
-            ports_settings_move_right: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveRight)),
-            ports_settings_move_down: say(Fixed::PortsSettings(pages::ports_settings::Fixed::MoveDown)),
             ports_settings_hide_port: say(Fixed::PortsSettings(pages::ports_settings::Fixed::HidePort)),
             ports_settings_hide_port_hint: say(Fixed::PortsSettings(pages::ports_settings::Fixed::HidePortHint)),
             ports_settings_reset_port: say(Fixed::PortsSettings(pages::ports_settings::Fixed::ResetPort)),
             ports_settings_rule_template: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RuleTemplate)),
-            ports_settings_no_active_preset: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NoActivePreset)),
-            ports_settings_template_stale: say(Fixed::PortsSettings(pages::ports_settings::Fixed::TemplateStale)),
-            ports_settings_regenerate: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Regenerate)),
-            ports_settings_block_everything: say(Fixed::PortsSettings(pages::ports_settings::Fixed::BlockEverything)),
-            ports_settings_only_devices: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyDevices)),
-            ports_settings_only_kind: say(Fixed::PortsSettings(pages::ports_settings::Fixed::OnlyKind)),
-            ports_settings_remove_template: say(Fixed::PortsSettings(pages::ports_settings::Fixed::RemoveTemplate)),
             ports_settings_devices: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Devices)),
             ports_settings_nothing_plugged: say(Fixed::PortsSettings(pages::ports_settings::Fixed::NothingPlugged)),
             ports_settings_allow: say(Fixed::PortsSettings(pages::ports_settings::Fixed::Allow)),

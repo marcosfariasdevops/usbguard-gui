@@ -95,17 +95,27 @@ impl NameDialog {
     /// Whether `name` can be used among `presets`, and why not. Renaming a preset to its own name is fine.
     #[must_use]
     pub fn check(&self, presets: Option<&Presets>, name: &str) -> NameCheck {
-        let Some(presets) = presets else {
-            return NameCheck {
-                usable: false,
-                problem: None,
-            };
+        check_among(self.except.as_deref(), presets, name)
+    }
+
+    /// [`NameDialog::check`] for the dialog of `mode` over the preset `id`, without making the dialog's words.
+    #[must_use]
+    pub fn check_for(mode: NameMode, id: &str, presets: Option<&Presets>, name: &str) -> NameCheck {
+        check_among((mode == NameMode::Rename).then_some(id), presets, name)
+    }
+}
+
+fn check_among(except: Option<&str>, presets: Option<&Presets>, name: &str) -> NameCheck {
+    let Some(presets) = presets else {
+        return NameCheck {
+            usable: false,
+            problem: None,
         };
-        let problem = presets.name_problem(name, self.except.as_deref());
-        NameCheck {
-            usable: problem.is_none(),
-            problem: problem.and_then(Message::name_problem),
-        }
+    };
+    let problem = presets.name_problem(name, except);
+    NameCheck {
+        usable: problem.is_none(),
+        problem: problem.and_then(Message::name_problem),
     }
 }
 

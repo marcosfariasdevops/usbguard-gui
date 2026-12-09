@@ -806,14 +806,10 @@ impl PortsPage {
         drop(open);
         clear(&container);
         let idle = imp.waiting.get().is_none();
-        let Some(shown) = imp
-            .view
-            .borrow()
-            .as_ref()
-            .map(|view| view.template_view(&entry.port.id, idle))
-        else {
-            return;
-        };
+        let shown = imp.view.borrow().as_ref().map_or_else(
+            || TemplateView::of(None, None, idle),
+            |view| view.template_view(&entry.port.id, idle),
+        );
         let offer = match shown {
             TemplateView::NoPreset { sentence, go } => {
                 container.append(&wrapped(&text::plain(&sentence)));

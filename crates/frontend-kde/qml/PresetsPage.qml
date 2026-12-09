@@ -110,12 +110,18 @@ Kirigami.ScrollablePage {
             takesRules: false
         })
     // Whether the name typed can be used, and what to tell beside the field if it cannot.
-    readonly property var nameCheck: page.library.checkName(page.mode, page.targetId, nameField.text)
+    readonly property var nameCheck: page.library.namesKnown && page.mode.length > 0 ? page.library.checkName(page.mode, page.targetId, nameField.text) : ({
+            usable: false,
+            problem: ""
+        })
     readonly property bool takesRules: page.nameView.takesRules
     readonly property string nameText: page.nameCheck.problem
     readonly property bool canSave: page.nameCheck.usable
 
     function openDialog(mode, id, name) {
+        if (!page.library.namesKnown) {
+            return;
+        }
         page.mode = mode;
         page.targetId = id;
         page.targetName = name;
@@ -217,7 +223,7 @@ Kirigami.ScrollablePage {
             icon.name: "list-add"
             shortcut: StandardKey.New
             // why: the editors are pushed beside this page and keep it alive, so the shortcut only counts on the page in front
-            enabled: page.isCurrentPage
+            enabled: page.isCurrentPage && page.library.namesKnown
             onTriggered: page.openDialog("new", "", "")
         },
         Kirigami.Action {
@@ -232,7 +238,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsFromDevices
             icon.name: "drive-removable-media-usb"
-            enabled: page.library.canGenerate
+            enabled: page.library.canGenerate && page.library.namesKnown
             onTriggered: page.openDialog("generate", "", "")
         },
         Kirigami.Action {

@@ -75,6 +75,8 @@ fn a_rename_may_keep_the_name_but_a_copy_may_not() {
     let rename = NameDialog::of(NameMode::Rename, &id, "Home");
     assert!(rename.check(Some(&presets), "Home").usable);
     assert!(rename.check(Some(&presets), "  home ").usable);
+    assert!(NameDialog::check_for(NameMode::Rename, &id, Some(&presets), "Home").usable);
+    assert!(!NameDialog::check_for(NameMode::Duplicate, &id, Some(&presets), "Home").usable);
     let copy = NameDialog::of(NameMode::Duplicate, &id, "Home");
     let check = copy.check(Some(&presets), "Home");
     assert!(!check.usable);

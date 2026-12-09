@@ -128,10 +128,10 @@ mod ffi {
         /// them, as a JS object (`Outline` in `variant.rs`), read again by the session
         /// whenever the devices change (ADR 0013) and when `refreshPorts` asks, with the user's
         /// corrections from `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
-        /// `portLayouts` is the layouts as a JS object `{active, names}` (`Layouts` in `variant.rs`).
+        /// `portLayouts` is the layouts as a JS object `{active, hasLayout, choices, activeName}` (`Layouts` in `variant.rs`).
         /// What a port's dialog says beside what is plugged in is the session's too (#344): `portDetails` is, by port id,
         /// what it says of its rule template, with the buttons that work now, and the rules of the policy that name it
-        /// (`port_details` in `variant.rs`); `templateBusy` is true while a template waits for its answer.
+        /// (`port_details` in `variant.rs`), the buttons that write off while a template waits for its answer.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -149,7 +149,6 @@ mod ffi {
         #[qproperty(QString, ports_problem)]
         #[qproperty(QVariant, port_layouts)]
         #[qproperty(QVariant, port_details)]
-        #[qproperty(bool, template_busy)]
         type DaemonConnection = super::DaemonConnectionRust;
 
         #[cxx_override]
@@ -392,7 +391,6 @@ pub struct DaemonConnectionRust {
     port_details: QVariant,
     /// What the session last said of the ports, for the dialogs that are made from it.
     ports: PortsView,
-    template_busy: bool,
     /// The tag of the port template that waits for its answer.
     template_waiting: Option<u64>,
     rows: Vec<Row>,
@@ -419,7 +417,6 @@ impl Default for DaemonConnectionRust {
             layout_count: 0,
             port_details: port_details(&PortsView::default(), true),
             ports: PortsView::default(),
-            template_busy: false,
             template_waiting: None,
             rows: Vec::new(),
         }
@@ -620,7 +617,6 @@ impl ffi::DaemonConnection {
             tag = Some(session.write_port_template(&entry, choice));
         });
         self.as_mut().rust_mut().template_waiting = tag;
-        self.as_mut().set_template_busy(tag.is_some());
         self.show_port_details();
     }
 
@@ -633,7 +629,6 @@ impl ffi::DaemonConnection {
     /// Tells the page how the template it asked for ended.
     fn template_written(mut self: Pin<&mut Self>, answer: &Answer) {
         self.as_mut().rust_mut().template_waiting = None;
-        self.as_mut().set_template_busy(false);
         self.as_mut().show_port_details();
         let text = answer
             .message
