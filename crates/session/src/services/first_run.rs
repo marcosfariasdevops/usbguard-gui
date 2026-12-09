@@ -223,6 +223,10 @@ pub(super) struct FirstRun {
     check_wanted: bool,
     /// The devices to choose from were asked for while a job ran.
     load_wanted: bool,
+    /// A way out of an interrupted change was asked for while a job ran: `(restore, confirmed)`.
+    settle_wanted: Option<(bool, bool)>,
+    /// The rules for a choice were asked for while a job ran.
+    generate_wanted: Option<Vec<DeviceHandle>>,
     /// What the job that runs is, while `busy`.
     running: Running,
     /// The section a frontend last said its window shows.
@@ -353,12 +357,22 @@ impl Services {
         self.first.review = Turn::Idle;
         self.first.check_wanted = false;
         self.first.load_wanted = false;
+        self.first.settle_wanted = None;
+        self.first.generate_wanted = None;
         self.set_first_busy(false);
     }
 
     fn finish_first_job(&mut self) {
         self.set_first_busy(false);
-        if self.first.check_wanted {
+        // what the user asked for comes before what the session looks for by itself
+        if let Some((restore, confirmed)) = self.first.settle_wanted.take() {
+            self.settle(restore, confirmed);
+        } else if let Some(chosen) = self.first.generate_wanted.take() {
+            // the page may have left meanwhile
+            if self.guide() == Guide::Generate {
+                self.generate_policy(chosen);
+            }
+        } else if self.first.check_wanted {
             self.first.check_wanted = false;
             self.check_interrupted();
         } else if self.first.load_wanted {
@@ -481,6 +495,7 @@ impl Services {
 
     pub(super) fn generate_policy(&mut self, chosen: Vec<DeviceHandle>) {
         if self.first.busy {
+            self.first.generate_wanted = Some(chosen);
             return;
         }
         let Some(journal) = self.journal.clone() else {
@@ -592,8 +607,11 @@ impl Services {
         self.show_guide();
     }
 
+    /// Settles the interrupted change; after the job that runs, if one does, so the way out the user
+    /// chose is never dropped.
     pub(super) fn settle(&mut self, restore: bool, confirmed: bool) {
         if self.first.busy {
+            self.first.settle_wanted = Some((restore, confirmed));
             return;
         }
         let resolution = if restore {

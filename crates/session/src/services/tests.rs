@@ -1128,6 +1128,23 @@ fn a_listing_asked_for_while_a_look_runs_is_made_once_it_ends() {
 }
 
 #[test]
+fn rules_asked_for_while_a_first_run_job_runs_are_written_once_it_ends() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
+    ui.mark();
+    // nothing chosen: the answer is the proof that the request was not dropped
+    ui.session.generate_policy(Vec::new());
+    ui.run_for(Duration::from_millis(100));
+    gate.open();
+    let answer = ui.until("the answer", |event| match event {
+        Event::FirstRun(FirstRunEvent::Generated { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.problem, Some(Problem::NothingChosen));
+}
+
+#[test]
 fn a_listing_asked_for_is_not_made_when_the_page_left_meanwhile() {
     let bus = bus_for_the_first_run();
     let gate = Arc::new(JobGate::closed());
