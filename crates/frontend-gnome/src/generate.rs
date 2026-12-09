@@ -23,7 +23,7 @@ mod imp {
 
     use adw::subclass::prelude::*;
     use gtk::glib;
-    use usbguard_gui_core::first_run::{Review, Selection};
+    use usbguard_gui_core::first_run::{Review, Selection, Work};
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(resource = "/dev/marcosfarias/UsbguardGui/Gnome/generate_page.ui")]
@@ -50,10 +50,8 @@ mod imp {
         pub choice: RefCell<Selection>,
         /// What the latest choice would write.
         pub review: RefCell<Option<Review>>,
-        /// A first-run job runs.
-        pub busy: Cell<bool>,
-        /// From the confirmation until the answer: the password prompts are open.
-        pub applying: Cell<bool>,
+        /// What of the first run runs, as the session last said.
+        pub work: Cell<Work>,
     }
 
     #[glib::object_subclass]
@@ -139,8 +137,8 @@ impl GeneratePage {
     pub fn hear(&self, event: &FirstRunEvent) {
         let imp = self.imp();
         match event {
-            FirstRunEvent::Busy(busy) => {
-                imp.busy.set(*busy);
+            FirstRunEvent::Busy(work) => {
+                imp.work.set(*work);
                 self.show_review();
             }
             FirstRunEvent::Loaded { answer, candidates } => {
@@ -153,11 +151,7 @@ impl GeneratePage {
                 self.show_review();
                 self.say(answer);
             }
-            FirstRunEvent::Generated { answer, .. } => {
-                imp.applying.set(false);
-                self.show_review();
-                self.say(answer);
-            }
+            FirstRunEvent::Generated { answer, .. } => self.say(answer),
             FirstRunEvent::Checked { .. } | FirstRunEvent::Settled { .. } => {}
         }
     }
@@ -258,7 +252,6 @@ impl GeneratePage {
     fn show_review(&self) {
         let imp = self.imp();
         let review = imp.review.borrow().clone();
-        let applying = imp.applying.get();
         let offer = self.offer();
         let (rules, prompts) =
             review.map_or_else(|| (Vec::new(), 0), |review| (review.rules, review.prompts));
@@ -271,7 +264,7 @@ impl GeneratePage {
                     prompts: count(prompts),
                 },
             )))));
-        imp.waiting.set_revealed(applying);
+        imp.waiting.set_revealed(offer.waiting);
         if let Some(warning) = &offer.lockout {
             imp.lockout.set_title(&text::plain(warning));
         }
@@ -285,11 +278,7 @@ impl GeneratePage {
     /// What core says the page offers now, from the latest review and what runs.
     fn offer(&self) -> Offer {
         let imp = self.imp();
-        Offer::of(
-            imp.review.borrow().as_ref(),
-            imp.busy.get(),
-            imp.applying.get(),
-        )
+        Offer::of(imp.review.borrow().as_ref(), imp.work.get())
     }
 
     /// Asks to confirm writing the rules: how many, and how many password prompts follow.
@@ -325,12 +314,9 @@ impl GeneratePage {
         dialog.present(self.root().as_ref());
     }
 
-    /// Writes the rules for the ticked devices and allows them now.
+    /// Writes the rules for the ticked devices and allows them now; the session says while it does.
     fn write(&self) {
-        let imp = self.imp();
-        imp.applying.set(true);
-        self.show_review();
-        let chosen = imp.choice.borrow().chosen();
+        let chosen = self.imp().choice.borrow().chosen();
         session::with(|session| session.generate_policy(chosen));
     }
 }

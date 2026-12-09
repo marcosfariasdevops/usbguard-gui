@@ -64,8 +64,6 @@ mod imp {
         pub empty_new: TemplateChild<gtk::Button>,
         /// The presets as the session sent them last, with everything the page says and offers of them.
         pub view: RefCell<Option<PresetsView>>,
-        /// The preset a review or an apply is for.
-        pub applying: RefCell<Option<String>>,
         /// The last review of applying a preset that went through, which Apply's question shows.
         pub review: RefCell<Option<(String, usbguard_gui_core::active::Review)>>,
         /// The session's question of Apply, while it is open.
@@ -516,20 +514,25 @@ impl PresetsPage {
     }
 
     /// Apply: what changes is read first; the session's question follows the review.
+    #[expect(
+        clippy::unused_self,
+        reason = "the page's rows and the editor ask the page; the session it forwards to is the frontend's one"
+    )]
     pub fn start_apply(&self, id: &str) {
-        self.imp().applying.replace(Some(id.to_owned()));
         let id = id.to_owned();
         session::with(|session| session.review_preset(id));
     }
 
+    /// A review ended: one that went through is kept for Apply's question, which follows; why one did not is said.
+    /// Every review answers the user's Apply, so none is someone else's.
     fn reviewed(&self, id: &str, answer: &Answer, review: Option<&Review>) {
-        let imp = self.imp();
         match review {
             Some(review) if answer.is_done() => {
-                imp.review.replace(Some((id.to_owned(), review.clone())));
+                self.imp()
+                    .review
+                    .replace(Some((id.to_owned(), review.clone())));
             }
-            _ if imp.applying.borrow().as_deref() == Some(id) => self.said(answer),
-            _ => {}
+            _ => self.said(answer),
         }
     }
 

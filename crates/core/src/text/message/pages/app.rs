@@ -48,9 +48,6 @@ fixed! {
     Cancel => tr("@action:button", "Cancel"),
     PauseTitle => tr("@title:window", "Pause USBGuard"),
     PauseButton => tr("@action:button", "Pause"),
-    PauseFive => tr("@option:radio", "For 5 minutes"),
-    PauseQuarter => tr("@option:radio", "For 15 minutes"),
-    PauseHour => tr("@option:radio", "For 1 hour"),
     // the protection banner
     LockedBanner => tr(
         "@info",

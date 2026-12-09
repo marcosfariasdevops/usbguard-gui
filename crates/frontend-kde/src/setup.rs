@@ -15,7 +15,9 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
-use usbguard_gui_core::first_run::{CallOut, Candidate, Interrupted, Offer, Review, Selection};
+use usbguard_gui_core::first_run::{
+    CallOut, Candidate, Interrupted, Offer, Review, Selection, WayOut, Work,
+};
 use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{Answer, Event, FirstRunEvent, Guide, Session};
 
@@ -66,13 +68,14 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// The first-run assistant. The list is the connected devices to choose from while the policy is
-        /// empty. `busy` is true while a job runs, `applying` from the confirmed Apply until its answer.
+        /// empty. `busy` is true while a job runs, `applying` while the rules are written, both as the session says.
         /// `rules`, `ruleCount` and `prompts` describe the choice now: the rules that would be written
         /// (one per line) and how many password prompts writing them costs. What the page offers now is
         /// core's answer (`first_run::Offer`): `canApply`, `canSkip` (Not now), the row's `tickable`, and
         /// `lockoutWarning`, the warning that the choice would leave no keyboard or mouse (empty when
-        /// there is nothing to warn of). `pending` is empty, or what is live after an interrupted change:
-        /// `old`, `target` or `mixed`, with its counts and the cost of each way out. `guide` is the first-run page the
+        /// there is nothing to warn of). `pending` is empty, or what is live after an interrupted change, in words;
+        /// `restoreLine` and `finishLine` say what each way out leaves and costs, and `restoreLockout` and
+        /// `finishLockout` what it warns of (empty for nothing), all core's (`Interrupted::explained`). `guide` is the first-run page the
         /// state calls for (`notInstalled`, `notRunning`, `incompatible`, `readsDenied`,
         /// `checking`, `interrupted`, `generate`), empty when the pages of the window apply;
         /// `journalError` says why the record of an interrupted change cannot be read, if it cannot.
@@ -88,10 +91,8 @@ mod ffi {
         #[qproperty(bool, can_skip)]
         #[qproperty(QString, lockout_warning)]
         #[qproperty(QString, pending)]
-        #[qproperty(i32, pending_old)]
-        #[qproperty(i32, pending_target)]
-        #[qproperty(i32, restore_prompts)]
-        #[qproperty(i32, finish_prompts)]
+        #[qproperty(QString, restore_line)]
+        #[qproperty(QString, finish_line)]
         #[qproperty(QString, restore_lockout)]
         #[qproperty(QString, finish_lockout)]
         #[qproperty(QString, guide)]
@@ -225,6 +226,8 @@ mod ffi {
 #[derive(Default)]
 pub struct PolicySetupRust {
     busy: bool,
+    /// What of the first run runs, as the session last said.
+    work: Work,
     rules: QString,
     rule_count: i32,
     prompts: i32,
@@ -235,10 +238,8 @@ pub struct PolicySetupRust {
     /// What the latest choice would write, which the offer goes by.
     review: Option<Review>,
     pending: QString,
-    pending_old: i32,
-    pending_target: i32,
-    restore_prompts: i32,
-    finish_prompts: i32,
+    restore_line: QString,
+    finish_line: QString,
     restore_lockout: QString,
     finish_lockout: QString,
     guide: QString,
@@ -270,16 +271,6 @@ fn tone(answer: &Answer) -> QString {
 
 fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
-}
-
-/// The warning beside a way out of an interrupted change that would leave no keyboard or mouse, finished; empty
-/// when it would not.
-fn warning(lockout: Option<&[String]>) -> QString {
-    QString::from(
-        Message::settle_warning(lockout)
-            .map_or_else(String::new, |message| words::show(&message))
-            .as_str(),
-    )
 }
 
 impl ffi::PolicySetup {
@@ -367,10 +358,8 @@ impl ffi::PolicySetup {
         session::with(|session| session.review_choice(chosen));
     }
 
-    fn generate(mut self: Pin<&mut Self>) {
+    fn generate(self: Pin<&mut Self>) {
         let chosen = self.rust().choice.chosen();
-        self.as_mut().set_applying(true);
-        self.as_mut().show_offer();
         session::with(|session| session.generate_policy(chosen));
     }
 
@@ -434,7 +423,7 @@ impl ffi::PolicySetup {
     /// What core says the page offers now, from the latest review and what runs.
     fn offer(&self) -> Offer {
         let rust = self.rust();
-        Offer::of(rust.review.as_ref(), rust.busy, rust.applying)
+        Offer::of(rust.review.as_ref(), rust.work)
     }
 
     /// Shows what the page offers now: Apply, Not now, the warning of a lock-out, and which boxes can be ticked.
@@ -442,6 +431,7 @@ impl ffi::PolicySetup {
         let offer = self.offer();
         self.as_mut().set_can_apply(offer.apply);
         self.as_mut().set_can_skip(offer.skip);
+        self.as_mut().set_applying(offer.waiting);
         self.as_mut().set_lockout_warning(QString::from(
             offer.lockout.as_ref().map_or_default(words::show).as_str(),
         ));
@@ -461,23 +451,32 @@ impl ffi::PolicySetup {
             self.as_mut().set_pending(QString::default());
             return;
         };
-        self.as_mut().set_pending_old(count(left.old));
-        self.as_mut().set_pending_target(count(left.target));
+        // what is live and what each way out says and warns of are core's
+        let explained = left.explained();
+        let warning = |way: &WayOut| {
+            QString::from(
+                way.warning
+                    .as_ref()
+                    .map_or_else(String::new, words::show)
+                    .as_str(),
+            )
+        };
         self.as_mut()
-            .set_restore_prompts(count(left.restore.prompts));
-        self.as_mut().set_finish_prompts(count(left.finish.prompts));
+            .set_restore_line(QString::from(words::show(&explained.restore.line).as_str()));
         self.as_mut()
-            .set_restore_lockout(warning(left.restore.lockout.as_deref()));
+            .set_finish_line(QString::from(words::show(&explained.finish.line).as_str()));
         self.as_mut()
-            .set_finish_lockout(warning(left.finish.lockout.as_deref()));
-        self.set_pending(QString::from(keys::live(left.live)));
+            .set_restore_lockout(warning(&explained.restore));
+        self.as_mut().set_finish_lockout(warning(&explained.finish));
+        self.set_pending(QString::from(words::show(&explained.live).as_str()));
     }
 
     /// Runs on the GUI thread: takes in one event of the session's.
     fn hear(mut self: Pin<&mut Self>, event: FirstRunEvent) {
         match event {
-            FirstRunEvent::Busy(busy) => {
-                self.as_mut().set_busy(busy);
+            FirstRunEvent::Busy(work) => {
+                self.as_mut().rust_mut().work = work;
+                self.as_mut().set_busy(work.busy());
                 self.show_offer();
             }
             FirstRunEvent::Loaded { answer, candidates } => self.loaded(&answer, candidates),
@@ -487,8 +486,6 @@ impl ffi::PolicySetup {
                 unfinished,
                 prompts,
             } => {
-                self.as_mut().set_applying(false);
-                self.as_mut().show_offer();
                 self.generate_done(
                     &QString::from(keys::answer(&answer, "done")),
                     &said(&answer),

@@ -7,8 +7,7 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
-use usbguard_gui_core::apply::Live;
-use usbguard_gui_core::text::pages::{Page, app, guide};
+use usbguard_gui_core::text::pages::{app, guide};
 use usbguard_gui_core::text::{Message, Question};
 use usbguard_gui_session::{Asking, FirstRunEvent, Problem, Session};
 
@@ -86,10 +85,6 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-fn count(value: usize) -> u64 {
-    u64::try_from(value).unwrap_or(u64::MAX)
-}
-
 impl InterruptedPage {
     fn set_up(&self) {
         let imp = self.imp();
@@ -121,8 +116,9 @@ impl InterruptedPage {
     pub fn hear(&self, event: &FirstRunEvent) {
         let imp = self.imp();
         match event {
-            FirstRunEvent::Busy(busy) => {
-                imp.busy.set_revealed(*busy);
+            FirstRunEvent::Busy(work) => {
+                let busy = work.busy();
+                imp.busy.set_revealed(busy);
                 for button in [&imp.restore, &imp.finish, &imp.retry] {
                     button.set_sensitive(!busy);
                 }
@@ -172,35 +168,19 @@ impl InterruptedPage {
             imp.ways.set_visible(false);
             return;
         };
-        let explained = text::guide(match left.live {
-            Live::Old => guide::Fixed::StillOld,
-            Live::Target => guide::Fixed::AtTarget,
-            Live::Mixed => guide::Fixed::Mixed,
-        });
+        // what is live and what each way out says and warns of are core's
+        let explained = left.explained();
         imp.status
-            .set_description(Some(&glib::markup_escape_text(&explained)));
-        imp.restore_group
-            .set_description(Some(&glib::markup_escape_text(&text::page(Page::Guide(
-                guide::Page::Restore {
-                    rules: count(left.old),
-                    prompts: count(left.restore.prompts),
-                },
-            )))));
-        imp.finish_group
-            .set_description(Some(&glib::markup_escape_text(&text::page(Page::Guide(
-                guide::Page::Finish {
-                    rules: count(left.target),
-                    prompts: count(left.finish.prompts),
-                },
-            )))));
-        // whether each way warns, and of what, is core's
-        for (label, way) in [
-            (&imp.restore_lockout, &left.restore),
-            (&imp.finish_lockout, &left.finish),
+            .set_description(Some(&glib::markup_escape_text(&text::plain(
+                &explained.live,
+            ))));
+        for (group, label, way) in [
+            (&imp.restore_group, &imp.restore_lockout, &explained.restore),
+            (&imp.finish_group, &imp.finish_lockout, &explained.finish),
         ] {
-            let warning = Message::settle_warning(way.lockout.as_deref());
-            label.set_label(&warning.as_ref().map_or_else(String::new, text::plain));
-            label.set_visible(warning.is_some());
+            group.set_description(Some(&glib::markup_escape_text(&text::plain(&way.line))));
+            label.set_label(&way.warning.as_ref().map_or_else(String::new, text::plain));
+            label.set_visible(way.warning.is_some());
         }
         imp.ways.set_visible(true);
     }

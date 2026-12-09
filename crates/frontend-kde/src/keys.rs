@@ -3,9 +3,8 @@
 //! shown to the user.
 
 use usbguard_gui_core::activity;
-use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::devices::{self, Outcome};
-use usbguard_gui_core::editor::{Action, split_list};
+use usbguard_gui_core::editor::{Action, changes_to, split_list};
 use usbguard_gui_core::ports::dialog::Along;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Side, Status};
@@ -297,13 +296,19 @@ pub const fn rule_target(target: Option<Target>) -> &'static str {
     }
 }
 
-/// The target a preset's page asks for a rule (`allow`, `block`, `reject`); any other name gives `match`, which the
-/// editor refuses as deciding nothing.
-pub fn target_named(key: &str) -> Target {
-    [Target::Allow, Target::Block, Target::Reject]
-        .into_iter()
-        .find(|target| rule_target(Some(*target)) == key)
-        .unwrap_or(Target::Match)
+/// The target a preset's page asks for a rule, by the name `rule_target` gives it; `None` for a name of none that
+/// Change to offers (core's `changes_to`).
+pub fn target_named(key: &str) -> Option<Target> {
+    [
+        Target::Allow,
+        Target::Block,
+        Target::Reject,
+        Target::Match,
+        Target::Device,
+    ]
+    .into_iter()
+    .filter(|target| changes_to(*target))
+    .find(|target| rule_target(Some(*target)) == key)
 }
 
 /// What an entry of the activity tells of.
@@ -315,15 +320,6 @@ pub const fn activity_event(event: activity::Event) -> &'static str {
         activity::Event::Allow => "allow",
         activity::Event::AllowAlways => "allowAlways",
         activity::Event::Block => "block",
-    }
-}
-
-/// Which rules are live after a rule change that was interrupted.
-pub const fn live(live: Live) -> &'static str {
-    match live {
-        Live::Old => "old",
-        Live::Target => "target",
-        Live::Mixed => "mixed",
     }
 }
 
@@ -580,11 +576,15 @@ mod tests {
 
     #[test]
     fn a_target_is_read_from_its_name_and_any_other_decides_nothing() {
-        assert_eq!(target_named("allow"), Target::Allow);
-        assert_eq!(target_named("block"), Target::Block);
-        assert_eq!(target_named("reject"), Target::Reject);
-        assert_eq!(target_named("device"), Target::Match);
-        assert_eq!(target_named("nonsense"), Target::Match);
+        assert_eq!(target_named("allow"), Some(Target::Allow));
+        assert_eq!(target_named("block"), Some(Target::Block));
+        assert_eq!(target_named("reject"), Some(Target::Reject));
+        assert_eq!(
+            target_named("device"),
+            None,
+            "Change to offers no such target"
+        );
+        assert_eq!(target_named("nonsense"), None);
         assert_eq!(rule_target(None), "unreadable");
     }
 
@@ -761,13 +761,6 @@ mod tests {
 
     #[test]
     fn what_a_page_shows_has_the_name_the_qml_matches() {
-        for (state, name) in [
-            (Live::Old, "old"),
-            (Live::Target, "target"),
-            (Live::Mixed, "mixed"),
-        ] {
-            assert_eq!(live(state), name);
-        }
         for (state, name) in [
             (StoreState::Loading, "loading"),
             (StoreState::Known, ""),

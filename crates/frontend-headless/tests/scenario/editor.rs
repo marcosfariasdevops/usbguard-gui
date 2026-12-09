@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use usbguard_gui_core::editor::{Action, Edit};
+use usbguard_gui_core::editor::{Action, Edit, TextEditor};
 use usbguard_gui_core::rule::{Target, parse_rule};
 use usbguard_gui_core::text::{Message, RowText, RulePage, Tone, pages};
 use usbguard_gui_session::fake::FakeStore;
@@ -135,6 +135,19 @@ fn a_rule_is_added_changed_enabled_moved_and_deleted() {
         Message::preset_rule_details(&row, true).as_ref().map(said),
         Some("Disabled, not applied".to_owned())
     );
+    // what a row offers is the session's: the first rule does not move up, the last does not move down, and Change
+    // to offers the targets a rule decides by, the rule's own chosen
+    let rules = editor.rules();
+    let (first, last) = (rules.offer(0), rules.offer(1));
+    assert!(first.edit && !first.move_up && first.move_down);
+    assert!(last.move_up && !last.move_down);
+    let chosen: Vec<Target> = first
+        .targets
+        .iter()
+        .filter(|choice| choice.chosen)
+        .map(|choice| choice.target)
+        .collect();
+    assert_eq!(chosen, [Target::Allow]);
 
     // add: after the last rule, which is where it is shown
     let edited = editor.ok(EditChange::Add("block id 1234:5678".to_owned()), None);
@@ -293,14 +306,26 @@ fn edit_as_text_replaces_the_rules_or_points_at_the_line_that_is_wrong() {
     assert_eq!(edited.answer.problem, Some(Problem::Nul));
     assert_eq!(editor.texts(), before, "nothing was changed");
 
-    let text = format!("{KEYBOARD}\n# kept as written\nblock id 1234:5678\n");
-    let edited = editor.ok(EditChange::Text(text), None);
+    // the page keeps what is typed against the text as stored, and offers Save once it differs and can be saved
+    let mut page = TextEditor::default();
+    page.load(&editor.text());
+    page.set_typed(&format!(
+        "{KEYBOARD}\n# kept as written\nblock   id 1234:5678\n"
+    ));
+    let state = page.state(editor.rules().allowed());
+    assert!(state.save && !state.apply, "{state:?}");
+    let edited = editor.ok(EditChange::Text(page.typed().to_owned()), None);
+    let saved = edited.answer.is_done();
     // what the page says of a saved text comes with the answer: the preset is not the active one
     assert_eq!(
         (edited.answer.message, edited.answer.tone),
         (Some(Message::text_saved(false)), Tone::Positive)
     );
     assert_eq!(editor.texts(), [KEYBOARD, "block id 1234:5678"]);
+    // the save went through: the page loads the text again, in the form the preset keeps
+    assert!(page.edited(Action::Text, saved, &editor.text()));
+    assert_eq!(page.typed(), editor.text());
+    assert!(!page.state(editor.rules().allowed()).changed);
     assert!(
         editor.text().contains("# kept as written"),
         "{}",

@@ -188,3 +188,37 @@ fn an_outcome_hands_over_its_names_and_detail() {
     assert_eq!(failed.names(), [] as [String; 0]);
     assert_eq!(Outcome::Done.names(), [] as [String; 0]);
 }
+
+#[test]
+fn paused_offers_each_of_its_lengths_with_its_own_words_and_the_default_chosen_at_first() {
+    let choices: Vec<PauseChoice> = pause_choices().collect();
+    assert_eq!(
+        choices
+            .iter()
+            .map(|choice| choice.minutes)
+            .collect::<Vec<_>>(),
+        PAUSE_CHOICES
+    );
+    let chosen: Vec<u64> = choices
+        .iter()
+        .filter(|choice| choice.default)
+        .map(|choice| choice.minutes)
+        .collect();
+    assert_eq!(chosen, [PAUSE_DEFAULT]);
+    // the words go by the length, never by the place in the list
+    for choice in &choices {
+        assert_eq!(
+            choice.words(),
+            crate::text::Message::PauseLength {
+                minutes: choice.minutes
+            }
+        );
+    }
+    let mut said: Vec<String> = choices
+        .iter()
+        .map(|choice| crate::text::Text::english().show(&choice.words()).text)
+        .collect();
+    said.sort();
+    said.dedup();
+    assert_eq!(said.len(), choices.len(), "{said:?}");
+}

@@ -601,7 +601,9 @@ fn the_page_offers_apply_for_a_reviewed_choice_that_writes_a_rule_and_locks_nobo
         prompts: 1,
         lockout,
     };
-    let apply = |review: Option<&Review>, busy| Offer::of(review, busy, false).apply;
+    let apply = |review: Option<&Review>, busy| {
+        Offer::of(review, if busy { Work::Busy } else { Work::Idle }).apply
+    };
     let good = review(&["allow id 1d6b:0002"], None);
     assert!(apply(Some(&good), false));
     assert!(!apply(Some(&good), true), "not while a job runs");
@@ -612,7 +614,7 @@ fn the_page_offers_apply_for_a_reviewed_choice_that_writes_a_rule_and_locks_nobo
     // a guard that names nothing stops nothing and warns of nothing
     let unnamed = review(&["allow id 1d6b:0002"], Some(vec![]));
     assert!(apply(Some(&unnamed), false));
-    assert_eq!(Offer::of(Some(&unnamed), false, false).lockout, None);
+    assert_eq!(Offer::of(Some(&unnamed), Work::Idle).lockout, None);
 }
 
 #[test]
@@ -623,13 +625,16 @@ fn the_page_warns_of_a_lock_out_until_the_rules_are_being_written() {
         lockout: Some(vec!["Keyboard".into()]),
     };
     assert_eq!(
-        Offer::of(Some(&locked), false, false).lockout,
+        Offer::of(Some(&locked), Work::Idle).lockout,
         Some(Message::LockoutGenerate {
             names: vec!["Keyboard".into()]
         })
     );
-    assert_eq!(Offer::of(Some(&locked), true, true).lockout, None);
-    assert_eq!(Offer::of(None, false, false).lockout, None);
+    let writing = Offer::of(Some(&locked), Work::Writing);
+    assert_eq!(writing.lockout, None);
+    assert!(writing.waiting && !writing.apply && !writing.skip && !writing.choose);
+    assert!(!Offer::of(Some(&locked), Work::Busy).waiting);
+    assert_eq!(Offer::of(None, Work::Idle).lockout, None);
 }
 
 #[test]
@@ -649,11 +654,11 @@ fn nothing_is_chosen_or_skipped_while_a_job_runs_and_a_required_device_is_never_
         required,
         rule: String::new(),
     };
-    let idle = Offer::of(None, false, false);
+    let idle = Offer::of(None, Work::Idle);
     assert!(idle.skip && idle.choose);
     assert!(idle.may_tick(&candidate(false)));
     assert!(!idle.may_tick(&candidate(true)));
-    let busy = Offer::of(None, true, false);
+    let busy = Offer::of(None, Work::Busy);
     assert!(!busy.skip && !busy.choose);
     assert!(!busy.may_tick(&candidate(false)));
 }
@@ -771,4 +776,55 @@ fn the_text_logged_for_a_failure_holds_no_rule_or_serial() {
         unfinished: false,
     };
     assert!(!unreadable.raw().contains("SECRET"), "{}", unreadable.raw());
+}
+
+#[test]
+fn an_interrupted_change_is_explained_with_what_is_live_and_each_way_out() {
+    use crate::text::pages::{self, guide};
+
+    let left = Interrupted {
+        old: 2,
+        target: 5,
+        live: Live::Mixed,
+        restore: Choice {
+            prompts: 1,
+            lockout: Some(vec!["Keyboard".into()]),
+        },
+        finish: Choice {
+            prompts: 3,
+            lockout: None,
+        },
+    };
+    let explained = left.explained();
+    assert_eq!(
+        explained.live,
+        Message::Fixed(pages::Fixed::Guide(guide::Fixed::Mixed))
+    );
+    assert_eq!(
+        explained.restore.line,
+        Message::Page(pages::Page::Guide(guide::Page::Restore {
+            rules: 2,
+            prompts: 1
+        }))
+    );
+    assert_eq!(
+        explained.finish.line,
+        Message::Page(pages::Page::Guide(guide::Page::Finish {
+            rules: 5,
+            prompts: 3
+        }))
+    );
+    assert_eq!(explained.restore.warning, Some(Message::LockoutNextRestart));
+    assert_eq!(
+        explained.finish.warning, None,
+        "finishing leaves a keyboard"
+    );
+    let old = Interrupted {
+        live: Live::Old,
+        ..left.clone()
+    };
+    assert_eq!(
+        old.explained().live,
+        Message::Fixed(pages::Fixed::Guide(guide::Fixed::StillOld))
+    );
 }

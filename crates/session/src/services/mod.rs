@@ -91,8 +91,10 @@ pub enum PresetsEvent {
     /// The active preset and how the live policy stands against it.
     Active(ActiveView),
     /// A review of applying the preset `id` ended: what applying it would do, or why not. It answers
-    /// [`Session::review_preset`], and follows by itself an apply that was refused for a lock-out.
-    /// One that went through is followed by Apply's question ([`crate::Asking::Apply`]).
+    /// [`Session::review_preset`], and follows by itself an apply that was refused for a lock-out:
+    /// each answers the user's Apply, so a frontend tells why one did not go through and keeps no
+    /// preset of its own to match it against. One asked while another review or an apply runs is
+    /// not made. One that went through is followed by Apply's question ([`crate::Asking::Apply`]).
     Reviewed {
         id: String,
         answer: Answer,

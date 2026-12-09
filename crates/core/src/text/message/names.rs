@@ -248,6 +248,14 @@ pub fn pause_explained() -> Entry {
     )
 }
 
+pub fn pause_length(minutes: u64) -> Entry {
+    match minutes {
+        5 => tr("@option:radio", "For 5 minutes"),
+        60 => tr("@option:radio", "For 1 hour"),
+        _ => tr("@option:radio", "For 15 minutes"),
+    }
+}
+
 pub fn quit_explained(minutes: u64, background: bool) -> Entry {
     match (minutes, background) {
         (0, true) => tr(
@@ -318,6 +326,7 @@ pub fn samples() -> Vec<Message> {
         Message::PausedEnded { late: true },
         Message::PausedEnded { late: false },
     ];
+    all.extend(crate::protection::PAUSE_CHOICES.map(|minutes| Message::PauseLength { minutes }));
     all.extend(
         [
             DeviceTarget::Allow,

@@ -50,6 +50,7 @@ use crate::devices::{Kind, Row, UsbIds};
 use crate::guard::{self, Fate, Lockout};
 use crate::policy::{Options as PolicyOptions, generate_from};
 use crate::rule::{Attribute, Rule, Target};
+use crate::text::pages::{self, guide};
 use crate::text::{Fault, Message};
 
 /// The longest a rule is shown, in characters.
@@ -417,8 +418,33 @@ impl Review {
     }
 }
 
+/// What of the first run runs, as far as its page goes by it; the session says it (`FirstRunEvent::Busy`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Work {
+    /// Nothing runs.
+    #[default]
+    Idle,
+    /// A job runs: the devices are listed, or an interrupted change is looked for or settled.
+    Busy,
+    /// The rules for the choice are written: from the confirmed Apply until its answer, while its password prompts
+    /// are open.
+    Writing,
+}
+
+impl Work {
+    /// Whether a job of the first run runs, writing the rules too.
+    #[must_use]
+    pub const fn busy(self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+}
+
 /// What the first run's page offers at a moment, from the latest review and what runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a separate answer the page shows on its own"
+)]
 pub struct Offer {
     /// Apply can be used: the latest choice was reviewed and can be written ([`Review::writable`]), and no
     /// job of the first run runs.
@@ -427,23 +453,27 @@ pub struct Offer {
     pub skip: bool,
     /// The devices can be ticked and unticked: no job of the first run runs.
     pub choose: bool,
+    /// The note that the password prompts wait shows: the rules are being written.
+    pub waiting: bool,
     /// The warning that the choice would leave no keyboard or mouse working; `None` when it leaves one, and
     /// while the rules are being written, when the answer says what happened.
     pub lockout: Option<Message>,
 }
 
 impl Offer {
-    /// The offer for the latest `review`, if there is one; `busy`: a job of the first run runs; `applying`:
-    /// the user confirmed writing the rules and the answer has not come.
+    /// The offer for the latest `review`, if there is one, while `work` runs.
     #[must_use]
-    pub fn of(review: Option<&Review>, busy: bool, applying: bool) -> Self {
+    pub fn of(review: Option<&Review>, work: Work) -> Self {
+        let busy = work.busy();
+        let writing = work == Work::Writing;
         let names = review
             .and_then(|review| review.lockout.as_ref())
-            .filter(|names| !names.is_empty() && !applying);
+            .filter(|names| !names.is_empty() && !writing);
         Self {
             apply: !busy && review.is_some_and(Review::writable),
             skip: !busy,
             choose: !busy,
+            waiting: writing,
             lockout: names.map(|names| Message::LockoutGenerate {
                 names: names.clone(),
             }),
@@ -541,6 +571,64 @@ pub struct Interrupted {
     pub live: Live,
     pub restore: Choice,
     pub finish: Choice,
+}
+
+impl Interrupted {
+    /// What the page of the change says of it: what is live now, and each way out with its line and the warning
+    /// it carries.
+    #[must_use]
+    pub fn explained(&self) -> Settling {
+        let live = match self.live {
+            Live::Old => guide::Fixed::StillOld,
+            Live::Target => guide::Fixed::AtTarget,
+            Live::Mixed => guide::Fixed::Mixed,
+        };
+        let way = |line: guide::Page, choice: &Choice| WayOut {
+            line: Message::Page(pages::Page::Guide(line)),
+            warning: Message::settle_warning(choice.lockout.as_deref()),
+        };
+        Settling {
+            live: Message::Fixed(pages::Fixed::Guide(live)),
+            restore: way(
+                guide::Page::Restore {
+                    rules: count(self.old),
+                    prompts: count(self.restore.prompts),
+                },
+                &self.restore,
+            ),
+            finish: way(
+                guide::Page::Finish {
+                    rules: count(self.target),
+                    prompts: count(self.finish.prompts),
+                },
+                &self.finish,
+            ),
+        }
+    }
+}
+
+/// What the page of an interrupted change says of it ([`Interrupted::explained`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settling {
+    /// Which rules are live now.
+    pub live: Message,
+    /// Restore the old rules.
+    pub restore: WayOut,
+    /// Finish the change.
+    pub finish: WayOut,
+}
+
+/// One way out of an interrupted change, as its page says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WayOut {
+    /// How many rules it leaves and how many password prompts it takes.
+    pub line: Message,
+    /// That it would leave no keyboard or mouse after the next restart; `None` when it leaves one.
+    pub warning: Option<Message>,
+}
+
+fn count(value: usize) -> u64 {
+    u64::try_from(value).unwrap_or(u64::MAX)
 }
 
 async fn choice<D: Daemon>(

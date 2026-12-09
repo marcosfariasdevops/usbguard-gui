@@ -141,6 +141,26 @@ pub struct PresetRules {
     pub can_edit: bool,
 }
 
+impl PresetRules {
+    /// What the preset allows of its editor now, which the editor's text, its rows and Add rule's form go by
+    /// ([`editor::TextEditor::state`], [`editor::RuleOffer`], [`editor::AddForm::state`]).
+    #[must_use]
+    pub const fn allowed(&self) -> editor::Allowed {
+        editor::Allowed {
+            edit: self.can_edit,
+            apply: self.can_apply,
+            modified: self.modified,
+        }
+    }
+
+    /// What the row of the rule at `at` offers now: Move up and down, Change to and the other edits.
+    #[must_use]
+    pub fn offer(&self, at: usize) -> editor::RuleOffer {
+        let target = self.rows.get(at).and_then(|(row, _)| row.target);
+        editor::RuleOffer::of(at, self.rows.len(), target, self.allowed())
+    }
+}
+
 impl PresetsView {
     /// A view of `presets` with nothing waiting, nothing known of the rest of the window and the names of no
     /// USB ID database: what a frontend's test shows without a session.

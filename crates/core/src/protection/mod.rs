@@ -11,8 +11,8 @@ mod hold;
 mod tests;
 
 pub use hold::{
-    Hold, PAUSE_CHOICES, PAUSE_DEFAULT, baseline_after_restart, held_values, hold_for,
-    pause_minutes, values_of,
+    Hold, PAUSE_CHOICES, PAUSE_DEFAULT, PauseChoice, baseline_after_restart, held_values, hold_for,
+    pause_choices, pause_minutes, values_of,
 };
 
 use crate::daemon::{Daemon, Device, DeviceTarget, Error, InsertedDevicePolicy, Parameter};

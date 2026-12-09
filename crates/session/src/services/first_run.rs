@@ -9,7 +9,7 @@ use std::sync::Arc;
 use usbguard_gui_core::apply::{Outcome, Resolution};
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::daemon::{DeviceHandle, Error};
-use usbguard_gui_core::first_run::{Candidate, Explained, Failure, Interrupted, Review};
+use usbguard_gui_core::first_run::{Candidate, Explained, Failure, Interrupted, Review, Work};
 use usbguard_gui_core::text::Message;
 
 use super::{Answer, Problem, Services, Turn, no_journal};
@@ -108,8 +108,10 @@ pub(super) const fn listed_after(running: Running) -> bool {
 /// What the first run tells the frontend.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FirstRunEvent {
-    /// A job runs, other than the review of the choice.
-    Busy(bool),
+    /// What of the first run runs, other than the review of the choice: none, a job, or writing the rules from
+    /// the moment [`crate::Session::generate_policy`] starts it until [`FirstRunEvent::Generated`], which the page
+    /// goes by ([`usbguard_gui_core::first_run::Offer::of`]).
+    Busy(Work),
     /// The devices to choose from, each with whether it is chosen at first; none when they could
     /// not be listed. The session lists them by itself when the guide comes to
     /// [`Guide::Generate`], and again when a frontend says a section that page covers is shown
@@ -271,7 +273,12 @@ impl Services {
         }
         if self.first.busy != busy {
             self.first.busy = busy;
-            self.first_run(FirstRunEvent::Busy(busy));
+            let work = match (busy, self.first.running) {
+                (false, _) => Work::Idle,
+                (true, Running::Generating) => Work::Writing,
+                (true, _) => Work::Busy,
+            };
+            self.first_run(FirstRunEvent::Busy(work));
         }
     }
 
