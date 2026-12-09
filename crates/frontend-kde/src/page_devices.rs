@@ -7,14 +7,9 @@
 )]
 
 use cxx_qt_lib::QString;
-use usbguard_gui_core::text::pages::{
-    Page,
-    devices::{Device, Page as Devices},
-};
-
 use usbguard_gui_core::text::Message;
 
-use crate::text::{say_page as say, show};
+use crate::text::show;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -31,17 +26,6 @@ mod ffi {
         #[qml_singleton]
         type DevicesText = super::DevicesTextRust;
 
-        /// The accessible name of a device in the list; `link` is empty when the daemon does not say how it is connected.
-        #[qinvokable]
-        fn device_accessible(
-            self: &DevicesText,
-            name: &QString,
-            kind: &QString,
-            link: &QString,
-            port: &QString,
-            state: &QString,
-        ) -> QString;
-
         /// What an entry of the activity says under what happened, in one line: its `port`, when it has one, and
         /// `time`, when it was, as the page writes it.
         #[qinvokable]
@@ -52,32 +36,11 @@ mod ffi {
 #[derive(Default)]
 pub struct DevicesTextRust;
 
-fn devices(page: Devices) -> QString {
-    say(Page::Devices(page))
-}
-
 #[expect(
     clippy::unused_self,
     reason = "a Qt invokable has to take self; the words are core's and need no state"
 )]
 impl ffi::DevicesText {
-    fn device_accessible(
-        &self,
-        name: &QString,
-        kind: &QString,
-        link: &QString,
-        port: &QString,
-        state: &QString,
-    ) -> QString {
-        devices(Devices::DeviceAccessible(Box::new(Device {
-            name: name.to_string(),
-            kind: kind.to_string(),
-            link: link.to_string(),
-            port: port.to_string(),
-            state: state.to_string(),
-        })))
-    }
-
     fn activity_details(&self, port: &QString, time: &QString) -> QString {
         QString::from(
             show(&Message::activity_details(

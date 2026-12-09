@@ -15,6 +15,7 @@ mod devices;
 mod generate;
 mod guide;
 mod interrupted;
+mod mark;
 mod ports;
 mod preset_editor;
 mod preset_review;
@@ -111,7 +112,10 @@ fn about_dialog() -> adw::AboutDialog {
         .developer_name(about::AUTHOR)
         .developers([format!("{} <{}>", about::AUTHOR, about::AUTHOR_EMAIL)])
         .copyright(about::COPYRIGHT)
-        .license_type(gtk::License::Gpl30)
+        .license_type(match about::LICENSE {
+            "GPL-3.0-or-later" => gtk::License::Gpl30,
+            _ => gtk::License::Unknown,
+        })
         .comments(text::app(app::Fixed::Description))
         .build()
 }

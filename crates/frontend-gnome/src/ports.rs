@@ -18,10 +18,10 @@ use usbguard_gui_core::ports::{Entry, Line, Plugged, PortId, Side, Status};
 use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
 use usbguard_gui_core::text::{Message, Question, port_text};
 use usbguard_gui_session::{
-    Answer, Asking, DeviceChoice, DeviceHandle, DeviceTarget, LayoutForm, PortCorrection,
-    PortsView, Problem,
+    Answer, Asking, DeviceChoice, DeviceHandle, LayoutForm, PortCorrection, PortsView, Problem,
 };
 
+use crate::mark::mark_icon;
 use crate::session;
 use crate::text;
 use crate::window::Window;
@@ -236,20 +236,9 @@ fn page_words(page: ps::Page) -> String {
 /// The symbolic icon for what is in a port, taken together, which its words go with: the state is never told by the
 /// icon alone.
 const fn status_icon(status: Status) -> &'static str {
-    match status {
-        Status::Allowed => "object-select-symbolic",
-        Status::Blocked => "system-lock-screen-symbolic",
-        Status::Empty => "media-removable-symbolic",
-        Status::Unknown => "dialog-question-symbolic",
-    }
-}
-
-/// The icon for a device in a port, by what the daemon does with it.
-const fn device_icon(state: Option<DeviceTarget>) -> &'static str {
-    match state {
-        Some(DeviceTarget::Allow) => "object-select-symbolic",
-        Some(DeviceTarget::Block | DeviceTarget::Reject) => "system-lock-screen-symbolic",
-        None => "dialog-question-symbolic",
+    match status.mark() {
+        Some(mark) => mark_icon(mark),
+        None => "media-removable-symbolic",
     }
 }
 
@@ -911,12 +900,12 @@ impl PortsPage {
             .subtitle(state.as_str())
             .use_markup(false)
             .build();
-        let image = gtk::Image::from_icon_name(device_icon(device.state));
+        let image = gtk::Image::from_icon_name(mark_icon(device.mark()));
         image.set_accessible_role(gtk::AccessibleRole::Presentation);
         row.add_prefix(&image);
         row.upcast_ref::<gtk::Widget>()
             .update_property(&[gtk::accessible::Property::Label(&text::plain(
-                &Message::port_device_accessible(&device.label, &state),
+                &Message::port_device_accessible(device),
             ))]);
         // what can be asked for it, and whether anything can, is core's
         let (Some(handle), Some(offer)) = (device.handle, device.offer(self.imp().busy.get()))

@@ -114,14 +114,10 @@ impl ffi::AppSettings {
 
     /// Shows the values this run uses and why the file is not used, if it is not.
     fn show(mut self: Pin<&mut Self>, view: &SettingsView) {
-        let path = view
-            .path
-            .as_ref()
-            .map_or_else(String::new, |p| p.display().to_string());
         let (key, text) = view.problem.as_ref().map_or_else(
             || (QString::default(), QString::default()),
             |p| {
-                let words = words::show(&Message::settings_problem(p, &path));
+                let words = words::show(&Message::settings_problem(p, view.path.as_deref()));
                 (
                     QString::from(keys::store_problem(p)),
                     QString::from(words.as_str()),

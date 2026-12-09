@@ -38,19 +38,6 @@ Kirigami.ScrollablePage {
 
     title: page.rules.found ? PresetsText.rulesOf(page.rules.presetName) : Words.presetsRulesTitle
 
-    function targetIcon(key) {
-        switch (key) {
-        case "allow":
-            return "emblem-success";
-        case "block":
-            return "emblem-locked";
-        case "reject":
-            return "emblem-error";
-        default:
-            return "view-filter";
-        }
-    }
-
     // Sends the pending edit. One that would leave no keyboard or mouse waits for the session's question (lockoutDialog).
     function send() {
         message.visible = false;
@@ -377,10 +364,12 @@ Kirigami.ScrollablePage {
             required property bool disabled
             // its place, what heads it, what it does and that it is disabled, as core says them
             required property string accessibleName
-            // what it offers now, as the session says: Move up and down, and Change to's [{key, text, checked}]
+            // what it offers now, as the session says: Move up and down, and Change to's [{key, text, checked, markIcon}]
             required property bool canMoveUp
             required property bool canMoveDown
             required property var targets
+            // what marks what the rule does, an icon name
+            required property string markIcon
 
             property bool expanded: false
 
@@ -394,7 +383,7 @@ Kirigami.ScrollablePage {
                     required property var modelData
 
                     text: modelData.text
-                    icon.name: page.targetIcon(modelData.key)
+                    icon.name: modelData.markIcon
                     checkable: true
                     checked: modelData.checked
                     onTriggered: page.begin("target", row.index, row.rawText, modelData.key, row.sentenceName)
@@ -424,7 +413,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: page.targetIcon(row.target)
+                    source: row.markIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop

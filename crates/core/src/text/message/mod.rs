@@ -315,7 +315,7 @@ pub enum Message {
     /// The USB devices of the first run could not be listed, for the reason the system gives.
     DevicesNotListed { detail: String },
     /// The first-run rules were not written: no keyboard or mouse would work after the next restart.
-    WriteLockedOut { names: String },
+    WriteLockedOut { names: Vec<String> },
     /// The first-run rules were not written: no device is chosen.
     WriteNothingChosen,
     /// The password prompt for the first-run rules was refused or cancelled.

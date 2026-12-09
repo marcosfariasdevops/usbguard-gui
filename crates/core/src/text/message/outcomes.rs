@@ -1,5 +1,7 @@
 //! Errors and outcomes of the devices, the rules, the first run and the settings, state and activity files.
 
+use std::path::Path;
+
 use super::super::{Entry, tr};
 use super::Message;
 use crate::daemon::Error;
@@ -202,7 +204,7 @@ impl Message {
         match failure {
             Failure::NotEmpty | Failure::Pending => None,
             Failure::Lockout(names) => Some(Self::WriteLockedOut {
-                names: names.join("\n"),
+                names: names.clone(),
             }),
             Failure::NothingChosen => Some(Self::WriteNothingChosen),
             Failure::Daemon {
@@ -241,21 +243,21 @@ impl Message {
 
     /// Why the settings file is not used.
     #[must_use]
-    pub fn settings_problem(problem: &Problem, path: &str) -> Self {
+    pub fn settings_problem(problem: &Problem, path: Option<&Path>) -> Self {
         Self::file_problem(AppFile::Settings, problem, path)
     }
 
     /// Why the activity file is not used.
     #[must_use]
-    pub fn activity_problem(problem: &Problem, path: &str) -> Self {
+    pub fn activity_problem(problem: &Problem, path: Option<&Path>) -> Self {
         Self::file_problem(AppFile::Activity, problem, path)
     }
 
-    fn file_problem(file: AppFile, problem: &Problem, path: &str) -> Self {
+    fn file_problem(file: AppFile, problem: &Problem, path: Option<&Path>) -> Self {
         Self::FileProblem {
             file,
             problem: problem.clone(),
-            path: path.to_owned(),
+            path: shown(path),
         }
     }
 
@@ -269,6 +271,11 @@ impl Message {
             _ => None,
         }
     }
+}
+
+/// A path as the words show it; empty when there is none.
+pub(super) fn shown(path: Option<&Path>) -> String {
+    path.map_or_else(String::new, |path| path.display().to_string())
 }
 
 pub(super) fn device_without_name() -> Entry {
@@ -448,12 +455,12 @@ pub(super) fn devices_not_listed(detail: &str) -> Entry {
     .with("detail", detail)
 }
 
-pub(super) fn write_locked_out(names: &str) -> Entry {
+pub(super) fn write_locked_out(names: &[String]) -> Entry {
     tr(
         "@info {names} is a list of device names, one per line",
         "Nothing was changed: no keyboard or mouse would work after the next restart. These would stop working:\n{names}",
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
 pub(super) fn write_nothing_chosen() -> Entry {
@@ -576,7 +583,7 @@ pub fn samples() -> Vec<Message> {
         Message::ServiceNotRunning,
         Message::DevicesNotListed { detail: detail() },
         Message::WriteLockedOut {
-            names: "Keyboard\nMouse".to_owned(),
+            names: vec!["Keyboard".to_owned(), "Mouse".to_owned()],
         },
         Message::WriteNothingChosen,
         Message::WriteDenied,
@@ -853,10 +860,13 @@ mod tests {
             Problem::Unwritable(raw.to_owned()),
         ] {
             clean(&said(Some(Message::damaged_preset(&problem, false))));
-            clean(&said(Some(Message::directory_problem(&problem, "/dir"))));
+            clean(&said(Some(Message::directory_problem(
+                &problem,
+                Some(Path::new("/dir")),
+            ))));
             clean(&said(Some(Message::settings_problem(
                 &problem,
-                "/dir/settings.toml",
+                Some(Path::new("/dir/settings.toml")),
             ))));
         }
     }

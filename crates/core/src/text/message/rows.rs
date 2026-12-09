@@ -240,6 +240,20 @@ impl Message {
         Self::Facts(parts)
     }
 
+    /// The accessible name of a device of the first run's list: what heads it ([`RowText::candidate_title`]), its kind,
+    /// its port and what is called out about it, if anything ([`Message::call_out`]).
+    #[must_use]
+    pub fn candidate_accessible(candidate: &Candidate) -> Self {
+        Self::Page(Page::Guide(guide::Page::Device(Box::new(
+            guide::DeviceNamed {
+                name: RowText::candidate_title(candidate).into(),
+                kind: Self::DeviceKind(candidate.row.kind()).into(),
+                port: candidate.row.port.clone(),
+                call_out: candidate.call_out().map(|note| Self::call_out(note).into()),
+            },
+        ))))
+    }
+
     /// What a device of the first run's list says under its name besides its maker, in one line: its kind and its
     /// port when it has one.
     #[must_use]
@@ -327,6 +341,21 @@ impl Message {
             parts.push(row.comment.as_str().into());
         }
         (!parts.is_empty()).then_some(Self::Facts(parts))
+    }
+
+    /// The accessible name of a device's row on the Devices page: what heads it ([`RowText::device_title`]), its kinds
+    /// ([`Message::device_kinds`]), how it is connected when the daemon says, its port and its state.
+    #[must_use]
+    pub fn device_accessible(row: &Device) -> Self {
+        Self::Page(Page::Devices(devices::Page::DeviceAccessible(Box::new(
+            devices::DeviceNamed {
+                title: RowText::device_title(row).into(),
+                kinds: Self::device_kinds(row).into(),
+                link: Self::link(&row.link).map(Value::from),
+                port: row.port.clone(),
+                state: Self::DeviceState(row.state).into(),
+            },
+        ))))
     }
 
     /// The accessible name of a rule's row on the Rules page, the rule at `position` in the policy (from 1): its
@@ -846,6 +875,35 @@ mod tests {
         assert_eq!(
             english(&Message::preset_rule_accessible(&named, 3, true)),
             "Rule 3, Stick, Allow this device only, disabled"
+        );
+    }
+
+    #[test]
+    fn a_devices_accessible_name_is_built_from_its_row() {
+        let mut stick = device("Stick", "", "", "");
+        let named = english(&Message::device_accessible(&stick));
+        assert!(named.starts_with("Stick, "), "{named}");
+        assert!(named.ends_with(", port 1-2, Blocked"), "{named}");
+        assert!(named.contains("Plugged into the computer"), "{named}");
+        stick.link = Link::Unknown;
+        stick.name.clear();
+        let bare = english(&Message::device_accessible(&stick));
+        assert!(bare.starts_with("Unnamed device, "), "{bare}");
+        assert!(!bare.contains("computer"), "{bare}");
+    }
+
+    #[test]
+    fn a_first_run_devices_accessible_name_says_what_is_called_out_only_when_there_is_something() {
+        let mut stick = candidate(device("Stick", "", "", ""));
+        assert_eq!(
+            english(&Message::candidate_accessible(&stick)),
+            "Stick, Other device, port 1-2"
+        );
+        stick.storage = true;
+        let called = english(&Message::candidate_accessible(&stick));
+        assert!(
+            called.starts_with("Stick, Other device, port 1-2, "),
+            "{called}"
         );
     }
 

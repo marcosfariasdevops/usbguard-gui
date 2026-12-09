@@ -143,7 +143,6 @@ Kirigami.ScrollablePage {
             required property string maker
             // the maker with the USB ID, or the ID alone
             required property string makerLine
-            required property string kindName
             required property string details
             required property string kindIcon
             required property string port
@@ -152,6 +151,8 @@ Kirigami.ScrollablePage {
             required property bool tickable
             required property bool chosen
             required property string rule
+            // the row's name for a screen reader, as core builds it
+            required property string accessibleName
 
             width: ListView.view.width
             hoverEnabled: false
@@ -161,7 +162,7 @@ Kirigami.ScrollablePage {
             Accessible.role: Accessible.CheckBox
             Accessible.checkable: true
             Accessible.checked: row.chosen
-            Accessible.name: GuideText.device(title, kindName, port, callOut)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {

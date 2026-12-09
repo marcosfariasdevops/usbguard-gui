@@ -21,21 +21,6 @@ Kirigami.ScrollablePage {
 
     title: Words.devicesRulesTitle
 
-    function targetIcon(key) {
-        switch (key) {
-        case "allow":
-            return "emblem-success";
-        case "block":
-            return "emblem-locked";
-        case "reject":
-            return "emblem-error";
-        case "unreadable":
-            return "dialog-warning";
-        default:
-            return "view-filter";
-        }
-    }
-
     // What came of a delete: its words and how they are shown (tone) are core's. A delete that would leave no keyboard
     // or mouse ("asked") is the session's question (lockoutDialog).
     function finished(ruleId, result, tone, text) {
@@ -143,6 +128,8 @@ Kirigami.ScrollablePage {
             required property bool readable
             // its place in the policy, what heads it and what it does, as core says them
             required property string accessibleName
+            // what marks what the rule does, an icon name
+            required property string markIcon
 
             property bool expanded: false
 
@@ -159,7 +146,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: page.targetIcon(row.target)
+                    source: row.markIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop

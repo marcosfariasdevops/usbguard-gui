@@ -19,6 +19,7 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use usbguard_gui_core::devices::Change;
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::rules_view::{Removal, RemoveOutcome, Row, Status};
 use usbguard_gui_core::text::{Message, RowText, RulePage};
 use usbguard_gui_session::{Error, Event, RuleId, Rules, RulesOffer, Session};
@@ -34,7 +35,7 @@ const USER_ROLE: i32 = 0x0100;
 const ACCESSIBLE_ROLE: i32 = USER_ROLE + 10;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 11] = [
+const ROLES: [&str; 12] = [
     "ruleId",
     "ruleText",
     "target",
@@ -46,6 +47,7 @@ const ROLES: [&str; 11] = [
     "sentenceName",
     "readable",
     "accessibleName",
+    "markIcon",
 ];
 
 #[cxx_qt::bridge]
@@ -241,6 +243,7 @@ impl ffi::RulesModel {
                 row,
                 usize::try_from(index.row()).map_or(0, |at| at + 1),
             ))),
+            11 => text(keys::mark_icon(Mark::of_target(row.target))),
             _ => QVariant::default(),
         }
     }

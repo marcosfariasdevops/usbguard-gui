@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use futures_util::StreamExt;
 use futures_util::future;
 use futures_util::stream::BoxStream;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use zbus::object_server::SignalEmitter;
 use zbus::wire::StructureBuilder;
 use zbus::{Connection, OwnedObjectPath, Type, Variant, fdo, interface};
@@ -25,40 +25,27 @@ const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 
 /// How the icon looks: a themed icon name (its shape tells the state, not its colour), the title,
 /// and the tooltip's text. `attention` asks the panel to show it even when it hides quiet items.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Look {
     pub icon: String,
     pub title: String,
     pub tooltip: String,
-    #[serde(default)]
     pub attention: bool,
 }
 
-fn yes() -> bool {
-    true
-}
-
-/// One entry of the menu, as the QML describes it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// One entry of the menu.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuItem {
     /// What [`Event::Triggered`] reports; empty for an item that does nothing.
-    #[serde(default)]
     pub key: String,
-    #[serde(default)]
     pub label: String,
     /// A themed icon name.
-    #[serde(default)]
     pub icon: String,
-    #[serde(default = "yes")]
     pub enabled: bool,
     /// `Some` for an item with a radio mark, set or not.
-    #[serde(default)]
     pub checked: Option<bool>,
-    #[serde(default)]
     pub separator: bool,
     /// A submenu.
-    #[serde(default)]
     pub children: Vec<MenuItem>,
 }
 

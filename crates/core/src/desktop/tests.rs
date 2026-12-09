@@ -34,19 +34,43 @@ const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
+/// A menu item that does something.
+fn item(key: &str, label: &str) -> MenuItem {
+    MenuItem {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        enabled: true,
+        ..MenuItem::default()
+    }
+}
+
 fn menu() -> Vec<MenuItem> {
-    serde_json::from_str(
-        r#"[
-            {"key": "open", "label": "Open USBGuard", "icon": "window"},
-            {"separator": true},
-            {"label": "Protection", "children": [
-                {"key": "protected", "label": "Protected", "checked": true},
-                {"key": "locked", "label": "Locked", "checked": false, "enabled": false}
-            ]},
-            {"key": "quit", "label": "Quit"}
-        ]"#,
-    )
-    .unwrap()
+    vec![
+        MenuItem {
+            icon: "window".to_owned(),
+            ..item("open", "Open USBGuard")
+        },
+        MenuItem {
+            separator: true,
+            enabled: true,
+            ..MenuItem::default()
+        },
+        MenuItem {
+            children: vec![
+                MenuItem {
+                    checked: Some(true),
+                    ..item("protected", "Protected")
+                },
+                MenuItem {
+                    checked: Some(false),
+                    enabled: false,
+                    ..item("locked", "Locked")
+                },
+            ],
+            ..item("", "Protection")
+        },
+        item("quit", "Quit"),
+    ]
 }
 
 /// Serves a tray on a socket pair; returns it, the client end, and what it reported.
@@ -345,11 +369,13 @@ fn device_text_never_becomes_markup() {
 
 #[test]
 fn a_note_becomes_actions_and_a_portal_payload() {
-    let note: Note = serde_json::from_str(
-        r#"{"title": "Blocked", "body": "Stick", "icon": "drive-removable-media-usb",
-            "actions": [{"key": "allow", "label": "Allow"}, {"key": "block", "label": "Block"}]}"#,
-    )
-    .unwrap();
+    let note = Note {
+        title: "Blocked".to_owned(),
+        body: "Stick".to_owned(),
+        icon: "drive-removable-media-usb".to_owned(),
+        actions: vec![action("allow", "Allow"), action("block", "Block")],
+        ..Note::default()
+    };
     assert_eq!(actions(&note), ["allow", "Allow", "block", "Block"]);
     let payload = portal_payload(&note);
     assert_eq!(
@@ -620,9 +646,19 @@ fn signals_follow_the_owner_as_the_bus_tells_of_it() {
     assert_eq!(lock_changes(guarded), [Err(false)]);
 }
 
+fn action(key: &str, label: &str) -> NoteAction {
+    NoteAction {
+        key: key.to_owned(),
+        label: label.to_owned(),
+    }
+}
+
 fn blocked() -> Note {
-    serde_json::from_str(r#"{"title": "Blocked", "actions": [{"key": "allow", "label": "Allow"}]}"#)
-        .unwrap()
+    Note {
+        title: "Blocked".to_owned(),
+        actions: vec![action("allow", "Allow")],
+        ..Note::default()
+    }
 }
 
 #[test]

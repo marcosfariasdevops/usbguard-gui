@@ -33,15 +33,6 @@ mod ffi {
         #[qinvokable]
         fn rules_to_write(self: &GuideText, rules: i32, prompts: i32) -> QString;
 
-        /// The accessible name of a device to allow; `call_out` what is called out about it, or empty.
-        #[qinvokable]
-        fn device(
-            self: &GuideText,
-            name: &QString,
-            kind: &QString,
-            port: &QString,
-            call_out: &QString,
-        ) -> QString;
     }
 }
 
@@ -68,21 +59,6 @@ impl ffi::GuideText {
         guide(Guide::RulesToWrite {
             rules: count(rules),
             prompts: count(prompts),
-        })
-    }
-
-    fn device(
-        &self,
-        name: &QString,
-        kind: &QString,
-        port: &QString,
-        call_out: &QString,
-    ) -> QString {
-        guide(Guide::Device {
-            name: name.to_string(),
-            kind: kind.to_string(),
-            port: port.to_string(),
-            call_out: call_out.to_string(),
         })
     }
 }

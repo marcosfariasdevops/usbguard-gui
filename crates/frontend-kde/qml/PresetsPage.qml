@@ -659,7 +659,7 @@ Kirigami.ScrollablePage {
 
         title: PresetsText.exportTitle(page.targetName)
         fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: "conf"
+        defaultSuffix: PresetsText.exportSuffix()
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
         nameFilters: [Words.presetsConfFiles]
         onAccepted: {
@@ -752,6 +752,8 @@ Kirigami.ScrollablePage {
             required property string summary
             required property bool applyEnabled
             required property string applyTooltip
+            // the row's name for a screen reader, as core builds it
+            required property string accessibleName
 
             width: ListView.view.width
             hoverEnabled: false
@@ -759,7 +761,7 @@ Kirigami.ScrollablePage {
             highlighted: ListView.isCurrentItem
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: damaged ? PresetsText.unusableFile(name) : PresetsText.presetAccessible(name, summary)
+            Accessible.name: accessibleName
 
             contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing

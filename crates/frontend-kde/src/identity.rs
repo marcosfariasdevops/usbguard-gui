@@ -21,6 +21,7 @@ mod ffi {
         #[qproperty(QString, author, READ, CONSTANT)]
         #[qproperty(QString, author_email, READ, CONSTANT)]
         #[qproperty(QString, copyright, READ, CONSTANT)]
+        #[qproperty(QString, license, READ, CONSTANT)]
         type AppIdentity = super::AppIdentityRust;
     }
 }
@@ -33,6 +34,7 @@ pub struct AppIdentityRust {
     author: QString,
     author_email: QString,
     copyright: QString,
+    license: QString,
 }
 
 impl Default for AppIdentityRust {
@@ -45,6 +47,7 @@ impl Default for AppIdentityRust {
             author: QString::from(about::AUTHOR),
             author_email: QString::from(about::AUTHOR_EMAIL),
             copyright: QString::from(about::COPYRIGHT),
+            license: QString::from(about::LICENSE),
         }
     }
 }

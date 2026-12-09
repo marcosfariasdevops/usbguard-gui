@@ -3,9 +3,11 @@
 //! Each message is made from the core value that says what happened ([`Message::library_error`] and the others
 //! below), so a frontend hands the typed result over and shows the sentence.
 
+use std::path::Path;
+
 use super::super::{Entry, tr, trn};
 use super::Message;
-use super::outcomes::Fault;
+use super::outcomes::{Fault, shown};
 use super::pages::presets::{Page as PresetsPage, PresetFacts};
 use crate::active::Failure as ApplyFailure;
 use crate::daemon::Error as DaemonError;
@@ -214,6 +216,22 @@ impl Message {
         )))
     }
 
+    /// The accessible name of a preset's row in the list: its name and what it holds, or, for a file that cannot be
+    /// used, that it cannot ([`Message::preset_row`] says why).
+    #[must_use]
+    pub fn preset_accessible(row: &ListRow) -> Self {
+        Self::Page(super::pages::Page::Presets(if row.damaged() {
+            PresetsPage::UnusableFile {
+                path: row.name.clone(),
+            }
+        } else {
+            PresetsPage::PresetAccessible {
+                preset: row.name.clone(),
+                summary: Self::preset_row(row).into(),
+            }
+        }))
+    }
+
     /// What a row of the list of presets says under its name: what the preset holds and how it stands, or why
     /// its file is not used.
     #[must_use]
@@ -252,12 +270,12 @@ impl Message {
 
     /// Why the presets directory as a whole is not usable; `path` is the directory.
     #[must_use]
-    pub fn directory_problem(problem: &Problem, path: &str) -> Self {
+    pub fn directory_problem(problem: &Problem, path: Option<&Path>) -> Self {
         let detail = Self::explain_fault(Fault::from(problem));
         match problem {
             Problem::Unwritable(_) => Self::PresetsUnwritable { detail },
             _ => Self::PresetsUnlistable {
-                path: path.to_owned(),
+                path: shown(path),
                 detail,
             },
         }
@@ -845,6 +863,18 @@ mod tests {
                 crate::text::pages::presets::Fixed::ExportHint
             ))
         );
+        let accessible =
+            |row: &ListRow| Text::english().show(&Message::preset_accessible(row)).text;
+        assert!(
+            accessible(&row).starts_with("Preset "),
+            "{}",
+            accessible(&row)
+        );
+        assert!(
+            accessible(&row).ends_with("1 rule disabled"),
+            "{}",
+            accessible(&row)
+        );
         let damaged = ListRow {
             damage: Some(Problem::Newer(9)),
             can_export: false,
@@ -860,6 +890,7 @@ mod tests {
             Message::preset_row(&damaged),
             Message::damaged_preset(&Problem::Newer(9), true)
         );
+        assert!(!accessible(&damaged).starts_with("Preset "));
     }
 
     #[test]

@@ -11,6 +11,7 @@ use usbguard_gui_core::active::{BroadLine, BroadLines, ChangeList, ReviewLines};
 use usbguard_gui_core::activity;
 use usbguard_gui_core::desktop::DeviceSummary;
 use usbguard_gui_core::first_run::{Content, Emblem, Piece};
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::ports::dialog::{Button, LayoutDialog, Moves, SideChoices, TemplateView};
 use usbguard_gui_core::ports::templates::Kind;
 use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
@@ -149,10 +150,10 @@ impl OfferVariant for Plugged {
             ("label", text(&self.label)),
             ("name", text(&port_text::device_name(&self.label))),
             ("stateText", text(&state_text)),
-            ("icon", text(self.icon())),
+            ("icon", text(keys::mark_icon(self.mark()))),
             (
                 "accessibleName",
-                say(&Message::port_device_accessible(&self.label, &state_text)),
+                say(&Message::port_device_accessible(self)),
             ),
         ])
     }
@@ -180,7 +181,7 @@ impl OfferVariant for Entry {
             ("lid", flag(self.port.location.is_some_and(|l| l.lid))),
             ("status", text(keys::status(self.status))),
             ("statusText", say(&Message::PortStatus(self.status))),
-            ("icon", text(self.status.icon())),
+            ("icon", text(keys::status_icon(self.status))),
             ("name", text(&self.correction.name)),
             ("title", text(&port_text::port_title(self))),
             ("contents", text(&port_text::port_contents(self))),
@@ -402,6 +403,10 @@ impl ToVariant for activity::Entry {
             ("title", text(&words::row(&RowText::activity_title(self)))),
             ("port", text(&self.port)),
             ("event", text(keys::activity_event(self.event))),
+            (
+                "markIcon",
+                text(keys::mark_icon(Mark::of_event(self.event))),
+            ),
             ("eventText", say(&Message::ActivityEvent(self.event))),
         ])
     }
@@ -620,7 +625,7 @@ mod tests {
         };
         assert_eq!(
             keys(&entry.to_variant()),
-            ["event", "eventText", "port", "time", "title"]
+            ["event", "eventText", "markIcon", "port", "time", "title"]
         );
     }
 

@@ -41,17 +41,6 @@ Kirigami.ScrollablePage {
         elide: Text.ElideRight
     }
 
-    function stateIcon(key) {
-        switch (key) {
-        case "allowed":
-            return "emblem-success";
-        case "blocked":
-            return "emblem-locked";
-        default:
-            return "emblem-error";
-        }
-    }
-
     // Closes the dialogs. A Block that would leave no keyboard or mouse is the session's question (Main.qml), which it
     // withdraws by itself.
     function closeDialogs() {
@@ -302,7 +291,6 @@ Kirigami.ScrollablePage {
             required property string details
             required property string kindIcon
             required property string port
-            required property string deviceState
             // the row says that Allow always lets in any device of the model
             required property bool anyOfModel
             required property bool input
@@ -318,13 +306,17 @@ Kirigami.ScrollablePage {
             required property string linkText
             // the device's state in words
             required property string stateText
+            // the row's name for a screen reader, as core builds it
+            required property string accessibleName
+            // what marks its state, an icon name
+            required property string markIcon
 
             width: ListView.view.width
             hoverEnabled: false
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: DevicesText.deviceAccessible(title, kindText, linkText, port, stateText)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {
@@ -377,7 +369,7 @@ Kirigami.ScrollablePage {
 
                         Kirigami.Icon {
                             Accessible.ignored: true
-                            source: page.stateIcon(row.deviceState)
+                            source: row.markIcon
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                         }
@@ -444,7 +436,7 @@ Kirigami.ScrollablePage {
 
                     Kirigami.Icon {
                         Accessible.ignored: true
-                        source: page.stateIcon(row.deviceState)
+                        source: row.markIcon
                         Layout.preferredWidth: Kirigami.Units.iconSizes.small
                         Layout.preferredHeight: Kirigami.Units.iconSizes.small
                     }

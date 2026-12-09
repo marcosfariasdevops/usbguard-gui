@@ -182,7 +182,6 @@ impl GeneratePage {
     /// A device of the list with its box to tick; a root hub is always allowed and not a choice.
     fn device_row(&self, at: usize, candidate: &Candidate, chosen: bool) -> adw::ActionRow {
         let device = &candidate.row;
-        let kind_name = text::plain(&Message::DeviceKind(device.kind()));
         let title = text::row(&RowText::candidate_title(candidate));
         let mut lines = Vec::new();
         let maker = text::row(&RowText::candidate_maker(candidate));
@@ -220,14 +219,9 @@ impl GeneratePage {
             // a device that is always allowed is not a choice; the list follows what runs
             .sensitive(!candidate.required)
             .build();
-        check.update_property(&[gtk::accessible::Property::Label(&text::page(Page::Guide(
-            guide::Page::Device {
-                name: title,
-                kind: kind_name,
-                port: device.port.clone(),
-                call_out: call_out(candidate).map_or_default(|(words, _)| words),
-            },
-        )))]);
+        check.update_property(&[gtk::accessible::Property::Label(&text::plain(
+            &Message::candidate_accessible(candidate),
+        ))]);
         check.update_property(&[gtk::accessible::Property::Description(&candidate.maker())]);
         check.connect_toggled(glib::clone!(
             #[weak(rename_to = page)]

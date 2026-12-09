@@ -41,11 +41,6 @@ pub fn show_devices(fixed: devices::Fixed) -> String {
     show(&Message::Fixed(pages::Fixed::Devices(fixed)))
 }
 
-/// A message of the Devices, Rules and Activity pages made from values.
-pub fn devices_page(page: devices::Page) -> String {
-    plain(&Message::Page(Page::Devices(page)))
-}
-
 /// A tooltip: `hint` and the shortcut `accel` (as `<Control>n`) in the words GTK writes it with, joined as core says.
 pub fn with_key(hint: Message, accel: &str) -> String {
     let key = gtk::accelerator_parse(accel).map_or_else(String::new, |(key, mods)| {
