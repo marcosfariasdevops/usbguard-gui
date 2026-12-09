@@ -15,6 +15,7 @@ mod devices;
 mod generate;
 mod guide;
 mod interrupted;
+mod mark;
 mod ports;
 mod preset_editor;
 mod preset_review;

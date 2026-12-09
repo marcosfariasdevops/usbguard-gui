@@ -6,6 +6,7 @@
 
 use crate::text as words;
 use core::pin::Pin;
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::text::{Message, RowText, RulePage};
 
 use cxx_qt::{CxxQtType, Threading};
@@ -26,7 +27,7 @@ use crate::variant::{changed_span, list, map, text};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 14] = [
+const ROLES: [&str; 15] = [
     "ruleText",
     "rawText",
     "target",
@@ -41,6 +42,7 @@ const ROLES: [&str; 14] = [
     "canMoveUp",
     "canMoveDown",
     "targets",
+    "markIcon",
 ];
 
 /// The roles of what a row offers that change with whether the preset can be edited now; Change to's targets do not.
@@ -318,10 +320,15 @@ impl ffi::PresetRules {
             13 => list(self.offer(index.row()).targets.iter().map(|choice| {
                 map([
                     ("key", text(keys::rule_target(Some(choice.target)))),
+                    (
+                        "markIcon",
+                        text(keys::mark_icon(Mark::of_target(Some(choice.target)))),
+                    ),
                     ("text", text(&words::show(&choice.words))),
                     ("checked", QVariant::from(&choice.chosen)),
                 ])
             })),
+            14 => text(keys::mark_icon(Mark::of_target(row.target))),
             _ => QVariant::default(),
         }
     }

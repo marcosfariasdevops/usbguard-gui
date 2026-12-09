@@ -2,6 +2,7 @@ use super::fixture::Tree;
 use super::*;
 use crate::daemon::{DeviceHandle, DeviceTarget};
 use crate::devices::{Kind, Link, Row};
+use crate::mark::Mark;
 use crate::policy::Scope;
 
 fn map_of(name: &str) -> Map {
@@ -193,7 +194,7 @@ fn a_port_is_named_by_the_user_else_by_the_kernel_in_either_half() {
 }
 
 #[test]
-fn a_state_has_an_icon_and_an_unknown_one_a_question() {
+fn a_state_has_a_mark_and_an_unknown_one_a_question() {
     let plugged = |state| {
         Plugged {
             handle: None,
@@ -201,16 +202,16 @@ fn a_state_has_an_icon_and_an_unknown_one_a_question() {
             state,
             unreadable: false,
         }
-        .icon()
+        .mark()
     };
-    assert_eq!(plugged(Some(DeviceTarget::Allow)), "emblem-success");
-    assert_eq!(plugged(Some(DeviceTarget::Block)), "emblem-locked");
-    assert_eq!(plugged(Some(DeviceTarget::Reject)), "emblem-locked");
-    assert_eq!(plugged(None), "dialog-question");
-    assert_eq!(Status::Allowed.icon(), "emblem-success");
-    assert_eq!(Status::Blocked.icon(), "emblem-locked");
-    assert_eq!(Status::Empty.icon(), "drive-removable-media-usb");
-    assert_eq!(Status::Unknown.icon(), "dialog-question");
+    assert_eq!(plugged(Some(DeviceTarget::Allow)), Mark::Allowed);
+    assert_eq!(plugged(Some(DeviceTarget::Block)), Mark::Blocked);
+    assert_eq!(plugged(Some(DeviceTarget::Reject)), Mark::Blocked);
+    assert_eq!(plugged(None), Mark::Unknown);
+    assert_eq!(Status::Allowed.mark(), Some(Mark::Allowed));
+    assert_eq!(Status::Blocked.mark(), Some(Mark::Blocked));
+    assert_eq!(Status::Empty.mark(), None);
+    assert_eq!(Status::Unknown.mark(), Some(Mark::Unknown));
 }
 
 #[test]

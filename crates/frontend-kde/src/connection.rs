@@ -40,6 +40,7 @@ use crate::variant::{
     OfferVariant, ToVariant, banner, changed_span, choices, layout_dialog, map, pause_choices,
     port_details, port_kinds,
 };
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::text::{Message, RowText};
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
@@ -63,7 +64,6 @@ const ROLES: [&str; 21] = [
     "kindText",
     "kindIcon",
     "port",
-    "deviceState",
     "anyOfModel",
     "input",
     "sentenceName",
@@ -75,6 +75,7 @@ const ROLES: [&str; 21] = [
     "canAllowAlways",
     "details",
     "accessibleName",
+    "markIcon",
 ];
 
 /// The roles that say what a row offers (`usbguard_gui_core::devices::Offer`), which a device request that waits
@@ -477,18 +478,18 @@ impl ffi::DaemonConnection {
             6 => text(&words::show(&Message::device_kinds(row))),
             7 => text(row.kind().icon()),
             8 => text(&row.port),
-            9 => text(keys::device_state(row.state)),
-            10 => QVariant::from(&row.offer(self.rust().busy).any_of_model),
-            11 => QVariant::from(&row.input),
-            12 => text(&words::row(&RowText::device_in_sentence(row.label()))),
-            13 => QVariant::from(&row.offer(self.rust().busy).always_offered),
-            14 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
-            15 => text(&words::show(&Message::DeviceState(row.state))),
-            16 => QVariant::from(&row.offer(self.rust().busy).allow),
-            17 => QVariant::from(&row.offer(self.rust().busy).block),
-            18 => QVariant::from(&row.offer(self.rust().busy).allow_always),
-            19 => text(&words::show(&Message::device_details(row))),
-            20 => text(&words::show(&Message::device_accessible(row))),
+            9 => QVariant::from(&row.offer(self.rust().busy).any_of_model),
+            10 => QVariant::from(&row.input),
+            11 => text(&words::row(&RowText::device_in_sentence(row.label()))),
+            12 => QVariant::from(&row.offer(self.rust().busy).always_offered),
+            13 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
+            14 => text(&words::show(&Message::DeviceState(row.state))),
+            15 => QVariant::from(&row.offer(self.rust().busy).allow),
+            16 => QVariant::from(&row.offer(self.rust().busy).block),
+            17 => QVariant::from(&row.offer(self.rust().busy).allow_always),
+            18 => text(&words::show(&Message::device_details(row))),
+            19 => text(&words::show(&Message::device_accessible(row))),
+            20 => text(keys::mark_icon(Mark::of_device(row.state))),
             _ => QVariant::default(),
         }
     }

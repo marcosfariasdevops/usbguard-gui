@@ -15,7 +15,7 @@ use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
 use usbguard_gui_session::{Asking, RuleId, Rules, RulesOffer, Session};
 
-use crate::devices::mark_icon;
+use crate::mark::mark_icon;
 use crate::session;
 use crate::text;
 use crate::window::Window;

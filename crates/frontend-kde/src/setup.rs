@@ -29,15 +29,14 @@ use crate::variant::{ToVariant, changed_span};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role that says whether a row's box can be ticked, which changes with what runs.
-const TICKABLE_ROLE: i32 = USER_ROLE + 9;
+const TICKABLE_ROLE: i32 = USER_ROLE + 8;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 14] = [
+const ROLES: [&str; 13] = [
     "handle",
     "title",
     "maker",
     "makerLine",
-    "kindName",
     "kindIcon",
     "port",
     "callOut",
@@ -287,19 +286,18 @@ impl ffi::PolicySetup {
             1 => text(&words::row(&RowText::candidate_title(c))),
             2 => text(&c.maker()),
             3 => text(&words::row(&RowText::candidate_maker(c))),
-            4 => text(&words::show(&Message::DeviceKind(c.row.kind()))),
-            5 => text(c.row.kind().icon()),
-            6 => text(&c.row.port),
-            7 => text(
+            4 => text(c.row.kind().icon()),
+            5 => text(&c.row.port),
+            6 => text(
                 &c.call_out()
                     .map_or_else(String::new, |note| words::show(&Message::call_out(note))),
             ),
-            8 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
-            9 => QVariant::from(&self.offer().may_tick(c)),
-            10 => QVariant::from(checked),
-            11 => text(&c.rule),
-            12 => text(&words::show(&Message::candidate_details(c))),
-            13 => text(&words::show(&Message::candidate_accessible(c))),
+            7 => QVariant::from(&c.call_out().is_some_and(CallOut::warns)),
+            8 => QVariant::from(&self.offer().may_tick(c)),
+            9 => QVariant::from(checked),
+            10 => text(&c.rule),
+            11 => text(&words::show(&Message::candidate_details(c))),
+            12 => text(&words::show(&Message::candidate_accessible(c))),
             _ => QVariant::default(),
         }
     }

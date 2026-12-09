@@ -5,6 +5,7 @@
 use usbguard_gui_core::activity;
 use usbguard_gui_core::devices::{self, Outcome};
 use usbguard_gui_core::editor::{Action, changes_to, split_list};
+use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::ports::dialog::Along;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Side, Status};
@@ -14,8 +15,8 @@ use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::RemoveOutcome;
 use usbguard_gui_core::store;
 use usbguard_gui_session::{
-    Answer, DeviceAsk, DeviceChoice, DeviceHandle, DeviceTarget, Error, Guide, PresetAction,
-    Problem, Section, StateIcon, StoreState, Tone,
+    Answer, DeviceAsk, DeviceChoice, DeviceHandle, Error, Guide, PresetAction, Problem, Section,
+    StateIcon, StoreState, Tone,
 };
 
 /// How a request ended: `done`, the name the request's signal gives to having gone through (`ok`, `done` or
@@ -115,15 +116,6 @@ pub const fn status(status: Status) -> &'static str {
     }
 }
 
-/// What the daemon does with a device.
-pub const fn device_state(state: DeviceTarget) -> &'static str {
-    match state {
-        DeviceTarget::Allow => "allowed",
-        DeviceTarget::Block => "blocked",
-        DeviceTarget::Reject => "rejected",
-    }
-}
-
 /// The kind a port template keeps a port for.
 pub const fn port_kind(kind: Kind) -> &'static str {
     match kind {
@@ -216,6 +208,27 @@ pub fn name_mode_named(key: &str) -> Option<NameMode> {
         "saveLive" => NameMode::SaveLive,
         _ => return None,
     })
+}
+
+/// The icon of a mark, a name of the icon theme: the one place KDE says what a device, a rule or an entry of the
+/// activity that is allowed, blocked, rejected or unreadable looks like. The words next to it always say the same.
+pub const fn mark_icon(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Allowed => "emblem-success",
+        Mark::Blocked => "emblem-locked",
+        Mark::Rejected => "emblem-error",
+        Mark::Matches => "view-filter",
+        Mark::Unreadable => "dialog-warning",
+        Mark::Unknown => "dialog-question",
+    }
+}
+
+/// The icon of what is in a port taken together: its mark's, or the removable drive of an empty one.
+pub const fn status_icon(status: Status) -> &'static str {
+    match status.mark() {
+        Some(mark) => mark_icon(mark),
+        None => "drive-removable-media-usb",
+    }
 }
 
 /// The icon of the protection state, which `Main.qml` maps to a name of the icon theme.
@@ -408,6 +421,33 @@ pub const fn device_ask(ask: DeviceAsk) -> &'static str {
 mod tests {
     use super::*;
     use usbguard_gui_core::guard::Certainty;
+
+    #[test]
+    fn every_mark_has_its_icon_and_an_empty_port_the_drive() {
+        let icons: Vec<_> = [
+            Mark::Allowed,
+            Mark::Blocked,
+            Mark::Rejected,
+            Mark::Matches,
+            Mark::Unreadable,
+            Mark::Unknown,
+        ]
+        .map(mark_icon)
+        .to_vec();
+        assert_eq!(
+            icons,
+            [
+                "emblem-success",
+                "emblem-locked",
+                "emblem-error",
+                "view-filter",
+                "dialog-warning",
+                "dialog-question"
+            ]
+        );
+        assert_eq!(status_icon(Status::Empty), "drive-removable-media-usb");
+        assert_eq!(status_icon(Status::Allowed), "emblem-success");
+    }
 
     #[test]
     fn an_answer_is_named_by_its_problem_or_as_its_signal_names_done() {

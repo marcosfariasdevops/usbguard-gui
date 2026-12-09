@@ -16,6 +16,7 @@ use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, Question, RowText};
 use usbguard_gui_session::{Asking, DeviceAsk, DeviceHandle};
 
+use crate::mark::{mark_icon, state_style};
 use crate::session;
 use crate::text;
 use crate::window::Window;
@@ -144,27 +145,6 @@ pub fn kind_icon(kind: Kind) -> String {
         Kind::Storage | Kind::Other => "media-removable-symbolic".to_owned(),
         Kind::SmartCard => "auth-smartcard-symbolic".to_owned(),
         _ => format!("{}-symbolic", kind.icon()),
-    }
-}
-
-/// The symbolic icon of a mark, which the words next to it go with: the state is never told by the icon alone.
-pub const fn mark_icon(mark: Mark) -> &'static str {
-    match mark {
-        Mark::Allowed => "object-select-symbolic",
-        Mark::Blocked => "system-lock-screen-symbolic",
-        Mark::Rejected => "dialog-error-symbolic",
-        Mark::Matches => "edit-find-symbolic",
-        Mark::Unreadable => "dialog-warning-symbolic",
-        Mark::Unknown => "dialog-question-symbolic",
-    }
-}
-
-/// The style of a device's state icon: green for allowed and red for rejected, none for blocked.
-const fn state_style(mark: Mark) -> Option<&'static str> {
-    match mark {
-        Mark::Allowed => Some("success"),
-        Mark::Rejected => Some("error"),
-        _ => None,
     }
 }
 

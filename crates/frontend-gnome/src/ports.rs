@@ -10,7 +10,6 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::devices::Action;
-use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::ports::dialog::{
     Along, Button, LayoutAsk, LayoutDialog, Moves, SideChoices, TemplateView, devices_usable,
 };
@@ -22,7 +21,7 @@ use usbguard_gui_session::{
     Answer, Asking, DeviceChoice, DeviceHandle, LayoutForm, PortCorrection, PortsView, Problem,
 };
 
-use crate::devices::mark_icon;
+use crate::mark::mark_icon;
 use crate::session;
 use crate::text;
 use crate::window::Window;
@@ -237,11 +236,9 @@ fn page_words(page: ps::Page) -> String {
 /// The symbolic icon for what is in a port, taken together, which its words go with: the state is never told by the
 /// icon alone.
 const fn status_icon(status: Status) -> &'static str {
-    match status {
-        Status::Allowed => "object-select-symbolic",
-        Status::Blocked => "system-lock-screen-symbolic",
-        Status::Empty => "media-removable-symbolic",
-        Status::Unknown => "dialog-question-symbolic",
+    match status.mark() {
+        Some(mark) => mark_icon(mark),
+        None => "media-removable-symbolic",
     }
 }
 
@@ -903,7 +900,7 @@ impl PortsPage {
             .subtitle(state.as_str())
             .use_markup(false)
             .build();
-        let image = gtk::Image::from_icon_name(mark_icon(Mark::of_plugged(device.state)));
+        let image = gtk::Image::from_icon_name(mark_icon(device.mark()));
         image.set_accessible_role(gtk::AccessibleRole::Presentation);
         row.add_prefix(&image);
         row.upcast_ref::<gtk::Widget>()

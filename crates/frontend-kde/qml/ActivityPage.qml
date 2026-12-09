@@ -22,19 +22,6 @@ Kirigami.ScrollablePage {
     title: Words.devicesActivityTitle
 
     // The outcome is never told by colour alone: each has its own icon and its own words.
-    function eventIcon(key) {
-        switch (key) {
-        case "pluggedAllowed":
-        case "allow":
-        case "allowAlways":
-            return "emblem-success";
-        case "pluggedRejected":
-            return "emblem-error";
-        default:
-            return "emblem-locked";
-        }
-    }
-
     function timeLabel(seconds) {
         return Qt.formatDateTime(new Date(seconds * 1000), Locale.ShortFormat);
     }
@@ -137,7 +124,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: page.eventIcon(row.modelData.event)
+                    source: row.modelData.markIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                     Layout.alignment: Qt.AlignTop

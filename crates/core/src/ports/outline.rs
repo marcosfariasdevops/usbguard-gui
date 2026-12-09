@@ -24,6 +24,7 @@ use super::corrections::{Correction, Layout};
 use super::{Horizontal, Map, Panel, Port, Vertical};
 use crate::daemon::DeviceTarget;
 use crate::devices::{Offer, Row};
+use crate::mark::Mark;
 
 /// A side of the computer the outline draws ports on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,14 +72,14 @@ pub enum Status {
 }
 
 impl Status {
-    /// The icon for the state of a port: an icon name of the freedesktop theme.
+    /// How the port is marked, taken together; `None` for an empty one, which has nothing to mark.
     #[must_use]
-    pub const fn icon(self) -> &'static str {
+    pub const fn mark(self) -> Option<Mark> {
         match self {
-            Self::Empty => "drive-removable-media-usb",
-            Self::Allowed => "emblem-success",
-            Self::Blocked => "emblem-locked",
-            Self::Unknown => "dialog-question",
+            Self::Empty => None,
+            Self::Allowed => Some(Mark::Allowed),
+            Self::Blocked => Some(Mark::Blocked),
+            Self::Unknown => Some(Mark::Unknown),
         }
     }
 }
@@ -98,14 +99,10 @@ pub struct Plugged {
 }
 
 impl Plugged {
-    /// The icon for the state of a device in a port: an icon name of the freedesktop theme.
+    /// How the device is marked.
     #[must_use]
-    pub const fn icon(&self) -> &'static str {
-        match self.state {
-            Some(DeviceTarget::Allow) => "emblem-success",
-            Some(DeviceTarget::Block | DeviceTarget::Reject) => "emblem-locked",
-            None => "dialog-question",
-        }
+    pub const fn mark(&self) -> Mark {
+        Mark::of_plugged(self.state)
     }
 
     /// What its row in a port's dialog offers, while a device request waits for its password prompt (`busy`) or

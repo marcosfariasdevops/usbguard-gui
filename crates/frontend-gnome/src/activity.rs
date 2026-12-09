@@ -12,7 +12,7 @@ use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, RowText};
 use usbguard_gui_session::{ActivityView, Session};
 
-use crate::devices::mark_icon;
+use crate::mark::mark_icon;
 use crate::session;
 use crate::text;
 

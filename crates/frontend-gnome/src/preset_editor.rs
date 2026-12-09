@@ -23,7 +23,7 @@ use usbguard_gui_session::{
     Answer, Asking, DeviceHandle, EditChange, EditRequest, PresetRules, Session,
 };
 
-use crate::devices::mark_icon;
+use crate::mark::mark_icon;
 use crate::preset_review::{
     alert, count, escaped, more_button, page_words, show_words, with_placeholder, words, wrapped,
 };
