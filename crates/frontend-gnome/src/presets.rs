@@ -21,7 +21,7 @@ use usbguard_gui_session::{
 use crate::preset_editor::Editor;
 use crate::preset_review::{
     alert, apply_extra, broad, changes, escaped, more_button, page_words, scrolled, show_words,
-    words, wrapped,
+    with_placeholder, words, wrapped,
 };
 use crate::session;
 use crate::text;
@@ -589,7 +589,7 @@ impl PresetsPage {
 
     /// The name dialog: new, from the connected devices, rename, duplicate, or the rules `USBGuard` has saved as a
     /// preset. `id` and `name` are the preset renamed or duplicated.
-    fn ask_name(&self, mode: NameMode, id: &str, name: &str) {
+    pub(crate) fn ask_name(&self, mode: NameMode, id: &str, name: &str) {
         let asked = NameDialog::of(mode, id, name);
         let first = asked.default_name.clone();
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -899,7 +899,7 @@ fn rules_field(extra: &gtk::Box) -> gtk::TextView {
         .child(&view)
         .build();
     frame.add_css_class("card");
-    extra.append(&frame);
+    extra.append(&with_placeholder(&view, &frame));
     view
 }
 

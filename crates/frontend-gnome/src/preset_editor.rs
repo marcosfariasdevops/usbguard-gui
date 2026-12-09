@@ -18,10 +18,12 @@ use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
-use usbguard_gui_session::{Answer, Asking, DeviceHandle, EditChange, EditRequest, PresetRules};
+use usbguard_gui_session::{
+    Answer, Asking, DeviceHandle, EditChange, EditRequest, PresetRules, Session,
+};
 
 use crate::preset_review::{
-    alert, count, escaped, more_button, page_words, show_words, words, wrapped,
+    alert, count, escaped, more_button, page_words, show_words, with_placeholder, words, wrapped,
 };
 use crate::presets::PresetsPage;
 use crate::session;
@@ -818,7 +820,7 @@ impl Editor {
             .build();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&explained);
-        content.append(&scrolled);
+        content.append(&with_placeholder(&view, &scrolled));
         let dialog = editor_dialog(
             &[&gone, &changed, &problem],
             &[menu.upcast_ref(), save.upcast_ref()],
@@ -866,13 +868,17 @@ impl Editor {
         text.dialog.connect_closed(move |_| closed());
         let actions = &text.actions;
         for (name, run) in [
+            // as the KDE page: the preset files are read again, so a change on disk shows, and the text is what is
+            // stored now; the one the session sends after the read replaces it ([`Self::refresh_text`])
             (
                 "discard",
                 on(|editor| {
+                    session::with(Session::reload_presets);
                     editor.load_text();
                     editor.refresh_text();
                 }),
             ),
+            ("save", on(Self::save_text)),
             ("apply", on(Self::apply)),
         ] {
             let action = gio::SimpleAction::new(name, None);
@@ -924,6 +930,16 @@ impl Editor {
             .page()
             .and_then(|page| page.view())
             .and_then(|view| view.rules(&self.id));
+        // the preset's file changed while nothing was typed (or Discard read it again): the text is the new one
+        if found.is_some() && typed == dialog.editor.borrow().original() {
+            let stored = self.stored_text();
+            if stored != typed {
+                drop(text);
+                self.load_text();
+                self.refresh_text();
+                return;
+            }
+        }
         let name = found.as_ref().map_or_default(|found| found.name.clone());
         dialog.dialog.set_title(&if found.is_some() {
             page_words(Presets::RuleTextOf {
@@ -967,6 +983,7 @@ impl Editor {
         }
         dialog.menu.set_menu_model(Some(&menu));
         set_enabled(&dialog.actions, "discard", state.discard);
+        set_enabled(&dialog.actions, "save", state.save);
         set_enabled(&dialog.actions, "apply", state.apply);
     }
 
