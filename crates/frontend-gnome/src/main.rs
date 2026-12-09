@@ -74,7 +74,7 @@ fn exit_code(code: i32) -> glib::ExitCode {
     glib::ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
-/// The app's actions and their shortcuts: Preferences, About and Quit, in the primary menu.
+/// The app's actions and their shortcuts: Preferences, About and Quit, in the primary menu, and the keys of pages.
 fn add_actions(app: &adw::Application) {
     let quit = gio::ActionEntry::builder("quit")
         .activate(|_: &adw::Application, _, _| session::with(Session::quit))
@@ -95,6 +95,11 @@ fn add_actions(app: &adw::Application) {
     app.set_accels_for_action("app.quit", &["<Control>q"]);
     app.set_accels_for_action("app.preferences", &["<Control>comma"]);
     app.set_accels_for_action("window.close", &["<Control>w"]);
+    // the KDE frontend's New preset, Refresh and Save, with GNOME's standard keys (HIG): New Ctrl+N, Reload Ctrl+R
+    // (F5 as well, which KDE's Refresh uses), Save Ctrl+S in the text of a preset
+    app.set_accels_for_action("win.new-preset", &["<Control>n"]);
+    app.set_accels_for_action("win.refresh-ports", &["F5", "<Control>r"]);
+    app.set_accels_for_action("text.save", &["<Control>s"]);
 }
 
 /// About `USBGuard` GUI, with the facts of the KDE About page: the app's identity is core's and its icon this app's own

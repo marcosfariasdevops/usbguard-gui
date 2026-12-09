@@ -90,6 +90,21 @@ fn the_window_its_pages_and_dialogs_build() {
         "presets",
         "Presets stays open beside a guide page"
     );
+    // a page's shortcut counts only while that page shows
+    let keys = |window: &Window| {
+        (
+            gio::prelude::ActionGroupExt::is_action_enabled(window, "new-preset"),
+            gio::prelude::ActionGroupExt::is_action_enabled(window, "refresh-ports"),
+        )
+    };
+    assert_eq!(keys(&window), (true, false));
+    // Ports behind a guide page is not Ports
+    window.choose(3);
+    assert_eq!(keys(&window), (false, false));
+    window.handle(&Event::Guide(Guide::None));
+    assert_eq!(keys(&window), (false, true));
+    window.handle(&Event::Guide(Guide::ReadsDenied));
+    window.choose(2);
     window.choose(1);
     assert_eq!(window.page().0, "guide");
     window.handle(&Event::Guide(Guide::Checking));
@@ -283,6 +298,13 @@ fn activity(window: &Window) {
 
 /// The state is named on the button at all times and explained by the banner while it is not Protected; the choices
 /// follow what the session offers, and Locked and Paused ask first.
+/// The menu has no tooltips: the banner says why Protected is not offered, after what the state means.
+fn reason_in_banner(window: &Window) {
+    let (_, banner) = window.protection_words();
+    let reason = crate::text::app(usbguard_gui_core::text::pages::app::Fixed::NoProtected);
+    assert!(banner.is_some_and(|banner| banner.ends_with(&reason)));
+}
+
 fn protection(window: &Window) {
     // not connected: named so, nothing offered, no banner
     window.handle(&Event::Protection(ProtectionView::default()));
@@ -316,7 +338,8 @@ fn protection(window: &Window) {
     // Custom offers no Paused, and Protected only with a baseline that blocks unknown devices
     let mut custom = view(Protection::Custom);
     custom.baseline_guarded = false;
-    window.handle(&Event::Protection(custom));
+    window.handle(&Event::Protection(custom.clone()));
+    reason_in_banner(window);
     assert_eq!(
         window.protection_choices(),
         [(false, false), (true, false), (false, false)]

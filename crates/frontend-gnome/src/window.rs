@@ -5,6 +5,7 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
+use usbguard_gui_core::presets::NameMode;
 use usbguard_gui_core::text::pages::{app, devices};
 use usbguard_gui_core::text::{Question, Tone};
 use usbguard_gui_session::{
@@ -231,7 +232,22 @@ impl Window {
         let presets = gio::ActionEntry::builder("show-presets")
             .activate(|window: &Self, _, _| window.show_section(2))
             .build();
-        self.add_action_entries([retry, clear, presets]);
+        // the page's own shortcuts: the accelerator counts only while its page shows and no dialog is over it
+        let new_preset = gio::ActionEntry::builder("new-preset")
+            .activate(|window: &Self, _, _| {
+                if window.visible_dialog().is_none() {
+                    window.imp().presets.ask_name(NameMode::New, "", "");
+                }
+            })
+            .build();
+        let refresh = gio::ActionEntry::builder("refresh-ports")
+            .activate(|window: &Self, _, _| {
+                if window.visible_dialog().is_none() {
+                    session::with(Session::refresh_ports);
+                }
+            })
+            .build();
+        self.add_action_entries([retry, clear, presets, new_preset, refresh]);
         self.action_set_enabled("clear-activity", false);
         let clear_words = text::devices(devices::Fixed::Clear);
         imp.clear
@@ -446,6 +462,17 @@ impl Window {
         let now = imp.stack.visible_child_name();
         imp.clear
             .set_visible(now.as_deref() == Some(page_name(Section::Activity)));
+        for (action, section) in [
+            ("new-preset", Section::Presets),
+            ("refresh-ports", Section::Ports),
+        ] {
+            if let Some(action) = self
+                .lookup_action(action)
+                .and_downcast::<gio::SimpleAction>()
+            {
+                action.set_enabled(now.as_deref() == Some(page_name(section)));
+            }
+        }
     }
 
     /// Shows the section at `index`, as a click on its row does.
