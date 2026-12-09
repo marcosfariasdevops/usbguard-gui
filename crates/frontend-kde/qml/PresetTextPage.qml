@@ -20,31 +20,24 @@ Kirigami.Page {
     // Apply the preset: the Presets page shows what changes and applies it.
     signal applyRequested(string id)
 
-    // The text as saved when the page loaded it or saved it last: what a save expects to replace.
-    property string original: ""
     // The text is being saved: a lock-out question asked meanwhile is this page's.
     property bool saving: false
-
-    readonly property bool changed: textArea.text !== page.original
+    // Why the text cannot be saved shows once the user paused typing.
     readonly property bool checked: !checkTimer.running
-    readonly property bool valid: page.checked && page.rules.textProblem.length === 0
-    // What was typed is the page's; whether the preset can be edited now is the session's.
-    readonly property bool canSave: page.changed && page.valid && page.rules.canEdit
 
     title: page.rules.found ? PresetsText.ruleTextOf(page.rules.presetName) : Words.presetsRuleTextTitle
 
+    // What the text offers (Save, Discard, Apply) is core's, from what is typed against what was loaded.
     function load() {
-        page.original = page.rules.text();
-        textArea.text = page.original;
+        textArea.text = page.rules.loadText();
         checkTimer.stop();
-        page.rules.checkText(textArea.text);
     }
 
     // Saves the text. Text that would leave no keyboard or mouse waits for the session's question (lockoutDialog).
     function save() {
         message.visible = false;
         page.saving = true;
-        page.rules.saveText(textArea.text, page.original);
+        page.rules.saveText();
     }
 
     // Puts the cursor where the parser stopped.
@@ -64,7 +57,7 @@ Kirigami.Page {
     }
 
     onBackRequested: event => {
-        if (page.changed) {
+        if (page.rules.unsaved) {
             event.accepted = true;
             discardDialog.open();
         }
@@ -74,11 +67,16 @@ Kirigami.Page {
         id: checkTimer
 
         interval: 300
-        onTriggered: page.rules.checkText(textArea.text)
     }
 
     Connections {
         target: page.rules
+
+        // a save that went through gives the text back in the form the preset keeps
+        function onTextLoaded(text) {
+            textArea.text = text;
+            checkTimer.stop();
+        }
 
         // what saving ended with and how it is shown (tone) are the session's
         function onEdited(action, key, position, text, tone) {
@@ -88,7 +86,6 @@ Kirigami.Page {
             page.saving = false;
             switch (key) {
             case "":
-                page.load();
                 message.tell(tone, text);
                 break;
             case "lockout":
@@ -104,7 +101,7 @@ Kirigami.Page {
         Kirigami.Action {
             text: Words.presetsSave
             icon.name: "document-save"
-            enabled: page.canSave
+            enabled: page.rules.canSave
             shortcut: StandardKey.Save
             tooltip: Words.presetsSaveTextHint
             onTriggered: page.save()
@@ -112,7 +109,7 @@ Kirigami.Page {
         Kirigami.Action {
             text: Words.presetsDiscardChangesNow
             icon.name: "edit-undo"
-            enabled: page.changed
+            enabled: page.rules.canDiscard
             onTriggered: {
                 message.visible = false;
                 page.rules.reload();
@@ -124,8 +121,8 @@ Kirigami.Page {
             icon.name: "dialog-ok-apply"
             // whether the rules moved away from this preset, and whether Apply can be asked now, are the session's
             visible: page.rules.modified
-            enabled: !page.changed && page.rules.canApply
-            tooltip: page.changed ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
+            enabled: page.rules.canApplyText
+            tooltip: page.rules.unsaved ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId)
         }
     ]
@@ -151,7 +148,7 @@ Kirigami.Page {
                 icon.name: "edit-delete-remove"
                 onTriggered: {
                     discardDialog.close();
-                    textArea.text = page.original;
+                    page.load();
                     applicationWindow().pageStack.pop();
                 }
             }
@@ -173,7 +170,7 @@ Kirigami.Page {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: page.rules.modified && !page.changed
+            visible: page.rules.modifiedNotice
             type: Kirigami.MessageType.Information
             text: PresetsText.changedActive(page.rules.presetName)
             Accessible.role: Accessible.AlertMessage
@@ -228,7 +225,10 @@ Kirigami.Page {
                 persistentSelection: true
                 placeholderText: Words.presetsRulesPlaceholder
                 Accessible.name: Words.presetsRuleTextAccessible
-                onTextChanged: checkTimer.restart()
+                onTextChanged: {
+                    page.rules.typeText(textArea.text);
+                    checkTimer.restart();
+                }
             }
         }
     }

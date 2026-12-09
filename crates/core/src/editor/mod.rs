@@ -48,8 +48,14 @@
 //! refused with [`EditError::Lockout`] until the user confirms it. A preset is only a file, so this
 //! is a warning ahead of time: applying it runs the guard again against the devices then.
 
+mod forms;
 #[cfg(test)]
 mod tests;
+
+pub use forms::{
+    AddChoice, AddForm, AddState, Allowed, RuleOffer, TargetChoice, TextEditor, TextState,
+    changes_to,
+};
 
 use crate::daemon::{
     Daemon, Device, DeviceHandle, DeviceTarget, Error as DaemonError, Parameter, ParameterName,

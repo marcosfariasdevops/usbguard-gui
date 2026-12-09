@@ -2,7 +2,8 @@
 //! `USBGuard` decides in, each with the Enabled switch, Change to, Move up and down and Delete, and Add rule from a
 //! connected device or typed; and the whole preset as rule text, with the line, column and word of an error. Each is
 //! a dialog over the Presets page. The edits are the session's (`EditRequest`), which reads the connected devices for
-//! the lock-out guard first; how a typed rule or text is judged is core's (`rule_problem`, `text_problem`). The
+//! the lock-out guard first; how a typed rule or text is judged and what the text, a rule's row and Add rule's form
+//! offer at each moment are core's and the session's (`TextEditor`, `PresetRules::offer`, `AddForm`). The
 //! editor keeps the tag of the edit it waits for, so the Ports page and the editor do not take each other's answers.
 
 use std::cell::{Cell, RefCell};
@@ -10,12 +11,14 @@ use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
+use usbguard_gui_core::editor::{
+    Action, AddChoice, AddForm as Form, AddState, Allowed, Edit, RuleOffer, TextEditor, changes_to,
+};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, Question, RowText, RulePage};
-use usbguard_gui_session::{Answer, Asking, DeviceHandle, EditChange, EditRequest};
+use usbguard_gui_session::{Answer, Asking, DeviceHandle, EditChange, EditRequest, PresetRules};
 
 use crate::preset_review::{
     alert, count, escaped, more_button, page_words, show_words, words, wrapped,
@@ -47,13 +50,6 @@ impl Origin {
     }
 }
 
-/// The targets Change to offers, which are the ones a rule of a preset may decide by.
-const TARGETS: [(Fixed, Target); 3] = [
-    (Fixed::Allow, Target::Allow),
-    (Fixed::Block, Target::Block),
-    (Fixed::Reject, Target::Reject),
-];
-
 /// The dialog of a preset's rules.
 struct RulesDialog {
     dialog: adw::Dialog,
@@ -80,12 +76,10 @@ struct TextDialog {
     save: gtk::Button,
     menu: gtk::MenuButton,
     actions: gio::SimpleActionGroup,
-    /// The text as saved when the dialog loaded it or saved it last: what a save expects to replace.
-    original: RefCell<String>,
-    /// Where the parser stopped, from 1; 0 for no place.
-    at: Cell<(usize, usize)>,
-    /// The text is valid.
-    valid: Cell<bool>,
+    /// The text as saved when the dialog loaded it or saved it last, and what is typed over it.
+    editor: RefCell<TextEditor>,
+    /// Where the parser stopped, line and column from 1, when it has a place.
+    at: Cell<Option<(usize, usize)>>,
 }
 
 /// The editor of the preset `id`, while one of its dialogs is open.
@@ -416,6 +410,10 @@ impl Editor {
         dialog.unreadable.set_revealed(unreadable > 0);
         let can_edit = found.as_ref().is_some_and(|found| found.can_edit);
         dialog.add.set_sensitive(can_edit);
+        // what each row offers is the session's
+        let offers: Vec<RuleOffer> = found
+            .as_ref()
+            .map_or_default(|found| (0..found.rows.len()).map(|at| found.offer(at)).collect());
         let menu = gio::Menu::new();
         menu.append(Some(&show_words(Fixed::EditAsText)), Some("editor.text"));
         if modified {
@@ -427,10 +425,10 @@ impl Editor {
         dialog.order.set_visible(found.is_some());
         dialog.list.remove_all();
         let rows = found.map_or_default(|found| found.rows);
-        for (at, (row, disabled)) in rows.iter().enumerate() {
+        for (at, ((row, disabled), offer)) in rows.iter().zip(&offers).enumerate() {
             dialog
                 .list
-                .append(&self.rule_row(row, *disabled, at, rows.len(), can_edit));
+                .append(&self.rule_row(row, *disabled, at, offer));
         }
         dialog.list.set_visible(!rows.is_empty());
         dialog
@@ -445,8 +443,7 @@ impl Editor {
         row: &Row,
         disabled: bool,
         at: usize,
-        rules: usize,
-        can_edit: bool,
+        offer: &RuleOffer,
     ) -> adw::ExpanderRow {
         let title = text::row(&RowText::rule_title(row, RulePage::Preset));
         // what the rule does and the facts in its line are core's
@@ -500,27 +497,21 @@ impl Editor {
             rule: row.label().to_owned(),
             label: name_of(row.label()),
         };
-        self.add_rule_controls(&widget, &from, disabled, at, rules, can_edit, row.target);
+        self.add_rule_controls(&widget, &from, disabled, at, offer);
         widget
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "each fact of the rule decides one control"
-    )]
     fn add_rule_controls(
         &self,
         widget: &adw::ExpanderRow,
         from: &Origin,
         disabled: bool,
         at: usize,
-        rules: usize,
-        can_edit: bool,
-        target: Option<Target>,
+        offer: &RuleOffer,
     ) {
         let switch = gtk::Switch::builder()
             .active(!disabled)
-            .sensitive(can_edit)
+            .sensitive(offer.edit)
             .valign(gtk::Align::Center)
             .tooltip_text(words(if disabled {
                 Fixed::DisabledHint
@@ -549,18 +540,18 @@ impl Editor {
                 "go-up-symbolic",
                 Fixed::MoveUp,
                 Fixed::MoveUpHint,
-                at > 0,
+                offer.move_up,
             ),
             (
                 false,
                 "go-down-symbolic",
                 Fixed::MoveDown,
                 Fixed::MoveDownHint,
-                at + 1 < rules,
+                offer.move_down,
             ),
         ] {
             let button = icon_button(icon, fixed, hint);
-            button.set_sensitive(can_edit && enabled);
+            button.set_sensitive(enabled);
             let me = self.me.clone();
             let edit = from.clone();
             button.connect_clicked(move |_| {
@@ -570,7 +561,7 @@ impl Editor {
             });
             widget.add_suffix(&button);
         }
-        widget.add_suffix(&self.rule_menu(widget, from, at, can_edit, target));
+        widget.add_suffix(&self.rule_menu(widget, from, at, offer));
     }
 
     /// Change to Allow, Block or Reject, and Delete, on an action group of the rule's row.
@@ -579,33 +570,36 @@ impl Editor {
         widget: &adw::ExpanderRow,
         from: &Origin,
         at: usize,
-        can_edit: bool,
-        target: Option<Target>,
+        offer: &RuleOffer,
     ) -> gtk::MenuButton {
         let group = gio::SimpleActionGroup::new();
         // the action's state and its menu items name a target by its keyword in the rule language
-        let current = target.map_or("", Target::keyword);
+        let current = offer
+            .targets
+            .iter()
+            .find(|choice| choice.chosen)
+            .map_or("", |choice| choice.target.keyword());
         let change = gio::SimpleAction::new_stateful(
             "target",
             Some(glib::VariantTy::STRING),
             &current.to_variant(),
         );
-        change.set_enabled(can_edit);
+        change.set_enabled(offer.edit);
         let me = self.me.clone();
         let edit = from.clone();
         change.connect_activate(move |_, value| {
-            // only a target the menu offers: `match` and `device` are keywords too, and decide nothing
+            // only a target Change to offers: `match` and `device` are keywords too, and decide nothing
             let target = value
                 .and_then(glib::Variant::str)
                 .and_then(Target::from_keyword)
-                .filter(|target| TARGETS.iter().any(|(_, offered)| offered == target));
+                .filter(|target| changes_to(*target));
             if let (Some(editor), Some(target)) = (me.upgrade(), target) {
                 editor.send(EditChange::Rule(Edit::SetTarget { at, target }), &edit);
             }
         });
         group.add_action(&change);
         let delete = gio::SimpleAction::new("delete", None);
-        delete.set_enabled(can_edit);
+        delete.set_enabled(offer.edit);
         let me = self.me.clone();
         let edit = from.clone();
         delete.connect_activate(move |_, _| {
@@ -616,10 +610,10 @@ impl Editor {
         group.add_action(&delete);
         widget.insert_action_group("rule", Some(&group));
         let targets = gio::Menu::new();
-        for (fixed, target) in TARGETS {
+        for choice in &offer.targets {
             targets.append(
-                Some(&show_words(fixed)),
-                Some(&format!("rule.target::{}", target.keyword())),
+                Some(&text::show(&choice.words)),
+                Some(&format!("rule.target::{}", choice.target.keyword())),
             );
         }
         let menu = gio::Menu::new();
@@ -663,8 +657,15 @@ impl Editor {
             .page()
             .and_then(|page| page.root())
             .and_downcast::<Window>();
-        if answer.is_done() && action == Action::Text {
-            self.load_text();
+        // whether the text is loaded again is core's: once its own save went through
+        let stored = self.stored_text();
+        let reloaded = self.text.borrow().as_ref().is_some_and(|text| {
+            text.editor
+                .borrow_mut()
+                .edited(action, answer.is_done(), &stored)
+        });
+        if reloaded {
+            self.show_typed();
             self.refresh_text();
         }
         // one the user cancelled at the session's question has nothing to tell
@@ -726,7 +727,13 @@ impl Editor {
             .page()
             .and_then(|page| page.view())
             .map_or_default(|view| (view.devices, view.connected));
-        let form = AddForm::build(&devices, connected);
+        let allowed = self
+            .page()
+            .and_then(|page| page.view())
+            .and_then(|view| view.rules(&self.id))
+            .as_ref()
+            .map_or_default(PresetRules::allowed);
+        let form = AddForm::build(&devices, connected, allowed);
         let dialog = alert(
             &words(Fixed::AddRuleTitle),
             None,
@@ -741,7 +748,7 @@ impl Editor {
             dialog,
             #[strong]
             form,
-            move || dialog.set_response_enabled("add", form.check())
+            move || dialog.set_response_enabled("add", form.check().add)
         );
         check();
         let again = check.clone();
@@ -758,17 +765,21 @@ impl Editor {
             let Some(editor) = me.upgrade() else {
                 return;
             };
-            if form.typed.is_active() {
-                let change = EditChange::Add(form.rule.text().to_string());
-                editor.send(change, &Origin::added(""));
-            } else if let Some((handle, label)) =
-                handles.get(usize::try_from(form.devices.selected()).unwrap_or(usize::MAX))
-            {
-                let change = EditChange::Device {
-                    handle: *handle,
-                    only_port: form.only_port.is_active(),
-                };
-                editor.send(change, &Origin::added(label));
+            // what Add sends is core's, from the form as the user left it
+            match form.form.borrow().choice() {
+                Some(AddChoice::Typed(rule)) => {
+                    editor.send(EditChange::Add(rule), &Origin::added(""));
+                }
+                Some(AddChoice::Device(at)) => {
+                    if let Some((handle, label)) = handles.get(at) {
+                        let change = EditChange::Device {
+                            handle: *handle,
+                            only_port: form.only_port.is_active(),
+                        };
+                        editor.send(change, &Origin::added(label));
+                    }
+                }
+                None => {}
             }
         });
         dialog.present(self.over().as_ref());
@@ -823,9 +834,8 @@ impl Editor {
             save,
             menu,
             actions: gio::SimpleActionGroup::new(),
-            original: RefCell::new(String::new()),
-            at: Cell::new((0, 0)),
-            valid: Cell::new(true),
+            editor: RefCell::new(TextEditor::default()),
+            at: Cell::new(None),
         };
         self.wire_text(&text);
         text
@@ -872,16 +882,28 @@ impl Editor {
         text.dialog.insert_action_group("text", Some(actions));
     }
 
+    /// The preset's text as the session last gave it.
+    fn stored_text(&self) -> String {
+        self.page()
+            .and_then(|page| page.view())
+            .map_or_default(|view| view.text_of(&self.id))
+    }
+
     /// The text as the preset holds it now, in place of what was typed.
     fn load_text(&self) {
-        let now = self
-            .page()
-            .and_then(|page| page.view())
-            .map_or_default(|view| view.text_of(&self.id));
+        let stored = self.stored_text();
+        if let Some(text) = self.text.borrow().as_ref() {
+            text.editor.borrow_mut().load(&stored);
+        }
+        self.show_typed();
+    }
+
+    /// Puts what the editor holds as typed in the view.
+    fn show_typed(&self) {
         let text = self.text.borrow();
         if let Some(text) = text.as_ref() {
-            text.original.replace(now.clone());
-            text.view.buffer().set_text(&now);
+            let typed = text.editor.borrow().typed().to_owned();
+            text.view.buffer().set_text(&typed);
         }
     }
 
@@ -913,54 +935,47 @@ impl Editor {
         dialog.gone.set_revealed(found.is_none());
         dialog.explained.set_visible(found.is_some());
         dialog.view.set_sensitive(found.is_some());
-        let changed = typed != *dialog.original.borrow();
-        let modified = found.as_ref().is_some_and(|found| found.modified);
-        let can_apply = found.as_ref().is_some_and(|found| found.can_apply);
+        // what the text offers now is core's, from what is typed and what the session says the preset allows
+        dialog.editor.borrow_mut().set_typed(&typed);
+        let allowed = found.as_ref().map_or_default(PresetRules::allowed);
+        let state = dialog.editor.borrow().state(allowed);
         dialog
             .changed
             .set_title(&page_words(Presets::ChangedActive { preset: name }));
-        dialog.changed.set_revealed(modified && !changed);
-        let problem = text_problem(&typed);
-        let said = problem
-            .as_ref()
-            .and_then(|problem| Message::edit_error(&problem.error, true))
+        dialog.changed.set_revealed(state.modified_notice);
+        let said = state
+            .problem_words()
             .map_or_default(|message| text::plain(&message));
         dialog.problem.set_title(&said);
-        dialog.problem.set_revealed(problem.is_some());
-        let at = problem
-            .as_ref()
-            .map_or((0, 0), |problem| (problem.line, problem.column));
-        dialog.at.set(at);
-        dialog
-            .problem
-            .set_button_label((at.0 > 0).then(|| show_words(Fixed::GoToError)).as_deref());
-        dialog.valid.set(problem.is_none());
-        let can_edit = found.as_ref().is_some_and(|found| found.can_edit);
-        dialog
-            .save
-            .set_sensitive(changed && problem.is_none() && can_edit);
-        dialog.dialog.set_can_close(!changed);
+        dialog.problem.set_revealed(state.problem.is_some());
+        dialog.at.set(state.problem_at());
+        dialog.problem.set_button_label(
+            state
+                .problem_at()
+                .map(|_| show_words(Fixed::GoToError))
+                .as_deref(),
+        );
+        dialog.save.set_sensitive(state.save);
+        dialog.dialog.set_can_close(!state.changed);
         let menu = gio::Menu::new();
         menu.append(
             Some(&show_words(Fixed::DiscardChangesNow)),
             Some("text.discard"),
         );
-        if modified {
+        if allowed.modified {
             menu.append(Some(&show_words(Fixed::ApplyAsks)), Some("text.apply"));
         }
         dialog.menu.set_menu_model(Some(&menu));
-        set_enabled(&dialog.actions, "discard", changed);
-        set_enabled(&dialog.actions, "apply", !changed && can_apply);
+        set_enabled(&dialog.actions, "discard", state.discard);
+        set_enabled(&dialog.actions, "apply", state.apply);
     }
 
     /// Saves the typed text in the preset.
     fn save_text(&self) {
-        let Some((typed, original)) = self
-            .text
-            .borrow()
-            .as_ref()
-            .map(|text| (Self::typed(text), text.original.borrow().clone()))
-        else {
+        let Some((typed, original)) = self.text.borrow().as_ref().map(|text| {
+            let editor = text.editor.borrow();
+            (editor.typed().to_owned(), editor.original().to_owned())
+        }) else {
             return;
         };
         let from = Origin {
@@ -977,7 +992,9 @@ impl Editor {
         let Some(text) = text.as_ref() else {
             return;
         };
-        let (line, column) = text.at.get();
+        let Some((line, column)) = text.at.get() else {
+            return;
+        };
         let buffer = text.view.buffer();
         let line = i32::try_from(line.saturating_sub(1)).unwrap_or(i32::MAX);
         let column = i32::try_from(column.saturating_sub(1)).unwrap_or(i32::MAX);
@@ -1028,25 +1045,32 @@ fn set_enabled(group: &gio::SimpleActionGroup, name: &str, enabled: bool) {
     }
 }
 
-/// The form of Add rule.
+/// The form of Add rule: its widgets, and core's form they fill in.
 struct AddForm {
     content: gtk::Box,
+    from_device: gtk::CheckButton,
     typed: gtk::CheckButton,
     devices: adw::ComboRow,
     only_port: gtk::CheckButton,
     rule: gtk::Entry,
     problem: gtk::Label,
-    has_devices: bool,
+    form: RefCell<Form>,
+    /// What the preset allows of its editor as the form opened.
+    allowed: Allowed,
 }
 
 impl AddForm {
-    fn build(devices: &[usbguard_gui_core::devices::Row], connected: bool) -> Self {
+    fn build(
+        devices: &[usbguard_gui_core::devices::Row],
+        connected: bool,
+        allowed: Allowed,
+    ) -> Self {
+        let form = Form::new(connected, devices.len());
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&wrapped(&words(Fixed::AddedLast)));
         let from_device = gtk::CheckButton::builder()
             .label(show_words(Fixed::FromDevice))
             .use_underline(true)
-            .sensitive(connected)
             .build();
         content.append(&from_device);
         let names: Vec<&str> = devices
@@ -1090,40 +1114,41 @@ impl AddForm {
         let problem = wrapped("");
         problem.add_css_class("error");
         content.append(&problem);
-        let has_devices = connected && !devices.is_empty();
-        from_device.set_active(has_devices);
-        typed.set_active(!has_devices);
+        // which way the form opens on is core's
+        from_device.set_active(!form.typed);
+        typed.set_active(form.typed);
         Self {
             content,
+            from_device,
             typed,
             devices: list,
             only_port,
             rule,
             problem,
-            has_devices,
+            form: RefCell::new(form),
+            allowed,
         }
     }
 
-    /// Whether the form can be added, showing why a typed rule cannot.
-    fn check(&self) -> bool {
-        let typed = self.typed.is_active();
-        self.devices.set_sensitive(!typed);
-        self.only_port.set_sensitive(!typed);
-        self.rule.set_sensitive(typed);
-        let rule = self.rule.text();
-        let problem = typed.then(|| rule_problem(&rule)).flatten();
-        let said = problem
-            .as_ref()
-            .filter(|_| !rule.is_empty())
-            .and_then(|error| Message::edit_error(error, false))
-            .map_or_default(|message| text::plain(&message));
+    /// Takes in what the widgets hold and shows what core says the form offers now.
+    fn check(&self) -> AddState {
+        let state = {
+            let mut form = self.form.borrow_mut();
+            form.typed = self.typed.is_active();
+            form.rule = self.rule.text().to_string();
+            form.device = usize::try_from(self.devices.selected())
+                .ok()
+                .filter(|_| self.devices.selected() != gtk::INVALID_LIST_POSITION);
+            form.state(self.allowed)
+        };
+        self.from_device.set_sensitive(state.from_device);
+        self.devices.set_sensitive(state.device_fields);
+        self.only_port.set_sensitive(state.device_fields);
+        self.rule.set_sensitive(state.rule_field);
+        let said = state.problem.as_ref().map_or_default(text::plain);
         self.problem.set_label(&said);
-        self.problem.set_visible(!said.is_empty());
-        if typed {
-            problem.is_none()
-        } else {
-            self.has_devices && self.devices.selected() != gtk::INVALID_LIST_POSITION
-        }
+        self.problem.set_visible(state.problem.is_some());
+        state
     }
 }
 

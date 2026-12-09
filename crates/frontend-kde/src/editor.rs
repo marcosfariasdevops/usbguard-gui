@@ -10,21 +10,22 @@ use usbguard_gui_core::text::{Message, RowText, RulePage};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use usbguard_gui_core::editor::{Action, Edit, rule_problem, text_problem};
+use usbguard_gui_core::editor::{Action, AddForm, Allowed, Edit, RuleOffer, TextEditor};
 use usbguard_gui_core::rules_view::Row;
 use usbguard_gui_session::{
-    Answer, DeviceHandle, EditChange, EditRequest, Event, PresetsEvent, PresetsView, Session,
+    Answer, DeviceHandle, EditChange, EditRequest, Event, PresetRules, PresetsEvent, PresetsView,
+    Session,
 };
 
 use crate::keys;
 use crate::session;
-use crate::variant::text;
+use crate::variant::{changed_span, list, map, text};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 11] = [
+const ROLES: [&str; 14] = [
     "ruleText",
     "rawText",
     "target",
@@ -36,7 +37,13 @@ const ROLES: [&str; 11] = [
     "decision",
     "details",
     "accessibleName",
+    "canMoveUp",
+    "canMoveDown",
+    "targets",
 ];
+
+/// The roles of what a row offers, which change with whether the preset can be edited now.
+const OFFER_ROLES: [i32; 3] = [USER_ROLE + 11, USER_ROLE + 12, USER_ROLE + 13];
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -47,6 +54,8 @@ mod ffi {
         type QModelIndex = cxx_qt_lib::QModelIndex;
         include!("cxx-qt-lib/qvariant.h");
         type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qlist.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!(<QtCore/QAbstractListModel>);
@@ -60,10 +69,13 @@ mod ffi {
         /// the lines the parser does not understand, which are kept and not listed. `modified`: it is the active preset
         /// and the rules `USBGuard` has moved away from it, which the editor says; `canApply`: Apply can be asked for from the editor now; `canEdit`: a rule can be added, changed,
         /// moved or deleted and the text saved now; `busy` is true while an edit reads the connected devices.
-        /// All four are the session's. `textProblem` and `textProblemText` are
-        /// what `checkText` found, as `edited`'s keys and the words for them; empty when the text can be
-        /// saved. For `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from
-        /// 1, the column in characters), else 0. An edit that would leave no keyboard or mouse waits for the session's
+        /// All four are the session's. A row offers Move up and down (`canMoveUp`, `canMoveDown`) and Change to's
+        /// `targets` (`[{key, text, checked}]`), the session's (`PresetRules::offer`). The text page's state is
+        /// core's (`TextEditor`), from what `typeText` was last given against what `loadText` loaded: `unsaved`
+        /// when they differ, `canSave`, `canDiscard`, `canApplyText` and `modifiedNotice`; `textProblem` and
+        /// `textProblemText` are why the text cannot be saved, as `edited`'s keys and the words for them, empty
+        /// when it can; for `invalidRule`, `textProblemLine` and `textProblemColumn` are where (from 1, the column
+        /// in characters), else 0. An edit that would leave no keyboard or mouse waits for the session's
         /// question (`SessionQuestion` of `edit`) before `edited` answers it.
         #[qobject]
         #[qml_element]
@@ -81,6 +93,11 @@ mod ffi {
         #[qproperty(QString, text_problem_text)]
         #[qproperty(i32, text_problem_line)]
         #[qproperty(i32, text_problem_column)]
+        #[qproperty(bool, unsaved)]
+        #[qproperty(bool, can_save)]
+        #[qproperty(bool, can_discard)]
+        #[qproperty(bool, can_apply_text)]
+        #[qproperty(bool, modified_notice)]
         type PresetRules = super::PresetRulesRust;
 
         #[cxx_override]
@@ -97,6 +114,18 @@ mod ffi {
 
         #[inherit]
         unsafe fn end_reset_model(self: Pin<&mut PresetRules>);
+
+        #[inherit]
+        fn index(self: &PresetRules, row: i32, column: i32, parent: &QModelIndex) -> QModelIndex;
+
+        #[inherit]
+        #[cxx_name = "dataChanged"]
+        fn data_changed(
+            self: Pin<&mut PresetRules>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
 
         /// An edit ended. `action` is `add`, `target`, `enabled`, `delete`, `moveUp`, `moveDown`
         /// or `text`; `key` is empty when it was saved, else `lockout` (the user cancelled the session's question),
@@ -129,28 +158,39 @@ mod ffi {
         #[qinvokable]
         fn reload(self: Pin<&mut PresetRules>);
 
-        /// Why a typed rule cannot be added, as `edited`'s keys, or empty when it can.
+        /// How Add rule's form opens with `devices` connected devices listed: `{typed}`, true for a typed rule,
+        /// else From a device with the first one chosen. Core's (`AddForm`).
         #[qinvokable]
-        fn rule_problem(self: &PresetRules, text: &QString) -> QString;
+        fn add_form(self: &PresetRules, devices: i32) -> QVariant;
 
-        /// The words for why a typed rule cannot be added, or empty.
+        /// What Add rule's form offers as it is filled in (`typed`, the `rule` typed, the `device` chosen of
+        /// `devices`, -1 for none): `{fromDevice, deviceFields, ruleField, problem, canAdd}`, `problem` the words
+        /// of why the rule typed cannot be added, empty for none. Core's (`AddForm::state`).
         #[qinvokable]
-        fn rule_problem_text(self: &PresetRules, text: &QString) -> QString;
+        fn add_state(
+            self: &PresetRules,
+            typed: bool,
+            rule: &QString,
+            device: i32,
+            devices: i32,
+        ) -> QVariant;
 
-        /// The preset's whole text as it is stored: its rules in canonical form, with its comments
-        /// and blank lines.
+        /// The preset's whole text as it is stored, taken as the text page's start: its rules in canonical form,
+        /// with its comments and blank lines.
         #[qinvokable]
-        fn text(self: &PresetRules) -> QString;
+        fn load_text(self: Pin<&mut PresetRules>) -> QString;
 
-        /// Checks text written for the whole preset and sets `textProblem` and
-        /// `textProblemDetail`.
+        /// What is typed in the text page now; the page's state follows.
         #[qinvokable]
-        fn check_text(self: Pin<&mut PresetRules>, text: &QString);
+        fn type_text(self: Pin<&mut PresetRules>, text: &QString);
 
-        /// Makes `text` the whole preset. `expected` is the text the page started from (`text()`),
-        /// so a preset changed meanwhile is not overwritten.
+        /// Makes what is typed the whole preset, so long as it still holds what `loadText` loaded.
         #[qinvokable]
-        fn save_text(self: Pin<&mut PresetRules>, text: &QString, expected: &QString);
+        fn save_text(self: Pin<&mut PresetRules>);
+
+        /// The text page takes `text`: its save went through and the preset keeps it in this form.
+        #[qsignal]
+        fn text_loaded(self: Pin<&mut PresetRules>, text: &QString);
 
         /// Adds a typed rule after the last one.
         #[qinvokable]
@@ -213,6 +253,15 @@ pub struct PresetRulesRust {
     text_problem_text: QString,
     text_problem_line: i32,
     text_problem_column: i32,
+    unsaved: bool,
+    can_save: bool,
+    can_discard: bool,
+    can_apply_text: bool,
+    modified_notice: bool,
+    /// What the text page typed against the text it loaded.
+    editor: TextEditor,
+    /// What the preset allows of its editor now.
+    allowed: Allowed,
     /// The presets as the session last gave them.
     view: Option<PresetsView>,
     /// The tag of the edit this list waits for.
@@ -258,8 +307,26 @@ impl ffi::PresetRules {
                 usize::try_from(index.row()).map_or(0, |at| at + 1),
                 *disabled,
             ))),
+            // what the row offers is core's, from its place and what the session allows
+            11 => QVariant::from(&self.offer(index.row()).move_up),
+            12 => QVariant::from(&self.offer(index.row()).move_down),
+            13 => list(self.offer(index.row()).targets.iter().map(|choice| {
+                map([
+                    ("key", text(keys::rule_target(Some(choice.target)))),
+                    ("text", text(&words::show(&choice.words))),
+                    ("checked", QVariant::from(&choice.chosen)),
+                ])
+            })),
             _ => QVariant::default(),
         }
+    }
+
+    /// What the row at `row` offers now.
+    fn offer(&self, row: i32) -> RuleOffer {
+        let rust = self.rust();
+        let at = usize::try_from(row).unwrap_or(usize::MAX);
+        let target = rust.rows.get(at).and_then(|(row, _)| row.target);
+        RuleOffer::of(at, rust.rows.len(), target, rust.allowed)
     }
 
     fn row_count(&self, _parent: &QModelIndex) -> i32 {
@@ -286,6 +353,7 @@ impl ffi::PresetRules {
         let found = rules.is_some();
         let (modified, can_apply) = rules.as_ref().map_or_default(|r| (r.modified, r.can_apply));
         let (can_edit, checking) = rules.as_ref().map_or_default(|r| (r.can_edit, r.checking));
+        let allowed = rules.as_ref().map_or_default(PresetRules::allowed);
         let (rows, name, unreadable) =
             rules.map_or_else(Default::default, |r| (r.rows, r.name, r.unreadable));
         let count = index_of(rows.len());
@@ -298,6 +366,19 @@ impl ffi::PresetRules {
             // SAFETY: closes the `begin_reset_model` above on the same QObject and thread, after the one edit of the rows.
             unsafe { self.as_mut().end_reset_model() };
         }
+        if self.rust().allowed != allowed {
+            self.as_mut().rust_mut().allowed = allowed;
+            let rows = self.rust().rows.len();
+            if let Some((first, last, roles)) = changed_span(rows, &OFFER_ROLES) {
+                let no_parent = QModelIndex::default();
+                let (first, last) = (
+                    self.index(first, 0, &no_parent),
+                    self.index(last, 0, &no_parent),
+                );
+                self.as_mut().data_changed(&first, &last, &roles);
+            }
+        }
+        self.as_mut().show_text();
         self.as_mut().set_preset_name(QString::from(name.as_str()));
         self.as_mut().set_found(found);
         self.as_mut().set_count(count);
@@ -331,49 +412,74 @@ impl ffi::PresetRules {
         session::with(Session::reload_presets);
     }
 
-    // why: a QML invokable has to take self, though the check is the same for every list
-    #[expect(
-        clippy::unused_self,
-        reason = "a QML invokable has to take self, though the check is the same for every list"
-    )]
-    fn rule_problem(&self, text: &QString) -> QString {
-        QString::from(
-            rule_problem(&text.to_string()).map_or("", |error| keys::problem((&error).into())),
-        )
-    }
-
-    // why: as above
-    #[expect(clippy::unused_self, reason = "as above")]
-    fn rule_problem_text(&self, text: &QString) -> QString {
-        let said = rule_problem(&text.to_string())
-            .and_then(|error| Message::edit_error(&error, false))
+    /// Shows what the text page offers now, from what it typed and what the preset allows.
+    fn show_text(mut self: Pin<&mut Self>) {
+        let state = self.rust().editor.state(self.rust().allowed);
+        let problem = state.problem.as_ref();
+        let key = problem.map_or("", |p| keys::problem((&p.error).into()));
+        let said = state
+            .problem_words()
             .map_or_else(String::new, |message| words::show(&message));
-        QString::from(said.as_str())
-    }
-
-    fn text(&self) -> QString {
-        let id = self.preset_id().to_string();
-        let text = self.rust().view.as_ref().map(|view| view.text_of(&id));
-        QString::from(text.unwrap_or_default().as_str())
-    }
-
-    fn check_text(mut self: Pin<&mut Self>, text: &QString) {
-        let problem = text_problem(&text.to_string());
-        let (key, said) = problem.as_ref().map_or_else(Default::default, |p| {
-            let message = Message::edit_error(&p.error, true);
-            (
-                keys::problem((&p.error).into()),
-                message.map_or_else(String::new, |m| words::show(&m)),
-            )
-        });
-        let (line, column) = problem
-            .as_ref()
-            .map_or((0, 0), |p| (index_of(p.line), index_of(p.column)));
+        let (line, column) = state.problem_at().unwrap_or_default();
         self.as_mut().set_text_problem(QString::from(key));
         self.as_mut()
             .set_text_problem_text(QString::from(said.as_str()));
-        self.as_mut().set_text_problem_line(line);
-        self.set_text_problem_column(column);
+        self.as_mut().set_text_problem_line(index_of(line));
+        self.as_mut().set_text_problem_column(index_of(column));
+        self.as_mut().set_unsaved(state.changed);
+        self.as_mut().set_can_save(state.save);
+        self.as_mut().set_can_discard(state.discard);
+        self.as_mut().set_can_apply_text(state.apply);
+        self.set_modified_notice(state.modified_notice);
+    }
+
+    /// The preset's text as the session last gave it.
+    fn stored_text(&self) -> String {
+        let id = self.preset_id().to_string();
+        self.rust()
+            .view
+            .as_ref()
+            .map_or_default(|view| view.text_of(&id))
+    }
+
+    fn load_text(mut self: Pin<&mut Self>) -> QString {
+        let stored = self.stored_text();
+        self.as_mut().rust_mut().editor.load(&stored);
+        self.show_text();
+        QString::from(stored.as_str())
+    }
+
+    fn type_text(mut self: Pin<&mut Self>, text: &QString) {
+        self.as_mut().rust_mut().editor.set_typed(&text.to_string());
+        self.show_text();
+    }
+
+    /// Whether the connected devices can be read, as the session last said.
+    fn connected(&self) -> bool {
+        self.rust().view.as_ref().is_some_and(|view| view.connected)
+    }
+
+    fn add_form(&self, devices: i32) -> QVariant {
+        let form = AddForm::new(self.connected(), usize::try_from(devices).unwrap_or(0));
+        map([("typed", QVariant::from(&form.typed))])
+    }
+
+    fn add_state(&self, typed: bool, rule: &QString, device: i32, devices: i32) -> QVariant {
+        let mut form = AddForm::new(self.connected(), usize::try_from(devices).unwrap_or(0));
+        form.typed = typed;
+        form.rule = rule.to_string();
+        form.device = usize::try_from(device).ok();
+        let state = form.state(self.rust().allowed);
+        map([
+            ("fromDevice", QVariant::from(&state.from_device)),
+            ("deviceFields", QVariant::from(&state.device_fields)),
+            ("ruleField", QVariant::from(&state.rule_field)),
+            (
+                "problem",
+                text(&state.problem.as_ref().map_or_else(String::new, words::show)),
+            ),
+            ("canAdd", QVariant::from(&state.add)),
+        ])
     }
 
     /// The label of the rule at `at`, as its row shows it; empty when the list has none there.
@@ -395,12 +501,10 @@ impl ffi::PresetRules {
         session::with(|session| session.edit_preset(request));
     }
 
-    fn save_text(self: Pin<&mut Self>, text: &QString, expected: &QString) {
-        self.start(
-            EditChange::Text(text.to_string()),
-            expected.to_string(),
-            String::new(),
-        );
+    fn save_text(self: Pin<&mut Self>) {
+        let editor = &self.rust().editor;
+        let (typed, original) = (editor.typed().to_owned(), editor.original().to_owned());
+        self.start(EditChange::Text(typed), original, String::new());
     }
 
     fn add_rule(self: Pin<&mut Self>, text: &QString) {
@@ -428,13 +532,14 @@ impl ffi::PresetRules {
     }
 
     fn set_target(self: Pin<&mut Self>, position: i32, expected: &QString, target: &QString) {
+        // only a target Change to offers
+        let Some(target) = keys::target_named(&target.to_string()) else {
+            return;
+        };
         let at = usize::try_from(position).unwrap_or(usize::MAX);
         let rule = self.rule_at(at);
         self.start(
-            EditChange::Rule(Edit::SetTarget {
-                at,
-                target: keys::target_named(&target.to_string()),
-            }),
+            EditChange::Rule(Edit::SetTarget { at, target }),
             expected.to_string(),
             rule,
         );
@@ -470,9 +575,19 @@ impl ffi::PresetRules {
         );
     }
 
-    /// Tells the page how its edit ended.
+    /// Tells the page how its edit ended; the text page takes the text again once its save went through.
     fn finish(mut self: Pin<&mut Self>, action: Action, answer: &Answer, position: Option<usize>) {
         self.as_mut().rust_mut().waiting = None;
+        let stored = self.stored_text();
+        if self
+            .as_mut()
+            .rust_mut()
+            .editor
+            .edited(action, answer.is_done(), &stored)
+        {
+            self.as_mut().show_text();
+            self.as_mut().text_loaded(&QString::from(stored.as_str()));
+        }
         let text = answer
             .message
             .as_ref()

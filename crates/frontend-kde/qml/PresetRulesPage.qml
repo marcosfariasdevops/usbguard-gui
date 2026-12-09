@@ -87,10 +87,12 @@ Kirigami.ScrollablePage {
         page.send();
     }
 
+    // Which way the form opens on is core's.
     function openAdd() {
         ruleField.text = "";
-        fromDevice.checked = page.connection.connected && page.connection.rowCount() > 0;
-        typed.checked = !fromDevice.checked;
+        deviceBox.currentIndex = deviceBox.count > 0 ? 0 : -1;
+        typed.checked = page.rules.addForm(deviceBox.count).typed;
+        fromDevice.checked = !typed.checked;
         onlyPort.checked = false;
         addDialog.open();
     }
@@ -246,9 +248,8 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: addDialog
 
-        readonly property string problemKey: typed.checked ? page.rules.ruleProblem(ruleField.text) : ""
-        readonly property string problemText: typed.checked ? page.rules.ruleProblemText(ruleField.text) : ""
-        readonly property bool canAdd: typed.checked ? addDialog.problemKey.length === 0 : deviceBox.currentIndex >= 0
+        // what the form offers as it is filled in is core's: {fromDevice, deviceFields, ruleField, problem, canAdd}
+        readonly property var form: page.rules.addState(typed.checked, ruleField.text, deviceBox.currentIndex, deviceBox.count)
 
         title: Words.presetsAddRuleTitle
         padding: Kirigami.Units.largeSpacing
@@ -257,7 +258,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: Words.presetsAdd
                 icon.name: "list-add"
-                enabled: addDialog.canAdd && page.canEdit
+                enabled: addDialog.form.canAdd
                 onTriggered: page.add()
             }
         ]
@@ -276,12 +277,12 @@ Kirigami.ScrollablePage {
                 id: fromDevice
 
                 text: Words.presetsFromDevice
-                enabled: page.connection.connected
+                enabled: addDialog.form.fromDevice
             }
 
             Kirigami.FormLayout {
                 Layout.fillWidth: true
-                enabled: fromDevice.checked
+                enabled: addDialog.form.deviceFields
 
                 QQC2.ComboBox {
                     id: deviceBox
@@ -311,12 +312,12 @@ Kirigami.ScrollablePage {
                 id: ruleField
 
                 Layout.fillWidth: true
-                enabled: typed.checked
+                enabled: addDialog.form.ruleField
                 font: Kirigami.Theme.fixedWidthFont
                 placeholderText: Words.presetsRulePlaceholder
                 Accessible.name: Words.presetsRuleAccessible
                 onAccepted: {
-                    if (addDialog.canAdd && page.canEdit) {
+                    if (addDialog.form.canAdd) {
                         page.add();
                     }
                 }
@@ -324,11 +325,30 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: typed.checked && ruleField.text.length > 0 && text.length > 0
+                visible: text.length > 0
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.negativeTextColor
-                text: addDialog.problemText
+                text: addDialog.form.problem
             }
+        }
+    }
+
+    // One target under Change to, as the row offers it.
+    Component {
+        id: targetAction
+
+        Kirigami.Action {
+            required property var choice
+            // the rule's place, the rule as stored and how a sentence names it
+            required property int position
+            required property string rawText
+            required property string label
+
+            text: choice.text
+            icon.name: page.targetIcon(choice.key)
+            checkable: true
+            checked: choice.checked
+            onTriggered: page.begin("target", position, rawText, choice.key, label)
         }
     }
 
@@ -376,6 +396,10 @@ Kirigami.ScrollablePage {
             required property bool disabled
             // its place, what heads it, what it does and that it is disabled, as core says them
             required property string accessibleName
+            // what it offers now, as the session says: Move up and down, and Change to's [{key, text, checked}]
+            required property bool canMoveUp
+            required property bool canMoveDown
+            required property var targets
 
             property bool expanded: false
 
@@ -482,7 +506,7 @@ Kirigami.ScrollablePage {
                             icon.name: "go-up"
                             displayHint: Kirigami.DisplayHint.IconOnly
                             tooltip: Words.presetsMoveUpHint
-                            enabled: page.canEdit && row.index > 0
+                            enabled: row.canMoveUp
                             onTriggered: page.begin("moveUp", row.index, row.rawText, "", row.sentenceName)
                         },
                         Kirigami.Action {
@@ -490,37 +514,19 @@ Kirigami.ScrollablePage {
                             icon.name: "go-down"
                             displayHint: Kirigami.DisplayHint.IconOnly
                             tooltip: Words.presetsMoveDownHint
-                            enabled: page.canEdit && row.index < list.count - 1
+                            enabled: row.canMoveDown
                             onTriggered: page.begin("moveDown", row.index, row.rawText, "", row.sentenceName)
                         },
                         Kirigami.Action {
                             text: Words.presetsChangeTo
                             icon.name: "document-edit"
                             enabled: page.canEdit
-
-                            Kirigami.Action {
-                                text: Words.presetsAllow
-                                icon.name: "emblem-success"
-                                checkable: true
-                                checked: row.target === "allow"
-                                onTriggered: page.begin("target", row.index, row.rawText, "allow", row.sentenceName)
-                            }
-
-                            Kirigami.Action {
-                                text: Words.presetsBlock
-                                icon.name: "emblem-locked"
-                                checkable: true
-                                checked: row.target === "block"
-                                onTriggered: page.begin("target", row.index, row.rawText, "block", row.sentenceName)
-                            }
-
-                            Kirigami.Action {
-                                text: Words.presetsReject
-                                icon.name: "emblem-error"
-                                checkable: true
-                                checked: row.target === "reject"
-                                onTriggered: page.begin("target", row.index, row.rawText, "reject", row.sentenceName)
-                            }
+                            children: row.targets.map(choice => targetAction.createObject(row, {
+                                    choice: choice,
+                                    position: row.index,
+                                    rawText: row.rawText,
+                                    label: row.sentenceName
+                                }))
                         },
                         Kirigami.Action {
                             text: row.expanded ? Words.presetsHideRuleText : Words.presetsShowRuleText
