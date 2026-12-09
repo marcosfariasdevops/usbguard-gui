@@ -55,7 +55,8 @@ RUN dnf install -y --setopt=install_weak_deps=False flatpak-builder appstream de
 RUN dnf install -y --setopt=install_weak_deps=False dbus-daemon && dnf clean all
 
 FROM base AS kde
-RUN dnf install -y --setopt=install_weak_deps=False gcc-c++ \
+# why: ccache keeps the C++ objects of cxx-qt's build script between CI runs (ADR 0037)
+RUN dnf install -y --setopt=install_weak_deps=False gcc-c++ ccache \
       qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel kf6-qqc2-desktop-style mesa-dri-drivers \
  && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
