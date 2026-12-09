@@ -916,7 +916,7 @@ impl PortsPage {
         row.add_prefix(&image);
         row.upcast_ref::<gtk::Widget>()
             .update_property(&[gtk::accessible::Property::Label(&text::plain(
-                &Message::port_device_accessible(&device.label, &state),
+                &Message::port_device_accessible(device),
             ))]);
         // what can be asked for it, and whether anything can, is core's
         let (Some(handle), Some(offer)) = (device.handle, device.offer(self.imp().busy.get()))

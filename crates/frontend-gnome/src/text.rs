@@ -41,11 +41,6 @@ pub fn show_devices(fixed: devices::Fixed) -> String {
     show(&Message::Fixed(pages::Fixed::Devices(fixed)))
 }
 
-/// A message of the Devices, Rules and Activity pages made from values.
-pub fn devices_page(page: devices::Page) -> String {
-    plain(&Message::Page(Page::Devices(page)))
-}
-
 /// A line of a row: the device's or the rule's own text as it is, its words in GNOME's form.
 pub fn row(line: &RowText) -> String {
     line.shown(plain)

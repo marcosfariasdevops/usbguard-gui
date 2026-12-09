@@ -122,12 +122,13 @@ pub enum Page {
     WriteConfirm { rules: u64, prompts: u64 },
     /// Under the rules to write: `rules` rules, written with `prompts` password prompts.
     RulesToWrite { rules: u64, prompts: u64 },
-    /// The accessible name of a device to allow: its name, kind and port, and what is called out about it, or empty.
+    /// The accessible name of a device to allow: its name, kind and port, and what is called out about it, if
+    /// anything; [`Message::candidate_accessible`] builds it from the device.
     Device {
-        name: String,
-        kind: String,
+        name: Value,
+        kind: Value,
         port: String,
-        call_out: String,
+        call_out: Option<Value>,
     },
     /// A device's vendor and product (`maker`) and its USB ID.
     Maker { maker: String, id: String },
@@ -184,27 +185,27 @@ impl Page {
                 name,
                 kind,
                 port,
-                call_out,
-            } if call_out.is_empty() => tr(
+                call_out: None,
+            } => tr(
                 "@info accessible name of a device to allow: {name} its name, {kind} its kind, {port} its port",
                 "{name}, {kind}, port {port}",
             )
-            .with("name", name.as_str())
-            .with("kind", kind.as_str())
+            .with("name", name.clone())
+            .with("kind", kind.clone())
             .with("port", port.as_str()),
             Self::Device {
                 name,
                 kind,
                 port,
-                call_out,
+                call_out: Some(call_out),
             } => tr(
                 "@info accessible name of a device to allow: {name} its name, {kind} its kind, {port} its port, {call_out} what is called out about it",
                 "{name}, {kind}, port {port}, {call_out}",
             )
-            .with("name", name.as_str())
-            .with("kind", kind.as_str())
+            .with("name", name.clone())
+            .with("kind", kind.clone())
             .with("port", port.as_str())
-            .with("call_out", call_out.as_str()),
+            .with("call_out", call_out.clone()),
             Self::Maker { maker, id } => tr(
                 "@info {maker} is the vendor and product from the USB ID database, {id} the USB ID",
                 "{maker} ({id})",
@@ -297,11 +298,11 @@ fn prompts(count: u64) -> Entry {
 /// One message of each variant of [`Page`], with a singular and a plural where it counts.
 #[cfg(all(test, feature = "catalog"))]
 pub(super) fn samples() -> Vec<Message> {
-    let device = |call_out: &str| Page::Device {
+    let device = |call_out: Option<&str>| Page::Device {
         name: "Keyboard".into(),
         kind: "Keyboard".into(),
         port: "1-2".into(),
-        call_out: call_out.into(),
+        call_out: call_out.map(Into::into),
     };
     [
         Page::WriteConfirm {
@@ -316,8 +317,8 @@ pub(super) fn samples() -> Vec<Message> {
             rules: 4,
             prompts: 1,
         },
-        device(""),
-        device("Storage device: it can hold files"),
+        device(None),
+        device(Some("Storage device: it can hold files")),
         Page::Maker {
             maker: "Logitech USB Receiver".into(),
             id: "046d:c52b".into(),
@@ -396,17 +397,17 @@ mod tests {
 
     #[test]
     fn names_a_device_with_what_is_called_out_only_when_there_is_something() {
-        let device = |call_out: &str| {
+        let device = |call_out: Option<&str>| {
             english(Page::Device {
                 name: "Stick".into(),
                 kind: "Storage".into(),
                 port: "2-1".into(),
-                call_out: call_out.into(),
+                call_out: call_out.map(Into::into),
             })
         };
-        assert_eq!(device(""), "Stick, Storage, port 2-1");
+        assert_eq!(device(None), "Stick, Storage, port 2-1");
         assert_eq!(
-            device("Storage device: it can hold files"),
+            device(Some("Storage device: it can hold files")),
             "Stick, Storage, port 2-1, Storage device: it can hold files"
         );
     }

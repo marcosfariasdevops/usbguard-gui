@@ -71,15 +71,15 @@ fixed! {
     ),
 }
 
-/// A device in the list, as its accessible name tells it.
+/// The parts of a device's accessible name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Device {
-    pub name: String,
-    pub kind: String,
-    /// How it is connected, in words; empty when the daemon does not say.
-    pub link: String,
+pub struct DeviceNamed {
+    pub title: Value,
+    pub kinds: Value,
+    /// How it is connected; `None` when the daemon does not say.
+    pub link: Option<Value>,
     pub port: String,
-    pub state: String,
+    pub state: Value,
 }
 
 /// The words of these pages made from values.
@@ -93,8 +93,10 @@ pub enum Page {
     AlwaysOnlyPort { device: String, port: String },
     /// Allow always in any port.
     AlwaysAnyPort { device: String },
-    /// The accessible name of a device in the list (boxed, so that it does not make every message bigger).
-    DeviceAccessible(Box<Device>),
+    /// The accessible name of a device in the list: what heads its row (`title`), what it is (`kinds`), how it is
+    /// connected when the daemon says (`link`), its `port` and its `state`; [`Message::device_accessible`] builds it
+    /// from the row. Boxed, so that it does not make every message bigger.
+    DeviceAccessible(Box<DeviceNamed>),
     /// The vendor and product from the USB ID database (`maker`) with the USB ID.
     MakerAndId { maker: String, id: String },
     /// A port, by its name.
@@ -193,35 +195,34 @@ impl Page {
     }
 }
 
-/// The accessible name of a device in the list, without how it is connected when `link` is empty.
-fn device_accessible(device: &Device) -> Entry {
-    let entry = if device.link.is_empty() {
-        tr(
+/// The accessible name of a device in the list, without how it is connected when there is none to say.
+fn device_accessible(device: &DeviceNamed) -> Entry {
+    let entry = match &device.link {
+        None => tr(
             "@info:accessible the name of a device: {name} its name, {kind} its kind, {port} its port, {state} its state",
             "{name}, {kind}, port {port}, {state}",
-        )
-    } else {
-        tr(
+        ),
+        Some(link) => tr(
             "@info:accessible the name of a device: {name} its name, {kind} its kind, {link} how it is connected, {port} its port, {state} its state",
             "{name}, {kind}, {link}, port {port}, {state}",
         )
-        .with("link", device.link.as_str())
+        .with("link", link.clone()),
     };
     entry
-        .with("name", device.name.as_str())
-        .with("kind", device.kind.as_str())
+        .with("name", device.title.clone())
+        .with("kind", device.kinds.clone())
         .with("port", device.port.as_str())
-        .with("state", device.state.as_str())
+        .with("state", device.state.clone())
 }
 
 /// One message of each variant of [`Page`], and each form of those with two.
 #[cfg(all(test, feature = "catalog"))]
 pub(super) fn samples() -> Vec<Message> {
-    let device = |link: &str| {
-        Page::DeviceAccessible(Box::new(Device {
-            name: "Keyboard".into(),
-            kind: "Keyboard".into(),
-            link: link.into(),
+    let device = |link: Option<&str>| {
+        Page::DeviceAccessible(Box::new(DeviceNamed {
+            title: "Keyboard".into(),
+            kinds: "Keyboard".into(),
+            link: link.map(Into::into),
             port: "1-2".into(),
             state: "Allowed".into(),
         }))
@@ -240,8 +241,8 @@ pub(super) fn samples() -> Vec<Message> {
         Page::AlwaysAnyPort {
             device: "Keyboard".into(),
         },
-        device(""),
-        device("Plugged into the computer"),
+        device(None),
+        device(Some("Plugged into the computer")),
         Page::MakerAndId {
             maker: "Logitech USB Receiver".into(),
             id: "046d:c52b".into(),
@@ -269,7 +270,7 @@ pub(super) fn samples() -> Vec<Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::Page as Group, Device, Page};
+    use super::{super::Page as Group, DeviceNamed, Page};
     use crate::text::{Message, Text};
 
     fn english(page: Page) -> String {
@@ -280,18 +281,18 @@ mod tests {
 
     #[test]
     fn a_device_without_a_link_leaves_it_out() {
-        let device = |link: &str| {
-            english(Page::DeviceAccessible(Box::new(Device {
-                name: "Keyboard".into(),
-                kind: "Input".into(),
-                link: link.into(),
+        let device = |link: Option<&str>| {
+            english(Page::DeviceAccessible(Box::new(DeviceNamed {
+                title: "Keyboard".into(),
+                kinds: "Input".into(),
+                link: link.map(Into::into),
                 port: "1-2".into(),
                 state: "Allowed".into(),
             })))
         };
-        assert_eq!(device(""), "Keyboard, Input, port 1-2, Allowed");
+        assert_eq!(device(None), "Keyboard, Input, port 1-2, Allowed");
         assert_eq!(
-            device("Built in"),
+            device(Some("Built in")),
             "Keyboard, Input, Built in, port 1-2, Allowed"
         );
     }

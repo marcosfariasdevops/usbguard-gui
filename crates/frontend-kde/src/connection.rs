@@ -53,7 +53,7 @@ fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 20] = [
+const ROLES: [&str; 21] = [
     "handle",
     "title",
     "maker",
@@ -74,6 +74,7 @@ const ROLES: [&str; 20] = [
     "canBlock",
     "canAllowAlways",
     "details",
+    "accessibleName",
 ];
 
 /// The roles that say what a row offers (`usbguard_gui_core::devices::Offer`), which a device request that waits
@@ -487,6 +488,7 @@ impl ffi::DaemonConnection {
             17 => QVariant::from(&row.offer(self.rust().busy).block),
             18 => QVariant::from(&row.offer(self.rust().busy).allow_always),
             19 => text(&words::show(&Message::device_details(row))),
+            20 => text(&words::show(&Message::device_accessible(row))),
             _ => QVariant::default(),
         }
     }

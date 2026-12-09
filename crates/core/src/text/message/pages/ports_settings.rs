@@ -1,7 +1,7 @@
 //! The Ports and Settings pages (`PortsPage.qml`, `SettingsPage.qml`). See [`super`] for how a group declares its
 //! words.
 
-use crate::text::{Entry, Message, tr, trn};
+use crate::text::{Entry, Message, Value, tr, trn};
 
 fixed! {
     // the Ports page
@@ -190,7 +190,7 @@ pub enum Page {
     /// Where a port template goes: first in the `preset`.
     WrittenFirst { preset: String },
     /// A device's accessible name: its `name` and its `state`.
-    DeviceAccessible { name: String, state: String },
+    DeviceAccessible { name: String, state: Value },
     /// A rule that names the port: what it does (`target`) and the device or its text (`rule`).
     RuleLine { target: String, rule: String },
     /// The only keyboard or mouse that work, `names` shown one per line, which a reconnect at the lock screen would block.
@@ -333,13 +333,13 @@ fn device_choice(device: &str, port: &str) -> Entry {
     .with("port", port)
 }
 
-fn device_accessible(name: &str, state: &str) -> Entry {
+fn device_accessible(name: &str, state: &Value) -> Entry {
     tr(
         "@info:accessible a device: {name} its name, {state} its state",
         "{name}, {state}",
     )
     .with("name", name)
-    .with("state", state)
+    .with("state", state.clone())
 }
 
 fn rule_line(target: &str, rule: &str) -> Entry {
@@ -415,7 +415,7 @@ pub(super) fn samples() -> Vec<Message> {
         },
         Page::DeviceAccessible {
             name: text("Keyboard"),
-            state: text("Allowed"),
+            state: Value::Plain(text("Allowed")),
         },
         Page::RuleLine {
             target: text("Allow"),

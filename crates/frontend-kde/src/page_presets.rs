@@ -49,14 +49,6 @@ mod ffi {
         #[qinvokable]
         fn discard_text(self: &PresetsText, preset: &QString) -> QString;
 
-        /// The accessible name of the preset file at `path` that cannot be used.
-        #[qinvokable]
-        fn unusable_file(self: &PresetsText, path: &QString) -> QString;
-
-        /// The accessible name of `preset`, with its `summary`.
-        #[qinvokable]
-        fn preset_accessible(self: &PresetsText, preset: &QString, summary: &QString) -> QString;
-
         /// The title of the page of the rules of `preset`.
         #[qinvokable]
         fn rules_of(self: &PresetsText, preset: &QString) -> QString;
@@ -131,19 +123,6 @@ impl ffi::PresetsText {
     fn discard_text(&self, preset: &QString) -> QString {
         presets(Presets::DiscardText {
             preset: preset.to_string(),
-        })
-    }
-
-    fn unusable_file(&self, path: &QString) -> QString {
-        presets(Presets::UnusableFile {
-            path: path.to_string(),
-        })
-    }
-
-    fn preset_accessible(&self, preset: &QString, summary: &QString) -> QString {
-        presets(Presets::PresetAccessible {
-            preset: preset.to_string(),
-            summary: summary.to_string(),
         })
     }
 

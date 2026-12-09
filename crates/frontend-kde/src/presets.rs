@@ -26,7 +26,7 @@ use crate::variant::{ToVariant, broad_lines, changed_span, flag, map};
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 14] = [
+const ROLES: [&str; 15] = [
     "presetId",
     "name",
     "canExport",
@@ -41,6 +41,7 @@ const ROLES: [&str; 14] = [
     "applyEnabled",
     "applyTooltip",
     "canDiscard",
+    "accessibleName",
 ];
 
 #[cxx_qt::bridge]
@@ -367,6 +368,7 @@ impl ffi::PresetLibrary {
                     .map_or_else(String::new, |hint| words::show(&Message::apply_hint(hint))),
             ),
             13 => QVariant::from(&row.can_discard),
+            14 => text(&words::show(&Message::preset_accessible(row))),
             _ => QVariant::default(),
         }
     }

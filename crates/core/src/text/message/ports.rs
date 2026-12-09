@@ -8,7 +8,7 @@
 
 use super::Message;
 use crate::ports::templates::{Applied, Kind, Shape};
-use crate::ports::{Contents, Entry, Layouts, Side, Title};
+use crate::ports::{Contents, Entry, Layouts, Plugged, Side, Title};
 use crate::presets::{ApplyHint, Busy, ListRow};
 use crate::rules_view;
 use crate::text::Value;
@@ -203,12 +203,12 @@ impl Message {
         Self::Facts(parts)
     }
 
-    /// A device in a port, for a screen reader: its name and its state (`state` is the state's own words).
+    /// A device in a port, for a screen reader: its name and its state.
     #[must_use]
-    pub fn port_device_accessible(label: &str, state: &str) -> Self {
+    pub fn port_device_accessible(device: &Plugged) -> Self {
         page(ports_settings::Page::DeviceAccessible {
-            name: device_name(label),
-            state: state.to_owned(),
+            name: device_name(&device.label),
+            state: Self::plugged_state(device.state).into(),
         })
     }
 

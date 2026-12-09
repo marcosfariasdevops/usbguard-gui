@@ -263,7 +263,7 @@ pub enum Page {
     /// The accessible name of a preset file that cannot be used.
     UnusableFile { path: String },
     /// The accessible name of a preset: its name and its summary.
-    PresetAccessible { preset: String, summary: String },
+    PresetAccessible { preset: String, summary: Value },
     /// The title of the page of a preset's rules.
     RulesOf { preset: String },
     /// The title of the page of a preset's rule text.
@@ -688,7 +688,7 @@ fn unusable_file(path: &str) -> Entry {
     .with("path", path)
 }
 
-fn preset_accessible(preset: &str, summary: &str) -> Entry {
+fn preset_accessible(preset: &str, summary: &Value) -> Entry {
     named(
         tr(
             "@info:accessible the name of a preset in the list, {preset} its name, {summary} what it holds",
@@ -696,7 +696,7 @@ fn preset_accessible(preset: &str, summary: &str) -> Entry {
         ),
         preset,
     )
-    .with("summary", summary)
+    .with("summary", summary.clone())
 }
 
 // the pages of a preset's rules and text

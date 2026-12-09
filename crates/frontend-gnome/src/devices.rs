@@ -11,7 +11,7 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::devices::{Action, Change, Kind, Offer, Outcome, Row};
 use usbguard_gui_core::text::pages::app;
-use usbguard_gui_core::text::pages::devices::{Device, Fixed, Page as Devices};
+use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, Question, RowText};
 use usbguard_gui_session::{Asking, DeviceAsk, DeviceHandle, DeviceTarget};
 
@@ -203,26 +203,16 @@ impl DeviceRow {
         imp.maker.set_visible(!second.is_empty());
         imp.details
             .set_label(&text::plain(&Message::device_details(row)));
-        let kinds = text::plain(&Message::device_kinds(row));
-        let link = Message::link(&row.link).map_or_else(String::new, |link| text::plain(&link));
         let (icon, style) = state_icon(row.state);
         imp.state_icon.set_icon_name(Some(icon));
         imp.state_icon.set_css_classes(style.as_slice());
-        let state = text::plain(&Message::DeviceState(row.state));
-        imp.state.set_label(&state);
+        imp.state
+            .set_label(&text::plain(&Message::DeviceState(row.state)));
         imp.any_of_model
             .set_label(&text::devices(Fixed::AnyOfModel));
         self.offer(row.offer(busy));
         self.update_property(&[
-            gtk::accessible::Property::Label(&text::devices_page(Devices::DeviceAccessible(
-                Box::new(Device {
-                    name: title,
-                    kind: kinds,
-                    link,
-                    port: row.port.clone(),
-                    state,
-                }),
-            ))),
+            gtk::accessible::Property::Label(&text::plain(&Message::device_accessible(row))),
             gtk::accessible::Property::Description(&row.maker()),
         ]);
     }

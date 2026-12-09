@@ -318,13 +318,15 @@ Kirigami.ScrollablePage {
             required property string linkText
             // the device's state in words
             required property string stateText
+            // the row's name for a screen reader, as core builds it
+            required property string accessibleName
 
             width: ListView.view.width
             hoverEnabled: false
             down: false
 
             Accessible.role: Accessible.ListItem
-            Accessible.name: DevicesText.deviceAccessible(title, kindText, linkText, port, stateText)
+            Accessible.name: accessibleName
             Accessible.description: maker
 
             contentItem: RowLayout {

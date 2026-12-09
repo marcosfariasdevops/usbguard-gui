@@ -356,19 +356,11 @@ impl PresetsPage {
         if row.not_reviewed {
             widget.set_tooltip_text(Some(&words(Fixed::NotReviewedHint)));
         }
-        let accessible = if damaged {
-            page_words(Presets::UnusableFile {
-                path: row.name.clone(),
-            })
-        } else {
-            page_words(Presets::PresetAccessible {
-                preset: row.name.clone(),
-                summary,
-            })
-        };
         widget
             .upcast_ref::<gtk::Widget>()
-            .update_property(&[gtk::accessible::Property::Label(&accessible)]);
+            .update_property(&[gtk::accessible::Property::Label(&text::plain(
+                &Message::preset_accessible(row),
+            ))]);
         if !damaged {
             let id = row.id.clone();
             widget.connect_activated(glib::clone!(

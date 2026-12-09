@@ -152,7 +152,7 @@ impl OfferVariant for Plugged {
             ("icon", text(self.icon())),
             (
                 "accessibleName",
-                say(&Message::port_device_accessible(&self.label, &state_text)),
+                say(&Message::port_device_accessible(self)),
             ),
         ])
     }
