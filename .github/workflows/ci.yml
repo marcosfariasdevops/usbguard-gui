@@ -22,7 +22,7 @@ permissions:
 # why: GitHub keeps 10 GB of caches per repository and evicts the oldest past it; a pull request's own caches are read by nothing else, and
 # each one's copy of the image layers and cargo builds evicted dev's (ADR 0037). Only a push to dev writes them; a pull request reads dev's
 env:
-  SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+  SAVE_CACHE: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
 
 jobs:
   # why: on the schedule: advisories change without a commit, the other checks do not
