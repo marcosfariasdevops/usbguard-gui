@@ -244,12 +244,14 @@ impl Message {
     /// its port and what is called out about it, if anything ([`Message::call_out`]).
     #[must_use]
     pub fn candidate_accessible(candidate: &Candidate) -> Self {
-        Self::Page(Page::Guide(guide::Page::Device {
-            name: RowText::candidate_title(candidate).into(),
-            kind: Self::DeviceKind(candidate.row.kind()).into(),
-            port: candidate.row.port.clone(),
-            call_out: candidate.call_out().map(|note| Self::call_out(note).into()),
-        }))
+        Self::Page(Page::Guide(guide::Page::Device(Box::new(
+            guide::DeviceNamed {
+                name: RowText::candidate_title(candidate).into(),
+                kind: Self::DeviceKind(candidate.row.kind()).into(),
+                port: candidate.row.port.clone(),
+                call_out: candidate.call_out().map(|note| Self::call_out(note).into()),
+            },
+        ))))
     }
 
     /// What a device of the first run's list says under its name besides its maker, in one line: its kind and its
