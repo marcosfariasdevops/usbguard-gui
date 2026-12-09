@@ -11,13 +11,13 @@ use usbguard_gui_core::active::{BroadLine, BroadLines, ChangeList, ReviewLines};
 use usbguard_gui_core::activity;
 use usbguard_gui_core::desktop::DeviceSummary;
 use usbguard_gui_core::first_run::{Content, Emblem, Piece};
-use usbguard_gui_core::ports::templates::{Applied, Kind};
+use usbguard_gui_core::ports::dialog::{Button, LayoutDialog, Moves, SideChoices, TemplateView};
+use usbguard_gui_core::ports::templates::Kind;
 use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
 use usbguard_gui_core::presets::{SaveAllLines, SaveLines};
 use usbguard_gui_core::protection;
 use usbguard_gui_core::text::{Message, RowText, port_text};
 
-use usbguard_gui_core::text::pages::{Page, ports_settings};
 use usbguard_gui_session::{Banner, PortsView, ProtectionView, Tone};
 
 use crate::keys;
@@ -166,10 +166,12 @@ impl ToVariant for Entry {
 
 impl OfferVariant for Entry {
     /// `{id, viaNames, lid, status, statusText, icon, name, title, contents, facts,
-    /// buttonText, accessibleName, tooltip, hidden, side, firmwareSide, firmwareSideText, drawnSide, corrected,
+    /// buttonText, accessibleName, tooltip, hidden, sideChoices, sideIndex, moves, corrected,
     /// devices: [Plugged]}`. `name` is the user's, `title` the name the page shows and `facts` the line a list shows
-    /// under what is in the port (`Message::port_facts`); `side` is the corrected side or "" and `firmwareSide` the
-    /// firmware's; `drawnSide` the side it is drawn on, or "".
+    /// under what is in the port (`Message::port_facts`); `sideChoices` is what the side list offers, the firmware's
+    /// first, and `sideIndex` the one the port has (`SideChoices`); `moves` is `{earlier, later, along, enabled}`, the
+    /// words of the two move buttons, `along` `across` or `down` and `enabled` whether the port has a side to move
+    /// along (`Moves`).
     fn variant(&self, busy: bool) -> QVariant {
         map([
             ("facts", say(&Message::port_facts(self))),
@@ -186,18 +188,20 @@ impl OfferVariant for Entry {
             ("accessibleName", say(&Message::port_accessible(self))),
             ("tooltip", say(&Message::port_tooltip(self))),
             ("hidden", flag(self.correction.hidden)),
-            ("side", text(self.correction.side.map_or("", keys::side))),
             (
-                "firmwareSide",
-                text(self.firmware_side.map_or("", keys::side)),
+                "sideChoices",
+                list(
+                    SideChoices::new(self.firmware_side)
+                        .labels()
+                        .iter()
+                        .map(say),
+                ),
             ),
             (
-                "firmwareSideText",
-                self.firmware_side
-                    .map_or_else(|| text(""), |side| say(&Message::PortSide(side))),
+                "sideIndex",
+                int(SideChoices::index_of(self.correction.side)),
             ),
-            ("drawnSide", text(self.drawn_side().map_or("", keys::side))),
-            ("across", flag(self.drawn_side().is_some_and(Side::across))),
+            ("moves", moves(&Moves::of(self.drawn_side()))),
             ("corrected", flag(self.corrected())),
             (
                 "devices",
@@ -214,7 +218,7 @@ impl ToVariant for Outline {
 }
 
 impl OfferVariant for Outline {
-    /// `{placed, hidden, corrected, sideNames: {left, ..}, sides: {left: [port], ..}, ports, dock, tree, byId: {id: port}}`;
+    /// `{placed, hidden, hiddenText, unplacedTitle, corrected, sideNames: {left, ..}, sides: {left: [port], ..}, ports, dock, tree, byId: {id: port}}`;
     /// a tree line is `{depth: 0, controller, controllerName}` for a controller and `{depth, port}` for a port.
     fn variant(&self, busy: bool) -> QVariant {
         let side_names: QMap<QMapPair_QString_QVariant> = Side::ALL
@@ -259,6 +263,11 @@ impl OfferVariant for Outline {
             ("corrected", flag(self.corrected())),
             ("byId", QVariant::from(&by_id)),
             ("hidden", int(self.hidden)),
+            ("hiddenText", say(&Message::hidden_ports(self.hidden))),
+            (
+                "unplacedTitle",
+                say(&Message::unplaced_ports(self.placed())),
+            ),
             ("sideNames", QVariant::from(&side_names)),
             ("sides", QVariant::from(&sides)),
             ("ports", list(self.unplaced.iter().map(of))),
@@ -269,7 +278,7 @@ impl OfferVariant for Outline {
 }
 
 impl ToVariant for Layouts {
-    /// `{active, hasLayout, names: [..], choices: [..], activeName}`, `active` -1 while there is none. `hasLayout`
+    /// `{active, hasLayout, choices: [..], activeName}`, `active` -1 while there is none. `hasLayout`
     /// says whether there is a layout to switch from, duplicate, rename or delete, and `choices` is what the list of
     /// layouts shows, each layout by the name the page shows for it, as core says (`Layouts::has_layout`,
     /// `port_text::layout_choices`); `activeName` is the active one's.
@@ -284,7 +293,6 @@ impl ToVariant for Layouts {
                         .map_or(-1, |at| i32::try_from(at).unwrap_or(-1)),
                 ),
             ),
-            ("names", list(self.names().map(text))),
             (
                 "choices",
                 list(
@@ -417,48 +425,93 @@ impl ToVariant for DeviceSummary {
     }
 }
 
-impl ToVariant for Applied {
-    /// `{template, kind, kindName, devices, stale, text}`; `text` says in a sentence what the template does.
-    fn to_variant(&self) -> QVariant {
-        map([
-            ("text", say(&Message::template_sentence(self))),
-            ("kind", text(self.kind.map_or("", keys::port_kind))),
+/// The two buttons that move a port: `{earlier, later, along, enabled}`, `along` being `across` or `down` (the icons
+/// are the page's).
+fn moves(moves: &Moves) -> QVariant {
+    map([
+        ("earlier", say(&moves.earlier)),
+        ("later", say(&moves.later)),
+        ("along", text(keys::along(moves.along))),
+        ("enabled", flag(moves.enabled)),
+    ])
+}
+
+/// A button of a dialog: `{label, enabled}`.
+fn button(button: &Button) -> QVariant {
+    map([
+        ("label", say(&button.label)),
+        ("enabled", flag(button.enabled)),
+    ])
+}
+
+/// What a port's dialog says of its template and offers, as core's `TemplateView`: `{preset: false, sentence, go}`
+/// while there is no active preset, else `{preset: true, sentence, stale, block, devices, kind, remove, writtenFirst}`,
+/// `stale` null or `{warning, regenerate}`, each button `{label, enabled}`.
+fn template_view(view: &TemplateView) -> QVariant {
+    match view {
+        TemplateView::NoPreset { sentence, go } => map([
+            ("preset", flag(false)),
+            ("sentence", say(sentence)),
+            ("go", say(go)),
+        ]),
+        TemplateView::Preset(offer) => map([
+            ("preset", flag(true)),
+            ("sentence", say(&offer.sentence)),
             (
-                "kindName",
-                self.kind
-                    .map_or_else(|| text(""), |kind| say(&Message::PortKind(kind))),
+                "stale",
+                offer
+                    .stale
+                    .as_ref()
+                    .map_or_else(QVariant::default, |stale| {
+                        map([
+                            ("warning", say(&stale.warning)),
+                            ("regenerate", button(&stale.regenerate)),
+                        ])
+                    }),
             ),
-            ("devices", int(self.devices)),
-            ("stale", flag(self.stale)),
-        ])
+            ("block", button(&offer.block)),
+            ("devices", button(&offer.devices)),
+            ("kind", button(&offer.kind)),
+            ("remove", button(&offer.remove)),
+            ("writtenFirst", say(&offer.written_first)),
+        ]),
     }
 }
 
-/// What each port's dialog says beside what is plugged into it, by the port's id: `{id: {template, rules}}`. `template`
-/// is the template the port has in the active preset (`Applied`), null for none; `rules` is the rules of the policy
-/// that name the port, each a line that says what it does and the device or its text.
-pub fn port_details(view: &PortsView) -> QVariant {
+/// The layout dialog core offers: `{title, hint, button, firstName}`, null for none (a rename with no layout).
+pub fn layout_dialog(dialog: Option<&LayoutDialog>) -> QVariant {
+    dialog.map_or_else(QVariant::default, |dialog| {
+        map([
+            ("title", say(&dialog.title)),
+            ("hint", say(&dialog.hint)),
+            ("button", say(&dialog.button)),
+            ("firstName", text(&dialog.first_name)),
+        ])
+    })
+}
+
+/// What each port's dialog says beside what is plugged into it, by the port's id: `{id: {view, rules}}`. `view` is
+/// what it says of its rule template (`template_view`), `idle` whether no template waits for its answer; `rules` is
+/// the rules of the policy that name the port, each a line that says what it does and the device or its text.
+pub fn port_details(view: &PortsView, idle: bool) -> QVariant {
     let by_id: QMap<QMapPair_QString_QVariant> = view
         .details
         .iter()
         .map(|detail| {
-            let rules = detail.rules.iter().map(|row| {
-                say(&Message::Page(Page::PortsSettings(
-                    ports_settings::Page::RuleLine {
-                        target: words::show(&Message::rule_target(row.target)),
-                        rule: row.line_label().to_owned(),
-                    },
-                )))
-            });
             let said = map([
                 (
-                    "template",
-                    detail
-                        .template
-                        .as_ref()
-                        .map_or_else(QVariant::default, ToVariant::to_variant),
+                    "view",
+                    template_view(&view.template_view(&detail.port, idle)),
                 ),
-                ("rules", list(rules)),
+                (
+                    "rules",
+                    list(
+                        detail
+                            .rules
+                            .iter()
+                            .map(|row| say(&Message::port_rule_line(row))),
+                    ),
+                ),
             ]);
             (QString::from(detail.port.as_str()), said)
         })
@@ -588,11 +641,13 @@ mod tests {
                 "corrected",
                 "dock",
                 "hidden",
+                "hiddenText",
                 "placed",
                 "ports",
                 "sideNames",
                 "sides",
-                "tree"
+                "tree",
+                "unplacedTitle"
             ]
         );
         assert_eq!(
@@ -609,7 +664,7 @@ mod tests {
     fn a_ports_dialog_has_its_template_and_the_rules_that_name_it() {
         use usbguard_gui_core::devices::UsbIds;
         use usbguard_gui_core::ports::PortId;
-        use usbguard_gui_core::ports::templates::Shape;
+        use usbguard_gui_core::ports::templates::{Applied, Shape};
         use usbguard_gui_session::PortDetail;
         use usbguard_gui_session::{RuleId, RuleLine};
 
@@ -638,23 +693,67 @@ mod tests {
                 detail("a", Some(applied), rules),
                 detail("b", None, Vec::new()),
             ],
+            preset: Some("Desk".to_owned()),
             ..PortsView::default()
         };
-        let variant = port_details(&view);
+        let variant = port_details(&view, true);
         assert_eq!(keys(&variant), ["a", "b"]);
         let a = member(&variant, "a");
-        assert_eq!(keys(&a), ["rules", "template"]);
-        assert!(member(&a, "template").is_valid());
+        assert_eq!(keys(&a), ["rules", "view"]);
+        let shown = member(&a, "view");
+        assert_eq!(
+            keys(&shown),
+            [
+                "block",
+                "devices",
+                "kind",
+                "preset",
+                "remove",
+                "sentence",
+                "stale",
+                "writtenFirst"
+            ]
+        );
+        assert_eq!(
+            member(&member(&shown, "remove"), "enabled").value::<bool>(),
+            Some(true)
+        );
+        assert!(
+            !member(&shown, "stale").is_valid(),
+            "null for a template in step"
+        );
         let lines = member(&a, "rules")
             .value::<QList<QVariant>>()
             .expect("a list");
         assert_eq!(lines.len(), 1);
         let b = member(&variant, "b");
-        assert!(!member(&b, "template").is_valid(), "null for no template");
-        let none = member(&b, "rules")
+        let none = member(&b, "view");
+        assert_eq!(
+            member(&member(&none, "remove"), "enabled").value::<bool>(),
+            Some(false),
+            "no template to remove"
+        );
+        let nothing = member(&b, "rules")
             .value::<QList<QVariant>>()
             .expect("a list");
-        assert_eq!(none.len(), 0);
+        assert_eq!(nothing.len(), 0);
+        // while a template waits, nothing writes another
+        let busy = port_details(&view, false);
+        let waiting = member(&member(&busy, "b"), "view");
+        assert_eq!(
+            member(&member(&waiting, "block"), "enabled").value::<bool>(),
+            Some(false)
+        );
+        // without an active preset the dialog sends the user to the presets
+        let bare = port_details(
+            &PortsView {
+                preset: None,
+                ..view
+            },
+            true,
+        );
+        let go = member(&member(&bare, "a"), "view");
+        assert_eq!(keys(&go), ["go", "preset", "sentence"]);
     }
 
     #[test]
@@ -662,7 +761,7 @@ mod tests {
         let variant = Layouts::default().to_variant();
         assert_eq!(
             keys(&variant),
-            ["active", "activeName", "choices", "hasLayout", "names"]
+            ["active", "activeName", "choices", "hasLayout"]
         );
         assert_eq!(member(&variant, "active").value::<i32>(), Some(-1));
         assert_eq!(member(&variant, "hasLayout").value::<bool>(), Some(false));
@@ -720,21 +819,19 @@ mod tests {
             keys(&variant),
             [
                 "accessibleName",
-                "across",
                 "buttonText",
                 "contents",
                 "corrected",
                 "devices",
-                "drawnSide",
                 "facts",
-                "firmwareSide",
-                "firmwareSideText",
                 "hidden",
                 "icon",
                 "id",
                 "lid",
+                "moves",
                 "name",
-                "side",
+                "sideChoices",
+                "sideIndex",
                 "status",
                 "statusText",
                 "title",
@@ -744,8 +841,11 @@ mod tests {
         );
         assert_eq!(string(&variant, "icon"), "emblem-success");
         assert_eq!(string(&variant, "viaNames"), "1-1, 2-1");
-        assert_eq!(string(&variant, "drawnSide"), "back");
-        assert_eq!(member(&variant, "across").value::<bool>(), Some(true));
+        // the port is on the back, which core's side list puts after the firmware's, left, right
+        assert_eq!(member(&variant, "sideIndex").value::<i32>(), Some(3));
+        let moves = member(&variant, "moves");
+        assert_eq!(string(&moves, "along"), "across");
+        assert_eq!(member(&moves, "enabled").value::<bool>(), Some(true));
         // the words are the catalog's, in the language of the test's environment
         for key in [
             "title",

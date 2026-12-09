@@ -13,14 +13,14 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
 use usbguard_gui_core::active::BroadLines;
-use usbguard_gui_core::presets::{Error, ListRow, Presets, export_file_name};
+use usbguard_gui_core::presets::{ListRow, NameDialog, Presets, export_file_name};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
 
 use crate::keys;
 use crate::session;
 use crate::text as words;
-use crate::variant::{ToVariant, broad_lines, changed_span, map};
+use crate::variant::{ToVariant, broad_lines, changed_span, flag, map};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -104,6 +104,7 @@ mod ffi {
         #[qproperty(bool, can_rename)]
         #[qproperty(bool, can_delete)]
         #[qproperty(bool, can_save)]
+        #[qproperty(bool, names_known)]
         #[qproperty(bool, can_apply)]
         #[qproperty(bool, unprotected)]
         #[qproperty(bool, modified)]
@@ -228,14 +229,30 @@ mod ffi {
         #[qinvokable]
         fn discard(self: Pin<&mut PresetLibrary>, id: &QString);
 
-        /// Why a name cannot be used, as `emptyName`, `invalidName` or `nameTaken`, or empty when it
-        /// can. `except` is the preset being renamed, which may keep its own name.
+        /// What the name dialog for `mode` (`new`, `generate`, `rename`, `duplicate` or `saveLive`) says, as core
+        /// offers it: `{title, button, explained, defaultName, takesRules}`; `id` and `name` are the preset renamed
+        /// or duplicated. `explained` is empty for none.
         #[qinvokable]
-        fn name_problem(self: &PresetLibrary, name: &QString, except: &QString) -> QString;
+        fn name_dialog(
+            self: &PresetLibrary,
+            mode: &QString,
+            id: &QString,
+            name: &QString,
+        ) -> QVariant;
 
-        /// What to tell beside the name field about `name_problem`: empty for none and for a blank name.
+        /// Whether `typed` can be the name the dialog for `mode` asks, and what to tell beside the name field if it
+        /// cannot (empty for none and for a blank name): `{usable, problem}`.
         #[qinvokable]
-        fn name_problem_text(self: &PresetLibrary, name: &QString, except: &QString) -> QString;
+        fn check_name(
+            self: &PresetLibrary,
+            mode: &QString,
+            id: &QString,
+            typed: &QString,
+        ) -> QVariant;
+
+        /// The name as it is kept: the blanks around `typed` do not count.
+        #[qinvokable]
+        fn trimmed_name(self: &PresetLibrary, typed: &QString) -> QString;
     }
 
     impl cxx_qt::Threading for PresetLibrary {}
@@ -258,6 +275,8 @@ pub struct PresetLibraryRust {
     can_rename: bool,
     can_delete: bool,
     can_save: bool,
+    /// Whether the session has said what presets there are, which a name is checked against.
+    names_known: bool,
     can_apply: bool,
     unprotected: bool,
     modified: bool,
@@ -287,6 +306,7 @@ impl Default for PresetLibraryRust {
             can_rename: false,
             can_delete: false,
             can_save: false,
+            names_known: false,
             can_apply: false,
             unprotected: false,
             modified: false,
@@ -403,6 +423,7 @@ impl ffi::PresetLibrary {
         self.as_mut().show_rows(new);
         self.as_mut().show_offers(&view);
         self.as_mut().rust_mut().view = Some(view);
+        self.as_mut().set_names_known(true);
         self.as_mut().set_path(QString::from(path.as_str()));
         self.as_mut().set_store_problem(QString::from(store_key));
         self.as_mut()
@@ -611,25 +632,70 @@ impl ffi::PresetLibrary {
             .map_or_else(|| map([]), |presets| presets.save_all_lines().to_variant())
     }
 
-    fn name_problem_text(&self, name: &QString, except: &QString) -> QString {
-        let except = except.to_string();
-        let except = (!except.is_empty()).then_some(except.as_str());
-        let text = self
-            .presets()
-            .and_then(|presets| presets.name_problem(&name.to_string(), except))
-            .and_then(Message::name_problem)
-            .map_or_else(String::new, |message| words::show(&message));
-        QString::from(text.as_str())
+    // why: a Qt invokable has to take self; the dialog is core's and needs no state
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the dialog is core's and needs no state"
+    )]
+    fn name_dialog(&self, mode: &QString, id: &QString, name: &QString) -> QVariant {
+        let Some(dialog) = Self::asked_name(mode, id, &name.to_string()) else {
+            return QVariant::default();
+        };
+        map([
+            ("title", text(&words::show(&dialog.title))),
+            ("button", text(&words::show(&dialog.button))),
+            (
+                "explained",
+                text(
+                    &dialog
+                        .explained
+                        .as_ref()
+                        .map_or_else(String::new, words::show),
+                ),
+            ),
+            ("defaultName", text(&dialog.default_name)),
+            ("takesRules", flag(dialog.takes_rules)),
+        ])
     }
 
-    fn name_problem(&self, name: &QString, except: &QString) -> QString {
-        let except = except.to_string();
-        let except = (!except.is_empty()).then_some(except.as_str());
-        let key = self
-            .presets()
-            .and_then(|presets| presets.name_problem(&name.to_string(), except))
-            .map_or("", |p| keys::problem((&Error::Name(p)).into()));
-        QString::from(key)
+    fn check_name(&self, mode: &QString, id: &QString, typed: &QString) -> QVariant {
+        // no mode yet, while the page has no dialog open: nothing to check, and nothing wrong
+        let checked = keys::name_mode_named(&mode.to_string()).map(|mode| {
+            NameDialog::check_for(mode, &id.to_string(), self.presets(), &typed.to_string())
+        });
+        map([
+            (
+                "usable",
+                flag(checked.as_ref().is_some_and(|check| check.usable)),
+            ),
+            (
+                "problem",
+                text(
+                    &checked
+                        .and_then(|check| check.problem)
+                        .map_or_else(String::new, |message| words::show(&message)),
+                ),
+            ),
+        ])
+    }
+
+    // why: a Qt invokable has to take self; what is kept of a name is core's and needs no state
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; what is kept of a name is core's and needs no state"
+    )]
+    fn trimmed_name(&self, typed: &QString) -> QString {
+        QString::from(NameDialog::trimmed(&typed.to_string()))
+    }
+
+    /// The name dialog the page asks for by its `mode`; none, and a line in the log, for a mode there is none of.
+    fn asked_name(mode: &QString, id: &QString, name: &str) -> Option<NameDialog> {
+        let mode = keys::name_mode_named(&mode.to_string());
+        if mode.is_none() {
+            // why: the QML only asks for the five modes, so this is a mismatch between the page and the bridge
+            log::error!("the Presets page asked for a name dialog there is none of");
+        }
+        mode.map(|mode| NameDialog::of(mode, &id.to_string(), name))
     }
 
     /// Runs on the GUI thread: takes in one event of the session's.

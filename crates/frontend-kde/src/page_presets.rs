@@ -33,10 +33,6 @@ mod ffi {
         #[qinvokable]
         fn active_modified(self: &PresetsText, preset: &QString) -> QString;
 
-        /// The name a copy of `preset` is given first.
-        #[qinvokable]
-        fn copy_name(self: &PresetsText, preset: &QString) -> QString;
-
         /// The title of the Save review of `preset`.
         #[qinvokable]
         fn save_title(self: &PresetsText, preset: &QString) -> QString;
@@ -110,12 +106,6 @@ fn presets(page: Presets) -> QString {
 impl ffi::PresetsText {
     fn active_modified(&self, preset: &QString) -> QString {
         presets(Presets::ActiveModified {
-            preset: preset.to_string(),
-        })
-    }
-
-    fn copy_name(&self, preset: &QString) -> QString {
-        presets(Presets::CopyName {
             preset: preset.to_string(),
         })
     }

@@ -28,14 +28,18 @@ Kirigami.ScrollablePage {
     // What the session says of the chosen port beside what is in it, see port_details in the bridge's variant.rs: the
     // template it has in the active preset and the rules that name it; null while no port is chosen.
     readonly property var detail: page.connection.portDetails[page.chosenId] ?? null
-    // The side the chosen port is drawn on, and whether its ports run left to right; "" and false for none.
-    readonly property string chosenSide: page.chosen === null ? "" : page.chosen.drawnSide
-    readonly property bool chosenAcross: page.chosen !== null && page.chosen.across
     // The layouts, see the Layouts conversion in the bridge's variant.rs; active is -1 while there is none.
     readonly property var layouts: page.connection.portLayouts
     readonly property bool hasLayout: page.layouts.hasLayout
     // What the layout dialog does: "new", "duplicate" or "rename".
     property string layoutMode: "new"
+    // What the layout dialog says, as core offers it; see layout_dialog in the bridge's variant.rs.
+    property var layoutView: ({
+            title: "",
+            hint: "",
+            button: "",
+            firstName: ""
+        })
 
     // Whether any port is corrected, so Reset All to Firmware has something to do.
     readonly property bool corrected: page.outline.corrected
@@ -45,8 +49,9 @@ Kirigami.ScrollablePage {
     // The user wants the Presets page, to apply the preset a template was written into.
     signal showPresets
 
-    // The port's template in the active preset, as the session says it; null for none.
-    readonly property var template: page.detail === null ? null : (page.detail.template ?? null)
+    // What the dialog says of the port's rule template and what it offers, as core's template view; see port_details
+    // in the bridge's variant.rs. `preset` says whether there is an active preset to write a template into.
+    readonly property var templateView: page.detail === null ? null : page.detail.view
     // The rules of the policy that name the chosen port, each a line in words.
     readonly property var rulesForPort: page.detail === null ? [] : page.detail.rules
 
@@ -116,25 +121,15 @@ Kirigami.ScrollablePage {
     Component.onCompleted: page.connection.refreshPorts()
 
     function askLayoutName(mode) {
+        const dialog = page.connection.layoutDialog(mode);
+        if (!dialog) {
+            return;
+        }
         page.layoutMode = mode;
-        layoutNameField.text = mode === "rename" ? page.layouts.names[page.layouts.active] : "";
+        page.layoutView = dialog;
+        layoutNameField.text = dialog.firstName;
         layoutDialog.open();
         layoutNameField.forceActiveFocus();
-    }
-
-    function layoutSaveText() {
-        return page.layoutMode === "rename" ? Words.portsSettingsRename : Words.portsSettingsCreate;
-    }
-
-    function layoutHint() {
-        switch (page.layoutMode) {
-        case "duplicate":
-            return PortsSettingsText.duplicateLayoutHint(page.layouts.activeName);
-        case "new":
-            return Words.portsSettingsNewLayoutHint;
-        default:
-            return Words.portsSettingsRenameLayoutHint;
-        }
     }
 
     function saveLayoutName() {
@@ -396,7 +391,7 @@ Kirigami.ScrollablePage {
         Kirigami.ListSectionHeader {
             Layout.fillWidth: true
             visible: !page.treeShown && page.outline.ports.length > 0
-            text: page.outline.placed ? Words.portsSettingsOtherPorts : Words.portsSettingsPorts
+            text: page.outline.unplacedTitle
         }
 
         QQC2.Label {
@@ -442,7 +437,7 @@ Kirigami.ScrollablePage {
             Layout.rightMargin: Kirigami.Units.largeSpacing
             visible: !page.treeShown && page.outline.hidden > 0
             wrapMode: Text.Wrap
-            text: PortsSettingsText.hiddenPorts(page.outline.hidden)
+            text: page.outline.hiddenText
             color: Kirigami.Theme.disabledTextColor
         }
 
@@ -489,7 +484,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: Words.portsSettingsWriteTemplate
                 icon.name: "dialog-ok-apply"
-                enabled: devicesDialog.picked().length > 0
+                enabled: page.connection.devicesUsable(devicesDialog.picked().length)
                 onTriggered: {
                     const handles = devicesDialog.picked().join(",");
                     devicesDialog.close();
@@ -609,22 +604,13 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: layoutDialog
 
-        title: {
-            switch (page.layoutMode) {
-            case "rename":
-                return Words.portsSettingsRenameLayoutTitle;
-            case "duplicate":
-                return Words.portsSettingsDuplicateLayoutTitle;
-            default:
-                return Words.portsSettingsNewLayoutTitle;
-            }
-        }
+        title: page.layoutView.title
         padding: Kirigami.Units.largeSpacing
         preferredWidth: Kirigami.Units.gridUnit * 22
         standardButtons: KirigamiDialogs.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: page.layoutSaveText()
+                text: page.layoutView.button
                 icon.name: "dialog-ok-apply"
                 enabled: page.connection.layoutNameUsable(layoutNameField.text)
                 onTriggered: page.saveLayoutName()
@@ -637,7 +623,7 @@ Kirigami.ScrollablePage {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: page.layoutHint()
+                text: page.layoutView.hint
             }
 
             QQC2.TextField {
@@ -704,33 +690,29 @@ Kirigami.ScrollablePage {
                 }
 
                 QQC2.ComboBox {
-                    id: sideBox
-
-                    readonly property var keys: ["", "left", "right", "back", "front"]
-
                     Kirigami.FormData.label: Words.portsSettingsSideLabel
                     Accessible.name: Words.portsSettingsSide
-                    model: [page.chosen !== null && page.chosen.firmwareSide.length > 0 ? PortsSettingsText.firmwareSide(page.chosen.firmwareSideText) : Words.portsSettingsNoFirmwareSide, page.outline.sideNames.left, page.outline.sideNames.right, page.outline.sideNames.back, page.outline.sideNames.front]
-                    currentIndex: page.chosen === null ? 0 : Math.max(0, sideBox.keys.indexOf(page.chosen.side))
-                    onActivated: index => page.connection.placePort(page.chosenId, sideBox.keys[index])
+                    model: page.chosen === null ? [] : page.chosen.sideChoices
+                    currentIndex: page.chosen === null ? 0 : page.chosen.sideIndex
+                    onActivated: index => page.connection.placePort(page.chosenId, index)
                 }
 
                 RowLayout {
                     Kirigami.FormData.label: Words.portsSettingsPlaceAlong
-                    enabled: page.chosenSide.length > 0
+                    enabled: page.chosen !== null && page.chosen.moves.enabled
 
                     QQC2.Button {
-                        readonly property bool across: page.chosenAcross
+                        readonly property bool across: page.chosen !== null && page.chosen.moves.along === "across"
 
-                        text: across ? Words.portsSettingsMoveLeft : Words.portsSettingsMoveUp
+                        text: page.chosen === null ? "" : page.chosen.moves.earlier
                         icon.name: across ? "go-previous" : "go-up"
                         onClicked: page.connection.movePort(page.chosenId, -1)
                     }
 
                     QQC2.Button {
-                        readonly property bool across: page.chosenAcross
+                        readonly property bool across: page.chosen !== null && page.chosen.moves.along === "across"
 
-                        text: across ? Words.portsSettingsMoveRight : Words.portsSettingsMoveDown
+                        text: page.chosen === null ? "" : page.chosen.moves.later
                         icon.name: across ? "go-next" : "go-down"
                         onClicked: page.connection.movePort(page.chosenId, 1)
                     }
@@ -759,83 +741,107 @@ Kirigami.ScrollablePage {
                 text: Words.portsSettingsRuleTemplate
             }
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: !page.connection.canTemplate
-                wrapMode: Text.Wrap
-                text: Words.portsSettingsNoActivePreset
-            }
+            // no active preset to write a template into
+            Repeater {
+                model: page.templateView !== null && !page.templateView.preset ? [page.templateView] : []
 
-            QQC2.Button {
-                visible: !page.connection.canTemplate
-                text: Words.portsSettingsGoToPresets
-                icon.name: "document-multiple"
-                onClicked: {
-                    portDialog.close();
-                    page.showPresets();
-                }
-            }
+                ColumnLayout {
+                    id: noPreset
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.connection.canTemplate
-                wrapMode: Text.Wrap
-                text: page.template === null ? Words.portsSettingsNoTemplate : page.template.text
-            }
+                    required property var modelData
 
-            Kirigami.InlineMessage {
-                Layout.fillWidth: true
-                visible: page.template !== null && page.template.stale
-                type: Kirigami.MessageType.Warning
-                text: Words.portsSettingsTemplateStale
-                actions: [
-                    Kirigami.Action {
-                        text: Words.portsSettingsRegenerate
-                        icon.name: "view-refresh"
-                        enabled: !page.connection.templateBusy
-                        onTriggered: page.writeTemplate("regenerate", "")
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: noPreset.modelData.sentence
                     }
-                ]
-            }
 
-            Flow {
-                Layout.fillWidth: true
-                visible: page.connection.canTemplate
-                spacing: Kirigami.Units.smallSpacing
-                enabled: !page.connection.templateBusy
-
-                QQC2.Button {
-                    text: Words.portsSettingsBlockEverything
-                    icon.name: "dialog-cancel"
-                    onClicked: page.writeTemplate("block", "")
-                }
-
-                QQC2.Button {
-                    text: Words.portsSettingsOnlyDevices
-                    icon.name: "view-list-details"
-                    onClicked: devicesDialog.open()
-                }
-
-                QQC2.Button {
-                    text: Words.portsSettingsOnlyKind
-                    icon.name: "view-filter"
-                    onClicked: kindDialog.open()
-                }
-
-                QQC2.Button {
-                    text: Words.portsSettingsRemoveTemplate
-                    icon.name: "edit-delete"
-                    enabled: page.template !== null
-                    onClicked: page.writeTemplate("remove", "")
+                    QQC2.Button {
+                        text: noPreset.modelData.go
+                        icon.name: "document-multiple"
+                        onClicked: {
+                            portDialog.close();
+                            page.showPresets();
+                        }
+                    }
                 }
             }
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: page.connection.canTemplate
-                wrapMode: Text.Wrap
-                color: Kirigami.Theme.disabledTextColor
-                text: PortsSettingsText.writtenFirst(page.connection.templatePreset)
+            Repeater {
+                model: page.templateView !== null && page.templateView.preset ? [page.templateView] : []
+
+                ColumnLayout {
+                    id: offer
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: offer.modelData.sentence
+                    }
+
+                    Kirigami.InlineMessage {
+                        Layout.fillWidth: true
+                        visible: offer.modelData.stale !== null && offer.modelData.stale !== undefined
+                        type: Kirigami.MessageType.Warning
+                        text: offer.modelData.stale ? offer.modelData.stale.warning : ""
+                        actions: [
+                            Kirigami.Action {
+                                text: offer.modelData.stale ? offer.modelData.stale.regenerate.label : ""
+                                icon.name: "view-refresh"
+                                enabled: offer.modelData.stale ? offer.modelData.stale.regenerate.enabled : false
+                                onTriggered: page.writeTemplate("regenerate", "")
+                            }
+                        ]
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+
+                        QQC2.Button {
+                            text: offer.modelData.block.label
+                            icon.name: "dialog-cancel"
+                            enabled: offer.modelData.block.enabled
+                            onClicked: page.writeTemplate("block", "")
+                        }
+
+                        QQC2.Button {
+                            text: offer.modelData.devices.label
+                            icon.name: "view-list-details"
+                            enabled: offer.modelData.devices.enabled
+                            onClicked: devicesDialog.open()
+                        }
+
+                        QQC2.Button {
+                            text: offer.modelData.kind.label
+                            icon.name: "view-filter"
+                            enabled: offer.modelData.kind.enabled
+                            onClicked: kindDialog.open()
+                        }
+
+                        QQC2.Button {
+                            text: offer.modelData.remove.label
+                            icon.name: "edit-delete"
+                            enabled: offer.modelData.remove.enabled
+                            onClicked: page.writeTemplate("remove", "")
+                        }
+                    }
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Kirigami.Theme.disabledTextColor
+                        text: offer.modelData.writtenFirst
+                    }
+                }
             }
 
             Kirigami.ListSectionHeader {

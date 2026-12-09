@@ -136,3 +136,26 @@ fn a_port_the_outline_does_not_have_says_nothing() {
     assert_eq!(view.template(&port("gone")), None);
     assert_eq!(view.rules(&port("gone")), []);
 }
+
+#[test]
+fn a_ports_dialog_offers_what_its_template_and_the_waiting_allow() {
+    use usbguard_gui_core::ports::dialog::TemplateView;
+    let desk = desk();
+    let view = view(Some(&desk), &[]);
+    let TemplateView::Preset(with) = view.template_view(&port("a"), true) else {
+        panic!("a preset is active")
+    };
+    assert!(with.remove.enabled, "port a has a template");
+    let TemplateView::Preset(without) = view.template_view(&port("b"), true) else {
+        panic!("a preset is active")
+    };
+    assert!(!without.remove.enabled, "port b has none");
+    let TemplateView::Preset(waiting) = view.template_view(&port("a"), false) else {
+        panic!("a preset is active")
+    };
+    assert!(!waiting.block.enabled && !waiting.remove.enabled);
+    assert!(matches!(
+        super::PortsView::default().template_view(&port("a"), true),
+        TemplateView::NoPreset { .. }
+    ));
+}

@@ -22,6 +22,7 @@
 
 mod edit;
 mod listing;
+mod name_dialog;
 mod offer;
 mod stored;
 #[cfg(test)]
@@ -29,6 +30,7 @@ mod tests;
 mod transfer;
 
 pub use listing::{Busy, ListRow, SaveAllLines, SaveLines, SaveReview};
+pub use name_dialog::{NameCheck, NameDialog, NameMode};
 pub use offer::{ApplyContext, ApplyFacts, ApplyHint, ApplyOffer};
 pub use stored::{
     Entry, MAX_PRESETS, PresetStore, STATE_DIRECTORY, Saving, StoreError, parse_rules, plan_rename,
