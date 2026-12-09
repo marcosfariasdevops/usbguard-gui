@@ -308,6 +308,10 @@ impl Services {
             self.first.guide = Some(guide);
             self.emit(Event::Guide(guide));
             self.withdraw_gone(Some(guide), None);
+            if guide != Guide::Generate {
+                // the choice belonged to the page that left
+                self.first.generate_wanted = None;
+            }
             if guide == Guide::Generate {
                 self.load();
             }
@@ -362,17 +366,10 @@ impl Services {
         self.set_first_busy(false);
     }
 
-    fn finish_first_job(&mut self) {
+    /// A job ended: idle again, and the look or listing asked for meanwhile runs.
+    fn job_ended(&mut self) {
         self.set_first_busy(false);
-        // what the user asked for comes before what the session looks for by itself
-        if let Some((restore, confirmed)) = self.first.settle_wanted.take() {
-            self.settle(restore, confirmed);
-        } else if let Some(chosen) = self.first.generate_wanted.take() {
-            // the page may have left meanwhile
-            if self.guide() == Guide::Generate {
-                self.generate_policy(chosen);
-            }
-        } else if self.first.check_wanted {
+        if self.first.check_wanted {
             self.first.check_wanted = false;
             self.check_interrupted();
         } else if self.first.load_wanted {
@@ -381,6 +378,28 @@ impl Services {
             if self.guide() == Guide::Generate {
                 self.load();
             }
+        }
+    }
+
+    /// Once a job's answer was told, so the guide is the one it left: what the user asked for while a
+    /// job ran, if its page still shows; else it is dropped.
+    fn next_first_job(&mut self) {
+        if self.first.busy {
+            return;
+        }
+        // a way out belongs to the interrupted change's page, the rules to the first policy's
+        if let Some((restore, confirmed)) = self.first.settle_wanted.take()
+            && self.guide() == Guide::Interrupted
+        {
+            self.settle(restore, confirmed);
+        }
+        if self.first.busy {
+            return;
+        }
+        if let Some(chosen) = self.first.generate_wanted.take()
+            && self.guide() == Guide::Generate
+        {
+            self.generate_policy(chosen);
         }
     }
 
@@ -407,7 +426,12 @@ impl Services {
     }
 
     fn loaded(&mut self, result: Result<Vec<Candidate>, Failure>) {
-        self.finish_first_job();
+        self.job_ended();
+        self.loaded_answered(result);
+        self.next_first_job();
+    }
+
+    fn loaded_answered(&mut self, result: Result<Vec<Candidate>, Failure>) {
         match result {
             Ok(found) => {
                 log::info!("first run: {} devices to choose from", found.len());
@@ -517,7 +541,12 @@ impl Services {
     }
 
     fn generated(&mut self, result: Result<Outcome, Failure>) {
-        self.finish_first_job();
+        self.job_ended();
+        self.generated_answered(result);
+        self.next_first_job();
+    }
+
+    fn generated_answered(&mut self, result: Result<Outcome, Failure>) {
         let (answer, unfinished, prompts) = match result {
             Ok(outcome) => {
                 log::info!(
@@ -575,7 +604,12 @@ impl Services {
     }
 
     fn interrupted_checked(&mut self, result: Result<Option<Interrupted>, Failure>) {
-        self.finish_first_job();
+        self.job_ended();
+        self.interrupted_checked_answered(result);
+        self.next_first_job();
+    }
+
+    fn interrupted_checked_answered(&mut self, result: Result<Option<Interrupted>, Failure>) {
         self.first.known = true;
         let (answer, interrupted) = match result {
             Ok(left) => {
@@ -661,7 +695,17 @@ impl Services {
         through_preset: bool,
         result: Result<Outcome, Failure>,
     ) {
-        self.finish_first_job();
+        self.job_ended();
+        self.settled_answered(resolution, through_preset, result);
+        self.next_first_job();
+    }
+
+    fn settled_answered(
+        &mut self,
+        resolution: Resolution,
+        through_preset: bool,
+        result: Result<Outcome, Failure>,
+    ) {
         let (answer, lockout) = match result {
             Ok(outcome) => {
                 log::info!("the interrupted rule change was settled");
