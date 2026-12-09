@@ -101,32 +101,28 @@ Kirigami.ScrollablePage {
         }
     }
 
-    readonly property bool takesRules: page.mode === "new"
-    readonly property string nameKey: page.library.nameProblem(nameField.text, page.mode === "rename" ? page.targetId : "")
-    readonly property string nameText: page.library.nameProblemText(nameField.text, page.mode === "rename" ? page.targetId : "")
-    readonly property bool canSave: page.nameKey.length === 0
+    // What the name dialog says and offers for its mode, as core's name dialog; see name_dialog in the bridge.
+    property var nameView: ({
+            title: "",
+            button: "",
+            explained: "",
+            defaultName: "",
+            takesRules: false
+        })
+    // Whether the name typed can be used, and what to tell beside the field if it cannot.
+    readonly property var nameCheck: page.library.checkName(page.mode, page.targetId, nameField.text)
+    readonly property bool takesRules: page.nameView.takesRules
+    readonly property string nameText: page.nameCheck.problem
+    readonly property bool canSave: page.nameCheck.usable
 
     function openDialog(mode, id, name) {
         page.mode = mode;
         page.targetId = id;
         page.targetName = name;
-        switch (mode) {
-        case "new":
-            nameField.text = "";
+        page.nameView = page.library.nameDialog(mode, id, name);
+        nameField.text = page.nameView.defaultName;
+        if (page.takesRules) {
             rulesField.text = "";
-            break;
-        case "generate":
-            nameField.text = Words.presetsDefaultGenerated;
-            break;
-        case "rename":
-            nameField.text = name;
-            break;
-        case "saveLive":
-            nameField.text = Words.presetsDefaultCurrent;
-            break;
-        case "duplicate":
-            nameField.text = PresetsText.copyName(name);
-            break;
         }
         editor.open();
         nameField.forceActiveFocus();
@@ -134,7 +130,7 @@ Kirigami.ScrollablePage {
     }
 
     function save() {
-        const name = nameField.text.trim();
+        const name = page.library.trimmedName(nameField.text);
         message.visible = false;
         editor.close();
         switch (page.mode) {
@@ -179,36 +175,6 @@ Kirigami.ScrollablePage {
         page.applyId = id;
         message.visible = false;
         page.active.review(id);
-    }
-
-    function dialogTitle() {
-        switch (page.mode) {
-        case "generate":
-            return Words.presetsGenerateTitle;
-        case "rename":
-            return Words.presetsRenameTitle;
-        case "duplicate":
-            return Words.presetsDuplicateTitle;
-        case "saveLive":
-            return Words.presetsSaveLiveTitle;
-        default:
-            return Words.presetsNewTitle;
-        }
-    }
-
-    function saveText() {
-        switch (page.mode) {
-        case "generate":
-            return Words.presetsGenerate;
-        case "rename":
-            return Words.presetsRename;
-        case "duplicate":
-            return Words.presetsDuplicate;
-        case "saveLive":
-            return Words.presetsSave;
-        default:
-            return Words.presetsCreate;
-        }
     }
 
     // Save: show what changes in the saved copy first; the dialog's Save asks for the password.
@@ -442,12 +408,12 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.Dialog {
         id: editor
 
-        title: page.dialogTitle()
+        title: page.nameView.title
         padding: Kirigami.Units.largeSpacing
         standardButtons: KirigamiDialogs.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {
-                text: page.saveText()
+                text: page.nameView.button
                 icon.name: "dialog-ok-apply"
                 enabled: page.canSave
                 onTriggered: page.save()
@@ -460,9 +426,9 @@ Kirigami.ScrollablePage {
             QQC2.Label {
                 Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 28
-                visible: page.mode === "generate"
+                visible: page.nameView.explained.length > 0
                 wrapMode: Text.Wrap
-                text: Words.presetsGenerateExplained
+                text: page.nameView.explained
             }
 
             Kirigami.FormLayout {

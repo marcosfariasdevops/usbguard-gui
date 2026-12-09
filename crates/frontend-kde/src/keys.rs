@@ -9,6 +9,7 @@ use usbguard_gui_core::editor::{Action, split_list};
 use usbguard_gui_core::ports::dialog::Along;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Side, Status};
+use usbguard_gui_core::presets::NameMode;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rule::{Broad, Target};
 use usbguard_gui_core::rules_view::RemoveOutcome;
@@ -204,6 +205,18 @@ pub fn wanted_named(key: &str) -> Option<Wanted> {
     [Wanted::Protected, Wanted::Locked, Wanted::Paused]
         .into_iter()
         .find(|state| wanted(*state) == key)
+}
+
+/// What the Presets page's name dialog is asked for, by the name the page uses.
+pub fn name_mode_named(key: &str) -> Option<NameMode> {
+    Some(match key {
+        "new" => NameMode::New,
+        "generate" => NameMode::Generate,
+        "rename" => NameMode::Rename,
+        "duplicate" => NameMode::Duplicate,
+        "saveLive" => NameMode::SaveLive,
+        _ => return None,
+    })
 }
 
 /// The icon of the protection state, which `Main.qml` maps to a name of the icon theme.
@@ -550,6 +563,9 @@ mod tests {
             assert_eq!(port_kind_named(port_kind(kind)), Some(kind));
         }
         assert_eq!(port_kind_named("teapot"), None);
+        assert_eq!(name_mode_named("saveLive"), Some(NameMode::SaveLive));
+        assert_eq!(name_mode_named("rename"), Some(NameMode::Rename));
+        assert_eq!(name_mode_named("teapot"), None);
     }
 
     #[test]
