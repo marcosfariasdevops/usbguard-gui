@@ -90,6 +90,26 @@ fn the_window_its_pages_and_dialogs_build() {
         "presets",
         "Presets stays open beside a guide page"
     );
+    // Clear is for the Activity page and has entries to clear only then (the window's own action, not the widget's)
+    assert!(!gio::prelude::ActionGroupExt::is_action_enabled(
+        &window,
+        "clear-activity"
+    ));
+    // a page's shortcut counts only while that page shows
+    let keys = |window: &Window| {
+        (
+            gio::prelude::ActionGroupExt::is_action_enabled(window, "new-preset"),
+            gio::prelude::ActionGroupExt::is_action_enabled(window, "refresh-ports"),
+        )
+    };
+    assert_eq!(keys(&window), (true, false));
+    // Ports behind a guide page is not Ports
+    window.choose(3);
+    assert_eq!(keys(&window), (false, false));
+    window.handle(&Event::Guide(Guide::None));
+    assert_eq!(keys(&window), (false, true));
+    window.handle(&Event::Guide(Guide::ReadsDenied));
+    window.choose(2);
     window.choose(1);
     assert_eq!(window.page().0, "guide");
     window.handle(&Event::Guide(Guide::Checking));
@@ -281,6 +301,13 @@ fn activity(window: &Window) {
     assert!(problem);
 }
 
+/// A GIO menu has no tooltips: the Custom banner says why Protected is not offered, after what Custom means.
+fn reason_in_banner(window: &Window) {
+    let (_, banner) = window.protection_words();
+    let reason = crate::text::app(usbguard_gui_core::text::pages::app::Fixed::CustomNoProtected);
+    assert!(banner.is_some_and(|banner| banner.ends_with(&reason)));
+}
+
 /// The state is named on the button at all times and explained by the banner while it is not Protected; the choices
 /// follow what the session offers, and Locked and Paused ask first.
 fn protection(window: &Window) {
@@ -316,7 +343,8 @@ fn protection(window: &Window) {
     // Custom offers no Paused, and Protected only with a baseline that blocks unknown devices
     let mut custom = view(Protection::Custom);
     custom.baseline_guarded = false;
-    window.handle(&Event::Protection(custom));
+    window.handle(&Event::Protection(custom.clone()));
+    reason_in_banner(window);
     assert_eq!(
         window.protection_choices(),
         [(false, false), (true, false), (false, false)]
@@ -962,6 +990,13 @@ fn preset_editor(window: &Window) {
     );
     page.open_editor("home", true);
     assert_eq!(editor.state().1, Some(false));
+    // Ctrl+S is the dialog's own shortcut, to its own action (a window accelerator would not find the action)
+    let (trigger, action, tip) = editor.save_shortcut().expect("the text dialog's shortcut");
+    assert_eq!(
+        (trigger.as_str(), action.as_str()),
+        ("<Control>s", "text.save")
+    );
+    assert!(tip.contains("Ctrl+S"), "{tip}");
     editor.type_text("allow id nonsense here");
     assert_eq!(editor.state().1, Some(true), "the error is shown");
     editor.close();

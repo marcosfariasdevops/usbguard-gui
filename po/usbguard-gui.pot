@@ -1445,6 +1445,13 @@ msgid ""
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
+msgctxt "@info"
+msgid ""
+"USBGuard is set up to allow unknown devices, so there is no Protected state "
+"to turn back to."
+msgstr ""
+
+#: crates/core/src/text/message/pages/app.rs
 msgctxt "@action:button"
 msgid "Back to Protected"
 msgstr ""
@@ -1581,6 +1588,12 @@ msgid "{count} broad rule"
 msgid_plural "{count} broad rules"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/core/src/text/message/pages/app.rs
+#, rust-format
+msgctxt "@info:tooltip {hint} says what it does, {key} is a keyboard shortcut"
+msgid "{hint} ({key})"
+msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
 #, rust-format

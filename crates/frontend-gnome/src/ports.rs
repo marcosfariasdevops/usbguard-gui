@@ -20,7 +20,6 @@ use usbguard_gui_core::text::pages::{self, Page, app, ports_settings as ps};
 use usbguard_gui_core::text::{Message, Question, port_text};
 use usbguard_gui_session::{
     Answer, Asking, DeviceChoice, DeviceHandle, LayoutForm, PortCorrection, PortsView, Problem,
-    Session,
 };
 
 use crate::devices::mark_icon;
@@ -362,7 +361,6 @@ impl PortsPage {
         simple("rename-layout", |page| page.ask_layout(LayoutAsk::Rename));
         simple("delete-layout", Self::ask_delete_layout);
         simple("reset-all", |_| correct(PortCorrection::Reset(None)));
-        simple("refresh", |_| session::with(Session::refresh_ports));
         self.insert_action_group("ports", Some(&actions));
         imp.actions.replace(Some(actions));
 
@@ -381,11 +379,12 @@ impl PortsPage {
         }
         menu.append_section(None, &layouts);
         let more = gio::Menu::new();
-        more.append(
-            Some(&show_words(ps::Fixed::ResetAll)),
-            Some("ports.reset-all"),
-        );
-        more.append(Some(&show_words(ps::Fixed::Refresh)), Some("ports.refresh"));
+        for (fixed, action) in [
+            (ps::Fixed::ResetAll, "ports.reset-all"),
+            (ps::Fixed::Refresh, "win.refresh-ports"),
+        ] {
+            more.append(Some(&show_words(fixed)), Some(action));
+        }
         menu.append_section(None, &more);
         imp.menu.set_menu_model(Some(&menu));
         imp.menu

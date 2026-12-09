@@ -25,7 +25,7 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 /// Save reviews and of the broad rules (`ActivePreset.reviewLines`, `PresetLibrary.saveReview`, `saveAllReview` and
 /// `importedBroad`), and what the dialogs of the Ports page and the preset names say (`port_details`,
 /// `layout_dialog`, `PresetLibrary.nameDialog`, `Outline`'s `unplacedTitle`, a port's `sideChoices` and `moves`).
-const SAID_FINISHED: [Fixed; 116] = [
+const SAID_FINISHED: [Fixed; 117] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::BroadBare),
     Fixed::App(app::Fixed::BroadInterfaceOnly),
@@ -42,6 +42,7 @@ const SAID_FINISHED: [Fixed; 116] = [
     Fixed::App(app::Fixed::PausedBanner),
     Fixed::App(app::Fixed::PausedNoHelper),
     Fixed::App(app::Fixed::CustomBanner),
+    Fixed::App(app::Fixed::CustomNoProtected),
     Fixed::App(app::Fixed::Connecting),
     Fixed::App(app::Fixed::NotRunning),
     Fixed::App(app::Fixed::NotInstalled),

@@ -23,7 +23,7 @@ use usbguard_gui_session::{
 use crate::preset_editor::Editor;
 use crate::preset_review::{
     alert, apply_extra, broad, changes, escaped, more_button, page_words, scrolled, show_words,
-    words, wrapped,
+    with_placeholder, words, wrapped,
 };
 use crate::session;
 use crate::text;
@@ -142,6 +142,15 @@ impl PresetsPage {
         imp.empty
             .set_description(Some(&escaped(&words(Fixed::EmptyExplained))));
         imp.empty_new.set_label(&show_words(Fixed::NewPreset));
+        // New preset's key is the window's, and the tooltip tells it
+        let new_hint = text::with_key(
+            Message::Fixed(usbguard_gui_core::text::pages::Fixed::Presets(
+                Fixed::NewPreset,
+            )),
+            "<Control>n",
+        );
+        imp.new_preset.set_tooltip_text(Some(&new_hint));
+        imp.empty_new.set_tooltip_text(Some(&new_hint));
         imp.store_problem
             .set_button_label(Some(&text::app(app::Fixed::Retry)));
         imp.store_problem
@@ -579,7 +588,7 @@ impl PresetsPage {
 
     /// The name dialog: new, from the connected devices, rename, duplicate, or the rules `USBGuard` has saved as a
     /// preset. `id` and `name` are the preset renamed or duplicated.
-    fn ask_name(&self, mode: NameMode, id: &str, name: &str) {
+    pub(crate) fn ask_name(&self, mode: NameMode, id: &str, name: &str) {
         let asked = NameDialog::of(mode, id, name);
         let first = asked.default_name.clone();
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -892,7 +901,7 @@ fn rules_field(extra: &gtk::Box) -> gtk::TextView {
         .child(&view)
         .build();
     frame.add_css_class("card");
-    extra.append(&frame);
+    extra.append(&with_placeholder(&view, &frame));
     view
 }
 
