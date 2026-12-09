@@ -44,7 +44,7 @@ A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugg
 
 ## Requirements
 
-- Linux with Qt 6 and Kirigami; made for KDE Plasma.
+- Linux, with KDE Plasma for the KDE frontend or GNOME for the GNOME frontend.
 - [USBGuard](https://usbguard.github.io/) 1.1.2 or later, with its D-Bus service running:
 
   ```sh
@@ -56,19 +56,79 @@ A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugg
 
 ## Installation
 
-Download the three packages for your distro from the [latest release](https://github.com/marcosfariasdevops/usbguard-gui/releases/latest): the app, `usbguard-gui-kde`, and the two it shares with any other frontend, `usbguard-gui-helper` (the root helper) and `usbguard-gui-common` (the translations). Install them together with the package manager:
+Each [release](https://github.com/marcosfariasdevops/usbguard-gui/releases) (all pre-releases for now, the newest on top) lists about thirty files. To install you need three of them, or one Flatpak bundle.
+
+### 1. Pick a frontend
+
+| Frontend | Made for | Its package |
+|---|---|---|
+| KDE | KDE Plasma (Qt 6, Kirigami) | `usbguard-gui-kde` |
+| GNOME | GNOME (GTK 4, libadwaita) | `usbguard-gui-gnome` |
+
+Both need the two packages every frontend shares: `usbguard-gui-helper` (the root helper) and `usbguard-gui-common` (the translations). The two frontends can be installed side by side.
+
+### 2. Download the three packages for your distro
+
+| Distro | The frontend's and the helper's file ends in | `usbguard-gui-common`'s ends in |
+|---|---|---|
+| Fedora 45 | `.fc45.x86_64.rpm` | `.fc45.noarch.rpm` |
+| Debian 13 | `_debian13_amd64.deb` | `_debian13_all.deb` |
+| Ubuntu 26.04 | `_ubuntu26.04_amd64.deb` | `_ubuntu26.04_all.deb` |
+| Arch Linux | `-x86_64.pkg.tar.zst` | `-any.pkg.tar.zst` |
+
+So for KDE on Fedora: `usbguard-gui-kde-…fc45.x86_64.rpm`, `usbguard-gui-helper-…fc45.x86_64.rpm` and `usbguard-gui-common-…fc45.noarch.rpm`. With the [GitHub CLI](https://cli.github.com/), into the current folder:
 
 ```sh
-sudo dnf install ./usbguard-gui-{kde,helper,common}-*.rpm        # Fedora
-sudo apt install ./usbguard-gui-{kde,helper,common}_*.deb        # Debian, Ubuntu
-sudo pacman -U ./usbguard-gui-{kde,helper,common}-*.pkg.tar.zst  # Arch
+tag=$(gh release list -R marcosfariasdevops/usbguard-gui -L 1 --json tagName -q '.[0].tagName')
+gh release download "$tag" -R marcosfariasdevops/usbguard-gui -p SHA256SUMS \
+  -p 'usbguard-gui-kde*.fc45.*' -p 'usbguard-gui-helper*.fc45.*' -p 'usbguard-gui-common*.fc45.*'
 ```
+
+Put `gnome` in place of `kde` for the GNOME frontend, and `_debian13_`, `_ubuntu26.04_` or `.pkg.tar.` in place of `.fc45.` for another distro.
+
+### 3. Install them together
+
+```sh
+sudo dnf install ./usbguard-gui-{kde,helper,common}-*.fc45.*.rpm         # Fedora 45
+sudo apt install ./usbguard-gui-{kde,helper,common}_*_debian13_*.deb     # Debian 13
+sudo apt install ./usbguard-gui-{kde,helper,common}_*_ubuntu26.04_*.deb  # Ubuntu 26.04
+sudo pacman -U ./usbguard-gui-{kde,helper,common}-*.pkg.tar.zst          # Arch Linux
+```
+
+(`gnome` in place of `kde` for the GNOME frontend.) The package manager pulls in USBGuard and the libraries from your distro's repositories. Turn the daemon on as [Requirements](#requirements) says, then start **USBGuard GUI** from the application menu.
+
+To update, download the newer release's three packages and run the same command. To remove: `sudo dnf remove usbguard-gui-kde usbguard-gui-helper usbguard-gui-common` (`sudo apt remove …`, `sudo pacman -R …` with the same names).
 
 Coming from 0.1.0-alpha.1, which was one package named `usbguard-gui`: remove it first (`sudo dnf remove usbguard-gui`, `sudo apt remove usbguard-gui`, `sudo pacman -R usbguard-gui`). The new packages conflict with it, and settings, presets and port corrections from that version are not carried over.
 
-Every release also lists `SHA256SUMS` (the packages, the Flatpak bundle and the SBOMs). Check what you downloaded with `sha256sum -c --ignore-missing SHA256SUMS` in the folder that holds it. When the release has `SHA256SUMS.sig` it is signed with [minisign](https://jedisct1.github.io/minisign/): `minisign -Vm SHA256SUMS -x SHA256SUMS.sig -p minisign.pub`, the key being the one in the repository's packaging/release/minisign.pub, which the release also attaches as `minisign.pub` beside the signature. A release without the signature file was published unsigned. On GitHub a pre-release `.deb` or `.rpm` has its `~` stored as a dot, so rename it back before the check. The SBOMs (`*.cdx.json`, CycloneDX) list the crates each program is built from.
+### Or the Flatpak bundle
 
-Packages are built for x86_64, with aarch64 and riscv64 on request. A Flatpak builds from `packaging/flatpak/`; it still needs USBGuard installed on the host ([what the sandbox can reach](docs/adr/0005-flatpak-sandbox.md)).
+```sh
+flatpak install --user ./usbguard-gui-kde-*-x86_64.flatpak    # or usbguard-gui-gnome-…
+```
+
+The bundle fetches its runtime from Flathub, and offers to add Flathub when it is not set up. It does not hold USBGuard, which comes from your distro (`usbguard`, and on Fedora `usbguard-dbus` too), turned on as [Requirements](#requirements) says. Nor does it hold the root helper, which a Flatpak cannot install: without it Paused and Locked on screen lock are not offered, so install the native `usbguard-gui-helper` package beside the bundle to have them ([what the sandbox can reach](docs/adr/0005-flatpak-sandbox.md)). A bundle does not update itself: install the newer one the same way.
+
+### Check what you downloaded
+
+`SHA256SUMS` lists every file of the release. On GitHub a pre-release `.deb` or `.rpm` has the `~` of its version stored as a dot, so rename those back first, then check, in the folder that holds them:
+
+```sh
+for f in *.deb *.rpm; do g=$(printf %s "$f" | sed -E 's/\.(alpha|beta)\./~\1./'); [ "$f" = "$g" ] || mv "$f" "$g"; done
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+When the release has `SHA256SUMS.sig`, it is signed with [minisign](https://jedisct1.github.io/minisign/): `minisign -Vm SHA256SUMS -x SHA256SUMS.sig -p minisign.pub`, the key being the one in the repository's packaging/release/minisign.pub, which the release also attaches as `minisign.pub` beside the signature. A release without the signature file was published unsigned.
+
+### The other files of a release
+
+| File | What it is |
+|---|---|
+| `SHA256SUMS`, `SHA256SUMS.sig`, `minisign.pub` | The checksums of every file, and their signature when the release is signed. |
+| `*.cdx.json` | SBOMs (CycloneDX): the crates each program is built from. |
+| `*.buildinfo` | What each package was built with, to build it again bit for bit ([reproducible builds](docs/adr/0031-reproducible-package-builds.md)). |
+
+None of them is needed to install. Packages are built for x86_64; aarch64 and riscv64 builds are made on request, so [open an issue](https://github.com/marcosfariasdevops/usbguard-gui/issues) if you need one. A Flatpak also builds from `packaging/flatpak/` (`sh scripts/package/flatpak.sh`).
 
 ## How it works
 
