@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the two images CI's package job of a frontend (default kde) runs in, together:
-#   .github/package-build.Containerfile: Fedora 45 with git and the build dependencies scripts/package/deps.sh lists for the
+#   .github/package-build.Containerfile: Fedora 45 with git, ccache and the build dependencies scripts/package/deps.sh lists for the
 #   frontend (localhost/usbguard-gui-package-build-<frontend>), where build.sh builds the packages
 #   .github/package-try.Containerfile: Fedora 45 with the runtime dependencies deps.sh lists for the frontend's, the Helper's and the
 #   catalog's packages (localhost/usbguard-gui-package-try-<frontend>), where try.sh installs and starts them (ADR 0027)

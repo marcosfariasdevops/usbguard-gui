@@ -53,9 +53,13 @@ new=$(
     fi
   done
 )
+# why: through a file: every tag's notes together pass the 128 KiB a single argument or environment variable may hold
+entries=$(mktemp)
+trap 'rm -f "$entries"' EXIT
+[ -z "$new" ] || printf '%s\n' "$new" > "$entries"
 # why: the values go into XML and into a sed replacement, where & and | (and \ for sed) mean something
 fill() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/[&|\\]/\\&/g'; }
 sed -e "s|@HOMEPAGE_URL@|$(fill "$HOMEPAGE_URL")|g" -e "s|@BUGTRACKER_URL@|$(fill "$BUGTRACKER_URL")|g" \
   -e "s|@CONTACT_URL@|$(fill "$CONTACT_URL")|g" -e "s|@VCS_URL@|$(fill "$VCS_URL")|g" \
   -e "s|@SCREENSHOT_BASE_URL@|$(fill "$SCREENSHOT_BASE_URL")|g" "$meta" |
-  NEW=$new awk '{ print } /<releases>/ && ENVIRON["NEW"] != "" { print ENVIRON["NEW"] }'
+  awk -v file="$entries" '{ print } /<releases>/ { while ((getline line < file) > 0) print line }'
