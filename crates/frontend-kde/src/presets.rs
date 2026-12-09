@@ -12,6 +12,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QUrl, QVariant,
 };
+use usbguard_gui_core::active::BroadLines;
 use usbguard_gui_core::presets::{Error, ListRow, Presets, export_file_name};
 use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState};
@@ -19,7 +20,7 @@ use usbguard_gui_session::{Event, PresetsEvent, PresetsView, Session, StoreState
 use crate::keys;
 use crate::session;
 use crate::text as words;
-use crate::variant::{changed_span, flag, int, list, list_of, map};
+use crate::variant::{ToVariant, broad_lines, changed_span, map};
 
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
@@ -84,8 +85,8 @@ mod ffi {
         /// does), `unprotected` (the notice that no store keeps
         /// the presets), `modified` (the notice that the rules moved away from the active preset
         /// `modifiedId`, `modifiedName`, with `canSaveInto`), `offerSave` (the notice that offers to save
-        /// the rules as a preset) and `importedBroad`, the broad rules of the preset just imported as a JS
-        /// array of `{rule, kinds, live}` (`BroadRule` in `variant.rs`), `[]` after the next action. Each
+        /// the rules as a preset) and `importedBroad`, the broad rules of the preset just imported as the
+        /// shared code lines them up (`broad_lines` in `variant.rs`; `shown` is false after the next action). Each
         /// row says whether it `isActive`, is `notReviewed` and `warns`, its `summary`, whether its unsaved changes
         /// can be discarded (`canDiscard`) and whether it `canExport`, with what to tell beside Export
         /// (`exportTooltip`).
@@ -204,14 +205,13 @@ mod ffi {
         #[qinvokable]
         fn retry(self: Pin<&mut PresetLibrary>);
 
-        /// What Save of `id` changes in its saved copy, as a JS object: `{added, removed, moved}`, each
-        /// the rules one per line, `{addedCount, removedCount, movedCount}`, and `saved` (false for
-        /// a preset never saved, whose rules are all added); `{}` when it has no draft.
+        /// What the Save review of `id` shows, as a JS object: `{intro, changes: [{heading, rules}]}`; `{}` when it has
+        /// no draft.
         #[qinvokable]
         fn save_review(self: &PresetLibrary, id: &QString) -> QVariant;
 
-        /// What Save All changes, as a JS array of `{name, saved, added, removed, moved}]`, the counts of
-        /// each preset with a draft.
+        /// What the Save All review shows, as a JS object: `{intro, presets: [text]}`, a line for each preset with a
+        /// draft.
         #[qinvokable]
         fn save_all_review(self: &PresetLibrary) -> QVariant;
 
@@ -294,7 +294,7 @@ impl Default for PresetLibraryRust {
             modified_name: QString::default(),
             can_save_into: false,
             offer_save: false,
-            imported_broad: list(std::iter::empty()),
+            imported_broad: broad_lines(None),
             store_problem: QString::default(),
             store_text: QString::default(),
             view: None,
@@ -435,7 +435,9 @@ impl ffi::PresetLibrary {
         self.as_mut().set_can_save_into(can_save_into);
         self.as_mut().set_modified(view.modified.is_some());
         self.as_mut().set_offer_save(view.offer_save);
-        self.set_imported_broad(list_of(&view.imported_broad));
+        self.set_imported_broad(broad_lines(
+            BroadLines::imported(&view.imported_broad).as_ref(),
+        ));
     }
 
     /// Puts `new` in place of the rows. The same presets in the same order, as when only what they are
@@ -601,39 +603,12 @@ impl ffi::PresetLibrary {
     fn save_review(&self, id: &QString) -> QVariant {
         self.presets()
             .and_then(|presets| presets.save_review(&id.to_string()))
-            .map_or_else(
-                || map([]),
-                |review| {
-                    let d = &review.diff;
-                    map([
-                        ("saved", flag(review.saved)),
-                        ("added", text(&d.added.join("\n"))),
-                        ("removed", text(&d.removed.join("\n"))),
-                        ("moved", text(&d.moved.join("\n"))),
-                        ("addedCount", int(d.added.len())),
-                        ("removedCount", int(d.removed.len())),
-                        ("movedCount", int(d.moved.len())),
-                    ])
-                },
-            )
+            .map_or_else(|| map([]), |review| review.lines().to_variant())
     }
 
     fn save_all_review(&self) -> QVariant {
-        list(self.presets().map_or_default(|presets| {
-            presets
-                .save_all_review()
-                .iter()
-                .map(|review| {
-                    map([
-                        ("name", text(&review.name)),
-                        ("saved", flag(review.saved)),
-                        ("added", int(review.diff.added.len())),
-                        ("removed", int(review.diff.removed.len())),
-                        ("moved", int(review.diff.moved.len())),
-                    ])
-                })
-                .collect::<Vec<_>>()
-        }))
+        self.presets()
+            .map_or_else(|| map([]), |presets| presets.save_all_lines().to_variant())
     }
 
     fn name_problem_text(&self, name: &QString, except: &QString) -> QString {

@@ -1308,6 +1308,39 @@ mod listing {
         let all = presets.save_all_review();
         assert_eq!(all, [review]);
     }
+
+    #[test]
+    fn the_save_reviews_come_as_lines() {
+        let dir = Dir::new("listing-save-lines");
+        let saved = Saved {
+            presets: vec![Preset::from_text("desk", "Desk", "allow id 046d:c31c\n")],
+            damaged: Vec::new(),
+        };
+        let mut presets = Presets::open_with(Some(dir.presets()), Some(saved), Some(dir.state()));
+        presets
+            .set_rules("desk", "allow id 046d:c31c\nblock id 1234:5678\n")
+            .unwrap();
+        let say = |message: &crate::text::Message| crate::text::Text::english().show(message).text;
+        let lines = presets.save_review("desk").expect("a draft").lines();
+        assert!(say(&lines.intro).starts_with("The saved copy changes as below"));
+        assert_eq!(lines.changes.len(), 1, "only the list with rules");
+        assert_eq!(say(&lines.changes[0].heading), "1 rule added");
+        let all = presets.save_all_lines();
+        assert_eq!(
+            say(&all.intro),
+            "This preset is saved with one password prompt. Check that the prompt counts the same."
+        );
+        assert_eq!(all.presets.len(), 1);
+        assert!(
+            say(&all.presets[0]).contains("Desk"),
+            "{:?}",
+            say(&all.presets[0])
+        );
+        // a preset never saved is kept as new, whatever its diff holds
+        let id = presets.create("Fresh", "allow id 1:2\n").unwrap();
+        let new = presets.save_review(&id).expect("a draft");
+        assert!(say(&new.lines().intro).starts_with("The preset is kept where only a password"));
+    }
 }
 
 mod offer {

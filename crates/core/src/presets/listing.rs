@@ -2,8 +2,10 @@
 //! the reviews, worked out once for every frontend.
 
 use super::{ApplyContext, ApplyOffer, Presets};
-use crate::active::{Diff, Status};
+use crate::active::{ChangeList, Diff, Status};
 use crate::store::Problem;
+use crate::text::Message;
+use crate::text::pages::{Fixed, Page, presets as ps};
 
 /// One line of the list of presets: a preset by name, or a file that is not used. It says how the preset stands
 /// in the window now, so a frontend shows the row and works nothing out about it.
@@ -95,6 +97,58 @@ pub struct SaveReview {
     pub diff: Diff,
 }
 
+/// What a Save review shows: what Save does, then the rules it changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveLines {
+    /// That the preset is kept as new, or that its saved copy changes as below.
+    pub intro: Message,
+    /// The lists of rules added, removed and moved that are not empty.
+    pub changes: Vec<ChangeList>,
+}
+
+/// What the Save All review shows: what it does, then a line per preset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveAllLines {
+    pub intro: Message,
+    pub presets: Vec<Message>,
+}
+
+impl SaveReview {
+    /// What the Save review shows.
+    #[must_use]
+    pub fn lines(&self) -> SaveLines {
+        SaveLines {
+            intro: Message::Fixed(Fixed::Presets(if self.saved {
+                ps::Fixed::SaveChanged
+            } else {
+                ps::Fixed::SaveNew
+            })),
+            changes: self.diff.lists(),
+        }
+    }
+
+    /// This preset's line in the Save All review: what it changes in the saved copy, or its number of rules when it was
+    /// never saved.
+    #[must_use]
+    pub fn summary(&self) -> Message {
+        let count = |list: &Vec<String>| u64::try_from(list.len()).unwrap_or(u64::MAX);
+        let diff = &self.diff;
+        Message::Page(Page::Presets(if self.saved {
+            ps::Page::SaveAllSaved {
+                preset: self.name.clone(),
+                added: count(&diff.added),
+                removed: count(&diff.removed),
+                moved: count(&diff.moved),
+            }
+        } else {
+            ps::Page::SaveAllNew {
+                preset: self.name.clone(),
+                count: count(&diff.added),
+            }
+        }))
+    }
+}
+
 impl Presets {
     /// The list: the presets by name, then the files that are not used, so none is hidden. `context` is what
     /// the rest of the window knows, which says which preset is the active one and what Apply of each does;
@@ -175,5 +229,17 @@ impl Presets {
             .iter()
             .filter_map(|p| self.save_review(p.id()))
             .collect()
+    }
+
+    /// What the Save All review shows, a line for each preset that has a draft.
+    #[must_use]
+    pub fn save_all_lines(&self) -> SaveAllLines {
+        let reviews = self.save_all_review();
+        SaveAllLines {
+            intro: Message::Page(Page::Presets(ps::Page::SaveAllIntro {
+                count: u64::try_from(reviews.len()).unwrap_or(u64::MAX),
+            })),
+            presets: reviews.iter().map(SaveReview::summary).collect(),
+        }
     }
 }

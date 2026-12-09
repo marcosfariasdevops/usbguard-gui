@@ -7,12 +7,13 @@
 use std::collections::HashMap;
 
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
+use usbguard_gui_core::active::{BroadLine, BroadLines, ChangeList, ReviewLines};
 use usbguard_gui_core::activity;
 use usbguard_gui_core::desktop::DeviceSummary;
 use usbguard_gui_core::first_run::{Content, Emblem, Piece};
 use usbguard_gui_core::ports::templates::{Applied, Kind};
 use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
-use usbguard_gui_core::rule::BroadRule;
+use usbguard_gui_core::presets::{SaveAllLines, SaveLines};
 use usbguard_gui_core::text::{Message, RowText, port_text};
 
 use usbguard_gui_core::text::pages::{Page, ports_settings};
@@ -303,16 +304,82 @@ impl ToVariant for Layouts {
     }
 }
 
-impl ToVariant for BroadRule {
-    /// `{rule, kinds: [key..], live}`.
+/// A line that may not show: `{shown, text}`.
+fn optional(message: Option<&Message>) -> QVariant {
+    map([
+        ("shown", flag(message.is_some())),
+        ("text", message.map_or_else(|| text(""), say)),
+    ])
+}
+
+impl ToVariant for ChangeList {
+    /// `{heading, rules}`, the rules one per line in one text: a long list is one item for the QML, not one per rule.
+    fn to_variant(&self) -> QVariant {
+        map([
+            ("heading", say(&self.heading)),
+            ("rules", text(&self.rules.join("\n"))),
+        ])
+    }
+}
+
+impl ToVariant for BroadLine {
+    /// `{rule, inPolicy: {shown, text}, why}`.
     fn to_variant(&self) -> QVariant {
         map([
             ("rule", text(&self.rule)),
+            ("inPolicy", optional(self.in_policy.as_ref())),
+            ("why", say(&self.why)),
+        ])
+    }
+}
+
+/// The broad rules of a review, or the same with nothing shown: `{shown, heading, intro, rules, more: {shown, text}}`.
+pub fn broad_lines(lines: Option<&BroadLines>) -> QVariant {
+    let Some(lines) = lines else {
+        return map([("shown", flag(false)), ("rules", list([]))]);
+    };
+    map([
+        ("shown", flag(true)),
+        ("heading", say(&lines.heading)),
+        ("intro", say(&lines.intro)),
+        ("rules", list_of(&lines.rules)),
+        ("more", optional(lines.more.as_ref())),
+    ])
+}
+
+impl ToVariant for ReviewLines {
+    /// `{lockout, held: [text], broad, changes: [{heading, rules}], removesEverything}`, `lockout` and
+    /// `removesEverything` as `{shown, text}`, `broad` as [`broad_lines`].
+    fn to_variant(&self) -> QVariant {
+        map([
+            ("lockout", optional(self.lockout.as_ref())),
+            ("held", list(self.held.iter().map(say))),
+            ("broad", broad_lines(self.broad.as_ref())),
+            ("changes", list_of(&self.changes)),
             (
-                "kinds",
-                list(self.kinds.iter().map(|kind| text(keys::broad(*kind)))),
+                "removesEverything",
+                optional(self.removes_everything.as_ref()),
             ),
-            ("live", flag(self.live)),
+        ])
+    }
+}
+
+impl ToVariant for SaveLines {
+    /// `{intro, changes: [{heading, rules}]}`.
+    fn to_variant(&self) -> QVariant {
+        map([
+            ("intro", say(&self.intro)),
+            ("changes", list_of(&self.changes)),
+        ])
+    }
+}
+
+impl ToVariant for SaveAllLines {
+    /// `{intro, presets: [text]}`.
+    fn to_variant(&self) -> QVariant {
+        map([
+            ("intro", say(&self.intro)),
+            ("presets", list(self.presets.iter().map(say))),
         ])
     }
 }

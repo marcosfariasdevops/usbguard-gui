@@ -2,18 +2,23 @@
 //! converted for the QML. Which preset is active, whether the live policy still equals it, the
 //! review and the apply of a preset are the session's; this file converts and forwards.
 
+// why: clippy flags the boxed Rust struct in the code cxx-qt generates for the QObject, which is not ours to change
+#![expect(
+    clippy::unnecessary_box_returns,
+    reason = "cxx-qt generates the boxed Rust struct of the QObject"
+)]
+
 use core::pin::Pin;
 
 use cxx_qt::Threading;
 use cxx_qt_lib::{QString, QVariant};
 use usbguard_gui_core::active::Review;
-use usbguard_gui_core::text::Message;
 use usbguard_gui_session::{ActiveView, Answer, Event, PresetsEvent};
 
 use crate::keys;
 use crate::session;
 use crate::text as words;
-use crate::variant::{list, list_of};
+use crate::variant::{ToVariant, map};
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -31,33 +36,17 @@ mod ffi {
         /// the rules `USBGuard` has, and what the Presets page offers of it, come with the presets
         /// (`PresetLibrary`).
         ///
-        /// The last review (`reviewDone`): `added`, `removed` and `moved` are rules, one per line,
-        /// with their counts; `prompts` is how many password prompts applying costs (one with the
-        /// helper); `lockout` is the finished warning that it would leave no keyboard or mouse, empty when it would not;
-        /// `heldHub`, `heldCondition` and `heldUnapplicable` name the devices the change leaves as
-        /// they are, one per line, by reason (with `...Count`).
-        ///
-        /// `broad` is the broad rules the last review found among those the apply adds or moves,
-        /// as a JS array of `{rule, kinds, live}`.
+        /// The last review (`reviewDone`): `prompts` is how many password prompts applying costs (one with the
+        /// helper); `reviewLines` is what it shows, finished by the shared code, as a JS object (`ReviewLines`):
+        /// `lockout` (`{shown, text}`, the warning that it would leave no keyboard or mouse), `held` (a line per
+        /// reason that holds devices back), `broad` (`{shown, heading, intro, rules: [{rule, inPolicy, why}], more}`),
+        /// `changes` (`[{heading, rules}]`, the lists that are not empty) and `removesEverything` (`{shown, text}`).
         #[qobject]
         #[qml_element]
         #[qproperty(QString, active_id)]
         #[qproperty(QString, active_name)]
-        #[qproperty(QString, added)]
-        #[qproperty(QString, removed)]
-        #[qproperty(QString, moved)]
-        #[qproperty(i32, added_count)]
-        #[qproperty(i32, removed_count)]
-        #[qproperty(i32, moved_count)]
         #[qproperty(i32, prompts)]
-        #[qproperty(QString, lockout)]
-        #[qproperty(QString, held_hub)]
-        #[qproperty(i32, held_hub_count)]
-        #[qproperty(QString, held_condition)]
-        #[qproperty(i32, held_condition_count)]
-        #[qproperty(QString, held_unapplicable)]
-        #[qproperty(i32, held_unapplicable_count)]
-        #[qproperty(QVariant, broad)]
+        #[qproperty(QVariant, review_lines)]
         type ActivePreset = super::ActivePresetRust;
 
         /// A review ended: `key` is `ok`, `notFound`, `notSaved` (with the helper's store, a draft
@@ -119,21 +108,8 @@ mod ffi {
 pub struct ActivePresetRust {
     active_id: QString,
     active_name: QString,
-    added: QString,
-    removed: QString,
-    moved: QString,
-    added_count: i32,
-    removed_count: i32,
-    moved_count: i32,
     prompts: i32,
-    lockout: QString,
-    held_hub: QString,
-    held_hub_count: i32,
-    held_condition: QString,
-    held_condition_count: i32,
-    held_unapplicable: QString,
-    held_unapplicable_count: i32,
-    broad: QVariant,
+    review_lines: QVariant,
 }
 
 impl Default for ActivePresetRust {
@@ -141,31 +117,14 @@ impl Default for ActivePresetRust {
         Self {
             active_id: QString::default(),
             active_name: QString::default(),
-            added: QString::default(),
-            removed: QString::default(),
-            moved: QString::default(),
-            added_count: 0,
-            removed_count: 0,
-            moved_count: 0,
             prompts: 0,
-            lockout: QString::default(),
-            held_hub: QString::default(),
-            held_hub_count: 0,
-            held_condition: QString::default(),
-            held_condition_count: 0,
-            held_unapplicable: QString::default(),
-            held_unapplicable_count: 0,
-            broad: list(std::iter::empty()),
+            review_lines: map([]),
         }
     }
 }
 
 fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
-}
-
-fn lines(items: &[String]) -> QString {
-    QString::from(items.join("\n").as_str())
 }
 
 /// What to tell of an answer, in words; empty when there is nothing to tell.
@@ -199,28 +158,8 @@ impl ffi::ActivePreset {
 
     fn got_review(mut self: Pin<&mut Self>, id: &str, answer: &Answer, review: Option<&Review>) {
         if let Some(review) = review {
-            let diff = &review.diff;
-            self.as_mut().set_added(lines(&diff.added));
-            self.as_mut().set_removed(lines(&diff.removed));
-            self.as_mut().set_moved(lines(&diff.moved));
-            self.as_mut().set_added_count(count(diff.added.len()));
-            self.as_mut().set_removed_count(count(diff.removed.len()));
-            self.as_mut().set_moved_count(count(diff.moved.len()));
             self.as_mut().set_prompts(count(review.prompts));
-            self.as_mut().set_broad(list_of(&review.broad));
-            let warning = Message::apply_warning(review.lockout.as_deref())
-                .map_or_else(String::new, |message| words::show(&message));
-            self.as_mut().set_lockout(QString::from(warning.as_str()));
-            let held = &review.held_back;
-            self.as_mut().set_held_hub(lines(&held.hub));
-            self.as_mut().set_held_hub_count(count(held.hub.len()));
-            self.as_mut().set_held_condition(lines(&held.condition));
-            self.as_mut()
-                .set_held_condition_count(count(held.condition.len()));
-            self.as_mut()
-                .set_held_unapplicable(lines(&held.unapplicable));
-            self.as_mut()
-                .set_held_unapplicable_count(count(held.unapplicable.len()));
+            self.as_mut().set_review_lines(review.lines().to_variant());
         }
         self.review_done(
             &QString::from(id),

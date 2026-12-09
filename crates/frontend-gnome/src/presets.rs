@@ -9,7 +9,7 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::active::Review;
+use usbguard_gui_core::active::{BroadLines, Review};
 use usbguard_gui_core::presets::{ListRow, export_file_name};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
@@ -20,8 +20,8 @@ use usbguard_gui_session::{
 
 use crate::preset_editor::Editor;
 use crate::preset_review::{
-    alert, apply_extra, broad, changes, count, escaped, more_button, page_words, scrolled,
-    show_words, words, wrapped,
+    alert, apply_extra, broad, changes, escaped, more_button, page_words, scrolled, show_words,
+    words, wrapped,
 };
 use crate::session;
 use crate::text;
@@ -341,7 +341,7 @@ impl PresetsPage {
             imp.notices.append(&row);
         }
         let imported = view.map_or_default(|view| view.imported_broad.as_slice());
-        if let Some(content) = broad(imported, &words(Fixed::ImportedBroad), 5) {
+        if let Some(content) = BroadLines::imported(imported).as_ref().map(broad) {
             content.set_margin_top(12);
             content.set_margin_bottom(12);
             content.set_margin_start(12);
@@ -743,20 +743,17 @@ impl PresetsPage {
         else {
             return;
         };
+        let lines = review.lines();
         let dialog = alert(
             &page_words(Presets::SaveTitle {
                 preset: name.to_owned(),
             }),
-            Some(&words(if review.saved {
-                Fixed::SaveChanged
-            } else {
-                Fixed::SaveNew
-            })),
+            Some(&text::plain(&lines.intro)),
             "save",
             &show_words(Fixed::Save),
             true,
         );
-        dialog.set_extra_child(Some(&scrolled(&changes(&review.diff))));
+        dialog.set_extra_child(Some(&scrolled(&changes(&lines.changes))));
         dialog.set_response_enabled("save", self.can_save());
         let id = id.to_owned();
         dialog.connect_response(Some("save"), move |_, _| {
@@ -767,34 +764,22 @@ impl PresetsPage {
     }
 
     fn ask_save_all(&self) {
-        let reviews = self
+        let lines = self
             .imp()
             .view
             .borrow()
             .as_ref()
-            .map_or_default(|view| view.presets.save_all_review());
+            .map(|view| view.presets.save_all_lines());
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        for review in &reviews {
-            let diff = &review.diff;
-            extra.append(&wrapped(&page_words(if review.saved {
-                Presets::SaveAllSaved {
-                    preset: review.name.clone(),
-                    added: count(diff.added.len()),
-                    removed: count(diff.removed.len()),
-                    moved: count(diff.moved.len()),
-                }
-            } else {
-                Presets::SaveAllNew {
-                    preset: review.name.clone(),
-                    count: count(diff.added.len()),
-                }
-            })));
+        for line in lines.iter().flat_map(|lines| &lines.presets) {
+            extra.append(&wrapped(&text::plain(line)));
         }
         let dialog = alert(
             &words(Fixed::SaveAllTitle),
-            Some(&page_words(Presets::SaveAllIntro {
-                count: count(reviews.len()),
-            })),
+            lines
+                .as_ref()
+                .map(|lines| text::plain(&lines.intro))
+                .as_deref(),
             "save",
             &show_words(Fixed::SaveAll),
             true,
