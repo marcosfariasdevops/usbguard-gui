@@ -226,11 +226,11 @@ pub enum Page {
     /// The title of the Apply review.
     ApplyTitle { preset: String },
     /// The devices Apply leaves blocked because their hub is not allowed, one per line.
-    HeldHub { count: u64, names: String },
+    HeldHub { names: Vec<String> },
     /// The devices a condition decides, which Apply leaves as they are, one per line.
-    HeldCondition { count: u64, names: String },
+    HeldCondition { names: Vec<String> },
     /// The devices a match or device rule decides, which Apply leaves as they are, one per line.
-    HeldUnapplicable { count: u64, names: String },
+    HeldUnapplicable { names: Vec<String> },
     /// The title of the Save review.
     SaveTitle { preset: String },
     /// What Save all does with `count` presets.
@@ -398,9 +398,9 @@ impl Page {
             Self::ActiveModified { preset } => active_modified(preset),
             Self::CopyName { preset } => copy_name(preset),
             Self::ApplyTitle { preset } => apply_title(preset),
-            Self::HeldHub { count, names } => held_hub(*count, names),
-            Self::HeldCondition { count, names } => held_condition(*count, names),
-            Self::HeldUnapplicable { count, names } => held_unapplicable(*count, names),
+            Self::HeldHub { names } => held_hub(names),
+            Self::HeldCondition { names } => held_condition(names),
+            Self::HeldUnapplicable { names } => held_unapplicable(names),
             Self::SaveTitle { preset } => save_title(preset),
             Self::SaveAllIntro { count } => save_all_intro(*count),
             Self::SaveAllSaved {
@@ -514,34 +514,39 @@ fn apply_title(preset: &str) -> Entry {
     )
 }
 
-fn held_hub(count: u64, names: &str) -> Entry {
+/// How many names, as the number that picks a plural form.
+fn count(names: &[String]) -> u64 {
+    u64::try_from(names.len()).unwrap_or(u64::MAX)
+}
+
+fn held_hub(names: &[String]) -> Entry {
     trn(
         "@info {names} is a list of device names, one per line; {count} their number, which the English leaves out",
         "Apply leaves this device blocked: the hub it is plugged into is not allowed:\n{names}",
         "Apply leaves these devices blocked: the hub they are plugged into is not allowed:\n{names}",
-        count,
+        count(names),
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
-fn held_condition(count: u64, names: &str) -> Entry {
+fn held_condition(names: &[String]) -> Entry {
     trn(
         "@info {names} is a list of device names, one per line; {count} their number, which the English leaves out",
         "The rules do not settle this device (a condition decides), so Apply leaves it as it is:\n{names}",
         "The rules do not settle these devices (a condition decides), so Apply leaves them as they are:\n{names}",
-        count,
+        count(names),
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
-fn held_unapplicable(count: u64, names: &str) -> Entry {
+fn held_unapplicable(names: &[String]) -> Entry {
     trn(
         "@info {names} is a list of device names, one per line; {count} their number, which the English leaves out",
         "A match or device rule decides this device, which USBGuard cannot apply, so Apply leaves it as it is:\n{names}",
         "A match or device rule decides these devices, which USBGuard cannot apply, so Apply leaves them as they are:\n{names}",
-        count,
+        count(names),
     )
-    .with("names", names)
+    .with("names", names.join("\n"))
 }
 
 // the Save reviews and the other dialogs of the Presets page
@@ -802,10 +807,10 @@ pub(super) fn samples() -> Vec<Message> {
         |count| Page::UnreadableCount { count },
         |count| Page::Unreadable { count },
     ];
-    let held: [fn(u64, String) -> Page; 3] = [
-        |count, names| Page::HeldHub { count, names },
-        |count, names| Page::HeldCondition { count, names },
-        |count, names| Page::HeldUnapplicable { count, names },
+    let held: [fn(Vec<String>) -> Page; 3] = [
+        |names| Page::HeldHub { names },
+        |names| Page::HeldCondition { names },
+        |names| Page::HeldUnapplicable { names },
     ];
     let facts = |all: bool| PresetFacts {
         active: all,
@@ -820,7 +825,12 @@ pub(super) fn samples() -> Vec<Message> {
     };
     let mut all: Vec<Page> = named.iter().map(|make| make("Home dock".into())).collect();
     all.extend(counted.iter().flat_map(|make| [make(0), make(1), make(3)]));
-    all.extend(held.iter().map(|make| make(2, "Keyboard\nMouse".into())));
+    all.extend(held.iter().flat_map(|make| {
+        [
+            make(vec!["Keyboard".into()]),
+            make(vec!["Keyboard".into(), "Mouse".into()]),
+        ]
+    }));
     all.extend([
         Page::SaveAllSaved {
             preset: "Home dock".into(),

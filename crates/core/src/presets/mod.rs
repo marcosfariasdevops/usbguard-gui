@@ -29,7 +29,7 @@ mod stored;
 mod tests;
 mod transfer;
 
-pub use listing::{Busy, ListRow, SaveReview};
+pub use listing::{Busy, ListRow, SaveAllLines, SaveLines, SaveReview};
 pub use name_dialog::{NameCheck, NameDialog, NameMode};
 pub use offer::{ApplyContext, ApplyFacts, ApplyHint, ApplyOffer};
 pub use stored::{

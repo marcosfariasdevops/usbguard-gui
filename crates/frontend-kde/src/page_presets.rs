@@ -29,55 +29,13 @@ mod ffi {
         #[qml_singleton]
         type PresetsText = super::PresetsTextRust;
 
-        /// The heading over the `count` rules a change adds.
-        #[qinvokable]
-        fn rules_added(self: &PresetsText, n: i32) -> QString;
-
-        /// The heading over the `count` rules a change removes.
-        #[qinvokable]
-        fn rules_removed(self: &PresetsText, n: i32) -> QString;
-
-        /// The heading over the `count` rules a change moves.
-        #[qinvokable]
-        fn rules_moved(self: &PresetsText, n: i32) -> QString;
-
         /// The active preset `preset` no longer matches the rules USBGuard has.
         #[qinvokable]
         fn active_modified(self: &PresetsText, preset: &QString) -> QString;
 
-        /// The `count` devices Apply leaves blocked because their hub is not allowed: `names`, one per line.
-        #[qinvokable]
-        fn held_hub(self: &PresetsText, n: i32, names: &QString) -> QString;
-
-        /// The `count` devices a condition decides, which Apply leaves as they are: `names`, one per line.
-        #[qinvokable]
-        fn held_condition(self: &PresetsText, n: i32, names: &QString) -> QString;
-
-        /// The `count` devices a match or device rule decides, which Apply leaves as they are: `names`, one per line.
-        #[qinvokable]
-        fn held_unapplicable(self: &PresetsText, n: i32, names: &QString) -> QString;
-
         /// The title of the Save review of `preset`.
         #[qinvokable]
         fn save_title(self: &PresetsText, preset: &QString) -> QString;
-
-        /// What Save all does with `count` presets.
-        #[qinvokable]
-        fn save_all_intro(self: &PresetsText, n: i32) -> QString;
-
-        /// A saved preset in the Save all review: the rules it adds, removes and moves.
-        #[qinvokable]
-        fn save_all_saved(
-            self: &PresetsText,
-            preset: &QString,
-            added: i32,
-            removed: i32,
-            moved: i32,
-        ) -> QString;
-
-        /// A preset never saved in the Save all review, with its `count` rules.
-        #[qinvokable]
-        fn save_all_new(self: &PresetsText, preset: &QString, n: i32) -> QString;
 
         /// The title of the file dialog that exports `preset`.
         #[qinvokable]
@@ -146,68 +104,15 @@ fn presets(page: Presets) -> QString {
     reason = "a Qt invokable has to take self; the words are core's and need no state"
 )]
 impl ffi::PresetsText {
-    fn rules_added(&self, n: i32) -> QString {
-        presets(Presets::RulesAdded { count: count(n) })
-    }
-
-    fn rules_removed(&self, n: i32) -> QString {
-        presets(Presets::RulesRemoved { count: count(n) })
-    }
-
-    fn rules_moved(&self, n: i32) -> QString {
-        presets(Presets::RulesMoved { count: count(n) })
-    }
-
     fn active_modified(&self, preset: &QString) -> QString {
         presets(Presets::ActiveModified {
             preset: preset.to_string(),
         })
     }
 
-    fn held_hub(&self, n: i32, names: &QString) -> QString {
-        presets(Presets::HeldHub {
-            count: count(n),
-            names: names.to_string(),
-        })
-    }
-
-    fn held_condition(&self, n: i32, names: &QString) -> QString {
-        presets(Presets::HeldCondition {
-            count: count(n),
-            names: names.to_string(),
-        })
-    }
-
-    fn held_unapplicable(&self, n: i32, names: &QString) -> QString {
-        presets(Presets::HeldUnapplicable {
-            count: count(n),
-            names: names.to_string(),
-        })
-    }
-
     fn save_title(&self, preset: &QString) -> QString {
         presets(Presets::SaveTitle {
             preset: preset.to_string(),
-        })
-    }
-
-    fn save_all_intro(&self, n: i32) -> QString {
-        presets(Presets::SaveAllIntro { count: count(n) })
-    }
-
-    fn save_all_saved(&self, preset: &QString, added: i32, removed: i32, moved: i32) -> QString {
-        presets(Presets::SaveAllSaved {
-            preset: preset.to_string(),
-            added: count(added),
-            removed: count(removed),
-            moved: count(moved),
-        })
-    }
-
-    fn save_all_new(&self, preset: &QString, n: i32) -> QString {
-        presets(Presets::SaveAllNew {
-            preset: preset.to_string(),
-            count: count(n),
         })
     }
 
