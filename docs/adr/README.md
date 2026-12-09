@@ -40,3 +40,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0034](0034-releases-build-on-github.md) | Releases build on GitHub Actions | Accepted |
 | [0035](0035-github-is-the-only-forge.md) | GitHub is the only forge | Accepted |
 | [0036](0036-dependabot-updates-the-dependencies.md) | Dependabot updates the dependencies | Accepted |
+| [0037](0037-ci-caches-written-by-dev.md) | CI caches are written by dev; the package builds and the bridge's C++ are cached | Accepted |
