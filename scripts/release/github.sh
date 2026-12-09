@@ -1,7 +1,7 @@
 #!/bin/sh
-# Uploads files to the GitHub release of a tag on the public mirror (VCS_URL in packaging/package.env), making the release
-# first when there is none: the tag's notes are its text, and a -alpha.N or -beta.N tag is a pre-release, as upload.sh does
-# on Forgejo. The token is read from GITHUB_RELEASE_TOKEN, never taken as an argument.
+# Uploads files to the GitHub release of a tag on the repository (VCS_URL in packaging/package.env), making the release
+# first when there is none: the tag's notes are its text, and a -alpha.N or -beta.N tag is a pre-release.
+# The token is read from GITHUB_RELEASE_TOKEN, never taken as an argument.
 # DELETE_ASSETS, when set, names assets (space-separated) to delete from the release first.
 # GITHUB_RELEASE_TOKEN=<token> sh scripts/release/github.sh <tag> <file>...
 set -eu
@@ -12,14 +12,14 @@ shift
 repo=${VCS_URL#https://github.com/}
 api=https://api.github.com/repos/$repo
 uploads=https://uploads.github.com/repos/$repo
-# why: GitHub makes a missing tag on the default branch's head when it makes a release, so the release waits until the push
-# mirror has carried the tag there and it names the same commit (Forgejo pushes on each push, but asynchronously)
+# why: GitHub makes a missing tag on the default branch's head when it makes a release, so the release first checks that the tag
+# is there and names the same commit; a push that is still under way gets a few minutes
 want=$(git rev-parse "$tag^{commit}")
 for attempt in $(seq 1 40); do
   # why: an annotated tag (tag.sh writes them) lists its tag object and, as <tag>^{}, the commit it points at
   got=$(git ls-remote "$VCS_URL" "refs/tags/$tag" "refs/tags/$tag^{}" | awk '$2 ~ /\^\{\}$/ { p = $1 } $2 !~ /\^\{\}$/ { t = $1 } END { print (p != "" ? p : t) }')
   [ "$got" = "$want" ] && break
-  [ "$attempt" = 40 ] && { echo "$VCS_URL has no tag $tag at $want (got '$got'): is the push mirror syncing?" >&2; exit 1; }
+  [ "$attempt" = 40 ] && { echo "$VCS_URL has no tag $tag at $want (got '$got'): was it pushed?" >&2; exit 1; }
   sleep 15
 done
 # why: an argument is readable in /proc/<pid>/cmdline and shows in a trace, so curl gets the headers from a private file

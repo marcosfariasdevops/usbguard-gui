@@ -4,11 +4,10 @@
 # - kde: base with Qt and Kirigami, where the KDE frontend's job runs. A new frontend is a stage FROM base.
 # - gnome: base with GTK 4, libadwaita and blueprint-compiler, where the GNOME frontend's job runs (ADR 0030).
 # - box: the last stage, built from every frontend's stage, the dev toolbox's; it keeps running everything.
-# scripts/ci/image.sh builds each on the runner's host under the tag .forgejo/workflows/ci.yml names for it
-# (localhost/usbguard-gui-ci-<stage>:<n>, the box localhost/usbguard-gui-ci:<n>); bump <n> in every workflow with any change here.
-# standard:begin base
+# .github/workflows/ci.yml builds the stage each job runs in, with GitHub's layer cache; scripts/ci/image.sh builds the box under a tag
+# that is this file's hash (localhost/usbguard-gui-ci:<hash>).
 # why: pinned by digest, so the CI image (and GitHub's rebuild of it) does not drift; to take a newer base, look up the digest of the
-# tag (skopeo inspect --format '{{.Digest}}' docker://registry.fedoraproject.org/fedora-toolbox:45) and bump the image tag in ci.yml
+# tag (skopeo inspect --format '{{.Digest}}' docker://registry.fedoraproject.org/fedora-toolbox:45) and replace it here
 FROM registry.fedoraproject.org/fedora-toolbox:45@sha256:d408ac24e4ebeae03bd842b9714782d5419201119f83f089a5bfe119cc6db672 AS base
 # why: a pipe in a RUN fails when any command in it fails, not only the last (hadolint DL4006)
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -20,16 +19,9 @@ RUN curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/rel
  && tar -xzf /tmp/actionlint.tar.gz -C /usr/local/bin actionlint && rm /tmp/actionlint.tar.gz \
  && echo 'zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151' \
       | pip install --quiet --no-cache-dir --no-deps --break-system-packages --require-hashes -r /dev/stdin
-# standard:end base
 # why: reuse lints the licensing of every tracked file against REUSE.toml (scripts/check/reuse.sh); the version is pinned, a newer release can change what it reports
 RUN dnf install -y --setopt=install_weak_deps=False reuse-6.3.0 && dnf clean all
-# standard:begin rust
 RUN dnf install -y --setopt=install_weak_deps=False rust cargo clippy rustfmt gcc mold && dnf clean all
-# why: sccache, the compiler cache CI's jobs share on the runner's cache volume (RUSTC_WRAPPER in .forgejo/workflows/ci.yml): it keys
-# on the content of the sources and compiler flags, so two pull requests' runs reuse each other's crates without sharing a target dir.
-# The dev box does not use it
-RUN dnf install -y --setopt=install_weak_deps=False sccache && dnf clean all
-# standard:end rust
 # why: gettext (xgettext for scripts/i18n/extract.sh, msgfmt for scripts/package/catalog.sh) for the translatable strings, see ADR 0026
 RUN dnf install -y --setopt=install_weak_deps=False gettext && dnf clean all
 # why: line coverage of crates/core (scripts/check/coverage.sh, see docs/testing.md). cargo-llvm-cov is not packaged: a release binary, checked
@@ -63,11 +55,9 @@ RUN dnf install -y --setopt=install_weak_deps=False flatpak-builder appstream de
 RUN dnf install -y --setopt=install_weak_deps=False dbus-daemon && dnf clean all
 
 FROM base AS kde
-# standard:begin kirigami
 RUN dnf install -y --setopt=install_weak_deps=False gcc-c++ \
       qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel kf6-qqc2-desktop-style mesa-dri-drivers \
  && dnf clean all
-# standard:end kirigami
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
 # why: Breeze Dark (/usr/share/color-schemes/BreezeDark.colors), the colour scheme scripts/package/screenshots.sh takes them in

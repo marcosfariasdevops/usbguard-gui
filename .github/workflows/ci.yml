@@ -1,9 +1,8 @@
 name: ci
 
-# The gate of .forgejo/workflows/ci.yml's check and frontend jobs, on the public GitHub mirror, where contributors open pull
-# requests (ADR 0023). The steps run the same scripts in the same images (the stages of .forgejo/ci.Containerfile: base for the shared
-# crates and the checks that need no toolkit, one per frontend for its crate, ADR 0024), built here with a layer cache.
-# The package build and try stay on Forgejo, whose runner holds their images.
+# The gate (ADR 0035): every pull request and every push to dev and master runs it on GitHub's runners, in the stages of
+# .github/ci.Containerfile (base for the shared crates and the checks that need no toolkit, one per frontend for its crate, ADR 0024),
+# built here with a layer cache. Branch protection on dev and master requires its jobs.
 on:
   pull_request:
   push:
@@ -21,7 +20,7 @@ permissions:
   contents: read
 
 jobs:
-  # why: the schedule's only job: advisories change without a commit, the other checks do not
+  # why: on the schedule: advisories change without a commit, the other checks do not
   advisories:
     if: ${{ github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
@@ -34,8 +33,8 @@ jobs:
       - name: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: .forgejo
-          file: .forgejo/ci.Containerfile
+          context: .github
+          file: .github/ci.Containerfile
           target: base
           tags: usbguard-gui-ci-base
           load: true
@@ -58,8 +57,8 @@ jobs:
       - name: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: .forgejo
-          file: .forgejo/ci.Containerfile
+          context: .github
+          file: .github/ci.Containerfile
           target: base
           tags: usbguard-gui-ci-base
           load: true
@@ -70,9 +69,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
         with:
           path: ${{ runner.temp }}/ci-cache
-          key: cargo-base-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-base-${{ hashFiles('.forgejo/ci.Containerfile') }}-
-      # why: one container for the job, as Forgejo's job container; each step runs in it with docker exec. The cargo registry and
+          key: cargo-base-${{ hashFiles('.github/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-base-${{ hashFiles('.github/ci.Containerfile') }}-
+      # why: one container for the job, the image's tools; each step runs in it with docker exec. The cargo registry and
       # build live outside the workspace, so no check walks into them; actions/cache keeps them
       - name: box
         run: |
@@ -81,8 +80,9 @@ jobs:
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-base sleep infinity
           # why: scripts/check/scripts.sh turns off the global git configuration, so a safe.directory entry would not reach it; the
-          # workspace is owned by root as in Forgejo's job container instead, and handed back in the last step
-          docker exec box chown -R 0:0 "$PWD"
+          # workspace and the restored cache (git refuses cargo deny's advisory-db otherwise) are owned by root inside instead,
+          # and handed back in the last step
+          docker exec box chown -R 0:0 "$PWD" /ci-cache
       - name: commits
         if: ${{ github.event_name == 'pull_request' }}
         env:
@@ -93,7 +93,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: docker exec -e BASE_REF box sh -c 'gitleaks git --no-banner --redact --log-opts="origin/$BASE_REF..HEAD" .'
-      # why: a push to dev or master scans the whole history, as the Forgejo job does
+      # why: a push to dev or master scans the whole history, so a secret that reached it any other way is found too
       - name: secrets (history)
         if: ${{ github.event_name == 'push' }}
         run: docker exec box gitleaks git --no-banner --redact .
@@ -103,7 +103,7 @@ jobs:
         run: docker exec box sh scripts/check/docs.sh
       - name: reuse
         run: docker exec box sh scripts/check/reuse.sh
-      # why: a change to the documentation alone builds nothing (scripts/ci/changes.sh), as on Forgejo
+      # why: a change to the documentation alone builds nothing (scripts/ci/changes.sh); the lint and docs checks above have run on it
       - name: changes
         id: changes
         env:
@@ -115,7 +115,7 @@ jobs:
           else
             echo run=false >> "$GITHUB_OUTPUT"
           fi
-      # why: the tests run once, in the tests step, as on Forgejo
+      # why: the tests run once, in the tests step, under coverage
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' }}
         run: docker exec -e NO_TESTS=1 box sh scripts/check/rust.sh shared
@@ -155,8 +155,8 @@ jobs:
       - name: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: .forgejo
-          file: .forgejo/ci.Containerfile
+          context: .github
+          file: .github/ci.Containerfile
           target: kde
           tags: usbguard-gui-ci-kde
           load: true
@@ -169,15 +169,15 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
         with:
           path: ${{ runner.temp }}/ci-cache
-          key: cargo-kde-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-kde-${{ hashFiles('.forgejo/ci.Containerfile') }}-
+          key: cargo-kde-${{ hashFiles('.github/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-kde-${{ hashFiles('.github/ci.Containerfile') }}-
       - name: box
         run: |
           CACHE="$RUNNER_TEMP/ci-cache"
           mkdir -p "$CACHE"
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-kde sleep infinity
-          docker exec box chown -R 0:0 "$PWD"
+          docker exec box chown -R 0:0 "$PWD" /ci-cache
       - name: changes
         id: changes
         env:
@@ -210,8 +210,8 @@ jobs:
       - name: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: .forgejo
-          file: .forgejo/ci.Containerfile
+          context: .github
+          file: .github/ci.Containerfile
           target: gnome
           tags: usbguard-gui-ci-gnome
           load: true
@@ -224,15 +224,15 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
         with:
           path: ${{ runner.temp }}/ci-cache
-          key: cargo-gnome-${{ hashFiles('.forgejo/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-gnome-${{ hashFiles('.forgejo/ci.Containerfile') }}-
+          key: cargo-gnome-${{ hashFiles('.github/ci.Containerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-gnome-${{ hashFiles('.github/ci.Containerfile') }}-
       - name: box
         run: |
           CACHE="$RUNNER_TEMP/ci-cache"
           mkdir -p "$CACHE"
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-gnome sleep infinity
-          docker exec box chown -R 0:0 "$PWD"
+          docker exec box chown -R 0:0 "$PWD" /ci-cache
       - name: changes
         id: changes
         env:
@@ -256,3 +256,89 @@ jobs:
       - name: own
         if: ${{ always() }}
         run: docker exec box chown -R "$(id -u):$(id -g)" /ci-cache "$PWD" || true
+
+  # why: parser input the root helper reads (#189): the property tests in cargo test run on every pull request, this runs each cargo-fuzz
+  # target for two minutes, on the schedule only. It needs a nightly toolchain, which the image does not carry: scripts/fuzz/run.sh
+  # installs rustup, the nightly and cargo-fuzz under /ci-cache/fuzz, which the cache keeps between runs
+  fuzz:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .github
+          file: .github/ci.Containerfile
+          target: base
+          tags: usbguard-gui-ci-base
+          load: true
+          cache-from: type=gha,scope=base
+      # why: nothing is pushed (the image is only loaded), so there is no artifact for a poisoned cache to reach
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning]
+        with:
+          path: ${{ runner.temp }}/ci-cache
+          key: fuzz-${{ hashFiles('.github/ci.Containerfile') }}-${{ hashFiles('fuzz/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: fuzz-${{ hashFiles('.github/ci.Containerfile') }}-
+      - name: fuzz
+        run: |
+          CACHE="$RUNNER_TEMP/ci-cache"
+          mkdir -p "$CACHE"
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" usbguard-gui-ci-base sh -c 'git config --global --add safe.directory "$PWD" && sh scripts/fuzz/run.sh 120'
+          sudo chown -R "$(id -u):$(id -g)" "$CACHE" "$PWD"
+
+  # why: the packaging path (build.sh, stage.sh, native.sh, the helper's files) otherwise runs first on release day. One target, Fedora
+  # 45, with the release's scripts: per frontend, its package and the shared ones (usbguard-gui-helper, usbguard-gui-common), built in
+  # package-build's image, then installed and started in package-try's, which holds only the runtime dependencies deps.sh declares (ADR
+  # 0027). Both images are built here by scripts/package/ci-image.sh, with podman, from deps.sh's lists of the commit. A pull request
+  # builds a frontend's packages when it touches what they are made of (scripts/ci/changes.sh); a push always. The job runs either way, so
+  # its check can be required. A new frontend is an entry in the matrix
+  package:
+    name: package (${{ matrix.frontend }})
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        frontend: [kde, gnome]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # why: changes.sh reads the change from the base branch, and build.sh the version from the tags
+          fetch-depth: 0
+          persist-credentials: false
+      - name: changes
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FRONTEND: ${{ matrix.frontend }}
+        run: |
+          if sh scripts/ci/changes.sh package "$FRONTEND" "$EVENT" "$BASE_REF"; then echo run=true >> "$GITHUB_OUTPUT"; else echo run=false >> "$GITHUB_OUTPUT"; fi
+      - name: images
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        env:
+          FRONTEND: ${{ matrix.frontend }}
+        run: sh scripts/package/ci-image.sh "$FRONTEND"
+      # why: rootless podman maps the runner's user to root in the container, so the checkout is root's there (git accepts it) and the
+      # packages come out as the runner's
+      - name: build
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        env:
+          FRONTEND: ${{ matrix.frontend }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          podman run --rm -v "$PWD:/src" -w /src -v "$RUNNER_TEMP/dist:/dist" -e APP_VERSION=0.0.0-ci \
+            "$(sh scripts/package/ci-image.sh --tag build "$FRONTEND")" sh scripts/package/build.sh /dist "$FRONTEND"
+      - name: try
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        env:
+          FRONTEND: ${{ matrix.frontend }}
+        run: |
+          podman run --rm -v "$PWD:/src:ro" -w /src -v "$RUNNER_TEMP/dist:/dist:ro" \
+            "$(sh scripts/package/ci-image.sh --tag try "$FRONTEND")" sh scripts/package/try.sh /dist "$FRONTEND"

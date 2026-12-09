@@ -28,7 +28,7 @@ case $kind-$part in
   package-shared) echo "no packages of the shared part alone: name a frontend" >&2; exit 2 ;;
   package-*)
     if printf '%s\n' "$changed" |
-      grep -Eq "^(scripts/package/|packaging/|Cargo\.lock$|po/|crates/helper/|crates/frontend-$part/|\.forgejo/workflows/)"; then
+      grep -Eq "^(scripts/package/|packaging/|Cargo\.lock$|po/|crates/helper/|crates/frontend-$part/|\.github/workflows/ci\.yml$|\.github/package-[a-z]+\.Containerfile$)"; then
       exit 0
     fi
     echo "no file of the $part packages changed: none is built" ;;

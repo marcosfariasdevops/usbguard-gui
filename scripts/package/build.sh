@@ -1,5 +1,5 @@
 #!/bin/sh
-# Inside a container of the target distro (scripts/package/run.sh, or a release.yml job): installs the build
+# Inside a container of the target distro (scripts/package/run.sh, or a job of .github/workflows/release.yml): installs the build
 # dependencies, builds and stages a frontend (default kde) with the shared parts, and writes the native packages to <outdir>:
 # usbguard-gui-<frontend>, usbguard-gui-helper and usbguard-gui-common (ADR 0024).
 # sh scripts/package/build.sh <outdir> [frontend]
@@ -14,7 +14,7 @@ build=$(sh scripts/package/deps.sh build "$format" "$FRONTEND")
 # image built from another list is stale, and installing here would hide it
 preinstalled=/usr/local/share/usbguard-gui/build-deps
 if [ -f "$preinstalled" ]; then
-  [ "$(cat "$preinstalled")" = "$build" ] || { echo "the image's build dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh) and bump its tags in ci.yml" >&2; exit 1; }
+  [ "$(cat "$preinstalled")" = "$build" ] || { echo "the image's build dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh)" >&2; exit 1; }
   format=preinstalled
 fi
 # why: $build is a list of packages, one argument each, so it is split on purpose

@@ -1,5 +1,0 @@
-# Labels of the Forgejo runners (.forgejo/workflows): actionlint knows only GitHub's own.
-self-hosted-runner:
-  labels:
-    - light
-    - docker

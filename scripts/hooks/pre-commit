@@ -1,6 +1,6 @@
 #!/bin/sh
 # Scans the staged changes for secrets (gitleaks), the one check that must stop a commit before it exists.
-# The rest of the gate runs in CI (.forgejo/workflows/ci.yml).
+# The rest of the gate runs in CI (.github/workflows/ci.yml).
 # why: tooling lives in the dev box, so a host without gitleaks scans through the box; it is skipped only when neither exists
 # (inside CI, or a fresh clone before scripts/dev/setup.sh), and only the existing box is used: a commit never waits for an image build
 root=$(git rev-parse --show-toplevel)
