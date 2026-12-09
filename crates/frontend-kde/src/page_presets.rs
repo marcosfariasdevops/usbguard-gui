@@ -7,6 +7,7 @@
 )]
 
 use cxx_qt_lib::QString;
+use usbguard_gui_core::presets::EXPORT_EXTENSION;
 use usbguard_gui_core::text::pages::Page;
 use usbguard_gui_core::text::pages::presets::Page as Presets;
 
@@ -36,6 +37,10 @@ mod ffi {
         /// The title of the Save review of `preset`.
         #[qinvokable]
         fn save_title(self: &PresetsText, preset: &QString) -> QString;
+
+        /// The extension an exported preset's file gets, without the dot.
+        #[qinvokable]
+        fn export_suffix(self: &PresetsText) -> QString;
 
         /// The title of the file dialog that exports `preset`.
         #[qinvokable]
@@ -106,6 +111,10 @@ impl ffi::PresetsText {
         presets(Presets::SaveTitle {
             preset: preset.to_string(),
         })
+    }
+
+    fn export_suffix(&self) -> QString {
+        QString::from(EXPORT_EXTENSION)
     }
 
     fn export_title(&self, preset: &QString) -> QString {

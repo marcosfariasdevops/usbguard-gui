@@ -604,6 +604,24 @@ fn a_preset_file_with_too_many_rules_is_damaged() {
 }
 
 #[test]
+fn the_file_dialogs_patterns_are_the_ones_the_filters_words_list() {
+    use crate::text::pages::{Fixed, presets::Fixed as PresetsFixed};
+    use crate::text::{Message, Text};
+    let said = |fixed| Text::english().show(&Message::Fixed(fixed)).text;
+    let rules = said(Fixed::Presets(PresetsFixed::RuleFiles));
+    let conf = said(Fixed::Presets(PresetsFixed::ConfFiles));
+    assert!(
+        rules.contains(&format!("({})", IMPORT_PATTERNS.join(" "))),
+        "{rules}"
+    );
+    assert!(
+        conf.contains(&format!("({})", EXPORT_PATTERNS.join(" "))),
+        "{conf}"
+    );
+    assert_eq!(EXPORT_PATTERNS, [format!("*.{EXPORT_EXTENSION}")]);
+}
+
+#[test]
 fn an_exported_file_name_reads_back_as_the_preset_name() {
     assert_eq!(export_file_name("Home dock"), "Home dock.conf");
     assert_eq!(export_file_name("a/b\\c\td"), "a-b-c-d.conf");

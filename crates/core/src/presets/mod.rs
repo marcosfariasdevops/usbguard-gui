@@ -37,8 +37,8 @@ pub use stored::{
     plan_save, stored,
 };
 pub use transfer::{
-    EXPORT_EXTENSION, ImportError, check_rule_count, check_text, export_file_name, parse_strict,
-    read_text,
+    EXPORT_EXTENSION, EXPORT_PATTERNS, IMPORT_PATTERNS, ImportError, check_rule_count, check_text,
+    export_file_name, parse_strict, read_text,
 };
 
 use std::fs;

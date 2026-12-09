@@ -10,7 +10,9 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::active::{BroadLines, Review};
-use usbguard_gui_core::presets::{ListRow, NameDialog, NameMode, export_file_name};
+use usbguard_gui_core::presets::{
+    EXPORT_PATTERNS, IMPORT_PATTERNS, ListRow, NameDialog, NameMode, export_file_name,
+};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, Question};
@@ -764,8 +766,9 @@ impl PresetsPage {
     fn ask_import(&self) {
         let rules = gtk::FileFilter::new();
         rules.set_name(Some(&words(Fixed::RuleFiles)));
-        rules.add_pattern("*.conf");
-        rules.add_pattern("*.rules");
+        for pattern in IMPORT_PATTERNS {
+            rules.add_pattern(pattern);
+        }
         let all = gtk::FileFilter::new();
         all.set_name(Some(&words(Fixed::AllFiles)));
         all.add_pattern("*");
@@ -793,7 +796,9 @@ impl PresetsPage {
     fn ask_export(&self, id: &str, name: &str) {
         let conf = gtk::FileFilter::new();
         conf.set_name(Some(&words(Fixed::ConfFiles)));
-        conf.add_pattern("*.conf");
+        for pattern in EXPORT_PATTERNS {
+            conf.add_pattern(pattern);
+        }
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&conf);
         let dialog = gtk::FileDialog::builder()

@@ -659,7 +659,7 @@ Kirigami.ScrollablePage {
 
         title: PresetsText.exportTitle(page.targetName)
         fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: "conf"
+        defaultSuffix: PresetsText.exportSuffix()
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
         nameFilters: [Words.presetsConfFiles]
         onAccepted: {
