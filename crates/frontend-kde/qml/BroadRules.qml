@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import dev.marcosfarias.usbguardgui
 
 // why: the delegates and Components read ids of the outer component, which qmllint calls unqualified without
 // pragma ComponentBehavior: Bound
