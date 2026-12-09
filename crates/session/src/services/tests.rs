@@ -869,6 +869,35 @@ fn an_interrupted_change_is_found_on_connecting_and_settled() {
 }
 
 #[test]
+fn a_settle_asked_while_a_first_run_job_runs_is_kept_and_made_once_it_ends() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let dir = TempDir::new();
+    dir.journal()
+        .write(&Journal {
+            old: Vec::new(),
+            target: vec![rule("allow id 1234:5678")],
+        })
+        .unwrap();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui =
+        Frontend::start_gated(&bus, Arc::new(FakeStore::default()), dir, Arc::clone(&gate));
+    // the look for the record runs, waiting at the gate
+    ui.until("the look under way", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Busy))).then_some(())
+    });
+    ui.mark();
+    ui.session.settle_interrupted(true);
+    ui.run_for(Duration::from_millis(100));
+    gate.open();
+    let answer = ui.until("the change settled", |event| match event {
+        Event::FirstRun(FirstRunEvent::Settled { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert!(answer.is_done(), "{answer:?}");
+}
+
+#[test]
 fn a_first_policy_stopped_by_an_interrupted_change_leads_to_its_page() {
     let bus = FakeBus::new(true, true);
     bus.bus().helper = Some(true);
@@ -1092,6 +1121,66 @@ fn a_listing_asked_for_while_a_look_runs_is_made_once_it_ends() {
     ui.until("the devices listed after the look", |event| {
         matches!(event, Event::FirstRun(FirstRunEvent::Loaded { .. })).then_some(())
     });
+}
+
+#[test]
+fn rules_asked_for_while_a_first_run_job_runs_are_written_once_it_ends() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
+    ui.mark();
+    // nothing chosen: the answer is the proof that the request was not dropped
+    ui.session.generate_policy(Vec::new());
+    ui.run_for(Duration::from_millis(100));
+    gate.open();
+    let answer = ui.until("the answer", |event| match event {
+        Event::FirstRun(FirstRunEvent::Generated { answer, .. }) => Some(answer.clone()),
+        _ => None,
+    });
+    assert_eq!(answer.problem, Some(Problem::NothingChosen));
+}
+
+#[test]
+fn rules_asked_for_while_a_job_runs_are_not_written_when_the_page_left_meanwhile() {
+    let bus = bus_for_the_first_run();
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = the_page_comes_up_while_a_look_runs(&bus, &gate);
+    ui.mark();
+    ui.session.generate_policy(Vec::new());
+    ui.session.skip_first_run();
+    ui.guide(Guide::None);
+    gate.open();
+    ui.run_for(Duration::from_millis(300));
+    let written = ui.seen[ui.since..]
+        .iter()
+        .any(|event| matches!(event, Event::FirstRun(FirstRunEvent::Generated { .. })));
+    assert!(!written, "{:#?}", &ui.seen[ui.since..]);
+}
+
+#[test]
+fn a_settle_asked_while_a_job_runs_is_dropped_when_there_is_no_change_to_settle() {
+    let bus = FakeBus::new(true, true);
+    bus.bus().helper = Some(true);
+    let gate = Arc::new(JobGate::closed());
+    let mut ui = Frontend::start_gated(
+        &bus,
+        Arc::new(FakeStore::default()),
+        TempDir::new(),
+        Arc::clone(&gate),
+    );
+    ui.until("the look under way", |event| {
+        (*event == Event::FirstRun(FirstRunEvent::Busy(Work::Busy))).then_some(())
+    });
+    ui.mark();
+    ui.session.settle_interrupted(true);
+    gate.open();
+    // the look finds no record: the page is not the interrupted change's
+    ui.guide(Guide::Generate);
+    ui.run_for(Duration::from_millis(300));
+    let settled = ui.seen[ui.since..]
+        .iter()
+        .any(|event| matches!(event, Event::FirstRun(FirstRunEvent::Settled { .. })));
+    assert!(!settled, "{:#?}", &ui.seen[ui.since..]);
 }
 
 #[test]
