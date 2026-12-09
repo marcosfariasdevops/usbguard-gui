@@ -362,6 +362,9 @@ fi
 # frontend, zbus among its dependencies, a Qt crate in a shared crate, the session in the Helper's tree, a command of the session's
 # that a frontend calls and the headless scenario does not, and each GTK way around the session (gio::File, glib timeouts and tasks, ...)
 if command -v cargo >/dev/null; then
+  # why: the copies below are resolved offline, which needs every crate of the lock file in the registry, also those of other
+  # platforms that no build here downloads (a fresh cargo cache, as on GitHub, lacks them)
+  cargo fetch --locked --quiet
   expect 'boundary: the tree holds it' ok '' sh scripts/check/boundary.sh
   # a copy of the workspace with <text> added to <file> (to a manifest's [dependencies]), its lock file brought up to date
   # (offline: every crate it names is in the lock already)
