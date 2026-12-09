@@ -4,13 +4,13 @@ updates:
   - package-ecosystem: cargo
     directory: /
     target-branch: dev
-    schedule: &weekly
+    schedule:
       interval: weekly
       day: monday
       time: "06:00"
       timezone: Europe/Lisbon
     open-pull-requests-limit: 5
-    commit-message: &deps
+    commit-message:
       prefix: chore
       include: scope
     labels: [dependencies, flatpak-sources]
@@ -21,9 +21,15 @@ updates:
   - package-ecosystem: docker
     directory: /.github
     target-branch: dev
-    schedule: *weekly
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Lisbon
     open-pull-requests-limit: 5
-    commit-message: *deps
+    commit-message:
+      prefix: chore
+      include: scope
     labels: [dependencies]
     groups:
       fedora-images:
@@ -32,9 +38,15 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev
-    schedule: *weekly
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Lisbon
     open-pull-requests-limit: 5
-    commit-message: *deps
+    commit-message:
+      prefix: chore
+      include: scope
     labels: [dependencies]
     groups:
       actions:
