@@ -10,7 +10,7 @@ use cxx_qt_lib::QString;
 use usbguard_gui_core::text::pages::{Page, ports_settings::Page as Group};
 use usbguard_gui_core::text::port_text;
 
-use crate::text::{count, say_page as say};
+use crate::text::say_page as say;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -35,10 +35,6 @@ mod ffi {
         #[qinvokable]
         fn ports_not_saved(self: &PortsSettingsText, detail: &QString) -> QString;
 
-        /// How many ports (`count`) are hidden from the outline.
-        #[qinvokable]
-        fn hidden_ports(self: &PortsSettingsText, count: i32) -> QString;
-
         /// The question before deleting the `layout`.
         #[qinvokable]
         fn delete_layout(self: &PortsSettingsText, layout: &QString) -> QString;
@@ -47,13 +43,6 @@ mod ffi {
         #[qinvokable]
         fn device_choice(self: &PortsSettingsText, device: &QString, port: &QString) -> QString;
 
-        /// The side the firmware gives a port, as the first choice of the side list.
-        #[qinvokable]
-        fn firmware_side(self: &PortsSettingsText, side: &QString) -> QString;
-
-        /// Where a port template goes: first in the `preset`.
-        #[qinvokable]
-        fn written_first(self: &PortsSettingsText, preset: &QString) -> QString;
     }
 }
 
@@ -81,10 +70,6 @@ impl ffi::PortsSettingsText {
         })
     }
 
-    fn hidden_ports(&self, n: i32) -> QString {
-        page(Group::HiddenPorts { count: count(n) })
-    }
-
     fn delete_layout(&self, layout: &QString) -> QString {
         page(Group::DeleteLayout {
             layout: layout.to_string(),
@@ -95,18 +80,6 @@ impl ffi::PortsSettingsText {
         page(Group::DeviceChoice {
             device: port_text::device_name(&device.to_string()),
             port: port.to_string(),
-        })
-    }
-
-    fn firmware_side(&self, side: &QString) -> QString {
-        page(Group::FirmwareSide {
-            side: side.to_string(),
-        })
-    }
-
-    fn written_first(&self, preset: &QString) -> QString {
-        page(Group::WrittenFirst {
-            preset: preset.to_string(),
         })
     }
 }

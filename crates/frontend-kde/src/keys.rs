@@ -6,6 +6,7 @@ use usbguard_gui_core::activity;
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::devices::{self, Outcome};
 use usbguard_gui_core::editor::{Action, split_list};
+use usbguard_gui_core::ports::dialog::Along;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Side, Status};
 use usbguard_gui_core::protection::{self, Protection, Wanted};
@@ -171,9 +172,12 @@ pub const fn side(side: Side) -> &'static str {
     }
 }
 
-/// The side [`side`] names; `None` for any other name, which the Ports page sends for no side.
-pub fn side_named(key: &str) -> Option<Side> {
-    Side::ALL.into_iter().find(|s| side(*s) == key)
+/// Which way a port's move buttons go, for the page's icons.
+pub const fn along(along: Along) -> &'static str {
+    match along {
+        Along::Across => "across",
+        Along::Down => "down",
+    }
 }
 
 /// The protection state; a state the user can ask for has the same name ([`wanted`]).
@@ -542,10 +546,6 @@ mod tests {
         }
         assert_eq!(wanted_named("custom"), None);
         assert_eq!(wanted_named(""), None);
-        for s in Side::ALL {
-            assert_eq!(side_named(side(s)), Some(s));
-        }
-        assert_eq!(side_named(""), None);
         for kind in Kind::ALL {
             assert_eq!(port_kind_named(port_kind(kind)), Some(kind));
         }

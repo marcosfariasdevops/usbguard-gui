@@ -25,6 +25,7 @@ use cxx_qt_lib::{
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::desktop::describe_row;
 use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
+use usbguard_gui_core::ports::dialog::{LayoutAsk, LayoutDialog, SideChoices, devices_usable};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId};
 use usbguard_gui_core::protection::{self, pause_minutes};
 use usbguard_gui_session::{
@@ -36,7 +37,8 @@ use crate::keys;
 use crate::session;
 use crate::text as words;
 use crate::variant::{
-    OfferVariant, ToVariant, banner, changed_span, choices, map, port_details, port_kinds,
+    OfferVariant, ToVariant, banner, changed_span, choices, layout_dialog, map, port_details,
+    port_kinds,
 };
 use usbguard_gui_core::text::{Message, RowText};
 
@@ -128,9 +130,8 @@ mod ffi {
         /// corrections from `ports.toml` (ADR 0016); `portsProblem` says why a correction could not be saved, or is empty;
         /// `portLayouts` is the layouts as a JS object `{active, names}` (`Layouts` in `variant.rs`).
         /// What a port's dialog says beside what is plugged in is the session's too (#344): `portDetails` is, by port id,
-        /// the template the port has in the active preset and the rules of the policy that name it (`port_details` in
-        /// `variant.rs`); `canTemplate` says whether there is an active preset to write a template into and
-        /// `templatePreset` is its name, empty for none; `templateBusy` is true while a template waits for its answer.
+        /// what it says of its rule template, with the buttons that work now, and the rules of the policy that name it
+        /// (`port_details` in `variant.rs`); `templateBusy` is true while a template waits for its answer.
         #[qobject]
         #[qml_element]
         #[base = QAbstractListModel]
@@ -148,8 +149,6 @@ mod ffi {
         #[qproperty(QString, ports_problem)]
         #[qproperty(QVariant, port_layouts)]
         #[qproperty(QVariant, port_details)]
-        #[qproperty(bool, can_template)]
-        #[qproperty(QString, template_preset)]
         #[qproperty(bool, template_busy)]
         type DaemonConnection = super::DaemonConnectionRust;
 
@@ -252,6 +251,11 @@ mod ffi {
         #[qinvokable]
         fn always_question(self: &DaemonConnection, handle: i32, only_port: bool) -> QString;
 
+        /// What the layout dialog for `mode` (`new`, `duplicate` or `rename`) says, as core offers it:
+        /// `{title, hint, button, firstName}`, null for none.
+        #[qinvokable]
+        fn layout_dialog(self: &DaemonConnection, mode: &QString) -> QVariant;
+
         /// Whether the layout dialog can be accepted with `name` as typed, as the session says
         /// (`PortCorrection::layout_name_usable`).
         #[qinvokable]
@@ -274,6 +278,10 @@ mod ffi {
         #[qinvokable]
         fn port_holds(self: &DaemonConnection, id: &QString, device_port: &QString) -> bool;
 
+        /// Whether "Only devices I list" can be written with `count` devices ticked, as core says: it needs one.
+        #[qinvokable]
+        fn devices_usable(self: &DaemonConnection, count: i32) -> bool;
+
         /// Writes a rule template for the port `portId` of the map at the top of the active preset, in place of the
         /// port's old one (#21); the session names the preset and makes the edit. `choice` is `block`, `devices`
         /// (the connected devices `handles`, comma-separated), `kind:<key>` (a `key` of `portKinds`), `regenerate`
@@ -295,9 +303,9 @@ mod ffi {
         #[qinvokable]
         fn rename_port(self: &DaemonConnection, id: &QString, name: &QString);
 
-        /// Puts the port `id` on a side (`left`, `right`, `back`, `front`), or "" for the firmware's.
+        /// Puts the port `id` on the side the choice at `index` of its side list stands for (`sideChoices` of the port).
         #[qinvokable]
-        fn place_port(self: &DaemonConnection, id: &QString, side: &QString);
+        fn place_port(self: &DaemonConnection, id: &QString, index: i32);
 
         #[qinvokable]
         fn hide_port(self: &DaemonConnection, id: &QString, hidden: bool);
@@ -382,8 +390,8 @@ pub struct DaemonConnectionRust {
     /// How many layouts the session last said there are, to tell a rename of one that is gone.
     layout_count: usize,
     port_details: QVariant,
-    can_template: bool,
-    template_preset: QString,
+    /// What the session last said of the ports, for the dialogs that are made from it.
+    ports: PortsView,
     template_busy: bool,
     /// The tag of the port template that waits for its answer.
     template_waiting: Option<u64>,
@@ -409,9 +417,8 @@ impl Default for DaemonConnectionRust {
             ports_problem: QString::default(),
             port_layouts: Layouts::default().to_variant(),
             layout_count: 0,
-            port_details: port_details(&PortsView::default()),
-            can_template: false,
-            template_preset: QString::default(),
+            port_details: port_details(&PortsView::default(), true),
+            ports: PortsView::default(),
             template_busy: false,
             template_waiting: None,
             rows: Vec::new(),
@@ -533,6 +540,29 @@ impl ffi::DaemonConnection {
         PortCorrection::layout_name_usable(&name.to_string())
     }
 
+    // why: a Qt invokable has to take self; the answer is core's and needs no state
+    #[expect(
+        clippy::unused_self,
+        reason = "a Qt invokable has to take self; the answer is core's and needs no state"
+    )]
+    fn devices_usable(&self, count: i32) -> bool {
+        devices_usable(usize::try_from(count).unwrap_or_default())
+    }
+
+    fn layout_dialog(&self, mode: &QString) -> QVariant {
+        let ask = match mode.to_string().as_str() {
+            "new" => LayoutAsk::New,
+            "duplicate" => LayoutAsk::Duplicate,
+            "rename" => LayoutAsk::Rename,
+            other => {
+                // why: the QML only asks for these three, so this is a mismatch between the page and the bridge
+                log::error!("the Ports page asked for a layout dialog there is none of: {other}");
+                return QVariant::default();
+            }
+        };
+        layout_dialog(LayoutDialog::of(ask, &self.rust().ports.layouts).as_ref())
+    }
+
     // why: a Qt invokable has to take self; the session it forwards to is the frontend's one
     #[expect(
         clippy::unused_self,
@@ -590,7 +620,8 @@ impl ffi::DaemonConnection {
             tag = Some(session.write_port_template(&entry, choice));
         });
         self.as_mut().rust_mut().template_waiting = tag;
-        self.set_template_busy(tag.is_some());
+        self.as_mut().set_template_busy(tag.is_some());
+        self.show_port_details();
     }
 
     // why: the kinds are a fixed list of core
@@ -603,6 +634,7 @@ impl ffi::DaemonConnection {
     fn template_written(mut self: Pin<&mut Self>, answer: &Answer) {
         self.as_mut().rust_mut().template_waiting = None;
         self.as_mut().set_template_busy(false);
+        self.as_mut().show_port_details();
         let text = answer
             .message
             .as_ref()
@@ -621,10 +653,10 @@ impl ffi::DaemonConnection {
         });
     }
 
-    fn place_port(&self, id: &QString, side: &QString) {
+    fn place_port(&self, id: &QString, index: i32) {
         self.correct(PortCorrection::Place {
             id: PortId::from_string(id.to_string()),
-            side: keys::side_named(&side.to_string()),
+            side: usize::try_from(index).ok().and_then(SideChoices::side_at),
         });
     }
 
@@ -796,6 +828,13 @@ impl ffi::DaemonConnection {
             .set_protection_banner(banner(view.banner(words::show).as_ref()));
     }
 
+    /// What each port's dialog says beside what is plugged into it, as the last ports and the template waiting now
+    /// have it.
+    fn show_port_details(mut self: Pin<&mut Self>) {
+        let details = port_details(&self.rust().ports, self.rust().template_waiting.is_none());
+        self.as_mut().set_port_details(details);
+    }
+
     fn show_ports(mut self: Pin<&mut Self>, view: &PortsView) {
         let problem = view.problem.as_deref().unwrap_or_default();
         self.as_mut().set_ports_problem(QString::from(problem));
@@ -804,10 +843,8 @@ impl ffi::DaemonConnection {
         self.as_mut().rust_mut().outline = view.outline.clone();
         let map = view.outline.variant(self.rust().busy);
         self.as_mut().set_port_map(map);
-        self.as_mut().set_port_details(port_details(view));
-        self.as_mut().set_can_template(view.preset.is_some());
-        let preset = view.preset.as_deref().unwrap_or_default();
-        self.set_template_preset(QString::from(preset));
+        self.as_mut().rust_mut().ports = view.clone();
+        self.show_port_details();
     }
 
     fn protected(self: Pin<&mut Self>, outcome: &protection::Outcome) {
