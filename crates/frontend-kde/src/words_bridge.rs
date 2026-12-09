@@ -21,9 +21,9 @@ use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_s
 /// a rule (`RulesModel`'s `details`) and of a port (`facts` of a port in `variant.rs`), the line of the list of layouts
 /// while there is none (`choices`), what the Presets page waits for (`PresetLibrary.busyText`), why a change of the
 /// protection state changed nothing (`DaemonConnection.protectFinished`), and what a saved rule text means for the rules
-/// in use (`PresetRules.edited`), and the lines of the Apply and Save reviews and of the broad rules (`ActivePreset.reviewLines`,
-/// `PresetLibrary.saveReview`, `saveAllReview` and `importedBroad`).
-const SAID_FINISHED: [Fixed; 77] = [
+/// in use (`PresetRules.edited`), the lines of the Apply and Save reviews and of the broad rules (`ActivePreset.reviewLines`,
+/// `PresetLibrary.saveReview`, `saveAllReview` and `importedBroad`), and what the dialogs of the Ports page and the preset names say (`port_details`, `layout_dialog`, `PresetLibrary.nameDialog`, `Outline`'s `unplacedTitle`, a port's `sideChoices` and `moves`).
+const SAID_FINISHED: [Fixed; 110] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::BroadBare),
     Fixed::App(app::Fixed::BroadInterfaceOnly),
@@ -101,6 +101,39 @@ const SAID_FINISHED: [Fixed; 77] = [
     Fixed::Guide(guide::Fixed::ContinueAnyway),
     Fixed::Presets(presets::Fixed::Apply),
     Fixed::Presets(presets::Fixed::ApplyAnyway),
+    Fixed::PortsSettings(ports_settings::Fixed::BlockEverything),
+    Fixed::PortsSettings(ports_settings::Fixed::Create),
+    Fixed::PortsSettings(ports_settings::Fixed::DuplicateLayoutTitle),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveDown),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveLeft),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveRight),
+    Fixed::PortsSettings(ports_settings::Fixed::MoveUp),
+    Fixed::PortsSettings(ports_settings::Fixed::NewLayoutHint),
+    Fixed::PortsSettings(ports_settings::Fixed::NewLayoutTitle),
+    Fixed::PortsSettings(ports_settings::Fixed::NoActivePreset),
+    Fixed::PortsSettings(ports_settings::Fixed::NoFirmwareSide),
+    Fixed::PortsSettings(ports_settings::Fixed::NoTemplate),
+    Fixed::PortsSettings(ports_settings::Fixed::OnlyDevices),
+    Fixed::PortsSettings(ports_settings::Fixed::OnlyKind),
+    Fixed::PortsSettings(ports_settings::Fixed::OtherPorts),
+    Fixed::PortsSettings(ports_settings::Fixed::Regenerate),
+    Fixed::PortsSettings(ports_settings::Fixed::RemoveTemplate),
+    Fixed::PortsSettings(ports_settings::Fixed::Rename),
+    Fixed::PortsSettings(ports_settings::Fixed::RenameLayoutHint),
+    Fixed::PortsSettings(ports_settings::Fixed::RenameLayoutTitle),
+    Fixed::PortsSettings(ports_settings::Fixed::TemplateStale),
+    Fixed::Presets(presets::Fixed::Create),
+    Fixed::Presets(presets::Fixed::DefaultCurrent),
+    Fixed::Presets(presets::Fixed::DefaultGenerated),
+    Fixed::Presets(presets::Fixed::Duplicate),
+    Fixed::Presets(presets::Fixed::DuplicateTitle),
+    Fixed::Presets(presets::Fixed::Generate),
+    Fixed::Presets(presets::Fixed::GenerateExplained),
+    Fixed::Presets(presets::Fixed::GenerateTitle),
+    Fixed::Presets(presets::Fixed::NewTitle),
+    Fixed::Presets(presets::Fixed::Rename),
+    Fixed::Presets(presets::Fixed::RenameTitle),
+    Fixed::Presets(presets::Fixed::SaveLiveTitle),
 ];
 
 /// The words core says as what heads a row and as how a sentence names a device or a rule (`RowText`), which a model

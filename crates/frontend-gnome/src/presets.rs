@@ -10,7 +10,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::active::{BroadLines, Review};
-use usbguard_gui_core::presets::{ListRow, export_file_name};
+use usbguard_gui_core::presets::{ListRow, NameDialog, NameMode, export_file_name};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::presets::{Fixed, Page as Presets};
 use usbguard_gui_core::text::{Message, Question};
@@ -104,29 +104,6 @@ glib::wrapper! {
     pub struct PresetsPage(ObjectSubclass<imp::PresetsPage>)
         @extends adw::Bin, gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
-}
-
-/// What the name dialog does with the name it asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum NameMode {
-    New,
-    Generate,
-    Rename,
-    Duplicate,
-    SaveLive,
-}
-
-impl NameMode {
-    /// The dialog's title and the word of the button that does it.
-    const fn words(self) -> (Fixed, Fixed) {
-        match self {
-            Self::New => (Fixed::NewTitle, Fixed::Create),
-            Self::Generate => (Fixed::GenerateTitle, Fixed::Generate),
-            Self::Rename => (Fixed::RenameTitle, Fixed::Rename),
-            Self::Duplicate => (Fixed::DuplicateTitle, Fixed::Duplicate),
-            Self::SaveLive => (Fixed::SaveLiveTitle, Fixed::Save),
-        }
-    }
 }
 
 /// The icon of a preset's row, which its words go with: it is never told by the icon alone.
@@ -610,19 +587,11 @@ impl PresetsPage {
     /// The name dialog: new, from the connected devices, rename, duplicate, or the rules `USBGuard` has saved as a
     /// preset. `id` and `name` are the preset renamed or duplicated.
     fn ask_name(&self, mode: NameMode, id: &str, name: &str) {
-        let (title, act) = mode.words();
-        let first = match mode {
-            NameMode::New => String::new(),
-            NameMode::Generate => words(Fixed::DefaultGenerated),
-            NameMode::Rename => name.to_owned(),
-            NameMode::Duplicate => page_words(Presets::CopyName {
-                preset: name.to_owned(),
-            }),
-            NameMode::SaveLive => words(Fixed::DefaultCurrent),
-        };
+        let asked = NameDialog::of(mode, id, name);
+        let first = asked.default_name.clone();
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        if mode == NameMode::Generate {
-            extra.append(&wrapped(&words(Fixed::GenerateExplained)));
+        if let Some(explained) = &asked.explained {
+            extra.append(&wrapped(&text::plain(explained)));
         }
         let field = adw::EntryRow::builder()
             .title(words(Fixed::Name))
@@ -643,10 +612,15 @@ impl PresetsPage {
         let problem = wrapped("");
         problem.add_css_class("error");
         extra.append(&problem);
-        let rules = (mode == NameMode::New).then(|| rules_field(&extra));
-        let dialog = alert(&words(title), None, "save", &show_words(act), true);
+        let rules = asked.takes_rules.then(|| rules_field(&extra));
+        let dialog = alert(
+            &text::plain(&asked.title),
+            None,
+            "save",
+            &text::show(&asked.button),
+            true,
+        );
         dialog.set_extra_child(Some(&extra));
-        let except = (mode == NameMode::Rename).then(|| id.to_owned());
         let check = glib::clone!(
             #[weak(rename_to = page)]
             self,
@@ -655,19 +629,17 @@ impl PresetsPage {
             #[weak]
             problem,
             move |name: &str| {
-                let refused = page
-                    .imp()
-                    .view
-                    .borrow()
-                    .as_ref()
-                    .map_or(Some(None), |view| {
-                        view.presets
-                            .name_problem(name, except.as_deref())
-                            .map(Message::name_problem)
-                    });
-                dialog.set_response_enabled("save", refused.is_none());
-                let said = refused
-                    .flatten()
+                let checked = asked.check(
+                    page.imp()
+                        .view
+                        .borrow()
+                        .as_ref()
+                        .map(|view| view.presets.as_ref()),
+                    name,
+                );
+                dialog.set_response_enabled("save", checked.usable);
+                let said = checked
+                    .problem
                     .map_or_default(|message| text::plain(&message));
                 problem.set_visible(!said.is_empty());
                 problem.set_label(&said);
@@ -688,7 +660,12 @@ impl PresetsPage {
                             .text(&buffer.start_iter(), &buffer.end_iter(), false)
                             .to_string()
                     });
-                    named(mode, &id, field.text().trim().to_owned(), rules);
+                    named(
+                        mode,
+                        &id,
+                        NameDialog::trimmed(&field.text()).to_owned(),
+                        rules,
+                    );
                 }
             ),
         );

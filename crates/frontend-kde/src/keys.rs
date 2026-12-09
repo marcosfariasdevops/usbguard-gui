@@ -6,8 +6,10 @@ use usbguard_gui_core::activity;
 use usbguard_gui_core::apply::Live;
 use usbguard_gui_core::devices::{self, Outcome};
 use usbguard_gui_core::editor::{Action, split_list};
+use usbguard_gui_core::ports::dialog::Along;
 use usbguard_gui_core::ports::templates::{Choice, Kind};
 use usbguard_gui_core::ports::{Side, Status};
+use usbguard_gui_core::presets::NameMode;
 use usbguard_gui_core::protection::{self, Protection, Wanted};
 use usbguard_gui_core::rule::Target;
 use usbguard_gui_core::rules_view::RemoveOutcome;
@@ -171,9 +173,12 @@ pub const fn side(side: Side) -> &'static str {
     }
 }
 
-/// The side [`side`] names; `None` for any other name, which the Ports page sends for no side.
-pub fn side_named(key: &str) -> Option<Side> {
-    Side::ALL.into_iter().find(|s| side(*s) == key)
+/// Which way a port's move buttons go, for the page's icons.
+pub const fn along(along: Along) -> &'static str {
+    match along {
+        Along::Across => "across",
+        Along::Down => "down",
+    }
 }
 
 /// The protection state; a state the user can ask for has the same name ([`wanted`]).
@@ -200,6 +205,18 @@ pub fn wanted_named(key: &str) -> Option<Wanted> {
     [Wanted::Protected, Wanted::Locked, Wanted::Paused]
         .into_iter()
         .find(|state| wanted(*state) == key)
+}
+
+/// What the Presets page's name dialog is asked for, by the name the page uses.
+pub fn name_mode_named(key: &str) -> Option<NameMode> {
+    Some(match key {
+        "new" => NameMode::New,
+        "generate" => NameMode::Generate,
+        "rename" => NameMode::Rename,
+        "duplicate" => NameMode::Duplicate,
+        "saveLive" => NameMode::SaveLive,
+        _ => return None,
+    })
 }
 
 /// The icon of the protection state, which `Main.qml` maps to a name of the icon theme.
@@ -531,14 +548,13 @@ mod tests {
         }
         assert_eq!(wanted_named("custom"), None);
         assert_eq!(wanted_named(""), None);
-        for s in Side::ALL {
-            assert_eq!(side_named(side(s)), Some(s));
-        }
-        assert_eq!(side_named(""), None);
         for kind in Kind::ALL {
             assert_eq!(port_kind_named(port_kind(kind)), Some(kind));
         }
         assert_eq!(port_kind_named("teapot"), None);
+        assert_eq!(name_mode_named("saveLive"), Some(NameMode::SaveLive));
+        assert_eq!(name_mode_named("rename"), Some(NameMode::Rename));
+        assert_eq!(name_mode_named("teapot"), None);
     }
 
     #[test]

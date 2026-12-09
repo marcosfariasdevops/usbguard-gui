@@ -651,6 +651,21 @@ fn the_layout_dialog_makes_a_correction_from_its_form() {
     assert!(!PortCorrection::layout_name_usable("  \t"));
 }
 
+/// The layout dialog core offers has the form the session's correction is made from.
+#[test]
+fn a_layout_dialog_of_core_has_its_form() {
+    use crate::LayoutForm;
+    use usbguard_gui_core::ports::Layouts;
+    use usbguard_gui_core::ports::dialog::{LayoutAsk, LayoutDialog};
+    let mut layouts = Layouts::default();
+    layouts.add("Dock", false);
+    let form = |ask| LayoutDialog::of(ask, &layouts).and_then(|dialog| LayoutForm::of(&dialog));
+    assert_eq!(form(LayoutAsk::New), Some(LayoutForm::New));
+    assert_eq!(form(LayoutAsk::Duplicate), Some(LayoutForm::Duplicate));
+    let active = layouts.active_index().expect("a layout");
+    assert_eq!(form(LayoutAsk::Rename), Some(LayoutForm::Rename(active)));
+}
+
 /// Delete on the Rules page takes a click only while no prompt is waited for, whoever asked for it.
 #[test]
 fn delete_is_off_while_a_rule_or_a_device_waits_for_its_prompt() {

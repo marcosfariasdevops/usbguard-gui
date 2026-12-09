@@ -428,6 +428,21 @@ pub enum LayoutForm {
     Rename(usize),
 }
 
+impl LayoutForm {
+    /// What the layout dialog `dialog` does with the name it asks for; `None` for a rename of no layout, which
+    /// core does not offer.
+    #[must_use]
+    pub const fn of(dialog: &usbguard_gui_core::ports::dialog::LayoutDialog) -> Option<Self> {
+        use usbguard_gui_core::ports::dialog::LayoutAsk;
+        match (dialog.ask, dialog.renames) {
+            (LayoutAsk::New, _) => Some(Self::New),
+            (LayoutAsk::Duplicate, _) => Some(Self::Duplicate),
+            (LayoutAsk::Rename, Some(index)) => Some(Self::Rename(index)),
+            (LayoutAsk::Rename, None) => None,
+        }
+    }
+}
+
 impl PortCorrection {
     /// Whether the layout dialog can be accepted with `name` as typed: a layout needs a name, and blanks are none.
     #[must_use]
