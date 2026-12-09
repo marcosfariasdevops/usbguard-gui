@@ -1,5 +1,5 @@
 #!/bin/sh
-# Inside a container of the target distro (scripts/package/run.sh, or a release.yml job): installs the build
+# Inside a container of the target distro (scripts/package/run.sh, or a job of .github/workflows/release.yml): installs the build
 # dependencies, builds and stages a frontend (default kde) with the shared parts, and writes the native packages to <outdir>:
 # usbguard-gui-<frontend>, usbguard-gui-helper and usbguard-gui-common (ADR 0024).
 # sh scripts/package/build.sh <outdir> [frontend]

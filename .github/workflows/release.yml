@@ -1,0 +1,335 @@
+name: release
+
+# A v* tag (scripts/release/tag.sh) builds every package on GitHub's runners and publishes it on the tag's GitHub release (ADR 0034):
+# the gate waits for ci.yml to pass on the tagged commit, then each target and frontend is built, built again elsewhere and compared
+# (reproduce, ADR 0031) and tried in a clean container; the Flatpak bundles and the SBOMs are made beside them. Nothing is published
+# unless every one of those jobs passed. A tag pushed before this workflow was on master is released by hand: Run workflow, with the tag.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (v1.2.3, v1.2.3-alpha.N or v1.2.3-beta.N) on a commit of master'
+        required: true
+
+# why: one run per tag; a second one waits rather than racing the first's uploads
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CI_COMMIT_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.tag.outputs.sha }}
+    steps:
+      # why: before anything runs: the tag name goes into package files (one is sourced as shell), and a git tag name may hold $(...),
+      # quotes or ;. Only 1.2.3, 1.2.3-alpha.1 and 1.2.3-beta.1 release (scripts/release/version.sh checks it again)
+      - name: name
+        run: |
+          printf '%s\n' "$CI_COMMIT_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$' || { echo "not a release tag: $CI_COMMIT_TAG" >&2; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # why: a v* tag pushed from any commit would build and publish it, so the tagged commit must be on master
+      - name: tag
+        id: tag
+        run: |
+          git fetch -q --force --tags origin
+          sha=$(git rev-parse --verify -q "refs/tags/$CI_COMMIT_TAG^{commit}") || { echo "no tag $CI_COMMIT_TAG" >&2; exit 1; }
+          git merge-base --is-ancestor "$sha" origin/master || { echo "release tags must point at a commit on master" >&2; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # why: ci.yml runs the whole gate (lint, docs, the shared crates and each frontend, packaging, scripts, cargo deny) on the push of
+      # master that carries the tagged commit; the release waits for that run and stops unless it passed, rather than run it again
+      - name: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.tag.outputs.sha }}
+        run: |
+          for _ in $(seq 1 120); do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push" --jq '.workflow_runs[] | "\(.status) \(.conclusion)"')
+            printf '%s\n' "$runs" | grep -q '^completed success$' && { echo "ci.yml passed on $SHA"; exit 0; }
+            if [ -n "$runs" ] && ! printf '%s\n' "$runs" | grep -qv '^completed '; then
+              echo "ci.yml did not pass on $SHA: fix master and tag again" >&2
+              exit 1
+            fi
+            echo "waiting for ci.yml on $SHA"
+            sleep 30
+          done
+          echo "no finished ci.yml run on $SHA after an hour" >&2
+          exit 1
+
+  sbom:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
+      - name: tags
+        run: git fetch -q --force --tags origin
+      # why: the version the CI image installs (.forgejo/ci.Containerfile), built from crates.io with its own lock file
+      - name: tools
+        run: cargo install --locked cargo-cyclonedx@0.5.10
+      - name: sbom
+        run: sh scripts/release/sbom.sh "$(sh scripts/release/version.sh)" "$RUNNER_TEMP/sbom"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom
+          if-no-files-found: error
+          retention-days: 7
+
+  # why: one job per target, architecture and frontend (a new frontend is an entry per target): each builds the frontend's package and
+  # the shared usbguard-gui-helper and usbguard-gui-common, which a frontend's try needs; assets.sh publishes each shared file once.
+  # The job runs the distro's image as scripts/package/run.sh does on a workstation; the image is the build's, nothing preinstalled
+  build:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # why: keep these images in step with scripts/package/image.sh (scripts/check/scripts.sh compares them)
+        include:
+          - { target: fedora-45, arch: x86_64, frontend: kde, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: fedora-45, arch: x86_64, frontend: gnome, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: debian-13, arch: x86_64, frontend: kde, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: debian-13, arch: x86_64, frontend: gnome, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: ubuntu-26.04, arch: x86_64, frontend: kde, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: ubuntu-26.04, arch: x86_64, frontend: gnome, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: arch, arch: x86_64, frontend: kde, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+          - { target: arch, arch: x86_64, frontend: gnome, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
+      - name: tags
+        run: git fetch -q --force --tags origin
+      - name: build
+        env:
+          IMAGE: ${{ matrix.image }}
+          FRONTEND: ${{ matrix.frontend }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          # why: git refuses a repository another user owns; inside the container that is root, as on a workstation's podman
+          sudo chown -R 0:0 "$GITHUB_WORKSPACE"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/dist:/dist" -w /src \
+            -e APP_VERSION="$(sh scripts/release/version.sh)" -e CARGO_HOME=/cache/cargo -e RUSTUP_HOME=/cache/rustup -e CARGO_TARGET_DIR=/cache/target \
+            "$IMAGE" sh scripts/package/build.sh /dist "$FRONTEND"
+      # why: the containers write as root; the runner's user takes the files back for the artifact and cleanup steps
+      - name: own
+        if: ${{ always() }}
+        run: sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.frontend }}
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # why: the same commit built again, apart from the build job (ADR 0031): a fresh container, cargo cache, toolchain and target
+  # directory, the source cloned to another path. The shared packages must be byte for byte the build job's; the .buildinfo of each says
+  # what was installed, so a difference with another record means a repository moved between the two builds and the job is run again
+  reproduce:
+    needs: [gate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: fedora-45, arch: x86_64, frontend: kde, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: fedora-45, arch: x86_64, frontend: gnome, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: debian-13, arch: x86_64, frontend: kde, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: debian-13, arch: x86_64, frontend: gnome, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: ubuntu-26.04, arch: x86_64, frontend: kde, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: ubuntu-26.04, arch: x86_64, frontend: gnome, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: arch, arch: x86_64, frontend: kde, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+          - { target: arch, arch: x86_64, frontend: gnome, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
+      - name: tags
+        run: git fetch -q --force --tags origin
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.frontend }}
+          path: ${{ runner.temp }}/first
+      - name: rebuild
+        env:
+          IMAGE: ${{ matrix.image }}
+          FRONTEND: ${{ matrix.frontend }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/again"
+          sudo chown -R 0:0 "$GITHUB_WORKSPACE"
+          # why: the clone goes to another path than the build job's /src, so a path that leaks into a package shows up here
+          # shellcheck disable=SC2016
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/again:/dist" -w / \
+            -e APP_VERSION="$(sh scripts/release/version.sh)" -e CARGO_HOME=/tmp/again/cargo -e RUSTUP_HOME=/tmp/again/rustup -e CARGO_TARGET_DIR=/tmp/again/target \
+            -e FRONTEND "$IMAGE" sh -c '
+              set -eu
+              if command -v apt-get >/dev/null; then
+                apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+              elif command -v dnf >/dev/null; then
+                dnf install -y -q git
+              else
+                pacman -Syu --noconfirm --needed git >/dev/null
+              fi
+              mkdir -p /tmp/again/elsewhere
+              git clone -q /src /tmp/again/elsewhere/usbguard-gui
+              cd /tmp/again/elsewhere/usbguard-gui
+              sh scripts/package/build.sh /dist "$FRONTEND"'
+      - name: compare
+        run: sh scripts/package/compare.sh "$RUNNER_TEMP/first" "$RUNNER_TEMP/again"
+      # why: the containers write as root; the runner's user takes the files back for the artifact and cleanup steps
+      - name: own
+        if: ${{ always() }}
+        run: sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+
+  # why: the bare distro image, where build.sh never ran: a runtime dependency the package forgets to declare is missing here (ADR 0003)
+  try:
+    needs: [gate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: fedora-45, arch: x86_64, frontend: kde, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: fedora-45, arch: x86_64, frontend: gnome, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
+          - { target: debian-13, arch: x86_64, frontend: kde, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: debian-13, arch: x86_64, frontend: gnome, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
+          - { target: ubuntu-26.04, arch: x86_64, frontend: kde, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: ubuntu-26.04, arch: x86_64, frontend: gnome, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
+          - { target: arch, arch: x86_64, frontend: kde, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+          - { target: arch, arch: x86_64, frontend: gnome, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
+      - name: tags
+        run: git fetch -q --force --tags origin
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.frontend }}
+          path: ${{ runner.temp }}/dist
+      - name: try
+        env:
+          IMAGE: ${{ matrix.image }}
+          FRONTEND: ${{ matrix.frontend }}
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/dist:/dist:ro" -w /src "$IMAGE" sh scripts/package/try.sh /dist "$FRONTEND"
+
+  # why: flatpak-builder runs bubblewrap, which needs a privileged container. One bundle per frontend
+  flatpak:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        frontend: [kde, gnome]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
+      - name: tags
+        run: git fetch -q --force --tags origin
+      - name: build
+        env:
+          IMAGE: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9'
+          FRONTEND: ${{ matrix.frontend }}
+        # why: flatpak-builder hard-links between its state dir and build/, so the state dir must be on the workspace's filesystem
+        run: |
+          sudo chown -R 0:0 "$GITHUB_WORKSPACE"
+          # shellcheck disable=SC2016
+          docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src -e CI_COMMIT_TAG -e FRONTEND "$IMAGE" sh -c '
+            set -eu
+            dnf install -y -q flatpak flatpak-builder git dbus-daemon
+            flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+            FLATPAK_BUILDER=flatpak-builder FLATPAK_STATE="$PWD/build/flatpak-builder" dbus-run-session sh scripts/package/flatpak.sh --bundle "$FRONTEND"'
+      # why: the containers write as root; the runner's user takes the files back for the artifact and cleanup steps
+      - name: own
+        if: ${{ always() }}
+        run: sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flatpak-${{ matrix.frontend }}
+          path: dist/*.flatpak
+          if-no-files-found: error
+          retention-days: 7
+
+  # why: one job after every check, so a package that failed its try or its reproduce leaves the release without any new asset. It
+  # writes SHA256SUMS over every file it publishes, signed when the RELEASE_SIGNING_KEY secret holds a minisign key (ADR 0003)
+  publish:
+    needs: [gate, sbom, try, reproduce, flatpak]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
+      - name: tags
+        run: git fetch -q --force --tags origin
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: ${{ runner.temp }}/artifacts
+      - name: publish
+        env:
+          GITHUB_RELEASE_TOKEN: ${{ github.token }}
+          MINISIGN_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          art=$RUNNER_TEMP/artifacts pkgs=$RUNNER_TEMP/pkgs out=$RUNNER_TEMP/release
+          # why: assets.sh reads <root>/<target>/dist, one artifact per target
+          for d in "$art"/*/; do
+            n=$(basename "$d")
+            mkdir -p "$pkgs/$n" && mv "$d" "$pkgs/$n/dist"
+          done
+          files=$(sh scripts/release/assets.sh "$pkgs" "$(sh scripts/release/version.sh)" fedora-45-x86_64-kde debian-13-x86_64-kde ubuntu-26.04-x86_64-kde arch-x86_64-kde fedora-45-x86_64-gnome debian-13-x86_64-gnome ubuntu-26.04-x86_64-gnome arch-x86_64-gnome sbom)
+          mkdir -p "$out"
+          # why: one path per word, split on purpose
+          # shellcheck disable=SC2086
+          cp $files "$pkgs"/flatpak-*/dist/*.flatpak "$out/"
+          [ -z "$MINISIGN_KEY" ] || { sudo apt-get update -qq && sudo apt-get install -y -qq minisign >/dev/null; }
+          sums=$(sh scripts/release/checksums.sh "$out" "$PWD/packaging/release/minisign.pub")
+          # why: an earlier run's signature or key must not stay beside sums this run did not sign
+          DELETE_ASSETS=
+          for n in SHA256SUMS.sig minisign.pub; do
+            case "$sums" in *"/$n"*) ;; *) DELETE_ASSETS="$DELETE_ASSETS $n" ;; esac
+          done
+          export DELETE_ASSETS
+          sh scripts/release/github.sh "$CI_COMMIT_TAG" "$out"/*

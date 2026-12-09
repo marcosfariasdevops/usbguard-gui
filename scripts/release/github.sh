@@ -1,7 +1,7 @@
 #!/bin/sh
 # Uploads files to the GitHub release of a tag on the public mirror (VCS_URL in packaging/package.env), making the release
-# first when there is none: the tag's notes are its text, and a -alpha.N or -beta.N tag is a pre-release, as upload.sh does
-# on Forgejo. The token is read from GITHUB_RELEASE_TOKEN, never taken as an argument.
+# first when there is none: the tag's notes are its text, and a -alpha.N or -beta.N tag is a pre-release.
+# The token is read from GITHUB_RELEASE_TOKEN, never taken as an argument.
 # DELETE_ASSETS, when set, names assets (space-separated) to delete from the release first.
 # GITHUB_RELEASE_TOKEN=<token> sh scripts/release/github.sh <tag> <file>...
 set -eu
