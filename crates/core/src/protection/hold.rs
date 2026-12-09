@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Values, Wanted};
 use crate::daemon::{DeviceTarget, InsertedDevicePolicy, Parameter, ParameterName};
+use crate::text::Message;
 
 /// What the Helper changed in the daemon and has to undo: the values to go back to, and when.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +44,32 @@ impl Hold {
 pub const PAUSE_CHOICES: [u64; 3] = [5, 15, 60];
 /// The one chosen unless the user picks another.
 pub const PAUSE_DEFAULT: u64 = 15;
+
+/// A length Paused offers, as the question before it lists them ([`pause_choices`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PauseChoice {
+    pub minutes: u64,
+    /// It is the one chosen at first ([`PAUSE_DEFAULT`]).
+    pub default: bool,
+}
+
+impl PauseChoice {
+    /// Its words.
+    #[must_use]
+    pub const fn words(self) -> Message {
+        Message::PauseLength {
+            minutes: self.minutes,
+        }
+    }
+}
+
+/// The lengths Paused offers, in the order they are listed, with the one chosen at first.
+pub fn pause_choices() -> impl Iterator<Item = PauseChoice> {
+    PAUSE_CHOICES.into_iter().map(|minutes| PauseChoice {
+        minutes,
+        default: minutes == PAUSE_DEFAULT,
+    })
+}
 
 /// The minutes of a pause as the user asked for them: a negative number (nothing readable) is
 /// [`PAUSE_DEFAULT`]; the Keeper refuses a length that is not one of [`PAUSE_CHOICES`].

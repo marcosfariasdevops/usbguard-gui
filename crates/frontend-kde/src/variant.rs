@@ -12,6 +12,7 @@ use usbguard_gui_core::desktop::DeviceSummary;
 use usbguard_gui_core::first_run::{Content, Emblem, Piece};
 use usbguard_gui_core::ports::templates::{Applied, Kind};
 use usbguard_gui_core::ports::{Entry, Layouts, Line, Outline, Plugged, Side};
+use usbguard_gui_core::protection;
 use usbguard_gui_core::rule::BroadRule;
 use usbguard_gui_core::text::{Message, RowText, port_text};
 
@@ -411,6 +412,20 @@ pub fn port_kinds() -> QVariant {
                     .as_ref()
                     .map_or_else(|| text(""), say),
             ),
+        ])
+    }))
+}
+
+/// The lengths Paused offers: `[{minutes, text, chosen}]`, `chosen` the one chosen at first, all core's.
+pub fn pause_choices() -> QVariant {
+    list(protection::pause_choices().map(|choice| {
+        map([
+            (
+                "minutes",
+                QVariant::from(&i32::try_from(choice.minutes).unwrap_or(i32::MAX)),
+            ),
+            ("text", say(&choice.words())),
+            ("chosen", flag(choice.default)),
         ])
     }))
 }

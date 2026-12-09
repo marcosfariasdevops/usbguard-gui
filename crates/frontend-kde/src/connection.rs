@@ -36,7 +36,8 @@ use crate::keys;
 use crate::session;
 use crate::text as words;
 use crate::variant::{
-    OfferVariant, ToVariant, banner, changed_span, choices, map, port_details, port_kinds,
+    OfferVariant, ToVariant, banner, changed_span, choices, map, pause_choices, port_details,
+    port_kinds,
 };
 use usbguard_gui_core::text::{Message, RowText};
 
@@ -330,10 +331,15 @@ mod ffi {
         #[qinvokable]
         fn protect(self: &DaemonConnection, wanted: &QString, unattended: bool);
 
-        /// Paused for `minutes` (5, 15 or 60; anything else is 15), through the Helper's password
-        /// prompt; the Helper ends it at the deadline. Answered by `protectFinished` for `paused`.
+        /// Paused for `minutes` (one of `pauseChoices`; anything else is the default), through the Helper's
+        /// password prompt; the Helper ends it at the deadline. Answered by `protectFinished` for `paused`.
         #[qinvokable]
         fn pause(self: &DaemonConnection, minutes: i32);
+
+        /// The lengths Paused offers, as a JS array of `{minutes, text, chosen}` in the order to offer them, `chosen`
+        /// the one chosen at first.
+        #[qinvokable]
+        fn pause_choices(self: &DaemonConnection) -> QVariant;
 
         /// Allow the device now; no rule is written.
         #[qinvokable]
@@ -597,6 +603,12 @@ impl ffi::DaemonConnection {
     #[expect(clippy::unused_self, reason = "the kinds are a fixed list of core")]
     fn port_kinds(&self) -> QVariant {
         port_kinds()
+    }
+
+    // why: the lengths are a fixed list of core
+    #[expect(clippy::unused_self, reason = "the lengths are a fixed list of core")]
+    fn pause_choices(&self) -> QVariant {
+        pause_choices()
     }
 
     /// Tells the page how the template it asked for ended.

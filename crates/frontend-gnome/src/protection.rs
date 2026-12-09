@@ -5,7 +5,7 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use usbguard_gui_core::protection::{Outcome, PAUSE_CHOICES, PAUSE_DEFAULT, Wanted};
+use usbguard_gui_core::protection::{Outcome, PAUSE_DEFAULT, Wanted, pause_choices};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::{Message, Question};
 use usbguard_gui_session::{Asking, ProtectionView, StateIcon};
@@ -28,13 +28,6 @@ const CHOICES: [(Wanted, app::Fixed); 3] = [
     (Wanted::Protected, app::Fixed::Protected),
     (Wanted::Locked, app::Fixed::Locked),
     (Wanted::Paused, app::Fixed::Paused),
-];
-
-/// The lengths Paused offers, in minutes, and their words.
-const LENGTHS: [(u64, app::Fixed); 3] = [
-    (PAUSE_CHOICES[0], app::Fixed::PauseFive),
-    (PAUSE_CHOICES[1], app::Fixed::PauseQuarter),
-    (PAUSE_CHOICES[2], app::Fixed::PauseHour),
 ];
 
 /// The name in the icon theme of the icon that goes with a state's name.
@@ -160,14 +153,15 @@ impl Window {
         );
         let lengths = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let mut first: Option<gtk::CheckButton> = None;
-        let mut buttons = Vec::with_capacity(LENGTHS.len());
-        for (minutes, word) in LENGTHS {
-            let button = gtk::CheckButton::with_label(&text::app(word));
+        let mut buttons = Vec::new();
+        // the lengths, their words and the one chosen at first are core's
+        for choice in pause_choices() {
+            let button = gtk::CheckButton::with_label(&text::plain(&choice.words()));
             button.set_group(first.as_ref());
-            button.set_active(minutes == PAUSE_DEFAULT);
+            button.set_active(choice.default);
             first.get_or_insert_with(|| button.clone());
             lengths.append(&button);
-            buttons.push((minutes, button));
+            buttons.push((choice.minutes, button));
         }
         dialog.set_extra_child(Some(&lengths));
         dialog.add_responses(&[

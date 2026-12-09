@@ -245,6 +245,11 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: pauseDialog
 
+        // the lengths, their words and the one chosen at first are core's
+        readonly property var lengths: appConnection.pauseChoices()
+        // the length chosen now, in minutes
+        property int minutes: -1
+
         title: Words.appPauseTitle
         subtitle: appDesktop.pauseExplained()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -254,34 +259,40 @@ Kirigami.ApplicationWindow {
                 icon.name: "security-low"
                 onTriggered: {
                     pauseDialog.close();
-                    appConnection.pause(five.checked ? 5 : hour.checked ? 60 : 15);
+                    appConnection.pause(pauseDialog.minutes);
                 }
             }
         ]
 
         ColumnLayout {
-            QQC2.RadioButton {
-                id: five
+            Repeater {
+                id: pauseLengths
 
-                text: Words.appPauseFive
-            }
+                model: pauseDialog.lengths
 
-            QQC2.RadioButton {
-                id: quarter
+                QQC2.RadioButton {
+                    required property var modelData
 
-                checked: true
-                text: Words.appPauseQuarter
-            }
-
-            QQC2.RadioButton {
-                id: hour
-
-                text: Words.appPauseHour
+                    text: modelData.text
+                    checked: modelData.chosen
+                    onCheckedChanged: {
+                        if (checked) {
+                            pauseDialog.minutes = modelData.minutes;
+                        }
+                    }
+                }
             }
         }
 
-        // 15 minutes is the default every time
-        onClosed: quarter.checked = true
+        // the one chosen at first is chosen again every time
+        onClosed: {
+            for (let at = 0; at < pauseLengths.count; at++) {
+                const button = pauseLengths.itemAt(at) as QQC2.RadioButton;
+                if (button) {
+                    button.checked = pauseDialog.lengths[at].chosen;
+                }
+            }
+        }
     }
 
     AppIdentity {
