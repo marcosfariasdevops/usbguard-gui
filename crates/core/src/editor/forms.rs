@@ -322,7 +322,11 @@ mod tests {
         editor.set_typed("allow  id 1234:5678\n");
         assert!(!editor.edited(Action::Text, false, "allow id 1234:5678\n"));
         assert!(!editor.edited(Action::Add, true, "stored\n"));
-        assert_eq!(editor.typed(), "allow  id 1234:5678\n", "what is typed stays");
+        assert_eq!(
+            editor.typed(),
+            "allow  id 1234:5678\n",
+            "what is typed stays"
+        );
         assert!(editor.edited(Action::Text, true, "allow id 1234:5678\n"));
         assert_eq!(editor.typed(), "allow id 1234:5678\n");
         assert!(!editor.state(EDIT).changed);

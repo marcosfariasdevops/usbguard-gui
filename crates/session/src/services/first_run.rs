@@ -110,7 +110,7 @@ pub(super) const fn listed_after(running: Running) -> bool {
 pub enum FirstRunEvent {
     /// What of the first run runs, other than the review of the choice: none, a job, or writing the rules from
     /// the moment [`crate::Session::generate_policy`] starts it until [`FirstRunEvent::Generated`], which the page
-    /// goes by ([`Offer::of`]).
+    /// goes by ([`usbguard_gui_core::first_run::Offer::of`]).
     Busy(Work),
     /// The devices to choose from, each with whether it is chosen at first; none when they could
     /// not be listed. The session lists them by itself when the guide comes to
