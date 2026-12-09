@@ -14,15 +14,15 @@ const TOO_MANY_LINES: usize = 100;
 use usbguard_gui_core::text::pages::{Fixed, GROUPS, app, devices, guide, ports_settings, presets};
 
 /// The words the shared code hands the QML finished, so no page names them and they have no property: a banner's text
-/// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), what the Rules
-/// page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
+/// and a choice's hint (`variant.rs`), what a guide page says with its commands (`PolicySetup.explained`), which rules
+/// an interrupted change left live (`PolicySetup.pending`), what the Rules page says in place of its list (`RulesModel.statusText`), the warning of a port's kind (`portKinds`), the note of the
 /// screen lock's option (`AppSettings.lockNote`), the title and the word of the button of a question the session asks
 /// before a change (`SessionQuestion.title`, `SessionQuestion.confirm`), the facts in the line of
 /// a rule (`RulesModel`'s `details`) and of a port (`facts` of a port in `variant.rs`), the line of the list of layouts
 /// while there is none (`choices`), what the Presets page waits for (`PresetLibrary.busyText`), why a change of the
-/// protection state changed nothing (`DaemonConnection.protectFinished`), and what a saved rule text means for the rules
-/// in use (`PresetRules.edited`).
-const SAID_FINISHED: [Fixed; 66] = [
+/// protection state changed nothing (`DaemonConnection.protectFinished`), what a saved rule text means for the rules
+/// in use (`PresetRules.edited`), and the targets Change to offers (`PresetRules`' `targets`).
+const SAID_FINISHED: [Fixed; 72] = [
     Fixed::App(app::Fixed::NoProtected),
     Fixed::App(app::Fixed::LockedBanner),
     Fixed::App(app::Fixed::PausedBanner),
@@ -73,6 +73,12 @@ const SAID_FINISHED: [Fixed; 66] = [
     Fixed::Guide(guide::Fixed::ReadsDenied),
     Fixed::Guide(guide::Fixed::ReadsDeniedText),
     Fixed::Guide(guide::Fixed::AllowReading),
+    Fixed::Guide(guide::Fixed::StillOld),
+    Fixed::Guide(guide::Fixed::AtTarget),
+    Fixed::Guide(guide::Fixed::Mixed),
+    Fixed::Presets(presets::Fixed::Allow),
+    Fixed::Presets(presets::Fixed::Block),
+    Fixed::Presets(presets::Fixed::Reject),
     Fixed::Presets(presets::Fixed::SavedActive),
     Fixed::Presets(presets::Fixed::SavedInactive),
     Fixed::Presets(presets::Fixed::DeleteAnyway),

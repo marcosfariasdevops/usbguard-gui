@@ -42,9 +42,6 @@ mod ffi {
         #[qproperty(QString, app_cancel, cxx_name = "appCancel", READ, CONSTANT)]
         #[qproperty(QString, app_pause_title, cxx_name = "appPauseTitle", READ, CONSTANT)]
         #[qproperty(QString, app_pause_button, cxx_name = "appPauseButton", READ, CONSTANT)]
-        #[qproperty(QString, app_pause_five, cxx_name = "appPauseFive", READ, CONSTANT)]
-        #[qproperty(QString, app_pause_quarter, cxx_name = "appPauseQuarter", READ, CONSTANT)]
-        #[qproperty(QString, app_pause_hour, cxx_name = "appPauseHour", READ, CONSTANT)]
         #[qproperty(QString, app_back_to_protected, cxx_name = "appBackToProtected", READ, CONSTANT)]
         #[qproperty(QString, app_retry, cxx_name = "appRetry", READ, CONSTANT)]
         #[qproperty(QString, app_command, cxx_name = "appCommand", READ, CONSTANT)]
@@ -192,9 +189,6 @@ mod ffi {
         #[qproperty(QString, presets_move_down, cxx_name = "presetsMoveDown", READ, CONSTANT)]
         #[qproperty(QString, presets_move_down_hint, cxx_name = "presetsMoveDownHint", READ, CONSTANT)]
         #[qproperty(QString, presets_change_to, cxx_name = "presetsChangeTo", READ, CONSTANT)]
-        #[qproperty(QString, presets_allow, cxx_name = "presetsAllow", READ, CONSTANT)]
-        #[qproperty(QString, presets_block, cxx_name = "presetsBlock", READ, CONSTANT)]
-        #[qproperty(QString, presets_reject, cxx_name = "presetsReject", READ, CONSTANT)]
         #[qproperty(QString, presets_hide_rule_text, cxx_name = "presetsHideRuleText", READ, CONSTANT)]
         #[qproperty(QString, presets_show_rule_text, cxx_name = "presetsShowRuleText", READ, CONSTANT)]
         #[qproperty(QString, presets_rule_text_title, cxx_name = "presetsRuleTextTitle", READ, CONSTANT)]
@@ -300,9 +294,6 @@ mod ffi {
         #[qproperty(QString, guide_working, cxx_name = "guideWorking", READ, CONSTANT)]
         #[qproperty(QString, guide_unreadable, cxx_name = "guideUnreadable", READ, CONSTANT)]
         #[qproperty(QString, guide_not_finished, cxx_name = "guideNotFinished", READ, CONSTANT)]
-        #[qproperty(QString, guide_still_old, cxx_name = "guideStillOld", READ, CONSTANT)]
-        #[qproperty(QString, guide_at_target, cxx_name = "guideAtTarget", READ, CONSTANT)]
-        #[qproperty(QString, guide_mixed, cxx_name = "guideMixed", READ, CONSTANT)]
         #[qproperty(QString, guide_put_back, cxx_name = "guidePutBack", READ, CONSTANT)]
         #[qproperty(QString, guide_restore_button, cxx_name = "guideRestoreButton", READ, CONSTANT)]
         #[qproperty(QString, guide_finish, cxx_name = "guideFinish", READ, CONSTANT)]
@@ -334,9 +325,6 @@ pub struct WordsRust {
     app_cancel: QString,
     app_pause_title: QString,
     app_pause_button: QString,
-    app_pause_five: QString,
-    app_pause_quarter: QString,
-    app_pause_hour: QString,
     app_back_to_protected: QString,
     app_retry: QString,
     app_command: QString,
@@ -484,9 +472,6 @@ pub struct WordsRust {
     presets_move_down: QString,
     presets_move_down_hint: QString,
     presets_change_to: QString,
-    presets_allow: QString,
-    presets_block: QString,
-    presets_reject: QString,
     presets_hide_rule_text: QString,
     presets_show_rule_text: QString,
     presets_rule_text_title: QString,
@@ -592,9 +577,6 @@ pub struct WordsRust {
     guide_working: QString,
     guide_unreadable: QString,
     guide_not_finished: QString,
-    guide_still_old: QString,
-    guide_at_target: QString,
-    guide_mixed: QString,
     guide_put_back: QString,
     guide_restore_button: QString,
     guide_finish: QString,
@@ -630,9 +612,6 @@ impl Default for WordsRust {
             app_cancel: say(Fixed::App(pages::app::Fixed::Cancel)),
             app_pause_title: say(Fixed::App(pages::app::Fixed::PauseTitle)),
             app_pause_button: say(Fixed::App(pages::app::Fixed::PauseButton)),
-            app_pause_five: say(Fixed::App(pages::app::Fixed::PauseFive)),
-            app_pause_quarter: say(Fixed::App(pages::app::Fixed::PauseQuarter)),
-            app_pause_hour: say(Fixed::App(pages::app::Fixed::PauseHour)),
             app_back_to_protected: say(Fixed::App(pages::app::Fixed::BackToProtected)),
             app_retry: say(Fixed::App(pages::app::Fixed::Retry)),
             app_command: say(Fixed::App(pages::app::Fixed::Command)),
@@ -780,9 +759,6 @@ impl Default for WordsRust {
             presets_move_down: say(Fixed::Presets(pages::presets::Fixed::MoveDown)),
             presets_move_down_hint: say(Fixed::Presets(pages::presets::Fixed::MoveDownHint)),
             presets_change_to: say(Fixed::Presets(pages::presets::Fixed::ChangeTo)),
-            presets_allow: say(Fixed::Presets(pages::presets::Fixed::Allow)),
-            presets_block: say(Fixed::Presets(pages::presets::Fixed::Block)),
-            presets_reject: say(Fixed::Presets(pages::presets::Fixed::Reject)),
             presets_hide_rule_text: say(Fixed::Presets(pages::presets::Fixed::HideRuleText)),
             presets_show_rule_text: say(Fixed::Presets(pages::presets::Fixed::ShowRuleText)),
             presets_rule_text_title: say(Fixed::Presets(pages::presets::Fixed::RuleTextTitle)),
@@ -888,9 +864,6 @@ impl Default for WordsRust {
             guide_working: say(Fixed::Guide(pages::guide::Fixed::Working)),
             guide_unreadable: say(Fixed::Guide(pages::guide::Fixed::Unreadable)),
             guide_not_finished: say(Fixed::Guide(pages::guide::Fixed::NotFinished)),
-            guide_still_old: say(Fixed::Guide(pages::guide::Fixed::StillOld)),
-            guide_at_target: say(Fixed::Guide(pages::guide::Fixed::AtTarget)),
-            guide_mixed: say(Fixed::Guide(pages::guide::Fixed::Mixed)),
             guide_put_back: say(Fixed::Guide(pages::guide::Fixed::PutBack)),
             guide_restore_button: say(Fixed::Guide(pages::guide::Fixed::RestoreButton)),
             guide_finish: say(Fixed::Guide(pages::guide::Fixed::Finish)),

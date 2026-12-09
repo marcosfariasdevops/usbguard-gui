@@ -1024,6 +1024,21 @@ msgstr ""
 "tela é bloqueada. A senha do administrador é pedida a cada vez."
 
 #: crates/core/src/text/message/names.rs
+msgctxt "@option:radio"
+msgid "For 5 minutes"
+msgstr "Por 5 minutos"
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@option:radio"
+msgid "For 1 hour"
+msgstr "Por 1 hora"
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@option:radio"
+msgid "For 15 minutes"
+msgstr "Por 15 minutos"
+
+#: crates/core/src/text/message/names.rs
 msgctxt "@info"
 msgid ""
 "The USBGuard service keeps protecting this computer, but you will get no "
@@ -1552,21 +1567,6 @@ msgstr "Pausar o USBGuard"
 msgctxt "@action:button"
 msgid "Pause"
 msgstr "Pausar"
-
-#: crates/core/src/text/message/pages/app.rs
-msgctxt "@option:radio"
-msgid "For 5 minutes"
-msgstr "Por 5 minutos"
-
-#: crates/core/src/text/message/pages/app.rs
-msgctxt "@option:radio"
-msgid "For 15 minutes"
-msgstr "Por 15 minutos"
-
-#: crates/core/src/text/message/pages/app.rs
-msgctxt "@option:radio"
-msgid "For 1 hour"
-msgstr "Por 1 hora"
 
 #: crates/core/src/text/message/pages/app.rs
 msgctxt "@info"
