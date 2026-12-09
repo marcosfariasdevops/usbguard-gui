@@ -42,7 +42,7 @@ Kirigami.ScrollablePage {
     title: Words.presetsTitle
 
     // The rules a change adds, removes and moves, one list each under its heading, as the Apply and Save reviews show
-    // them: `changes` is the list the shared code gives, [{heading, rules}], with the lists that are not empty.
+    // them: `changes` is the list the shared code gives, [{heading, rules}] (the rules one per line), with the lists that are not empty.
     component RuleChanges: ColumnLayout {
         id: changes
 
@@ -70,18 +70,10 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     Layout.maximumHeight: Kirigami.Units.gridUnit * 8
 
-                    ColumnLayout {
-                        Repeater {
-                            model: section.modelData.rules
-
-                            delegate: QQC2.Label {
-                                required property string modelData
-
-                                text: modelData
-                                textFormat: Text.PlainText
-                                font: Kirigami.Theme.fixedWidthFont
-                            }
-                        }
+                    QQC2.Label {
+                        text: section.modelData.rules
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.fixedWidthFont
                     }
                 }
             }

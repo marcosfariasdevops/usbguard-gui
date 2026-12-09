@@ -256,9 +256,15 @@ mod tests {
         assert_eq!(lines.rules.len(), 2);
         let first = &lines.rules[0];
         assert!(first.in_policy.is_some());
-        let why = say(&first.why);
-        assert!(why.contains(&say(&reason(Broad::Bare))), "{why}");
-        assert!(why.ends_with(&say(&reason(Broad::NoId))), "{why}");
+        assert_eq!(
+            say(&first.why),
+            format!(
+                "{} {}",
+                say(&reason(Broad::Bare)),
+                say(&reason(Broad::NoId))
+            )
+        );
+        assert_eq!(say(&lines.rules[1].why), say(&reason(Broad::InterfaceOnly)));
         assert!(lines.rules[1].in_policy.is_none());
         assert_eq!(
             lines.more.as_ref().map(say).as_deref(),

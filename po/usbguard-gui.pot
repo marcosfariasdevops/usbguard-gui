@@ -1584,12 +1584,6 @@ msgstr[1] ""
 
 #: crates/core/src/text/message/pages/app.rs
 #, rust-format
-msgctxt "@info sentences, one after the other, or none"
-msgid "{sentences}"
-msgstr ""
-
-#: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info {count} is a number of rules not listed"
 msgid "and {count} more broad rule"
 msgid_plural "and {count} more broad rules"

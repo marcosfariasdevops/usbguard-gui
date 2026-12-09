@@ -313,11 +313,11 @@ fn optional(message: Option<&Message>) -> QVariant {
 }
 
 impl ToVariant for ChangeList {
-    /// `{heading, rules: [text]}`.
+    /// `{heading, rules}`, the rules one per line in one text: a long list is one item for the QML, not one per rule.
     fn to_variant(&self) -> QVariant {
         map([
             ("heading", say(&self.heading)),
-            ("rules", list(self.rules.iter().map(|rule| text(rule)))),
+            ("rules", text(&self.rules.join("\n"))),
         ])
     }
 }

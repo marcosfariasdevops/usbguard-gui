@@ -188,10 +188,8 @@ impl Page {
                 *count,
             ),
             Self::Sentences { parts } => match parts.as_slice() {
-                [] => tr("@info sentences, one after the other, or none", "{sentences}")
-                    .with("sentences", ""),
-                [only] => tr("@info sentences, one after the other, or none", "{sentences}")
-                    .with("sentences", only.clone()),
+                [] => Message::Facts(Vec::new()).entry(),
+                [only] => only.entry(),
                 [first, rest @ ..] => then(
                     first.clone(),
                     Message::Page(super::Page::App(Self::Sentences {
