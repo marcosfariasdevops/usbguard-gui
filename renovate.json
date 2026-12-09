@@ -33,7 +33,7 @@
   },
   "dockerfile": {
     "managerFilePatterns": [
-      "/^\\.forgejo/[^/]*Containerfile$/"
+      "/^\\.github/[^/]*Containerfile$/"
     ],
     "pinDigests": true
   },
@@ -54,7 +54,7 @@
       "description": "Images pinned name:tag@sha256 in scripts and workflows",
       "managerFilePatterns": [
         "/^scripts/package/image\\.sh$/",
-        "/^\\.forgejo/workflows/[^/]+\\.ya?ml$/"
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
       ],
       "matchStrings": [
         "(?<depName>(?:registry\\.fedoraproject\\.org|docker\\.io)/[\\w./-]+):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
@@ -65,7 +65,7 @@
       "customType": "regex",
       "description": "flatpak-builder-lint commit",
       "managerFilePatterns": [
-        "/^\\.forgejo/ci\\.Containerfile$/"
+        "/^\\.github/ci\\.Containerfile$/"
       ],
       "matchStrings": [
         "flatpak-builder-lint@(?<currentDigest>[a-f0-9]{40})"
@@ -79,7 +79,7 @@
       "customType": "regex",
       "description": "flatpak-builder-tools commit (its sha256 is bumped by hand)",
       "managerFilePatterns": [
-        "/^\\.forgejo/ci\\.Containerfile$/"
+        "/^\\.github/ci\\.Containerfile$/"
       ],
       "matchStrings": [
         "flatpak-builder-tools/(?<currentDigest>[a-f0-9]{40})/cargo"
@@ -93,7 +93,7 @@
       "customType": "regex",
       "description": "pip pins with a hash (the hash is bumped by hand)",
       "managerFilePatterns": [
-        "/^\\.forgejo/ci\\.Containerfile$/"
+        "/^\\.github/ci\\.Containerfile$/"
       ],
       "matchStrings": [
         "'(?<depName>publicsuffixlist|zizmor)==(?<currentValue>[\\w.]+) --hash=sha256:[a-f0-9]{64}'"
@@ -105,7 +105,7 @@
       "customType": "regex",
       "description": "actionlint release (its sha256 is bumped by hand)",
       "managerFilePatterns": [
-        "/^\\.forgejo/ci\\.Containerfile$/"
+        "/^\\.github/ci\\.Containerfile$/"
       ],
       "matchStrings": [
         "rhysd/actionlint/releases/download/(?<currentValue>v[\\d.]+)/"

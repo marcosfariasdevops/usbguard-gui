@@ -84,7 +84,7 @@ jobs:
       # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
       - name: tags
         run: git fetch -q --force --tags origin
-      # why: the version the CI image installs (.forgejo/ci.Containerfile), built from crates.io with its own lock file
+      # why: the version the CI image installs (.github/ci.Containerfile), built from crates.io with its own lock file
       - name: tools
         run: cargo install --locked cargo-cyclonedx@0.5.10
       - name: sbom

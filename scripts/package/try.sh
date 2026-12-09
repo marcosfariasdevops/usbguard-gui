@@ -44,7 +44,7 @@ $(sh scripts/package/newest.sh "$dir/$common"_*_"$distro"_all.deb)"
     preinstalled=/usr/local/share/usbguard-gui/runtime-deps
     if [ -f "$preinstalled" ]; then
       [ "$(cat "$preinstalled")" = "$(sh scripts/package/deps.sh try rpm "$FRONTEND")" ] || {
-        echo "the image's runtime dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh $FRONTEND) and bump its tags in ci.yml" >&2
+        echo "the image's runtime dependencies are not scripts/package/deps.sh's: rebuild it (sh scripts/package/ci-image.sh $FRONTEND)" >&2
         exit 1
       }
       set -- --disablerepo='*'

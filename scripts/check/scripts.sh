@@ -219,15 +219,13 @@ packages() {
 sorted() { tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//'; }
 listed=$(sh scripts/frontends.sh | sorted)
 packaged=$(sh scripts/frontends.sh --packaged | sorted)
-for wf in .forgejo/workflows/ci.yml .github/workflows/ci.yml; do
-  named=$(checks "$wf")
-  [ "$named" = "$listed" ] || fail "$wf checks the frontends \"$named\", but .standard.toml lists \"$listed\""
-done
-named=$(packages .forgejo/workflows/ci.yml)
-[ "$named" = "$packaged" ] || fail ".forgejo/workflows/ci.yml packages the frontends \"$named\", but package.env packages \"$packaged\""
+named=$(checks .github/workflows/ci.yml)
+[ "$named" = "$listed" ] || fail ".github/workflows/ci.yml checks the frontends \"$named\", but .standard.toml lists \"$listed\""
+named=$(packages .github/workflows/ci.yml)
+[ "$named" = "$packaged" ] || fail ".github/workflows/ci.yml packages the frontends \"$named\", but package.env packages \"$packaged\""
 named=$(printf '%s %s\n' "$(checks .github/workflows/release.yml)" "$(packages .github/workflows/release.yml)" | tr ' ' '\n' | grep . | words)
 [ "$named" = "$packaged" ] || fail ".github/workflows/release.yml names the frontends \"$named\", but package.env packages \"$packaged\""
-sed 's/frontend: kde,/frontend: gnome,/' .forgejo/workflows/ci.yml > "$tmp/wf.yml"
+printf '        include:\n          - { frontend: gnome, image: x }\n' > "$tmp/wf.yml"
 [ "$(packages "$tmp/wf.yml")" = 'gnome' ] || fail 'workflow check: a matrix entry of another frontend must be seen'
 
 # frontend.sh: a frontend's identity from package.env, and an unknown one refused
@@ -264,8 +262,8 @@ if command -v msgfmt >/dev/null && command -v msggrep >/dev/null; then
   done
 fi
 
-# the CI images: one number for every stage (scripts/ci/image.sh refuses two)
-expect 'ci images: the box tag' ok 'localhost/usbguard-gui-ci:' sh scripts/ci/image.sh --tag
+# the box's image: its tag is the Containerfile's hash
+expect 'ci images: the box tag' ok "localhost/usbguard-gui-ci:$(sha256sum .github/ci.Containerfile | cut -c1-12)" sh scripts/ci/image.sh --tag
 
 # the images the workflows name are the ones image.sh names (and each is pinned by a digest)
 for target in fedora-45 debian-13 ubuntu-26.04 arch; do
@@ -278,12 +276,12 @@ for arch in aarch64 riscv64; do
   image=$(sh scripts/package/image.sh arch "$arch")
   case $image in *@sha256:*) ;; *) fail "image.sh: $image (arch, $arch) is not pinned by a digest" ;; esac
 done
-# why: package-build and package-try run in images ci-image.sh builds, whose base is the Fedora 45 digest image.sh names
+# why: the package job runs in images ci-image.sh builds, whose base is the Fedora 45 digest image.sh names
 fedora=$(sh scripts/package/image.sh fedora-45 x86_64)
 for containerfile in package-build package-try; do
-  grep -q "^FROM $fedora\$" ".forgejo/$containerfile.Containerfile" || fail "$containerfile.Containerfile does not start FROM $fedora"
+  grep -q "^FROM $fedora\$" ".github/$containerfile.Containerfile" || fail "$containerfile.Containerfile does not start FROM $fedora"
 done
-unpinned=$(grep -h 'image: ' .forgejo/workflows/*.yml .github/workflows/release.yml | grep -v 'localhost/' | grep -v 'matrix.image' | grep -v '@sha256:' || true)
+unpinned=$(grep -h 'image: ' .github/workflows/*.yml | grep -v 'localhost/' | grep -v 'matrix.image' | grep -v '@sha256:' || true)
 [ -z "$unpinned" ] || fail "a workflow image is not pinned by a digest: $unpinned"
 
 # extract.sh reads no QML, and i18n.sh fails on words in the QML that do not come from the shared code and on a message of a

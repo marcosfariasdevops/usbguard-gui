@@ -1,10 +1,9 @@
 #!/bin/sh
 # Lints the repo's own files, the ones no build exercises: ShellCheck over every shell script, actionlint and zizmor over
-# the workflows (.forgejo/workflows, .github/workflows), hadolint over .forgejo/*Containerfile, codespell over the
+# the workflows (.github/workflows), hadolint over .github/*Containerfile, codespell over the
 # tracked text files. Runs every tool, prints what each finds and exits 1 if any did (or if a tool is missing).
 # Repo-owned config, read when it exists: .codespell-ignore (words codespell accepts, one per line, lowercase),
-# .codespellrc (codespell's own options), .github/actionlint.yaml (runner labels), zizmor.yml (zizmor's, for .github), .forgejo/zizmor.yml
-# (zizmor's, for .forgejo/workflows alone), .hadolint.yaml.
+# .codespellrc (codespell's own options), .github/actionlint.yaml (runner labels), zizmor.yml (zizmor's), .hadolint.yaml.
 # Run it in the dev box: sh scripts/dev/box sh scripts/check/lint.sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
@@ -35,7 +34,7 @@ if [ -s "$shells" ]; then
 fi
 
 # workflows
-workflows=$(printf '%s\n' "$files" | grep -E '^\.(forgejo|github)/workflows/[^/]+\.ya?ml$' || true)
+workflows=$(printf '%s\n' "$files" | grep -E '^\.github/workflows/[^/]+\.ya?ml$' || true)
 if [ -n "$workflows" ]; then
   step "actionlint, zizmor"
   if need actionlint; then
@@ -44,22 +43,14 @@ if [ -n "$workflows" ]; then
     actionlint $workflows || failed=1
   fi
   if need zizmor; then
-    # why: --offline skips the audits that call the GitHub API, which need a token the gate does not have. Forgejo's workflows are
-    # audited with .forgejo/zizmor.yml when it exists: zizmor names an ignored file by its base name alone, so a zizmor.yml at the
-    # root could not spare .forgejo/workflows/ci.yml without sparing .github/workflows/ci.yml too
-    forgejo=$(printf '%s\n' "$workflows" | grep '^\.forgejo/' || true)
-    others=$(printf '%s\n' "$workflows" | grep -v '^\.forgejo/' || true)
-    set --
-    [ ! -f .forgejo/zizmor.yml ] || set -- --config .forgejo/zizmor.yml
+    # why: --offline skips the audits that call the GitHub API, which need a token the gate does not have
     # shellcheck disable=SC2086
-    [ -z "$forgejo" ] || zizmor --offline --no-progress "$@" $forgejo || failed=1
-    # shellcheck disable=SC2086
-    [ -z "$others" ] || zizmor --offline --no-progress $others || failed=1
+    zizmor --offline --no-progress $workflows || failed=1
   fi
 fi
 
 # Containerfiles
-containers=$(printf '%s\n' "$files" | grep -E '^\.forgejo/([^/]*\.)?Containerfile$' || true)
+containers=$(printf '%s\n' "$files" | grep -E '^\.github/([^/]*\.)?Containerfile$' || true)
 if [ -n "$containers" ]; then
   step "hadolint"
   if need hadolint; then
