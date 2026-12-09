@@ -80,8 +80,9 @@ jobs:
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-base sleep infinity
           # why: scripts/check/scripts.sh turns off the global git configuration, so a safe.directory entry would not reach it; the
-          # workspace is owned by root inside instead, and handed back in the last step
-          docker exec box chown -R 0:0 "$PWD"
+          # workspace and the restored cache (git refuses cargo deny's advisory-db otherwise) are owned by root inside instead,
+          # and handed back in the last step
+          docker exec box chown -R 0:0 "$PWD" /ci-cache
       - name: commits
         if: ${{ github.event_name == 'pull_request' }}
         env:
@@ -176,7 +177,7 @@ jobs:
           mkdir -p "$CACHE"
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-kde sleep infinity
-          docker exec box chown -R 0:0 "$PWD"
+          docker exec box chown -R 0:0 "$PWD" /ci-cache
       - name: changes
         id: changes
         env:
@@ -231,7 +232,7 @@ jobs:
           mkdir -p "$CACHE"
           docker run -d --name box -v "$PWD:$PWD" -w "$PWD" -v "$CACHE:/ci-cache" \
             -e CARGO_HOME=/ci-cache/cargo-home -e CARGO_TARGET_DIR=/ci-cache/target usbguard-gui-ci-gnome sleep infinity
-          docker exec box chown -R 0:0 "$PWD"
+          docker exec box chown -R 0:0 "$PWD" /ci-cache
       - name: changes
         id: changes
         env:
