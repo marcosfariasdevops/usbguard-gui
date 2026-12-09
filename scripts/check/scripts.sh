@@ -162,41 +162,6 @@ expect 'checksums: no public key file, none published' ok 'SHA256SUMS.sig' sh -c
 mkdir "$tmp/emptydir"
 expect 'checksums: nothing to sum' fail 'no files' sh scripts/release/checksums.sh "$tmp/emptydir"
 
-# upload.sh: DELETE_ASSETS removes the stale signature before the unsigned sums go up (a stub curl logs the calls)
-# why: upload.sh reads the API's answers with jq, which the dev box lacks (the release job installs it); a python3 stand-in answers the
-# two filters upload.sh uses on the stub's canned JSON, so the test runs in the box and in CI
-mkdir -p "$tmp/curlbin"
-cat > "$tmp/curlbin/jq" <<'STUB'
-#!/bin/sh
-# usage: jq -r [--arg n NAME] FILTER, FILTER being '.id' or '.[] | select(.name == $n) | .id'
-exec python3 -I -c '
-import json, sys
-args = sys.argv[1:]
-name = args[args.index("--arg") + 2] if "--arg" in args else None
-data = json.load(sys.stdin)
-if args[-1] == ".id":
-    print(data["id"])
-else:
-    for a in data:
-        if a["name"] == name:
-            print(a["id"])
-' "$@"
-STUB
-cat > "$tmp/curlbin/curl" <<'STUB'
-#!/bin/sh
-echo "curl $*" >> "$CURL_LOG"
-case "$*" in
-  *"/releases/tags/"*) echo '{"id": 1}' ;;
-  *"/releases/1/assets") echo '[{"id": 7, "name": "SHA256SUMS.sig"}, {"id": 8, "name": "SHA256SUMS"}]' ;;
-esac
-STUB
-chmod +x "$tmp/curlbin/curl" "$tmp/curlbin/jq"
-upload_unsigned() { PATH="$tmp/curlbin:$PATH" CURL_LOG="$tmp/curl.log" RELEASE_TOKEN=t DELETE_ASSETS=SHA256SUMS.sig sh scripts/release/upload.sh http://forge/api v1.0.0 "$sum_dir/SHA256SUMS"; }
-: > "$tmp/curl.log"
-expect 'upload: the stale signature is deleted' ok 'deleted SHA256SUMS.sig' upload_unsigned
-grep -q 'DELETE .*/releases/1/assets/7' "$tmp/curl.log" || fail 'upload: no DELETE of the signature asset'
-[ "$(grep -n 'DELETE .*assets/7' "$tmp/curl.log" | head -1 | cut -d: -f1)" -lt "$(grep -n 'attachment=' "$tmp/curl.log" | head -1 | cut -d: -f1)" ] || fail 'upload: the signature is deleted after the upload'
-
 # sbom.sh: one file per program, named after the version, none left in the crates (a stub cargo writes what cyclonedx would)
 sbomrepo=$tmp/sbomrepo
 mkdir -p "$sbomrepo/crates/frontend-kde" "$sbomrepo/crates/frontend-gnome" "$sbomrepo/crates/helper" "$sbomrepo/crates/core" "$sbomrepo/stub"
@@ -226,7 +191,7 @@ printf '%s\n' "$assets" | grep -q 'usbguard-gui-gnome-1.2.3beta.1' || fail "asse
 
 # frontends.sh: every frontend (.standard.toml) and the packaged ones (packaging/package.env), and the workflows that name a frontend
 # agree with them: a workflow cannot read the files, so its rust.sh and changes.sh check calls are compared with the first list and
-# its package matrices (and all of release.yml) with the second
+# its package matrices (and all of the GitHub release.yml) with the second
 expect 'frontends: the list' ok 'kde gnome' sh scripts/frontends.sh
 expect 'frontends: the packaged ones' ok 'kde gnome' sh scripts/frontends.sh --packaged
 printf 'name = "x"\nfrontends = []\n' > "$tmp/empty.toml"
@@ -260,8 +225,8 @@ for wf in .forgejo/workflows/ci.yml .github/workflows/ci.yml; do
 done
 named=$(packages .forgejo/workflows/ci.yml)
 [ "$named" = "$packaged" ] || fail ".forgejo/workflows/ci.yml packages the frontends \"$named\", but package.env packages \"$packaged\""
-named=$(printf '%s %s\n' "$(checks .forgejo/workflows/release.yml)" "$(packages .forgejo/workflows/release.yml)" | tr ' ' '\n' | grep . | words)
-[ "$named" = "$packaged" ] || fail ".forgejo/workflows/release.yml names the frontends \"$named\", but package.env packages \"$packaged\""
+named=$(printf '%s %s\n' "$(checks .github/workflows/release.yml)" "$(packages .github/workflows/release.yml)" | tr ' ' '\n' | grep . | words)
+[ "$named" = "$packaged" ] || fail ".github/workflows/release.yml names the frontends \"$named\", but package.env packages \"$packaged\""
 sed 's/frontend: kde,/frontend: gnome,/' .forgejo/workflows/ci.yml > "$tmp/wf.yml"
 [ "$(packages "$tmp/wf.yml")" = 'gnome' ] || fail 'workflow check: a matrix entry of another frontend must be seen'
 
@@ -299,18 +264,16 @@ if command -v msgfmt >/dev/null && command -v msggrep >/dev/null; then
   done
 fi
 
-# the CI images: one number for every stage (scripts/ci/image.sh refuses two), the same in ci.yml and release.yml
+# the CI images: one number for every stage (scripts/ci/image.sh refuses two)
 expect 'ci images: the box tag' ok 'localhost/usbguard-gui-ci:' sh scripts/ci/image.sh --tag
-stray=$(grep -o 'localhost/usbguard-gui-ci-[a-z0-9]*:[0-9]*' .forgejo/workflows/release.yml | grep -v ":$(sh scripts/ci/image.sh --tag | sed 's/.*://')\$" || true)
-[ -z "$stray" ] || fail "release.yml names a CI image of another tag than ci.yml: $stray"
 
 # the images the workflows name are the ones image.sh names (and each is pinned by a digest)
 for target in fedora-45 debian-13 ubuntu-26.04 arch; do
   image=$(sh scripts/package/image.sh "$target" x86_64)
   case $image in *@sha256:*) ;; *) fail "image.sh: $image is not pinned by a digest" ;; esac
-  grep -q "image: '$image'" .forgejo/workflows/release.yml || fail "release.yml does not use $image for $target"
+  grep -q "image: '$image'" .github/workflows/release.yml || fail ".github/workflows/release.yml does not use $image for $target"
 done
-# why: the foreign architectures' images (arch-aarch64, arch-riscv64) are not in release.yml's matrix, but are pinned all the same
+# why: the foreign architectures' images (arch-aarch64, arch-riscv64), which run.sh builds with, are in no workflow, but are pinned all the same
 for arch in aarch64 riscv64; do
   image=$(sh scripts/package/image.sh arch "$arch")
   case $image in *@sha256:*) ;; *) fail "image.sh: $image (arch, $arch) is not pinned by a digest" ;; esac
@@ -320,7 +283,7 @@ fedora=$(sh scripts/package/image.sh fedora-45 x86_64)
 for containerfile in package-build package-try; do
   grep -q "^FROM $fedora\$" ".forgejo/$containerfile.Containerfile" || fail "$containerfile.Containerfile does not start FROM $fedora"
 done
-unpinned=$(grep -h 'image: ' .forgejo/workflows/*.yml | grep -v 'localhost/' | grep -v 'matrix.image' | grep -v '@sha256:' || true)
+unpinned=$(grep -h 'image: ' .forgejo/workflows/*.yml .github/workflows/release.yml | grep -v 'localhost/' | grep -v 'matrix.image' | grep -v '@sha256:' || true)
 [ -z "$unpinned" ] || fail "a workflow image is not pinned by a digest: $unpinned"
 
 # extract.sh reads no QML, and i18n.sh fails on words in the QML that do not come from the shared code and on a message of a
@@ -362,6 +325,9 @@ fi
 # frontend, zbus among its dependencies, a Qt crate in a shared crate, the session in the Helper's tree, a command of the session's
 # that a frontend calls and the headless scenario does not, and each GTK way around the session (gio::File, glib timeouts and tasks, ...)
 if command -v cargo >/dev/null; then
+  # why: the copies below are resolved offline, which needs every crate of the lock file in the registry, also those of other
+  # platforms that no build here downloads (a fresh cargo cache, as on GitHub, lacks them)
+  cargo fetch --locked --quiet
   expect 'boundary: the tree holds it' ok '' sh scripts/check/boundary.sh
   # a copy of the workspace with <text> added to <file> (to a manifest's [dependencies]), its lock file brought up to date
   # (offline: every crate it names is in the lock already)
