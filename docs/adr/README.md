@@ -42,3 +42,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0036](0036-dependabot-updates-the-dependencies.md) | Dependabot updates the dependencies | Accepted |
 | [0037](0037-ci-caches-written-by-dev.md) | CI caches are written by dev; the package builds and the bridge's C++ are cached | Accepted |
 | [0038](0038-protection-state-in-the-top-bar.md) | The protection state is a menu in the top bar; the sidebar holds pages only | Accepted |
+| [0039](0039-releases-tagged-on-github.md) | Releases are tagged on GitHub after an approval | Accepted |
