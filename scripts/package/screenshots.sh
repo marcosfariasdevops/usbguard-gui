@@ -56,9 +56,9 @@ xdotool search --sync --onlyvisible --class usbguard >/dev/null
 # so each grab waits a moment
 shot() { sleep 3; import -window root -crop 900x612+0+0 +repage "$shots/$1.png"; }
 shot devices
-# why: the window is 900x612 at the display's corner and nothing decorates it, so the menu button and the Rules and Settings entries
-# of the drawer sit at fixed coordinates; they move when the layout does
-xdotool mousemove 20 22 click 1; sleep 2; xdotool mousemove 60 89 click 1
+# why: the window is 900x612 at the display's corner and nothing decorates it, so the Rules and Settings entries of the
+# sidebar sit at fixed coordinates; they move when the layout does
+xdotool mousemove 60 89 click 1
 shot rules
-xdotool mousemove 20 22 click 1; sleep 2; xdotool mousemove 60 371 click 1
+xdotool mousemove 60 561 click 1
 shot settings
