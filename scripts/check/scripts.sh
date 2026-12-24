@@ -58,6 +58,9 @@ expect 'compare: changed shared package' fail 'the two builds differ' sh scripts
 rm "$tmp"/a/usbguard-gui-helper_1_all.deb
 expect 'compare: no shared package' fail 'no shared package' sh scripts/package/compare.sh "$tmp/a" "$tmp/b"
 
+# from-github.sh, in a throwaway repository of its own test
+expect 'release: the approved tag' ok 'from-github.test: ok' sh "$root/scripts/release/from-github.test.sh"
+
 # tag.sh, in a throwaway repository with its own origin
 repo=$tmp/repo
 mkdir -p "$repo/scripts/release"

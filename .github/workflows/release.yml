@@ -3,7 +3,8 @@ name: release
 # A v* tag (scripts/release/tag.sh) builds every package on GitHub's runners and publishes it on the tag's GitHub release (ADR 0034):
 # the gate waits for ci.yml to pass on the tagged commit, then each target and frontend is built, built again elsewhere and compared
 # (reproduce, ADR 0031) and tried in a clean container; the Flatpak bundles and the SBOMs are made beside them. Nothing is published
-# unless every one of those jobs passed. A tag pushed before this workflow was on master is released by hand: Run workflow, with the tag.
+# unless every one of those jobs passed. tag-release.yml starts it with
+# the tag it made (ADR 0039), since a tag pushed with GITHUB_TOKEN starts no workflow; by hand: Run workflow, with the tag.
 on:
   push:
     tags: ['v*']
