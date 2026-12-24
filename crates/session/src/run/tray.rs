@@ -96,7 +96,15 @@ impl Inner {
             .map_or_else(String::new, |left| self.say(&left))
     }
 
-    fn tray_look(&self, shown: Shown, left: &str) -> Look {
+    /// The same for the state's name: as short as it takes it.
+    fn paused_time(&self) -> String {
+        self.shown
+            .as_ref()
+            .and_then(ProtectionView::time_left)
+            .map_or_else(String::new, |time| self.say(&time))
+    }
+
+    fn tray_look(&self, shown: Shown, time: &str, left: &str) -> Look {
         let tooltip = match (&self.outside.tray.failure, shown) {
             (Some(failure), Shown::Failed) => self.say(failure),
             _ => self.say(&shown.hint(left)),
@@ -104,7 +112,7 @@ impl Inner {
         Look {
             icon: icon(shown).to_owned(),
             title: self.say(&Message::TrayTitle {
-                state: Box::new(shown.name(left)),
+                state: Box::new(shown.name(time)),
             }),
             tooltip,
             attention: matches!(shown, Shown::Protection(Protection::Paused) | Shown::Failed),
@@ -112,7 +120,7 @@ impl Inner {
     }
 
     /// The menu: Open, the protection states, the devices with their state, Quit.
-    fn tray_menu(&self, left: &str) -> Vec<MenuItem> {
+    fn tray_menu(&self, time: &str) -> Vec<MenuItem> {
         let view = self.shown.as_ref();
         let now = view.and_then(|view| view.shown);
         let connected = self.connected;
@@ -143,7 +151,7 @@ impl Inner {
             items.push(MenuItem {
                 checked: Some(true),
                 enabled: false,
-                ..item("", self.say(&Shown::Protection(current).name(left)), "")
+                ..item("", self.say(&Shown::Protection(current).name(time)), "")
             });
         } else {
             // the Helper starts and ends Paused: offered whenever it can (ADR 0025)
@@ -206,11 +214,11 @@ impl Inner {
     /// shows it, a change of the state is told by a notification.
     pub(super) fn show_tray(&mut self) {
         let shown = self.tray_shown();
-        let left = self.paused_left();
-        let look = self.tray_look(shown, &left);
+        let time = self.paused_time();
+        let look = self.tray_look(shown, &time, &self.paused_left());
         self.tell_state(shown, &look);
         self.show_status(shown);
-        let menu = self.tray_menu(&left);
+        let menu = self.tray_menu(&time);
         if self.outside.tray.shown.as_ref() == Some(&(look.clone(), menu.clone())) {
             return;
         }

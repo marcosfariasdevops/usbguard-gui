@@ -227,20 +227,25 @@ impl Message {
         } else {
             PresetsPage::PresetAccessible {
                 preset: row.name.clone(),
-                summary: Self::preset_row(row).into(),
+                summary: Self::preset_summary(row, row.active).into(),
             }
         }))
     }
 
     /// What a row of the list of presets says under its name: what the preset holds and how it stands, or why
-    /// its file is not used.
+    /// its file is not used. That it is the active one is said at the end of its row, so here only that it was modified.
     #[must_use]
     pub fn preset_row(row: &ListRow) -> Self {
+        Self::preset_summary(row, row.active && row.modified)
+    }
+
+    /// What the preset of `row` holds and how it stands, or why its file is not used; `active`: say so too.
+    fn preset_summary(row: &ListRow, active: bool) -> Self {
         row.damage.as_ref().map_or_else(
             || {
                 Self::Page(super::pages::Page::Presets(PresetsPage::Summary(
                     PresetFacts {
-                        active: row.active,
+                        active,
                         modified: row.modified,
                         unsaved: row.unsaved,
                         saved: row.saved,

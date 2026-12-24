@@ -31,7 +31,7 @@ impl Standing {
         }
     }
 
-    /// The state's name; `left` is how long Paused has left in words, or empty.
+    /// The state's name; `left` is how long Paused has left, short, or empty.
     pub(crate) fn name(self, left: &str) -> Message {
         match self {
             Self::Protection(protection) => Message::ProtectionName {
@@ -118,9 +118,10 @@ impl ProtectionView {
     #[must_use]
     pub fn headline(&self, say: impl Fn(&Message) -> String) -> Headline {
         let standing = self.standing();
+        let time = self.time_left().map_or_else(String::new, |time| say(&time));
         let left = self.left_said(say);
         Headline {
-            name: standing.name(&left),
+            name: standing.name(&time),
             hint: standing.hint(&left),
             icon: standing.icon(),
         }

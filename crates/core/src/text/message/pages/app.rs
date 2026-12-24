@@ -29,11 +29,14 @@ fixed! {
     /// Paused, which asks for how long first.
     Paused => tr("@action:inmenu protection state", "Paused").asks(),
     Settings => tr("@action:inmenu", "Settings"),
+    /// The settings, as GNOME names them: the menu item and the dialog's title.
+    Preferences => tr("@action:inmenu the app's settings, as GNOME names them", "Preferences"),
+    PreferencesTitle => tr("@title:window the app's settings, as GNOME names them", "Preferences"),
     /// The tooltip and accessible name of the button that opens the primary menu.
     MainMenu => tr("@info:tooltip", "Main menu"),
     About => tr("@action:inmenu", "About USBGuard GUI"),
     Quit => tr("@action:inmenu", "Quit"),
-    // what changing the protection state from the drawer or a banner gave
+    // what changing the protection state from its menu or a banner gave
     NotChangedDenied => tr("@info", "Not changed: the password prompt was refused or cancelled."),
     NotChangedNotRunning => tr("@info", "Not changed: the USBGuard service is not running."),
     NotChangedBusy => tr("@info", "Not changed: another change is still running."),

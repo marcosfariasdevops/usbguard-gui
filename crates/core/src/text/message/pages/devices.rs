@@ -1,6 +1,7 @@
 //! The Devices, Rules and Activity pages. See [`super`] for how a group declares its words.
 
 use crate::activity::Event;
+use crate::devices::Group;
 use crate::rule::Target;
 use crate::rules_view::Reach;
 use crate::text::{Entry, Message, RowText, Value, tr};
@@ -20,12 +21,8 @@ fixed! {
         "@info",
         "Two password prompts follow: one to add the rule and one to allow the device now.",
     ),
-    ColumnName => tr("@title:column", "Name"),
-    ColumnKind => tr("@title:column", "Kind"),
-    ColumnConnection => tr("@title:column how a device is connected", "Connection"),
-    ColumnPort => tr("@title:column", "Port"),
-    ColumnUsbId => tr("@title:column", "USB ID"),
-    ColumnState => tr("@title:column", "State"),
+    BlockedGroup => tr("@title:group the blocked devices", "Blocked"),
+    AllowedGroup => tr("@title:group the allowed devices", "Allowed"),
     NoDevices => tr("@info", "No USB devices are connected"),
     UnreadableDevice => tr("@item a device this app cannot read", "Unreadable device"),
     AnyOfModel => tr(
@@ -58,6 +55,9 @@ fixed! {
     Delete => tr("@action:button", "Delete"),
     // the Activity page
     ActivityTitle => tr("@title", "Activity"),
+    /// The headings of the entries of today and of the day before; an older day is headed by its date.
+    Today => tr("@title:group", "Today"),
+    Yesterday => tr("@title:group", "Yesterday"),
     /// Clear on the page, which asks first.
     Clear => tr("@action:button", "Clear").asks(),
     ClearTooltip => tr("@info:tooltip", "Remove every entry from the activity"),
@@ -85,6 +85,8 @@ pub struct DeviceNamed {
 /// The words of these pages made from values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
+    /// The heading of a group of the devices list, with how many devices are in it.
+    DeviceGroup { group: Group, count: u64 },
     /// A Block was cancelled: `device` is how a sentence names the device.
     NotBlocked { device: Box<RowText> },
     /// Allow always for a device without a serial number: its rule allows any device of the model.
@@ -127,6 +129,18 @@ impl Page {
     #[must_use]
     pub fn entry(&self) -> Entry {
         match self {
+            Self::DeviceGroup { group, count } => tr(
+                "@title:group {group} is Blocked or Allowed, {count} how many devices",
+                "{group} ({count})",
+            )
+            .with(
+                "group",
+                Message::Fixed(super::Fixed::Devices(match group {
+                    Group::Blocked => Fixed::BlockedGroup,
+                    Group::Allowed => Fixed::AllowedGroup,
+                })),
+            )
+            .with("count", count.to_string()),
             Self::NotBlocked { device } => tr(
                 "@info {device} is a device name",
                 "“{device}” was not blocked and stays allowed.",
@@ -228,6 +242,10 @@ pub(super) fn samples() -> Vec<Message> {
         }))
     };
     [
+        Page::DeviceGroup {
+            group: Group::Blocked,
+            count: 2,
+        },
         Page::NotBlocked {
             device: Box::new(RowText::Own("Keyboard".into())),
         },

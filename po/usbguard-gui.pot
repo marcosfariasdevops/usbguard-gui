@@ -135,6 +135,19 @@ msgid "Paused is not offered while the protection state is Custom."
 msgstr ""
 
 #: crates/core/src/text/message/desktop.rs
+msgctxt "@info how long Paused has left, beside the state's name"
+msgid "ending now"
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
+#, rust-format
+msgctxt ""
+"@info how long Paused has left, beside the state's name, {count} is a number "
+"of minutes"
+msgid "{count} min"
+msgstr ""
+
+#: crates/core/src/text/message/desktop.rs
 msgctxt "@info"
 msgid "Paused is ending now."
 msgstr ""
@@ -1351,6 +1364,16 @@ msgid "Settings"
 msgstr ""
 
 #: crates/core/src/text/message/pages/app.rs
+msgctxt "@action:inmenu the app's settings, as GNOME names them"
+msgid "Preferences"
+msgstr ""
+
+#: crates/core/src/text/message/pages/app.rs
+msgctxt "@title:window the app's settings, as GNOME names them"
+msgid "Preferences"
+msgstr ""
+
+#: crates/core/src/text/message/pages/app.rs
 msgctxt "@info:tooltip"
 msgid "Main menu"
 msgstr ""
@@ -1650,33 +1673,13 @@ msgid ""
 msgstr ""
 
 #: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "Name"
+msgctxt "@title:group the blocked devices"
+msgid "Blocked"
 msgstr ""
 
 #: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "Kind"
-msgstr ""
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column how a device is connected"
-msgid "Connection"
-msgstr ""
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "Port"
-msgstr ""
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "USB ID"
-msgstr ""
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "State"
+msgctxt "@title:group the allowed devices"
+msgid "Allowed"
 msgstr ""
 
 #: crates/core/src/text/message/pages/devices.rs
@@ -1778,6 +1781,16 @@ msgid "Activity"
 msgstr ""
 
 #: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:group"
+msgid "Today"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:group"
+msgid "Yesterday"
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
 msgctxt "@action:button"
 msgid "Clear"
 msgstr ""
@@ -1808,6 +1821,12 @@ msgid ""
 "The devices plugged in while the app runs, and what you choose for them, are "
 "listed here. The app records them with the window closed too, as long as it "
 "runs in the tray."
+msgstr ""
+
+#: crates/core/src/text/message/pages/devices.rs
+#, rust-format
+msgctxt "@title:group {group} is Blocked or Allowed, {count} how many devices"
+msgid "{group} ({count})"
 msgstr ""
 
 #: crates/core/src/text/message/pages/devices.rs
@@ -2836,6 +2855,11 @@ msgstr ""
 #: crates/core/src/text/message/pages/presets.rs
 msgctxt "@action:button"
 msgid "New preset"
+msgstr ""
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:tooltip"
+msgid "Add preset"
 msgstr ""
 
 #: crates/core/src/text/message/pages/presets.rs

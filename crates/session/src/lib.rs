@@ -200,7 +200,16 @@ pub struct ProtectionView {
 }
 
 impl ProtectionView {
-    /// How long Paused has left, in words, while it is shown with a deadline.
+    /// How long Paused has left, short, for the state's name, while it is shown with a deadline.
+    #[must_use]
+    pub fn time_left(&self) -> Option<usbguard_gui_core::text::Message> {
+        self.paused_left
+            .map(|left| usbguard_gui_core::text::Message::PausedTime {
+                minutes: left.div_ceil(60),
+            })
+    }
+
+    /// How long Paused has left, in a sentence, while it is shown with a deadline.
     #[must_use]
     pub fn left(&self) -> Option<usbguard_gui_core::text::Message> {
         self.paused_left
