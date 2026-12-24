@@ -84,8 +84,10 @@ Kirigami.ApplicationWindow {
     // before that page is put on the stack, and left as it is once another page shows.
     property var explained: null
 
-    // What the protection menu offers, as the session says: {protected, locked, paused}, each {enabled, checked, hint}.
-    readonly property var choices: appConnection.protectionChoices
+    // Paused asks for how long first.
+    function askPause() {
+        pauseDialog.open();
+    }
 
     function show(page, component) {
         if (root.current === page && pageStack.depth > 0) {
@@ -227,6 +229,7 @@ Kirigami.ApplicationWindow {
     KirigamiDialogs.PromptDialog {
         id: quitDialog
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         title: Words.appQuitTitle
         subtitle: root.quitText
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -251,6 +254,7 @@ Kirigami.ApplicationWindow {
         property int minutes: -1
 
         title: Words.appPauseTitle
+        maximumWidth: Kirigami.Units.gridUnit * 25
         subtitle: appDesktop.pauseExplained()
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
         customFooterActions: [
@@ -302,16 +306,6 @@ Kirigami.ApplicationWindow {
     header: ColumnLayout {
         spacing: 0
 
-        ConnectionBanner {
-            Layout.fillWidth: true
-            connection: appConnection
-        }
-
-        ProtectionBanner {
-            Layout.fillWidth: true
-            connection: appConnection
-        }
-
         // what the session tells of the whole window and says stays: until the user closes it
         PlainMessage {
             id: windowMessage
@@ -323,7 +317,13 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // A sidebar beside the page when the window has room for both, as in System Settings; a drawer
+    // Quit has a key and is in the status icon's menu; the drawer holds pages only (ADR 0038)
+    Shortcut {
+        sequences: [StandardKey.Quit]
+        onActivated: root.askQuit()
+    }
+
+    // The pages. A sidebar beside the page when the window has room for both, as in System Settings; a drawer
     // behind the toolbar's button when it does not.
     globalDrawer: Kirigami.GlobalDrawer {
         title: Words.appTitle
@@ -382,75 +382,48 @@ Kirigami.ApplicationWindow {
                     root.show("activity", activityPage);
                     checked = Qt.binding(() => root.current === "activity");
                 }
-            },
-            Kirigami.Action {
-                separator: true
-            },
-            Kirigami.Action {
-                text: Words.appProtected
-                icon.name: "security-high"
-                checkable: true
-                checked: root.choices.protected.checked
-                enabled: root.choices.protected.enabled
-                tooltip: root.choices.protected.hint
-                onTriggered: {
-                    appConnection.protect("protected", false);
-                    checked = Qt.binding(() => root.choices.protected.checked);
-                }
-            },
-            Kirigami.Action {
-                text: Words.appLocked
-                icon.name: "object-locked"
-                checkable: true
-                checked: root.choices.locked.checked
-                enabled: root.choices.locked.enabled
-                onTriggered: {
-                    appConnection.protect("locked", false);
-                    checked = Qt.binding(() => root.choices.locked.checked);
-                }
-            },
-            Kirigami.Action {
-                text: Words.appPaused
-                icon.name: "security-low"
-                checkable: true
-                checked: root.choices.paused.checked
-                enabled: root.choices.paused.enabled
-                onTriggered: {
-                    pauseDialog.open();
-                    checked = Qt.binding(() => root.choices.paused.checked);
-                }
-            },
-            Kirigami.Action {
-                separator: true
-            },
-            Kirigami.Action {
-                text: Words.appSettings
-                icon.name: "settings-configure"
-                shortcut: StandardKey.Preferences
-                checkable: true
-                checked: root.current === "settings"
-                onTriggered: {
-                    root.show("settings", settingsPage);
-                    checked = Qt.binding(() => root.current === "settings");
-                }
-            },
-            Kirigami.Action {
-                text: Words.appAbout
-                icon.name: "help-about"
-                checkable: true
-                checked: root.current === "about"
-                onTriggered: {
-                    root.show("about", aboutPage);
-                    checked = Qt.binding(() => root.current === "about");
-                }
-            },
-            Kirigami.Action {
-                text: Words.appQuit
-                icon.name: "application-exit"
-                shortcut: StandardKey.Quit
-                onTriggered: root.askQuit()
             }
         ]
+
+        // what is not a page of the devices and their rules, at the foot of the drawer
+        footer: ColumnLayout {
+            spacing: 0
+
+            Kirigami.Separator {
+                Layout.fillWidth: true
+            }
+
+            QQC2.ItemDelegate {
+                Layout.fillWidth: true
+                highlighted: checked
+                action: Kirigami.Action {
+                    text: Words.appSettings
+                    icon.name: "settings-configure"
+                    shortcut: StandardKey.Preferences
+                    checkable: true
+                    checked: root.current === "settings"
+                    onTriggered: {
+                        root.show("settings", settingsPage);
+                        checked = Qt.binding(() => root.current === "settings");
+                    }
+                }
+            }
+
+            QQC2.ItemDelegate {
+                Layout.fillWidth: true
+                highlighted: checked
+                action: Kirigami.Action {
+                    text: Words.appAbout
+                    icon.name: "help-about"
+                    checkable: true
+                    checked: root.current === "about"
+                    onTriggered: {
+                        root.show("about", aboutPage);
+                        checked = Qt.binding(() => root.current === "about");
+                    }
+                }
+            }
+        }
     }
 
     Component {
@@ -475,6 +448,7 @@ Kirigami.ApplicationWindow {
         id: activityPage
 
         ActivityPage {
+            connection: appConnection
             log: appActivity
         }
     }
@@ -512,7 +486,19 @@ Kirigami.ApplicationWindow {
         id: checkingPage
 
         Kirigami.Page {
+            id: checking
+
             title: Words.appTitle
+            actions: [
+                ProtectionAction {
+                    connection: appConnection
+                    host: checking
+                }
+            ]
+            header: StateBanners {
+                connection: appConnection
+                host: checking
+            }
 
             Kirigami.LoadingPlaceholder {
                 anchors.centerIn: parent
@@ -525,6 +511,7 @@ Kirigami.ApplicationWindow {
         id: interruptedPage
 
         InterruptedChangePage {
+            connection: appConnection
             setup: appSetup
             unreadable: appSetup.journalError
         }
@@ -534,6 +521,7 @@ Kirigami.ApplicationWindow {
         id: generatePage
 
         GeneratePolicyPage {
+            connection: appConnection
             setup: appSetup
             onSkipped: appSetup.skip()
         }
@@ -543,6 +531,7 @@ Kirigami.ApplicationWindow {
         id: settingsPage
 
         SettingsPage {
+            connection: appConnection
             settings: appSettings
         }
     }
@@ -551,6 +540,18 @@ Kirigami.ApplicationWindow {
         id: aboutPage
 
         Kirigami.AboutPage {
+            id: about
+
+            actions: [
+                ProtectionAction {
+                    connection: appConnection
+                    host: about
+                }
+            ]
+            header: StateBanners {
+                connection: appConnection
+                host: about
+            }
             aboutData: ({
                     displayName: identity.title,
                     componentName: identity.name,

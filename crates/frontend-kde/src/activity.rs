@@ -33,7 +33,7 @@ mod ffi {
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// The recent activity, newest first, as a JS array of
-        /// `{time, device, port, event, eventText}` (`activity::Entry` in `variant.rs`); `count` is how many there are.
+        /// `{time, title, line, event, markIcon}` (`activity::Entry` in `variant.rs`); `count` is how many there are.
         /// `problem` is empty, or `unreadable`, `newer` or `unwritable` when the file is not used
         /// (`problemText` says why, in words).
         #[qobject]

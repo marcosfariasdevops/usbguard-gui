@@ -15,6 +15,8 @@ import dev.marcosfarias.usbguardgui
 Kirigami.Page {
     id: page
 
+    required property DaemonConnection connection
+
     required property PresetRules rules
 
     // Apply the preset: the Presets page shows what changes and applies it.
@@ -124,8 +126,17 @@ Kirigami.Page {
             enabled: page.rules.canApplyText
             tooltip: page.rules.unsaved ? Words.presetsSaveOrDiscardFirst : Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId)
+        },
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
+
+    header: StateBanners {
+        connection: page.connection
+        host: page
+    }
 
     QuestionDialog {
         id: lockoutDialog
@@ -138,6 +149,7 @@ Kirigami.Page {
     KirigamiDialogs.PromptDialog {
         id: discardDialog
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         title: Words.presetsDiscardYoursTitle
         subtitle: Words.presetsDiscardText
         dialogType: KirigamiDialogs.PromptDialog.Warning

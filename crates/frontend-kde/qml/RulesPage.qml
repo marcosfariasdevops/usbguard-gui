@@ -21,6 +21,13 @@ Kirigami.ScrollablePage {
 
     title: Words.devicesRulesTitle
 
+    actions: [
+        ProtectionAction {
+            connection: page.connection
+            host: page
+        }
+    ]
+
     // What came of a delete: its words and how they are shown (tone) are core's. A delete that would leave no keyboard
     // or mouse ("asked") is the session's question (lockoutDialog).
     function finished(ruleId, result, tone, text) {
@@ -47,6 +54,12 @@ Kirigami.ScrollablePage {
 
     header: ColumnLayout {
         spacing: 0
+
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -117,11 +130,9 @@ Kirigami.ScrollablePage {
             required property string title
             // the vendor and product from the USB ID database, the ones that are known
             required property string maker
-            // the maker with the USB ID, or the ID alone
-            required property string makerLine
             // what the rule does with which devices, or why this app cannot read it
             required property string decision
-            // its facts in one line: the port, the kinds, a condition, its comment; empty for none
+            // its facts in one line: its maker and USB ID, the port, the kinds, a condition, its comment; empty for none
             required property string details
             // how a sentence names the rule: the name or ID it names, or the words for a rule that names none
             required property string sentenceName
@@ -147,18 +158,16 @@ Kirigami.ScrollablePage {
                 Kirigami.Icon {
                     Accessible.ignored: true
                     source: row.markIcon
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
 
-                    Kirigami.Heading {
+                    QQC2.Label {
                         Layout.fillWidth: true
-                        level: 4
                         text: row.title
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
@@ -169,16 +178,7 @@ Kirigami.ScrollablePage {
                         text: row.decision
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        font.bold: true
-                    }
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        visible: text.length > 0
-                        text: row.makerLine
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: Kirigami.Theme.disabledTextColor
+                        font: Kirigami.Theme.smallFont
                     }
 
                     QQC2.Label {
@@ -187,6 +187,7 @@ Kirigami.ScrollablePage {
                         text: row.details
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
+                        font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
                     }
 
@@ -204,26 +205,29 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                Kirigami.ActionToolBar {
-                    Layout.alignment: Qt.AlignVCenter
-                    alignment: Qt.AlignRight
-                    actions: [
-                        Kirigami.Action {
-                            text: row.expanded ? Words.devicesHideRuleText : Words.devicesShowRuleText
-                            icon.name: "code-context"
-                            visible: row.readable
-                            onTriggered: row.expanded = !row.expanded
-                        },
-                        Kirigami.Action {
-                            text: Words.devicesDelete
-                            icon.name: "edit-delete"
-                            enabled: page.rules.canDelete
-                            onTriggered: {
-                                message.visible = false;
-                                page.rules.removeRule(row.ruleId);
-                            }
-                        }
-                    ]
+                QQC2.ToolButton {
+                    text: row.expanded ? Words.devicesHideRuleText : Words.devicesShowRuleText
+                    icon.name: row.expanded ? "collapse" : "expand"
+                    display: QQC2.AbstractButton.IconOnly
+                    visible: row.readable
+                    onClicked: row.expanded = !row.expanded
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered || visualFocus
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+
+                QQC2.ToolButton {
+                    text: Words.devicesDelete
+                    icon.name: "edit-delete"
+                    display: QQC2.AbstractButton.IconOnly
+                    enabled: page.rules.canDelete
+                    onClicked: {
+                        message.visible = false;
+                        page.rules.removeRule(row.ruleId);
+                    }
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered || visualFocus
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
             }
         }

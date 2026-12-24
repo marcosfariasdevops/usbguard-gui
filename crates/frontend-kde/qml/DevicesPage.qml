@@ -19,27 +19,12 @@ Kirigami.ScrollablePage {
 
     title: Words.devicesDevicesTitle
 
-    // The list as columns once it has room for them, and more of them the wider it is (#205): 0 the
-    // stacked lines, 1 kind, connection and state in columns, 2 also the port and the USB ID.
-    readonly property int columns: list.width >= Kirigami.Units.gridUnit * 64 ? 2 : list.width >= Kirigami.Units.gridUnit * 54 ? 1 : 0
-    // The widths of the columns, shared by the header and the rows.
-    readonly property real kindWidth: Kirigami.Units.gridUnit * 7
-    readonly property real linkWidth: Kirigami.Units.gridUnit * 10
-    readonly property real portWidth: Kirigami.Units.gridUnit * 4
-    readonly property real idWidth: Kirigami.Units.gridUnit * 5
-    readonly property real stateWidth: Kirigami.Units.gridUnit * 6
-    readonly property real actionsWidth: Kirigami.Units.gridUnit * 17
-
-    // A column of the list: exactly its width, whatever its text, so the columns line up row under row.
-    component Cell: QQC2.Label {
-        property real cellWidth
-
-        Layout.preferredWidth: cellWidth
-        Layout.minimumWidth: cellWidth
-        Layout.maximumWidth: cellWidth
-        textFormat: Text.PlainText
-        elide: Text.ElideRight
-    }
+    actions: [
+        ProtectionAction {
+            connection: page.connection
+            host: page
+        }
+    ]
 
     // Closes the dialogs. A Block that would leave no keyboard or mouse is the session's question (Main.qml), which it
     // withdraws by itself.
@@ -96,7 +81,9 @@ Kirigami.ScrollablePage {
         }
 
         function onRowsRemoved() {
-            page.closeGoneDialogs();
+            // why: a device whose state changed leaves its group and comes back in the other, so only its absence after
+            // the change counts
+            Qt.callLater(page.closeGoneDialogs);
         }
 
         function onConnectedChanged() {
@@ -108,6 +95,12 @@ Kirigami.ScrollablePage {
 
     header: ColumnLayout {
         spacing: 0
+
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -130,6 +123,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: alwaysDialog
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         // The device this dialog was opened for.
         property int handle: -1
 
@@ -180,90 +174,15 @@ Kirigami.ScrollablePage {
         id: list
 
         model: page.connection
-        spacing: Kirigami.Units.smallSpacing
         reuseItems: false
 
-        // stays at the top while the list scrolls under it
-        headerPositioning: ListView.OverlayHeader
-        header: QQC2.ItemDelegate {
-            // an ItemDelegate like the rows, so its padding and spacing put each title over its column
+        // the blocked devices first, then the allowed ones, as core orders them
+        section.property: "group"
+        section.delegate: Kirigami.ListSectionHeader {
+            required property string section
+
             width: ListView.view.width
-            visible: page.columns > 0
-            height: visible ? implicitHeight : 0
-            z: 2
-            hoverEnabled: false
-            down: false
-            focusPolicy: Qt.NoFocus
-            Accessible.ignored: true
-            background: Rectangle {
-                color: Kirigami.Theme.backgroundColor
-
-                Kirigami.Separator {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                }
-            }
-
-            contentItem: RowLayout {
-                spacing: Kirigami.Units.largeSpacing
-
-                Item {
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-                    Layout.minimumWidth: Kirigami.Units.iconSizes.medium
-                }
-
-                QQC2.Label {
-                    // the space the other columns leave, whatever its text
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    text: Words.devicesColumnName
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Cell {
-                    cellWidth: page.kindWidth
-                    text: Words.devicesColumnKind
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Cell {
-                    cellWidth: page.linkWidth
-                    text: Words.devicesColumnConnection
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Cell {
-                    cellWidth: page.portWidth
-                    visible: page.columns > 1
-                    text: Words.devicesColumnPort
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Cell {
-                    cellWidth: page.idWidth
-                    visible: page.columns > 1
-                    text: Words.devicesColumnUsbId
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Cell {
-                    cellWidth: page.stateWidth
-                    text: Words.devicesColumnState
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Item {
-                    Layout.preferredWidth: page.actionsWidth
-                    Layout.minimumWidth: page.actionsWidth
-                }
-            }
+            text: page.connection.groupTitles[section]
         }
 
         Kirigami.PlaceholderMessage {
@@ -282,34 +201,33 @@ Kirigami.ScrollablePage {
             required property string title
             // the vendor and product from the USB ID database, the ones that are known
             required property string maker
-            // the line under the title, with the USB ID; a device that cannot be read shows the daemon's text there
-            required property string makerLine
-            // the same line without the USB ID, for the layout that shows the ID in a column
-            required property string makerAlone
-            required property string deviceId
-            required property string kindText
+            // its maker and USB ID, what it is, how it is connected and its port, in one line
             required property string details
+            // "blocked" or "allowed": which of the two actions its state asks for
+            required property string group
             required property string kindIcon
-            required property string port
-            // the row says that Allow always lets in any device of the model
+            // Allow always lets in any device of the model, which its item in the menu says
             required property bool anyOfModel
-            required property bool input
-            // how a sentence names the device: its name or ID, or the words for a device without one
-            required property string sentenceName
             // Allow always is on the row: not for a device whose description this app cannot read
             required property bool offersAllowAlways
             // whether each action takes a click now, as core says of the device and of the request that waits
             required property bool canAllow
             required property bool canBlock
             required property bool canAllowAlways
-            // how it reaches the computer, in words; empty when the daemon does not say
-            required property string linkText
-            // the device's state in words
-            required property string stateText
             // the row's name for a screen reader, as core builds it
             required property string accessibleName
-            // what marks its state, an icon name
-            required property string markIcon
+
+            readonly property bool blocked: row.group === "blocked"
+
+            function allow() {
+                page.begin();
+                page.connection.allow(row.handle);
+            }
+
+            function block() {
+                page.begin();
+                page.connection.block(row.handle);
+            }
 
             width: ListView.view.width
             hoverEnabled: false
@@ -327,18 +245,14 @@ Kirigami.ScrollablePage {
                     source: row.kindIcon
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-                    Layout.alignment: page.columns > 0 ? Qt.AlignVCenter : Qt.AlignTop
                 }
 
                 ColumnLayout {
-                    // with columns, the space the others leave, whatever its text
                     Layout.fillWidth: true
-                    Layout.preferredWidth: page.columns > 0 ? 0 : -1
                     spacing: 0
 
-                    Kirigami.Heading {
+                    QQC2.Label {
                         Layout.fillWidth: true
-                        level: 4
                         text: row.title
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
@@ -346,147 +260,44 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         Layout.fillWidth: true
-                        visible: text.length > 0
-                        // with a USB ID column the ID is not repeated here
-                        text: page.columns > 1 ? row.makerAlone : row.makerLine
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: Kirigami.Theme.disabledTextColor
-                    }
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        visible: page.columns === 0
                         text: row.details
                         textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: Kirigami.Theme.disabledTextColor
-                    }
-
-                    RowLayout {
-                        visible: page.columns === 0
-                        spacing: Kirigami.Units.smallSpacing
-
-                        Kirigami.Icon {
-                            Accessible.ignored: true
-                            source: row.markIcon
-                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                        }
-
-                        QQC2.Label {
-                            text: row.stateText
-                            font.bold: true
-                        }
-
-                        QQC2.Label {
-                            visible: row.anyOfModel
-                            text: Words.devicesAnyOfModel
-                            color: Kirigami.Theme.disabledTextColor
-                        }
-                    }
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        visible: page.columns > 0 && row.anyOfModel
-                        text: Words.devicesAnyOfModel
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
+                        font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
                     }
                 }
 
-                Cell {
-                    cellWidth: page.kindWidth
-                    visible: page.columns > 0
-                    text: row.kindText
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
+                // the one action the state asks for; the others are in the menu beside it
+                QQC2.Button {
+                    text: row.blocked ? Words.devicesAllow : Words.devicesBlock
+                    icon.name: row.blocked ? "dialog-ok-apply" : "dialog-cancel"
+                    enabled: row.blocked ? row.canAllow : row.canBlock
+                    onClicked: row.blocked ? row.allow() : row.block()
                 }
 
-                Cell {
-                    cellWidth: page.linkWidth
-                    visible: page.columns > 0
-                    text: row.linkText
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                }
+                RowMenu {
+                    visible: row.offersAllowAlways || row.blocked
 
-                Cell {
-                    cellWidth: page.portWidth
-                    visible: page.columns > 1
-                    text: row.port
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                }
-
-                Cell {
-                    cellWidth: page.idWidth
-                    visible: page.columns > 1
-                    text: row.deviceId
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                }
-
-                RowLayout {
-                    Layout.preferredWidth: page.stateWidth
-                    Layout.minimumWidth: page.stateWidth
-                    Layout.maximumWidth: page.stateWidth
-                    visible: page.columns > 0
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Kirigami.Icon {
-                        Accessible.ignored: true
-                        source: row.markIcon
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                    }
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: row.stateText
-                        font.bold: true
-                        elide: Text.ElideRight
-                    }
-                }
-
-                Kirigami.ActionToolBar {
-                    // a column of its own when there are columns, so the buttons line up row under row
-                    Layout.preferredWidth: page.columns > 0 ? page.actionsWidth : -1
-                    Layout.minimumWidth: page.columns > 0 ? page.actionsWidth : -1
-                    Layout.maximumWidth: page.columns > 0 ? page.actionsWidth : Number.POSITIVE_INFINITY
-                    Layout.fillWidth: page.columns === 0
-                    Layout.alignment: Qt.AlignVCenter
-                    alignment: Qt.AlignRight
-                    actions: [
-                        Kirigami.Action {
-                            text: Words.devicesAllow
-                            icon.name: "dialog-ok-apply"
-                            enabled: row.canAllow
-                            onTriggered: {
-                                page.begin();
-                                page.connection.allow(row.handle);
-                            }
-                        },
-                        Kirigami.Action {
-                            text: Words.devicesBlock
-                            icon.name: "dialog-cancel"
-                            enabled: row.canBlock
-                            onTriggered: {
-                                page.begin();
-                                page.connection.block(row.handle);
-                            }
-                        },
-                        Kirigami.Action {
-                            text: Words.devicesAllowAlways
-                            icon.name: "list-add"
-                            visible: row.offersAllowAlways
-                            enabled: row.canAllowAlways
-                            onTriggered: {
-                                page.begin();
-                                page.askAlways(row.handle);
-                            }
+                    RowMenuItem {
+                        text: Words.devicesAllowAlways
+                        icon.name: "list-add"
+                        visible: row.offersAllowAlways
+                        enabled: row.canAllowAlways
+                        hint: row.anyOfModel ? Words.devicesAnyOfModel : ""
+                        onTriggered: {
+                            page.begin();
+                            page.askAlways(row.handle);
                         }
-                    ]
+                    }
+
+                    RowMenuItem {
+                        text: Words.devicesBlock
+                        icon.name: "dialog-cancel"
+                        visible: row.blocked
+                        enabled: row.canBlock
+                        onTriggered: row.block()
+                    }
                 }
             }
         }

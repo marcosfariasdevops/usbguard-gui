@@ -9,6 +9,8 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
+    required property DaemonConnection connection
+
     required property PolicySetup setup
 
     // What is said when the record itself cannot be read; empty otherwise.
@@ -57,11 +59,21 @@ Kirigami.ScrollablePage {
             icon.name: "view-refresh"
             enabled: !page.setup.busy
             onTriggered: page.setup.retry()
+        },
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
 
     header: ColumnLayout {
         spacing: 0
+
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true

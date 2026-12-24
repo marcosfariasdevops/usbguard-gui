@@ -6,8 +6,8 @@ import dev.marcosfarias.usbguardgui
 
 // A page that explains a state of the connection (USBGuard not installed, not running, not a supported version, or
 // not readable by this session): an icon, a heading, a few lines, then what the user can do about it (commands to
-// copy, and lines between them), with Retry always at hand. What it says and offers is core's (content); this page
-// lays it out. The app never runs a command (ADR 0004).
+// copy, and lines between them). The connection's banner above it has Retry. What it says and offers is core's
+// (content); this page lays it out. The app never runs a command (ADR 0004).
 Kirigami.ScrollablePage {
     id: page
 
@@ -18,12 +18,16 @@ Kirigami.ScrollablePage {
     title: page.content.title
 
     actions: [
-        Kirigami.Action {
-            text: Words.appRetry
-            icon.name: "view-refresh"
-            onTriggered: page.connection.retry()
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
+
+    header: StateBanners {
+        connection: page.connection
+        host: page
+    }
 
     ColumnLayout {
         spacing: Kirigami.Units.largeSpacing

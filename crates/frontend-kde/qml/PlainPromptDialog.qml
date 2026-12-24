@@ -1,4 +1,5 @@
 import QtQuick
+import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 
 // A PromptDialog that shows plainSubtitle as plain text, as PlainMessage does for a message: the subtitle is drawn
@@ -14,5 +15,7 @@ KirigamiDialogs.PromptDialog {
         return "<span>" + plain.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") + "</span>";
     }
 
+    // a dialog is as wide as its longest line until this, which keeps a line of text readable
+    maximumWidth: Kirigami.Units.gridUnit * 25
     subtitle: dialog.rich(dialog.plainSubtitle)
 }

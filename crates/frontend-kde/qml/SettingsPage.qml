@@ -9,12 +9,27 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
+    required property DaemonConnection connection
+
     required property AppSettings settings
 
     title: Words.portsSettingsSettings
 
+    actions: [
+        ProtectionAction {
+            connection: page.connection
+            host: page
+        }
+    ]
+
     header: ColumnLayout {
         spacing: 0
+
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -28,14 +43,14 @@ Kirigami.ScrollablePage {
     }
 
     Kirigami.FormLayout {
-        QQC2.CheckBox {
+        QQC2.Switch {
             Kirigami.FormData.label: Words.portsSettingsStartup
             text: Words.portsSettingsStartWithSession
             checked: page.settings.autostart
             onToggled: page.settings.change("autostart", checked)
         }
 
-        QQC2.CheckBox {
+        QQC2.Switch {
             text: Words.portsSettingsStartMinimized
             Accessible.description: trayNote.text
             enabled: page.settings.startMinimizedUsable
@@ -60,7 +75,7 @@ Kirigami.ScrollablePage {
 
         // Offered only where the session says (with the Helper: the switch happens behind the lock screen, where
         // nobody can answer a password prompt).
-        QQC2.CheckBox {
+        QQC2.Switch {
             Kirigami.FormData.label: Words.portsSettingsScreenLock
             visible: page.settings.lockOffered
             // the session says when: where it can work, and to turn it off

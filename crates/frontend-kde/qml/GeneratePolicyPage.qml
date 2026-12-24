@@ -13,6 +13,8 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
+    required property DaemonConnection connection
+
     required property PolicySetup setup
 
     // The user chose to carry on without making a policy.
@@ -32,6 +34,10 @@ Kirigami.ScrollablePage {
             icon.name: "dialog-cancel"
             enabled: page.setup.canSkip
             onTriggered: page.skipped()
+        },
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
 
@@ -64,6 +70,12 @@ Kirigami.ScrollablePage {
     header: ColumnLayout {
         spacing: 0
 
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
+
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: page.setup.applying
@@ -92,6 +104,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: confirm
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         title: Words.guideWriteTitle
         subtitle: GuideText.writeConfirm(page.setup.ruleCount, page.setup.prompts)
         standardButtons: KirigamiDialogs.PromptDialog.Cancel
@@ -120,6 +133,8 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
                 Layout.topMargin: Kirigami.Units.largeSpacing
                 wrapMode: Text.Wrap
                 text: Words.guideGenerateIntro
@@ -127,6 +142,8 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
                 wrapMode: Text.Wrap
                 text: Words.guideGenerateUnticked
             }
@@ -240,6 +257,8 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Heading {
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
                 Layout.topMargin: Kirigami.Units.largeSpacing
                 level: 3
                 text: Words.guideRulesToWrite
@@ -247,6 +266,8 @@ Kirigami.ScrollablePage {
 
             QQC2.TextArea {
                 Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
                 readOnly: true
                 selectByMouse: true
                 textFormat: TextEdit.PlainText
@@ -259,6 +280,8 @@ Kirigami.ScrollablePage {
 
             QQC2.Label {
                 Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
                 wrapMode: Text.Wrap
                 text: GuideText.rulesToWrite(page.setup.ruleCount, page.setup.prompts)
             }
