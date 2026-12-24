@@ -29,26 +29,8 @@ template $UsbguardGuiPortsPage: Adw.Bin {
               orientation: vertical;
               spacing: 24;
 
-              Box {
-                spacing: 6;
-
-                Label layout_label {}
-
-                DropDown layouts {}
-
-                // why: its tooltip and name, core's words, are set in Rust (ports.rs), as the .blp holds no words
-                Button new_layout {
-                  icon-name: "list-add-symbolic";
-                }
-
-                Box {
-                  hexpand: true;
-                }
-
-                // why: as above
-                MenuButton menu {
-                  icon-name: "view-more-symbolic";
-                }
+              Adw.PreferencesGroup {
+                Adw.ComboRow layouts {}
               }
 
               // the outline: the back of the computer at the top, the front at the bottom, as seen from above
@@ -80,7 +62,7 @@ template $UsbguardGuiPortsPage: Adw.Bin {
                 }
 
                 Label computer {
-                  width-request: 240;
+                  width-request: 160;
                   height-request: 140;
 
                   styles [

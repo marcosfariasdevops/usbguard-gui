@@ -1,89 +1,40 @@
 using Gtk 4.0;
+using Adw 1;
 
-template $UsbguardGuiRuleRow: ListBoxRow {
-  activatable: false;
+template $UsbguardGuiRuleRow: Adw.ExpanderRow {
+  use-markup: false;
+  title-lines: 1;
 
-  child: Box {
-    orientation: vertical;
-    spacing: 12;
-    margin-top: 12;
-    margin-bottom: 12;
-    margin-start: 12;
-    margin-end: 12;
+  [prefix]
+  Image icon {
+    accessible-role: presentation;
+  }
 
-    Box {
-      spacing: 12;
+  ListBoxRow {
+    activatable: false;
 
-      Image icon {
-        icon-size: large;
-        valign: start;
-        accessible-role: presentation;
-      }
-
-      Box {
-        orientation: vertical;
-        spacing: 3;
-        hexpand: true;
-
-        Label title {
-          xalign: 0;
-          ellipsize: end;
-
-          styles [
-            "heading",
-          ]
-        }
-
-        Label decision {
-          xalign: 0;
-          wrap: true;
-          wrap-mode: word_char;
-        }
-
-        Label maker {
-          xalign: 0;
-          ellipsize: end;
-
-          styles [
-            "dimmed",
-          ]
-        }
-
-        Label details {
-          xalign: 0;
-          wrap: true;
-          wrap-mode: word_char;
-
-          styles [
-            "dimmed",
-          ]
-        }
-      }
-    }
-
-    Label rule_text {
+    child: Label rule_text {
       xalign: 0;
       wrap: true;
       wrap-mode: char;
       selectable: true;
-      visible: false;
+      margin-top: 12;
+      margin-bottom: 12;
+      margin-start: 12;
+      margin-end: 12;
 
       styles [
         "monospace",
       ]
-    }
+    };
+  }
 
-    Box {
-      halign: end;
-      spacing: 6;
+  // why: its label, core's word, is set in Rust (rules.rs)
+  Adw.ButtonRow delete {
+    use-underline: true;
 
-      ToggleButton show_text {
-        use-underline: true;
-      }
-
-      Button delete {
-        use-underline: true;
-      }
-    }
-  };
+    styles [
+      "destructive-action",
+    ]
+  }
 }

@@ -161,8 +161,13 @@ pub fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
 }
 
 /// The words of a menu button that opens the other actions, as its tooltip and its name.
+/// The name of the button that opens the menu of a row's other actions.
+pub fn more_words() -> String {
+    words(ps::Fixed::MoreActions)
+}
+
 pub fn more_button(menu: &gtk::gio::Menu) -> gtk::MenuButton {
-    let more = words(ps::Fixed::MoreActions);
+    let more = more_words();
     let button = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .valign(gtk::Align::Center)

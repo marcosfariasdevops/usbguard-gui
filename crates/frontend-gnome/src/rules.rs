@@ -83,30 +83,17 @@ mod imp {
         #[template_child]
         pub icon: TemplateChild<gtk::Image>,
         #[template_child]
-        pub title: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub decision: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub maker: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub details: TemplateChild<gtk::Label>,
-        #[template_child]
         pub rule_text: TemplateChild<gtk::Label>,
         #[template_child]
-        pub show_text: TemplateChild<gtk::ToggleButton>,
-        #[template_child]
-        pub delete: TemplateChild<gtk::Button>,
+        pub delete: TemplateChild<adw::ButtonRow>,
         pub id: Cell<u32>,
-        /// The rule's name, as a sentence names it; empty when it names no device.
-        pub label: RefCell<String>,
-        pub readable: Cell<bool>,
     }
 
     #[glib::object_subclass]
     impl ObjectSubclass for RuleRow {
         const NAME: &'static str = "UsbguardGuiRuleRow";
         type Type = super::RuleRow;
-        type ParentType = gtk::ListBoxRow;
+        type ParentType = adw::ExpanderRow;
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
@@ -120,6 +107,8 @@ mod imp {
     impl ObjectImpl for RuleRow {}
     impl WidgetImpl for RuleRow {}
     impl ListBoxRowImpl for RuleRow {}
+    impl PreferencesRowImpl for RuleRow {}
+    impl ExpanderRowImpl for RuleRow {}
 }
 
 glib::wrapper! {
@@ -130,7 +119,7 @@ glib::wrapper! {
 
 glib::wrapper! {
     pub struct RuleRow(ObjectSubclass<imp::RuleRow>)
-        @extends gtk::ListBoxRow, gtk::Widget,
+        @extends adw::ExpanderRow, adw::PreferencesRow, gtk::ListBoxRow, gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
 }
 
@@ -138,29 +127,12 @@ impl RuleRow {
     fn new() -> Self {
         let this: Self = glib::Object::new();
         let imp = this.imp();
-        imp.delete.set_label(&text::show_devices(Fixed::Delete));
-        imp.show_text
-            .set_label(&text::show_devices(Fixed::ShowRuleText));
+        imp.delete.set_title(&text::show_devices(Fixed::Delete));
         imp.rule_text
             .update_property(&[gtk::accessible::Property::Label(&text::devices(
                 Fixed::RuleText,
             ))]);
-        imp.show_text.connect_toggled(glib::clone!(
-            #[weak(rename_to = row)]
-            this,
-            move |toggle| {
-                let shown = toggle.is_active();
-                toggle.set_label(&text::show_devices(if shown {
-                    Fixed::HideRuleText
-                } else {
-                    Fixed::ShowRuleText
-                }));
-                row.imp()
-                    .rule_text
-                    .set_visible(shown || !row.imp().readable.get());
-            }
-        ));
-        imp.delete.connect_clicked(glib::clone!(
+        imp.delete.connect_activated(glib::clone!(
             #[weak(rename_to = row)]
             this,
             move |_| delete(row.imp().id.get())
@@ -172,26 +144,20 @@ impl RuleRow {
     fn show(&self, row: &Row, position: usize) {
         let imp = self.imp();
         imp.id.set(row.id.0);
-        imp.label.replace(row.label().to_owned());
-        imp.readable.set(row.readable());
         imp.icon
             .set_icon_name(Some(mark_icon(Mark::of_target(row.target))));
-        let title = text::row(&RowText::rule_title(row, RulePage::Rules));
-        imp.title.set_label(&title);
-        let decision = text::row(&RowText::rule_decision(row));
-        imp.decision.set_label(&decision);
-        let second = text::row(&RowText::rule_maker(row, RulePage::Rules));
-        imp.maker.set_label(&second);
-        imp.maker.set_visible(!second.is_empty());
-        let details = Message::rule_details(row).map(|details| text::plain(&details));
-        imp.details
-            .set_label(details.as_deref().unwrap_or_default());
-        imp.details.set_visible(details.is_some());
+        self.set_title(&text::row(&RowText::rule_title(row, RulePage::Rules)));
+        let mut lines = text::row(&RowText::rule_decision(row));
+        if let Some(details) = Message::rule_details(row) {
+            lines.push('\n');
+            lines.push_str(&text::plain(&details));
+        }
+        self.set_subtitle(&lines);
         imp.rule_text.set_label(&row.text);
         // a rule that cannot be read shows its text: there is nothing else to show of it
-        imp.show_text.set_visible(row.readable());
-        imp.rule_text
-            .set_visible(imp.show_text.is_active() || !row.readable());
+        if !row.readable() {
+            self.set_expanded(true);
+        }
         self.update_property(&[
             gtk::accessible::Property::Label(&text::plain(&Message::rule_accessible(
                 row, position,
@@ -380,41 +346,36 @@ fn index(at: usize) -> i32 {
 
 #[cfg(test)]
 impl RulesPage {
-    /// The titles of the rows on the list, in order.
-    pub fn titles(&self) -> Vec<String> {
-        let mut titles = Vec::new();
-        let mut child = self.imp().list.first_child();
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<RuleRow>() {
-                titles.push(row.imp().title.label().to_string());
-            }
-            child = widget.next_sibling();
-        }
-        titles
+    /// The rows on the list, in order.
+    fn rule_rows(&self) -> Vec<RuleRow> {
+        (0..)
+            .map_while(|at| self.imp().list.row_at_index(at).and_downcast())
+            .collect()
     }
 
-    /// What each row says under its title, the decision and the facts line (empty when hidden), and whether its
+    /// The titles of the rows on the list, in order.
+    pub fn titles(&self) -> Vec<String> {
+        self.rule_rows()
+            .iter()
+            .map(|row| row.title().to_string())
+            .collect()
+    }
+
+    /// What each row says under its title, the decision and the facts line (empty without one), and whether its
     /// Delete takes a click, in order.
     pub fn lines(&self) -> Vec<(String, String, bool)> {
-        let mut lines = Vec::new();
-        let mut child = self.imp().list.first_child();
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<RuleRow>() {
-                let imp = row.imp();
-                let details = if imp.details.get_visible() {
-                    imp.details.label().to_string()
-                } else {
-                    String::new()
-                };
-                lines.push((
-                    imp.decision.label().to_string(),
-                    details,
-                    imp.delete.is_sensitive(),
-                ));
-            }
-            child = widget.next_sibling();
-        }
-        lines
+        self.rule_rows()
+            .iter()
+            .map(|row| {
+                let subtitle = row.subtitle();
+                let (decision, details) = subtitle.split_once('\n').unwrap_or((&subtitle, ""));
+                (
+                    decision.to_owned(),
+                    details.to_owned(),
+                    row.imp().delete.is_sensitive(),
+                )
+            })
+            .collect()
     }
 
     /// The page on screen (`list` or `status`), whether the busy and problem banners show, and whether the warning

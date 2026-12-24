@@ -1,5 +1,6 @@
-//! The Devices page (`ui/devices_page.blp`, `ui/device_row.blp`): the connected devices in a boxed list, each with its
-//! kind, how it is connected, its port and its state, and Allow, Block and Allow always; the question Allow always asks,
+//! The Devices page (`ui/devices_page.blp`, `ui/device_row.blp`): the connected devices in two boxed lists, the blocked
+//! ones and the allowed ones, each with its kind, how it is connected and its port, the action its state asks for, and the
+//! others in its menu; the question Allow always asks,
 //! the lock-out warning before a Block, and what came of an action. The session decides and acts; the page shows the
 //! rows it sends, as they change, and forwards what the user chose.
 
@@ -8,15 +9,14 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use gtk::glib;
-use usbguard_gui_core::devices::{Action, Change, Kind, Offer, Outcome, Row};
-use usbguard_gui_core::mark::Mark;
+use gtk::{gio, glib};
+use usbguard_gui_core::devices::{Action, Change, Group, Kind, Offer, Outcome, Row};
 use usbguard_gui_core::text::pages::app;
 use usbguard_gui_core::text::pages::devices::Fixed;
 use usbguard_gui_core::text::{Message, Question, RowText};
 use usbguard_gui_session::{Asking, DeviceAsk, DeviceHandle};
 
-use crate::mark::{mark_icon, state_style};
+use crate::preset_review::more_words;
 use crate::session;
 use crate::text;
 use crate::window::Window;
@@ -44,7 +44,13 @@ mod imp {
         #[template_child]
         pub stack: TemplateChild<gtk::Stack>,
         #[template_child]
-        pub list: TemplateChild<gtk::ListBox>,
+        pub blocked_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub blocked: TemplateChild<gtk::ListBox>,
+        #[template_child]
+        pub allowed_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub allowed: TemplateChild<gtk::ListBox>,
         #[template_child]
         pub empty: TemplateChild<adw::StatusPage>,
         /// The rows as the session sent them last, in the list's order.
@@ -87,23 +93,13 @@ mod imp {
         #[template_child]
         pub icon: TemplateChild<gtk::Image>,
         #[template_child]
-        pub title: TemplateChild<gtk::Label>,
+        pub action: TemplateChild<gtk::Button>,
         #[template_child]
-        pub maker: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub details: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub state_icon: TemplateChild<gtk::Image>,
-        #[template_child]
-        pub state: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub any_of_model: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub allow: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub block: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub always: TemplateChild<gtk::Button>,
+        pub more: TemplateChild<gtk::MenuButton>,
+        /// The row's actions, the button's and the menu's.
+        pub actions: gtk::gio::SimpleActionGroup,
+        /// What the row offers, as it was shown last.
+        pub offer: Cell<Option<usbguard_gui_core::devices::Offer>>,
         pub handle: Cell<u32>,
     }
 
@@ -111,7 +107,7 @@ mod imp {
     impl ObjectSubclass for DeviceRow {
         const NAME: &'static str = "UsbguardGuiDeviceRow";
         type Type = super::DeviceRow;
-        type ParentType = gtk::ListBoxRow;
+        type ParentType = adw::ActionRow;
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
@@ -125,6 +121,8 @@ mod imp {
     impl ObjectImpl for DeviceRow {}
     impl WidgetImpl for DeviceRow {}
     impl ListBoxRowImpl for DeviceRow {}
+    impl PreferencesRowImpl for DeviceRow {}
+    impl ActionRowImpl for DeviceRow {}
 }
 
 glib::wrapper! {
@@ -135,7 +133,7 @@ glib::wrapper! {
 
 glib::wrapper! {
     pub struct DeviceRow(ObjectSubclass<imp::DeviceRow>)
-        @extends gtk::ListBoxRow, gtk::Widget,
+        @extends adw::ActionRow, adw::PreferencesRow, gtk::ListBoxRow, gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
 }
 
@@ -148,39 +146,34 @@ pub fn kind_icon(kind: Kind) -> String {
     }
 }
 
+/// The names of a row's actions: the window's own names for them, which nothing shows.
+const ALLOW: &str = "allow";
+const BLOCK: &str = "block";
+const ALWAYS: &str = "always";
+
 impl DeviceRow {
     fn new(page: &DevicesPage) -> Self {
         let this: Self = glib::Object::new();
         let imp = this.imp();
-        imp.allow.set_label(&text::show_devices(Fixed::Allow));
-        imp.block.set_label(&text::show_devices(Fixed::Block));
-        imp.always
-            .set_label(&text::show_devices(Fixed::AllowAlways));
-        let handle = |button: &gtk::Button| {
-            button
-                .ancestor(Self::static_type())
-                .and_downcast::<Self>()
-                .map(|row| DeviceHandle(row.imp().handle.get()))
+        let add = |name: &str, run: fn(&DevicesPage, DeviceHandle)| {
+            let action = gio::SimpleAction::new(name, None);
+            action.connect_activate(glib::clone!(
+                #[weak]
+                page,
+                #[weak(rename_to = row)]
+                this,
+                move |_, _| run(&page, DeviceHandle(row.imp().handle.get()))
+            ));
+            imp.actions.add_action(&action);
         };
-        imp.allow.connect_clicked(move |button| {
-            if let Some(handle) = handle(button) {
-                act(handle, Action::Allow);
-            }
-        });
-        imp.block.connect_clicked(move |button| {
-            if let Some(handle) = handle(button) {
-                act(handle, Action::Block);
-            }
-        });
-        imp.always.connect_clicked(glib::clone!(
-            #[weak]
-            page,
-            move |button| {
-                if let Some(handle) = handle(button) {
-                    page.ask_always(handle);
-                }
-            }
-        ));
+        add(ALLOW, |_, handle| act(handle, Action::Allow));
+        add(BLOCK, |_, handle| act(handle, Action::Block));
+        add(ALWAYS, DevicesPage::ask_always);
+        this.insert_action_group("device", Some(&imp.actions));
+        let more = more_words();
+        imp.more.set_tooltip_text(Some(&more));
+        imp.more
+            .update_property(&[gtk::accessible::Property::Label(&more)]);
         this
     }
 
@@ -189,21 +182,36 @@ impl DeviceRow {
         let imp = self.imp();
         imp.handle.set(row.handle.0);
         imp.icon.set_icon_name(Some(&kind_icon(row.kind())));
-        let title = text::row(&RowText::device_title(row));
-        imp.title.set_label(&title);
-        let second = text::row(&RowText::device_maker(row, true));
-        imp.maker.set_label(&second);
-        imp.maker.set_visible(!second.is_empty());
-        imp.details
-            .set_label(&text::plain(&Message::device_details(row)));
-        let mark = Mark::of_device(row.state);
-        imp.state_icon.set_icon_name(Some(mark_icon(mark)));
-        imp.state_icon.set_css_classes(state_style(mark).as_slice());
-        imp.state
-            .set_label(&text::plain(&Message::DeviceState(row.state)));
-        imp.any_of_model
-            .set_label(&text::devices(Fixed::AnyOfModel));
-        self.offer(row.offer(busy));
+        self.set_title(&text::row(&RowText::device_title(row)));
+        let offer = row.offer(busy);
+        // what Allow always would let in is said by the question it asks
+        self.set_subtitle(&text::plain(&Message::device_details(row)));
+
+        // the one action the state asks for is the button; the others are in the menu beside it
+        let blocked = row.group() == Group::Blocked;
+        let (word, name) = if blocked {
+            (Fixed::Allow, ALLOW)
+        } else {
+            (Fixed::Block, BLOCK)
+        };
+        imp.action.set_label(&text::show_devices(word));
+        imp.action.set_action_name(Some(&format!("device.{name}")));
+        let menu = gio::Menu::new();
+        if offer.always_offered {
+            menu.append(
+                Some(&text::show_devices(Fixed::AllowAlways)),
+                Some(&format!("device.{ALWAYS}")),
+            );
+        }
+        if blocked {
+            menu.append(
+                Some(&text::show_devices(Fixed::Block)),
+                Some(&format!("device.{BLOCK}")),
+            );
+        }
+        imp.more.set_visible(menu.n_items() > 0);
+        imp.more.set_menu_model(Some(&menu));
+        self.offer(offer);
         self.update_property(&[
             gtk::accessible::Property::Label(&text::plain(&Message::device_accessible(row))),
             gtk::accessible::Property::Description(&row.maker()),
@@ -213,11 +221,20 @@ impl DeviceRow {
     /// Shows what the row offers, as core says of its device.
     fn offer(&self, offer: Offer) {
         let imp = self.imp();
-        imp.allow.set_sensitive(offer.allow);
-        imp.block.set_sensitive(offer.block);
-        imp.always.set_visible(offer.always_offered);
-        imp.always.set_sensitive(offer.allow_always);
-        imp.any_of_model.set_visible(offer.any_of_model);
+        imp.offer.set(Some(offer));
+        for (name, enabled) in [
+            (ALLOW, offer.allow),
+            (BLOCK, offer.block),
+            (ALWAYS, offer.allow_always),
+        ] {
+            if let Some(action) = imp
+                .actions
+                .lookup_action(name)
+                .and_downcast::<gio::SimpleAction>()
+            {
+                action.set_enabled(enabled);
+            }
+        }
     }
 }
 
@@ -229,32 +246,64 @@ impl DevicesPage {
         imp.stack.set_visible_child_name("empty");
     }
 
+    /// How many rows are in the list of the blocked devices, which come first.
+    fn blocked_count(&self) -> usize {
+        std::iter::successors(self.imp().blocked.first_child(), WidgetExt::next_sibling).count()
+    }
+
+    /// The list the row at `at`, counted over both lists, is in, and its place there.
+    fn place(&self, at: usize) -> (&gtk::ListBox, i32) {
+        let imp = self.imp();
+        at.checked_sub(self.blocked_count()).map_or_else(
+            || (&*imp.blocked, index(at)),
+            |at| (&*imp.allowed, index(at)),
+        )
+    }
+
+    /// The row at `at`, counted over both lists.
+    fn device_row(&self, at: usize) -> Option<DeviceRow> {
+        let (list, at) = self.place(at);
+        list.row_at_index(at).and_downcast()
+    }
+
     /// The devices now, and the changes from the rows before, in order.
     pub fn show_rows(&self, rows: &[Row], changes: &[Change]) {
         let imp = self.imp();
         for change in changes {
             match *change {
                 Change::Remove(at) => {
-                    if let Some(widget) = imp.list.row_at_index(index(at)) {
-                        imp.list.remove(&widget);
+                    let (list, at) = self.place(at);
+                    if let Some(widget) = list.row_at_index(at) {
+                        list.remove(&widget);
                     }
                 }
                 Change::Insert(at) => {
                     if let Some(row) = rows.get(at) {
                         let widget = DeviceRow::new(self);
                         widget.show(row, imp.waiting.get());
-                        imp.list.insert(&widget, index(at));
+                        // core sorts the blocked devices first, so a row's group says its list
+                        match row.group() {
+                            Group::Blocked => imp.blocked.insert(&widget, index(at)),
+                            Group::Allowed => imp
+                                .allowed
+                                .insert(&widget, index(at.saturating_sub(self.blocked_count()))),
+                        }
                     }
                 }
                 Change::Update(at) => {
-                    if let (Some(row), Some(widget)) = (
-                        rows.get(at),
-                        imp.list.row_at_index(index(at)).and_downcast::<DeviceRow>(),
-                    ) {
+                    if let (Some(row), Some(widget)) = (rows.get(at), self.device_row(at)) {
                         widget.show(row, imp.waiting.get());
                     }
                 }
             }
+        }
+        for (group, widget) in [
+            (Group::Blocked, &imp.blocked_group),
+            (Group::Allowed, &imp.allowed_group),
+        ] {
+            let title = text::plain(&Message::device_group(group, rows));
+            widget.set_title(&glib::markup_escape_text(&title));
+            widget.set_visible(group.count(rows) > 0);
         }
         imp.rows.replace(rows.to_vec());
         imp.stack
@@ -276,7 +325,7 @@ impl DevicesPage {
         imp.waiting.set(busy);
         imp.busy.set_revealed(busy);
         for (at, row) in imp.rows.borrow().iter().enumerate() {
-            if let Some(widget) = imp.list.row_at_index(index(at)).and_downcast::<DeviceRow>() {
+            if let Some(widget) = self.device_row(at) {
                 widget.offer(row.offer(busy));
             }
         }
@@ -311,7 +360,7 @@ impl DevicesPage {
         else {
             return;
         };
-        if let Some(widget) = imp.list.row_at_index(index(at)) {
+        if let Some(widget) = self.device_row(at) {
             widget.grab_focus();
         }
         if ask == DeviceAsk::AllowAlways {
@@ -461,38 +510,66 @@ fn index(at: usize) -> i32 {
 
 #[cfg(test)]
 impl DevicesPage {
-    /// The titles of the rows on the list, in order.
-    pub fn titles(&self) -> Vec<String> {
-        let mut titles = Vec::new();
-        let mut child = self.imp().list.first_child();
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<DeviceRow>() {
-                titles.push(row.imp().title.label().to_string());
-            }
-            child = widget.next_sibling();
-        }
-        titles
+    /// The rows, in order over both lists.
+    fn device_rows(&self) -> Vec<DeviceRow> {
+        (0..).map_while(|at| self.device_row(at)).collect()
     }
 
-    /// What each row offers, in order: whether Allow, Block and Allow always take a click, and whether Allow always
-    /// and the "any of model" badge show.
+    /// The titles of the rows on the page, in order.
+    pub fn titles(&self) -> Vec<String> {
+        self.device_rows()
+            .iter()
+            .map(|row| row.title().to_string())
+            .collect()
+    }
+
+    /// How many rows are in each group, the blocked and the allowed, and whether each group shows.
+    pub fn groups(&self) -> [(usize, bool); 2] {
+        let imp = self.imp();
+        let blocked = self.blocked_count();
+        [
+            (blocked, imp.blocked_group.get_visible()),
+            (
+                self.device_rows().len() - blocked,
+                imp.allowed_group.get_visible(),
+            ),
+        ]
+    }
+
+    /// What each row offers, in order: whether Allow, Block and Allow always take a click, and whether Allow always is
+    /// offered and would let in any device of the model.
     pub fn offers(&self) -> Vec<[bool; 5]> {
-        let mut offers = Vec::new();
-        let mut child = self.imp().list.first_child();
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<DeviceRow>() {
+        self.device_rows()
+            .iter()
+            .map(|row| {
                 let imp = row.imp();
-                offers.push([
-                    imp.allow.is_sensitive(),
-                    imp.block.is_sensitive(),
-                    imp.always.is_sensitive(),
-                    imp.always.get_visible(),
-                    imp.any_of_model.get_visible(),
-                ]);
-            }
-            child = widget.next_sibling();
-        }
-        offers
+                let enabled = |name| imp.actions.is_action_enabled(name);
+                let offer = imp.offer.get().expect("a row that was shown");
+                [
+                    enabled(ALLOW),
+                    enabled(BLOCK),
+                    enabled(ALWAYS),
+                    offer.always_offered,
+                    offer.any_of_model,
+                ]
+            })
+            .collect()
+    }
+
+    /// The action each row's button does, and how many its menu has, in order.
+    pub fn controls(&self) -> Vec<(String, i32)> {
+        self.device_rows()
+            .iter()
+            .map(|row| {
+                let imp = row.imp();
+                (
+                    imp.action
+                        .action_name()
+                        .map_or_else(String::new, |name| name.to_string()),
+                    imp.more.menu_model().map_or(0, |menu| menu.n_items()),
+                )
+            })
+            .collect()
     }
 
     /// What Allow always's question says, when it is open.

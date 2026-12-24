@@ -162,49 +162,57 @@ fn devices(window: &Window) {
     let pages = window.pages();
     let keyboard = row(1, "Receiver", DeviceTarget::Allow);
     let stick = row(2, "", DeviceTarget::Block);
+    // the blocked devices come first, in a list of their own
     window.handle(&Event::Devices {
-        rows: vec![keyboard.clone(), stick.clone()],
+        rows: vec![stick.clone(), keyboard.clone()],
         changes: vec![Change::Insert(0), Change::Insert(1)],
     });
-    assert_eq!(pages.devices.titles(), ["Receiver", "046d:c52b"]);
+    assert_eq!(pages.devices.titles(), ["046d:c52b", "Receiver"]);
+    assert_eq!(pages.devices.groups(), [(1, true), (1, true)]);
     // what a row offers is core's: Allow is off for a device allowed already
     assert_eq!(
         pages.devices.offers(),
         [
-            [false, true, true, true, true],
-            [true, true, true, true, true]
+            [true, true, true, true, true],
+            [false, true, true, true, true]
         ]
+    );
+    // the button does what the state asks for, and the menu has the others
+    assert_eq!(
+        pages.devices.controls(),
+        [("device.allow".into(), 2), ("device.block".into(), 1)]
     );
     let mut renamed = keyboard.clone();
     renamed.name = "Unifying receiver".into();
     window.handle(&Event::Devices {
-        rows: vec![renamed.clone(), stick.clone()],
-        changes: vec![Change::Update(0)],
+        rows: vec![stick.clone(), renamed.clone()],
+        changes: vec![Change::Update(1)],
     });
-    assert_eq!(pages.devices.titles(), ["Unifying receiver", "046d:c52b"]);
+    assert_eq!(pages.devices.titles(), ["046d:c52b", "Unifying receiver"]);
     // a device with no name and no ID, and one this app cannot read, are headed by the words for them
     let mut bare = stick.clone();
     bare.id.clear();
     let mut odd = row(3, "block id 1 odd", DeviceTarget::Block);
     odd.unreadable = true;
     window.handle(&Event::Devices {
-        rows: vec![renamed.clone(), bare, odd],
-        changes: vec![Change::Update(1), Change::Insert(2)],
+        rows: vec![bare, odd, renamed.clone()],
+        changes: vec![Change::Update(0), Change::Insert(1)],
     });
+    assert_eq!(pages.devices.groups(), [(2, true), (1, true)]);
     assert_eq!(
-        pages.devices.offers()[2],
+        pages.devices.offers()[1],
         [true, true, false, false, false],
         "no Allow always and no badge for a device this app cannot read"
     );
     let titles = pages.devices.titles();
-    assert!(!titles[1].is_empty() && titles[1] != "046d:c52b");
-    assert!(!titles[2].is_empty() && titles[2] != "block id 1 odd");
-    assert_ne!(titles[1], titles[2]);
+    assert!(!titles[0].is_empty() && titles[0] != "046d:c52b");
+    assert!(!titles[1].is_empty() && titles[1] != "block id 1 odd");
+    assert_ne!(titles[0], titles[1]);
     window.handle(&Event::Devices {
-        rows: vec![renamed, stick.clone()],
-        changes: vec![Change::Remove(2), Change::Update(1)],
+        rows: vec![stick.clone(), renamed.clone()],
+        changes: vec![Change::Remove(1), Change::Update(0)],
     });
-    assert_eq!(pages.devices.titles(), ["Unifying receiver", "046d:c52b"]);
+    assert_eq!(pages.devices.titles(), ["046d:c52b", "Unifying receiver"]);
 
     window.handle(&Event::Busy(true));
     assert_eq!(pages.devices.open_state(), (true, false, false));
@@ -214,7 +222,21 @@ fn devices(window: &Window) {
         "one prompt at a time"
     );
     window.handle(&Event::Busy(false));
-    assert_eq!(pages.devices.offers()[1], [true, true, true, true, true]);
+    assert_eq!(pages.devices.offers()[0], [true, true, true, true, true]);
+
+    // a device that is allowed moves to the other list, and an empty group does not show
+    let mut allowed = stick.clone();
+    allowed.state = DeviceTarget::Allow;
+    window.handle(&Event::Devices {
+        rows: vec![renamed.clone(), allowed],
+        changes: vec![Change::Remove(0), Change::Insert(1)],
+    });
+    assert_eq!(pages.devices.titles(), ["Unifying receiver", "046d:c52b"]);
+    assert_eq!(pages.devices.groups(), [(0, false), (2, true)]);
+    window.handle(&Event::Devices {
+        rows: vec![stick.clone(), renamed],
+        changes: vec![Change::Remove(1), Change::Insert(0)],
+    });
 
     window.handle(&Event::Window(Order::show_device(
         DeviceHandle(2),
@@ -271,7 +293,7 @@ fn block_question(window: &Window, keyboard: &Row) {
     assert_eq!(pages.devices.open_state(), (false, true, true));
     window.handle(&Event::Devices {
         rows: vec![keyboard.clone()],
-        changes: vec![Change::Remove(1)],
+        changes: vec![Change::Remove(0)],
     });
     assert_eq!(pages.devices.open_state(), (false, false, true));
     window.handle(&Event::Withdrawn(Asking::Block));
@@ -299,6 +321,18 @@ fn activity(window: &Window) {
     assert_eq!(titles.len(), 2);
     assert_eq!(titles[1], "Old", "newest first");
     assert!(problem);
+    assert_eq!(pages.activity.days(), 1);
+
+    // each day has its own group
+    let mut later = entry("Later", activity::Event::Allow);
+    later.time += 2 * 86_400;
+    window.handle(&Event::Activity(ActivityView {
+        entries: vec![entry("Old", activity::Event::PluggedBlocked), later],
+        problem: None,
+        path: None,
+    }));
+    assert_eq!(pages.activity.titles().0, ["Later", "Old"]);
+    assert_eq!(pages.activity.days(), 2);
 }
 
 /// A GIO menu has no tooltips: the Custom banner says why Protected is not offered, after what Custom means.

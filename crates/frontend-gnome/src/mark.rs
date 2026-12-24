@@ -1,5 +1,5 @@
-//! What marks a device, a rule or an entry of the activity: core's `Mark` says which, this says the icon and the
-//! style GNOME draws it with. The words next to a mark always say the same.
+//! What marks a device, a rule or an entry of the activity: core's `Mark` says which, this says the icon GNOME
+//! draws it with. The words next to a mark always say the same.
 
 use usbguard_gui_core::mark::Mark;
 
@@ -12,14 +12,5 @@ pub const fn mark_icon(mark: Mark) -> &'static str {
         Mark::Matches => "edit-find-symbolic",
         Mark::Unreadable => "dialog-warning-symbolic",
         Mark::Unknown => "dialog-question-symbolic",
-    }
-}
-
-/// The style of a mark's icon: green for allowed and red for rejected, none for the others.
-pub const fn state_style(mark: Mark) -> Option<&'static str> {
-    match mark {
-        Mark::Allowed => Some("success"),
-        Mark::Rejected => Some("error"),
-        Mark::Blocked | Mark::Matches | Mark::Unreadable | Mark::Unknown => None,
     }
 }

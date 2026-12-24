@@ -47,14 +47,6 @@ mod imp {
         #[template_child]
         pub problem: TemplateChild<adw::Banner>,
         #[template_child]
-        pub new_preset: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub import: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub from_devices: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub save_all: TemplateChild<gtk::Button>,
-        #[template_child]
         pub unprotected: TemplateChild<gtk::Label>,
         #[template_child]
         pub notices: TemplateChild<gtk::ListBox>,
@@ -113,7 +105,7 @@ const fn row_icon(warning: bool, active: bool) -> &'static str {
     } else if active {
         "object-select-symbolic"
     } else {
-        "emblem-documents-symbolic"
+        "x-office-document-symbolic"
     }
 }
 
@@ -127,56 +119,24 @@ fn button(label: &str, tooltip: Option<&str>) -> gtk::Button {
     button
 }
 
+/// Whether the row's action is Save: a draft that was never saved cannot be applied.
+const fn saves_first(row: &ListRow) -> bool {
+    row.unsaved && !row.saved
+}
+
 impl PresetsPage {
     fn set_up(&self) {
         let imp = self.imp();
-        imp.new_preset.set_label(&show_words(Fixed::NewPreset));
-        imp.import.set_label(&show_words(Fixed::Import));
-        imp.import.set_tooltip_text(Some(&words(Fixed::ImportHint)));
-        imp.from_devices.set_label(&show_words(Fixed::FromDevices));
-        imp.save_all.set_label(&show_words(Fixed::SaveAll));
-        imp.save_all
-            .set_tooltip_text(Some(&words(Fixed::SaveAllHint)));
         imp.unprotected.set_label(&words(Fixed::Unprotected));
         imp.empty.set_title(&words(Fixed::Empty));
         imp.empty
             .set_description(Some(&escaped(&words(Fixed::EmptyExplained))));
         imp.empty_new.set_label(&show_words(Fixed::NewPreset));
-        // New preset's key is the window's, and the tooltip tells it
-        let new_hint = text::with_key(
-            Message::Fixed(usbguard_gui_core::text::pages::Fixed::Presets(
-                Fixed::NewPreset,
-            )),
-            "<Control>n",
-        );
-        imp.new_preset.set_tooltip_text(Some(&new_hint));
-        imp.empty_new.set_tooltip_text(Some(&new_hint));
         imp.store_problem
             .set_button_label(Some(&text::app(app::Fixed::Retry)));
         imp.store_problem
             .connect_button_clicked(|_| session::with(Session::read_saved_presets));
-        for button in [&imp.new_preset, &imp.empty_new] {
-            button.connect_clicked(glib::clone!(
-                #[weak(rename_to = page)]
-                self,
-                move |_| page.ask_name(NameMode::New, "", "")
-            ));
-        }
-        imp.from_devices.connect_clicked(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |_| page.ask_name(NameMode::Generate, "", "")
-        ));
-        imp.import.connect_clicked(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |_| page.ask_import()
-        ));
-        imp.save_all.connect_clicked(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |_| page.ask_save_all()
-        ));
+        imp.empty_new.set_action_name(Some("win.new-preset"));
         self.show();
     }
 
@@ -216,12 +176,30 @@ impl PresetsPage {
     }
 
     /// Whether Save and Save All can be asked now, as the session says.
-    fn can_save(&self) -> bool {
+    pub fn can_save(&self) -> bool {
         self.imp()
             .view
             .borrow()
             .as_ref()
             .is_some_and(|view| view.can_save)
+    }
+
+    /// Whether a preset can be made from the connected devices now, as the session says.
+    pub fn can_generate(&self) -> bool {
+        self.imp()
+            .view
+            .borrow()
+            .as_ref()
+            .is_some_and(|view| view.can_generate)
+    }
+
+    /// Whether there are unsaved changes, for Save All.
+    pub fn has_unsaved(&self) -> bool {
+        self.imp()
+            .view
+            .borrow()
+            .as_ref()
+            .is_some_and(|view| view.presets.unsaved_count() > 0)
     }
 
     /// Whether the window lets a preset be applied now, as the session says.
@@ -239,12 +217,6 @@ impl PresetsPage {
         let view = imp.view.borrow().clone();
         let view = view.as_ref();
         self.show_banners(view);
-        imp.from_devices
-            .set_sensitive(view.is_some_and(|view| view.can_generate));
-        let unsaved = view.map_or(0, |view| view.presets.unsaved_count());
-        imp.save_all.set_visible(unsaved > 0);
-        imp.save_all
-            .set_sensitive(view.is_some_and(|view| view.can_save));
         imp.unprotected
             .set_visible(view.is_some_and(|view| view.unprotected));
         self.show_notices(view);
@@ -350,7 +322,7 @@ impl PresetsPage {
         imp.empty.set_visible(rows.is_empty());
     }
 
-    /// A preset's row: its name and what it holds, Save and Apply, and the other actions in a menu.
+    /// A preset's row: its name and what it holds, the action it asks for, and the other actions in a menu.
     /// The row says how its preset stands (`ListRow`); this only lays it out.
     fn preset_row(&self, view: &PresetsView, row: &ListRow) -> adw::ActionRow {
         let damaged = row.damaged();
@@ -379,7 +351,7 @@ impl PresetsPage {
                 self,
                 move |_| page.open_editor(&id, false)
             ));
-            self.add_save_and_apply(view, row, &widget);
+            self.add_action(view, row, &widget);
         }
         if !damaged || row.saved {
             widget.add_suffix(&self.row_menu(view, row, &widget));
@@ -387,8 +359,10 @@ impl PresetsPage {
         widget
     }
 
-    fn add_save_and_apply(&self, view: &PresetsView, row: &ListRow, widget: &adw::ActionRow) {
-        if row.unsaved {
+    /// The one action on the row: Save for a draft that was never saved, which cannot be applied, else Apply; the active
+    /// preset says Active in its place, and Re-apply is in its menu.
+    fn add_action(&self, view: &PresetsView, row: &ListRow, widget: &adw::ActionRow) {
+        if saves_first(row) {
             let save = button(&show_words(Fixed::Save), Some(&words(Fixed::SaveHint)));
             save.set_sensitive(view.can_save);
             let (id, name) = (row.id.clone(), row.name.clone());
@@ -398,19 +372,21 @@ impl PresetsPage {
                 move |_| page.ask_save(&id, &name)
             ));
             widget.add_suffix(&save);
+            return;
+        }
+        if row.active {
+            let active = gtk::Label::builder()
+                .label(words(Fixed::Active))
+                .css_classes(["success"])
+                .build();
+            widget.add_suffix(&active);
+            return;
         }
         let hint = row
             .apply
             .hint
             .map(|hint| text::plain(&Message::apply_hint(hint)));
-        let apply = button(
-            &show_words(if row.active {
-                Fixed::Reapply
-            } else {
-                Fixed::ApplyAsks
-            }),
-            hint.as_deref(),
-        );
+        let apply = button(&show_words(Fixed::ApplyAsks), hint.as_deref());
         apply.set_sensitive(row.apply.enabled);
         let id = row.id.clone();
         apply.connect_clicked(glib::clone!(
@@ -445,6 +421,19 @@ impl PresetsPage {
             group.add_action(&entry);
             menu.append(Some(&show_words(fixed)), Some(&format!("row.{action}")));
         };
+        if row.unsaved && !damaged && !saves_first(row) {
+            add("save", Fixed::Save, view.can_save, Self::ask_save);
+        }
+        if row.active && !damaged {
+            add(
+                "reapply",
+                Fixed::Reapply,
+                row.apply.enabled,
+                |page, id, _| {
+                    page.start_apply(id);
+                },
+            );
+        }
         if row.can_discard {
             add("discard", Fixed::DiscardChanges, true, Self::ask_discard);
         }
@@ -742,7 +731,7 @@ impl PresetsPage {
         dialog.present(self.root().as_ref());
     }
 
-    fn ask_save_all(&self) {
+    pub fn ask_save_all(&self) {
         let lines = self
             .imp()
             .view
@@ -772,7 +761,7 @@ impl PresetsPage {
     }
 
     /// Import: a rule file chosen in the file dialog (the portal in the Flatpak) becomes a preset, never applied.
-    fn ask_import(&self) {
+    pub fn ask_import(&self) {
         let rules = gtk::FileFilter::new();
         rules.set_name(Some(&words(Fixed::RuleFiles)));
         for pattern in IMPORT_PATTERNS {
