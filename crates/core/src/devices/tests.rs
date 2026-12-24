@@ -281,12 +281,29 @@ fn the_diff_inserts_removes_and_updates_in_place() {
     let c = daemon.plug(stick("c"));
     daemon.unplug(a);
     let new = rows(&listed(&daemon), &ids);
-    assert_eq!(new.iter().map(|r| r.handle).collect::<Vec<_>>(), [b, c]);
+    assert_eq!(
+        new.iter().map(|r| r.handle).collect::<Vec<_>>(),
+        [c, b],
+        "blocked first"
+    );
     assert_eq!(
         diff(&old, &new),
-        [Change::Remove(0), Change::Update(0), Change::Insert(1)]
+        [
+            Change::Remove(1),
+            Change::Remove(0),
+            Change::Insert(0),
+            Change::Insert(1)
+        ],
+        "an allowed device moves to the other group"
     );
     assert_eq!(diff(&new, &new), []);
+    let mut renamed = new.clone();
+    renamed[1].name = "other".into();
+    assert_eq!(diff(&new, &renamed), [Change::Update(1)]);
+    assert_eq!(
+        [Group::Blocked, Group::Allowed].map(|group| group.count(&new)),
+        [1, 1]
+    );
 }
 
 #[test]

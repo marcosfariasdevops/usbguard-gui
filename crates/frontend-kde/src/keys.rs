@@ -137,6 +137,14 @@ pub fn port_kind_named(key: &str) -> Option<Kind> {
 }
 
 /// What a device is, the same names as [`port_kind`] where they overlap.
+/// The group of the devices list a device is in.
+pub const fn device_group(group: devices::Group) -> &'static str {
+    match group {
+        devices::Group::Blocked => "blocked",
+        devices::Group::Allowed => "allowed",
+    }
+}
+
 pub const fn device_kind(kind: devices::Kind) -> &'static str {
     match kind {
         devices::Kind::Keyboard => "keyboard",

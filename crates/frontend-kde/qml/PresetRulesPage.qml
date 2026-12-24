@@ -138,11 +138,21 @@ Kirigami.ScrollablePage {
             enabled: page.rules.canApply
             tooltip: Words.presetsApplyHint
             onTriggered: page.applyRequested(page.rules.presetId)
+        },
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
 
     header: ColumnLayout {
         spacing: 0
+
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true

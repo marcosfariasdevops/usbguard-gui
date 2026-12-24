@@ -370,6 +370,8 @@ pub enum Message {
     ActionPausedAlready,
     /// Why the desktop file's Pause changed nothing: Paused is not offered from Custom.
     ActionPauseFromCustom,
+    /// How long Paused has left, as short as the state's name takes it: minutes rounded up; 0 when it is ending now.
+    PausedTime { minutes: u64 },
     /// How long Paused has left, in minutes rounded up; 0 when it is ending now.
     PausedLeft { minutes: u64 },
     /// A device as a notification names it: its name, its maker (empty when not known), its kind and its port.
@@ -653,6 +655,7 @@ impl Message {
             Self::ActionStateUnknown => desktop::action_state_unknown(),
             Self::ActionPausedAlready => desktop::action_paused_already(),
             Self::ActionPauseFromCustom => desktop::action_pause_from_custom(),
+            Self::PausedTime { minutes } => desktop::paused_time(*minutes),
             Self::PausedLeft { minutes } => desktop::paused_left(*minutes),
             Self::NoteDevice {
                 device,

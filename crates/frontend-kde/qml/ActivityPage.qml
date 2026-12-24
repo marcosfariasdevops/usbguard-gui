@@ -15,15 +15,36 @@ import dev.marcosfarias.usbguardgui
 Kirigami.ScrollablePage {
     id: page
 
+    required property DaemonConnection connection
+
     required property ActivityLog log
 
     readonly property var entries: page.log.entries
 
     title: Words.devicesActivityTitle
 
-    // The outcome is never told by colour alone: each has its own icon and its own words.
+    // An entry's clock time, and its day as one number that grows by one a day.
     function timeLabel(seconds) {
-        return Qt.formatDateTime(new Date(seconds * 1000), Locale.ShortFormat);
+        return new Date(seconds * 1000).toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
+    }
+
+    function fullLabel(seconds) {
+        return new Date(seconds * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat);
+    }
+
+    function startOfDay(date) {
+        return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    }
+
+    // What heads the entries of the day `seconds` is in: Today, Yesterday, else its date.
+    function dayLabel(seconds) {
+        const day = page.startOfDay(new Date(seconds * 1000));
+        const today = page.startOfDay(new Date());
+        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+        if (day.getTime() === today.getTime()) {
+            return Words.devicesToday;
+        }
+        return day.getTime() === yesterday.getTime() ? Words.devicesYesterday : day.toLocaleDateString(Qt.locale(), Locale.LongFormat);
     }
 
     actions: [
@@ -33,11 +54,21 @@ Kirigami.ScrollablePage {
             tooltip: Words.devicesClearTooltip
             enabled: page.log.count > 0
             onTriggered: clearDialog.open()
+        },
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
 
     header: ColumnLayout {
         spacing: 0
+
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -53,6 +84,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: clearDialog
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         title: Words.devicesClearTitle
         subtitle: Words.devicesClearText
         dialogType: KirigamiDialogs.PromptDialog.Warning
@@ -103,10 +135,9 @@ Kirigami.ScrollablePage {
             required property int index
             required property var modelData
 
-            readonly property string name: modelData.title
-            readonly property string outcome: modelData.eventText
-            // the line is core's; only how the time reads is the page's
-            readonly property string details: DevicesText.activityDetails(modelData.port, page.timeLabel(modelData.time))
+            readonly property string day: page.dayLabel(modelData.time)
+            // the first entry of its day carries the day's heading
+            readonly property bool first: index === 0 || page.dayLabel(page.entries[index - 1].time) !== day
 
             width: ListView.view.width
             hoverEnabled: false
@@ -117,44 +148,54 @@ Kirigami.ScrollablePage {
             // the ring, and a screen reader reads each entry by its name
             Accessible.role: Accessible.ListItem
             Accessible.focusable: true
-            Accessible.name: page.log.accessibleName(index, page.timeLabel(modelData.time))
+            Accessible.name: page.log.accessibleName(index, page.fullLabel(modelData.time))
 
-            contentItem: RowLayout {
-                spacing: Kirigami.Units.largeSpacing
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.smallSpacing
 
-                Kirigami.Icon {
-                    Accessible.ignored: true
-                    source: row.modelData.markIcon
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-                    Layout.alignment: Qt.AlignTop
+                Kirigami.ListSectionHeader {
+                    Layout.fillWidth: true
+                    // why: the heading is a row of the page and not of the entry, so it takes no padding of the entry's
+                    Layout.leftMargin: -row.leftPadding
+                    Layout.rightMargin: -row.rightPadding
+                    visible: row.first
+                    text: row.day
                 }
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
+                RowLayout {
+                    spacing: Kirigami.Units.largeSpacing
 
-                    Kirigami.Heading {
+                    Kirigami.Icon {
+                        Accessible.ignored: true
+                        source: row.modelData.markIcon
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                    }
+
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        level: 4
-                        text: row.name
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
+                        spacing: 0
+
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: row.modelData.title
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
+
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: row.modelData.line
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                        }
                     }
 
                     QQC2.Label {
-                        Layout.fillWidth: true
-                        text: row.outcome
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        font.bold: true
-                    }
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: row.details
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
+                        text: page.timeLabel(row.modelData.time)
+                        color: Kirigami.Theme.disabledTextColor
                     }
                 }
             }

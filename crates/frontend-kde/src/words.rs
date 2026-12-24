@@ -34,6 +34,8 @@ mod ffi {
         #[qproperty(QString, app_locked, cxx_name = "appLocked", READ, CONSTANT)]
         #[qproperty(QString, app_paused, cxx_name = "appPaused", READ, CONSTANT)]
         #[qproperty(QString, app_settings, cxx_name = "appSettings", READ, CONSTANT)]
+        #[qproperty(QString, app_preferences, cxx_name = "appPreferences", READ, CONSTANT)]
+        #[qproperty(QString, app_preferences_title, cxx_name = "appPreferencesTitle", READ, CONSTANT)]
         #[qproperty(QString, app_main_menu, cxx_name = "appMainMenu", READ, CONSTANT)]
         #[qproperty(QString, app_about, cxx_name = "appAbout", READ, CONSTANT)]
         #[qproperty(QString, app_quit, cxx_name = "appQuit", READ, CONSTANT)]
@@ -55,12 +57,8 @@ mod ffi {
         #[qproperty(QString, devices_always_button, cxx_name = "devicesAlwaysButton", READ, CONSTANT)]
         #[qproperty(QString, devices_only_this_port, cxx_name = "devicesOnlyThisPort", READ, CONSTANT)]
         #[qproperty(QString, devices_two_prompts, cxx_name = "devicesTwoPrompts", READ, CONSTANT)]
-        #[qproperty(QString, devices_column_name, cxx_name = "devicesColumnName", READ, CONSTANT)]
-        #[qproperty(QString, devices_column_kind, cxx_name = "devicesColumnKind", READ, CONSTANT)]
-        #[qproperty(QString, devices_column_connection, cxx_name = "devicesColumnConnection", READ, CONSTANT)]
-        #[qproperty(QString, devices_column_port, cxx_name = "devicesColumnPort", READ, CONSTANT)]
-        #[qproperty(QString, devices_column_usb_id, cxx_name = "devicesColumnUsbId", READ, CONSTANT)]
-        #[qproperty(QString, devices_column_state, cxx_name = "devicesColumnState", READ, CONSTANT)]
+        #[qproperty(QString, devices_blocked_group, cxx_name = "devicesBlockedGroup", READ, CONSTANT)]
+        #[qproperty(QString, devices_allowed_group, cxx_name = "devicesAllowedGroup", READ, CONSTANT)]
         #[qproperty(QString, devices_no_devices, cxx_name = "devicesNoDevices", READ, CONSTANT)]
         #[qproperty(QString, devices_any_of_model, cxx_name = "devicesAnyOfModel", READ, CONSTANT)]
         #[qproperty(QString, devices_allow, cxx_name = "devicesAllow", READ, CONSTANT)]
@@ -72,6 +70,8 @@ mod ffi {
         #[qproperty(QString, devices_hide_rule_text, cxx_name = "devicesHideRuleText", READ, CONSTANT)]
         #[qproperty(QString, devices_delete, cxx_name = "devicesDelete", READ, CONSTANT)]
         #[qproperty(QString, devices_activity_title, cxx_name = "devicesActivityTitle", READ, CONSTANT)]
+        #[qproperty(QString, devices_today, cxx_name = "devicesToday", READ, CONSTANT)]
+        #[qproperty(QString, devices_yesterday, cxx_name = "devicesYesterday", READ, CONSTANT)]
         #[qproperty(QString, devices_clear, cxx_name = "devicesClear", READ, CONSTANT)]
         #[qproperty(QString, devices_clear_tooltip, cxx_name = "devicesClearTooltip", READ, CONSTANT)]
         #[qproperty(QString, devices_clear_title, cxx_name = "devicesClearTitle", READ, CONSTANT)]
@@ -82,6 +82,7 @@ mod ffi {
         // presets
         #[qproperty(QString, presets_title, cxx_name = "presetsTitle", READ, CONSTANT)]
         #[qproperty(QString, presets_new_preset, cxx_name = "presetsNewPreset", READ, CONSTANT)]
+        #[qproperty(QString, presets_add_preset, cxx_name = "presetsAddPreset", READ, CONSTANT)]
         #[qproperty(QString, presets_import, cxx_name = "presetsImport", READ, CONSTANT)]
         #[qproperty(QString, presets_import_hint, cxx_name = "presetsImportHint", READ, CONSTANT)]
         #[qproperty(QString, presets_from_devices, cxx_name = "presetsFromDevices", READ, CONSTANT)]
@@ -273,6 +274,8 @@ pub struct WordsRust {
     app_locked: QString,
     app_paused: QString,
     app_settings: QString,
+    app_preferences: QString,
+    app_preferences_title: QString,
     app_main_menu: QString,
     app_about: QString,
     app_quit: QString,
@@ -294,12 +297,8 @@ pub struct WordsRust {
     devices_always_button: QString,
     devices_only_this_port: QString,
     devices_two_prompts: QString,
-    devices_column_name: QString,
-    devices_column_kind: QString,
-    devices_column_connection: QString,
-    devices_column_port: QString,
-    devices_column_usb_id: QString,
-    devices_column_state: QString,
+    devices_blocked_group: QString,
+    devices_allowed_group: QString,
     devices_no_devices: QString,
     devices_any_of_model: QString,
     devices_allow: QString,
@@ -311,6 +310,8 @@ pub struct WordsRust {
     devices_hide_rule_text: QString,
     devices_delete: QString,
     devices_activity_title: QString,
+    devices_today: QString,
+    devices_yesterday: QString,
     devices_clear: QString,
     devices_clear_tooltip: QString,
     devices_clear_title: QString,
@@ -321,6 +322,7 @@ pub struct WordsRust {
     // presets
     presets_title: QString,
     presets_new_preset: QString,
+    presets_add_preset: QString,
     presets_import: QString,
     presets_import_hint: QString,
     presets_from_devices: QString,
@@ -516,6 +518,8 @@ impl Default for WordsRust {
             app_locked: say(Fixed::App(pages::app::Fixed::Locked)),
             app_paused: say(Fixed::App(pages::app::Fixed::Paused)),
             app_settings: say(Fixed::App(pages::app::Fixed::Settings)),
+            app_preferences: say(Fixed::App(pages::app::Fixed::Preferences)),
+            app_preferences_title: say(Fixed::App(pages::app::Fixed::PreferencesTitle)),
             app_main_menu: say(Fixed::App(pages::app::Fixed::MainMenu)),
             app_about: say(Fixed::App(pages::app::Fixed::About)),
             app_quit: say(Fixed::App(pages::app::Fixed::Quit)),
@@ -537,12 +541,8 @@ impl Default for WordsRust {
             devices_always_button: say(Fixed::Devices(pages::devices::Fixed::AlwaysButton)),
             devices_only_this_port: say(Fixed::Devices(pages::devices::Fixed::OnlyThisPort)),
             devices_two_prompts: say(Fixed::Devices(pages::devices::Fixed::TwoPrompts)),
-            devices_column_name: say(Fixed::Devices(pages::devices::Fixed::ColumnName)),
-            devices_column_kind: say(Fixed::Devices(pages::devices::Fixed::ColumnKind)),
-            devices_column_connection: say(Fixed::Devices(pages::devices::Fixed::ColumnConnection)),
-            devices_column_port: say(Fixed::Devices(pages::devices::Fixed::ColumnPort)),
-            devices_column_usb_id: say(Fixed::Devices(pages::devices::Fixed::ColumnUsbId)),
-            devices_column_state: say(Fixed::Devices(pages::devices::Fixed::ColumnState)),
+            devices_blocked_group: say(Fixed::Devices(pages::devices::Fixed::BlockedGroup)),
+            devices_allowed_group: say(Fixed::Devices(pages::devices::Fixed::AllowedGroup)),
             devices_no_devices: say(Fixed::Devices(pages::devices::Fixed::NoDevices)),
             devices_any_of_model: say(Fixed::Devices(pages::devices::Fixed::AnyOfModel)),
             devices_allow: say(Fixed::Devices(pages::devices::Fixed::Allow)),
@@ -554,6 +554,8 @@ impl Default for WordsRust {
             devices_hide_rule_text: say(Fixed::Devices(pages::devices::Fixed::HideRuleText)),
             devices_delete: say(Fixed::Devices(pages::devices::Fixed::Delete)),
             devices_activity_title: say(Fixed::Devices(pages::devices::Fixed::ActivityTitle)),
+            devices_today: say(Fixed::Devices(pages::devices::Fixed::Today)),
+            devices_yesterday: say(Fixed::Devices(pages::devices::Fixed::Yesterday)),
             devices_clear: say(Fixed::Devices(pages::devices::Fixed::Clear)),
             devices_clear_tooltip: say(Fixed::Devices(pages::devices::Fixed::ClearTooltip)),
             devices_clear_title: say(Fixed::Devices(pages::devices::Fixed::ClearTitle)),
@@ -564,6 +566,7 @@ impl Default for WordsRust {
             // presets
             presets_title: say(Fixed::Presets(pages::presets::Fixed::Title)),
             presets_new_preset: say(Fixed::Presets(pages::presets::Fixed::NewPreset)),
+            presets_add_preset: say(Fixed::Presets(pages::presets::Fixed::AddPreset)),
             presets_import: say(Fixed::Presets(pages::presets::Fixed::Import)),
             presets_import_hint: say(Fixed::Presets(pages::presets::Fixed::ImportHint)),
             presets_from_devices: say(Fixed::Presets(pages::presets::Fixed::FromDevices)),

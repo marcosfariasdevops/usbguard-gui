@@ -15,7 +15,6 @@ mod editor;
 mod identity;
 mod keys;
 mod page_app;
-mod page_devices;
 mod page_guide;
 mod page_ports_settings;
 mod page_presets;

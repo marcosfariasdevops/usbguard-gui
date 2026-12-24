@@ -232,7 +232,7 @@ fn paused_shows_how_long_it_has_left_and_custom_is_shown_as_it_is() {
         look,
         Look {
             icon: "security-low".to_owned(),
-            title: "USBGuard GUI: Paused (Paused ends on its own in 5 minutes.)".to_owned(),
+            title: "USBGuard GUI: Paused (5 min)".to_owned(),
             tooltip: "Devices no rule matches are allowed when plugged in. Block rules still apply. Paused ends on its own in 5 minutes.".to_owned(),
             attention: true,
         }
@@ -242,19 +242,19 @@ fn paused_shows_how_long_it_has_left_and_custom_is_shown_as_it_is() {
         MenuItem {
             checked: Some(true),
             enabled: false,
-            ..item("", "Paused (Paused ends on its own in 5 minutes.)", "")
+            ..item("", "Paused (5 min)", "")
         }
     );
     // the time left as the clock moves, rounded up, and then ending
     let from = desktop.shown().len();
     ui.set_now(START + 61);
     icon(&mut ui, &desktop, from, |look, _| {
-        look.title == "USBGuard GUI: Paused (Paused ends on its own in 4 minutes.)"
+        look.title == "USBGuard GUI: Paused (4 min)"
     });
     let from = desktop.shown().len();
     ui.set_now(START + 5 * 60);
     icon(&mut ui, &desktop, from, |look, _| {
-        look.title == "USBGuard GUI: Paused (Paused is ending now.)"
+        look.title == "USBGuard GUI: Paused (ending now)"
     });
 }
 

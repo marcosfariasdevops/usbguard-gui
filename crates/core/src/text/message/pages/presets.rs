@@ -11,6 +11,8 @@ fixed! {
     /// The name a preset made from the rules `USBGuard` has is given first.
     DefaultCurrent => tr("@item default name of a preset made from the rules USBGuard has now", "Current rules"),
     NewPreset => tr("@action:button", "New preset").asks(),
+    /// The button whose menu adds a preset: a new one, one from a file or one from the connected devices.
+    AddPreset => tr("@info:tooltip", "Add preset"),
     Import => tr("@action:button", "Import").asks(),
     ImportHint => tr("@info:tooltip", "Make a preset from a USBGuard rule file. Nothing is applied."),
     FromDevices => tr("@action:button", "From connected devices").asks(),

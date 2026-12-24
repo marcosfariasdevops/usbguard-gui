@@ -43,13 +43,7 @@ mod imp {
         #[template_child]
         pub no_ports: TemplateChild<adw::StatusPage>,
         #[template_child]
-        pub layout_label: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub layouts: TemplateChild<gtk::DropDown>,
-        #[template_child]
-        pub new_layout: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub menu: TemplateChild<gtk::MenuButton>,
+        pub layouts: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub outline: TemplateChild<gtk::Grid>,
         #[template_child]
@@ -282,6 +276,9 @@ fn port_row(entry: &Entry, depth: usize) -> adw::ActionRow {
         image.add_css_class("dimmed");
     }
     row.add_prefix(&image);
+    let next = gtk::Image::from_icon_name("go-next-symbolic");
+    next.set_accessible_role(gtk::AccessibleRole::Presentation);
+    row.add_suffix(&next);
     row.upcast_ref::<gtk::Widget>()
         .update_property(&[gtk::accessible::Property::Label(&text::plain(
             &Message::port_accessible(entry),
@@ -315,15 +312,11 @@ impl PortsPage {
             .set_description(Some(&glib::markup_escape_text(&words(
                 ps::Fixed::NoPortsExplained,
             ))));
-        imp.layout_label.set_label(&words(ps::Fixed::Layout));
         imp.layouts
-            .update_property(&[gtk::accessible::Property::Label(&words(
-                ps::Fixed::PortLayout,
-            ))]);
-        let new_layout = words(ps::Fixed::NewLayout);
-        imp.new_layout.set_tooltip_text(Some(&new_layout));
-        imp.new_layout
-            .update_property(&[gtk::accessible::Property::Label(&new_layout)]);
+            .set_title(&glib::markup_escape_text(&words(ps::Fixed::Layout)));
+        imp.layouts.upcast_ref::<gtk::Widget>().update_property(&[
+            gtk::accessible::Property::Label(&words(ps::Fixed::PortLayout)),
+        ]);
         imp.computer.set_label(&words(ps::Fixed::ThisComputer));
         imp.dock_group
             .set_title(&glib::markup_escape_text(&words(ps::Fixed::OnHubPorts)));
@@ -358,36 +351,8 @@ impl PortsPage {
         simple("rename-layout", |page| page.ask_layout(LayoutAsk::Rename));
         simple("delete-layout", Self::ask_delete_layout);
         simple("reset-all", |_| correct(PortCorrection::Reset(None)));
-        self.insert_action_group("ports", Some(&actions));
         imp.actions.replace(Some(actions));
 
-        let menu = gio::Menu::new();
-        let view = gio::Menu::new();
-        view.append(Some(&show_words(ps::Fixed::ShowAsTree)), Some("ports.tree"));
-        menu.append_section(None, &view);
-        let layouts = gio::Menu::new();
-        for (fixed, action) in [
-            (ps::Fixed::NewLayout, "ports.new-layout"),
-            (ps::Fixed::DuplicateLayout, "ports.duplicate-layout"),
-            (ps::Fixed::RenameLayout, "ports.rename-layout"),
-            (ps::Fixed::DeleteLayout, "ports.delete-layout"),
-        ] {
-            layouts.append(Some(&show_words(fixed)), Some(action));
-        }
-        menu.append_section(None, &layouts);
-        let more = gio::Menu::new();
-        for (fixed, action) in [
-            (ps::Fixed::ResetAll, "ports.reset-all"),
-            (ps::Fixed::Refresh, "win.refresh-ports"),
-        ] {
-            more.append(Some(&show_words(fixed)), Some(action));
-        }
-        menu.append_section(None, &more);
-        imp.menu.set_menu_model(Some(&menu));
-        imp.menu
-            .set_tooltip_text(Some(&text::app(app::Fixed::MainMenu)));
-
-        imp.new_layout.set_action_name(Some("ports.new-layout"));
         imp.layouts.connect_selected_notify(glib::clone!(
             #[weak(rename_to = page)]
             self,
@@ -412,6 +377,42 @@ impl PortsPage {
             ));
         }
         self.show();
+    }
+
+    /// The page's actions, which the window's top bar offers under the name `ports`.
+    pub fn actions(&self) -> Option<gio::SimpleActionGroup> {
+        self.imp().actions.borrow().clone()
+    }
+
+    /// The menu of the page's actions, for the window's top bar.
+    pub fn menu() -> gio::Menu {
+        let menu = gio::Menu::new();
+        let view = gio::Menu::new();
+        view.append(Some(&show_words(ps::Fixed::ShowAsTree)), Some("ports.tree"));
+        menu.append_section(None, &view);
+        let layouts = gio::Menu::new();
+        for (fixed, action) in [
+            (ps::Fixed::DuplicateLayout, "ports.duplicate-layout"),
+            (ps::Fixed::RenameLayout, "ports.rename-layout"),
+            (ps::Fixed::DeleteLayout, "ports.delete-layout"),
+        ] {
+            layouts.append(Some(&show_words(fixed)), Some(action));
+        }
+        menu.append_section(None, &layouts);
+        let more = gio::Menu::new();
+        for (fixed, action) in [
+            (ps::Fixed::ResetAll, "ports.reset-all"),
+            (ps::Fixed::Refresh, "win.refresh-ports"),
+        ] {
+            more.append(Some(&show_words(fixed)), Some(action));
+        }
+        menu.append_section(None, &more);
+        menu
+    }
+
+    /// The name of New layout, for its button in the window's top bar.
+    pub fn new_layout_words() -> String {
+        words(ps::Fixed::NewLayout)
     }
 
     /// The ports and layouts, as the session read them again.

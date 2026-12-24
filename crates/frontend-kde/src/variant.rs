@@ -395,19 +395,18 @@ impl ToVariant for SaveAllLines {
 }
 
 impl ToVariant for activity::Entry {
-    /// `{time, title, port, event, eventText}`; `title` is what heads the entry, the device or the words for one without
+    /// `{time, title, line, event, markIcon}`; `line` is what happened and where; `title` is what heads the entry, the device or the words for one without
     /// a name.
     fn to_variant(&self) -> QVariant {
         map([
             ("time", QVariant::from(&self.time)),
             ("title", text(&words::row(&RowText::activity_title(self)))),
-            ("port", text(&self.port)),
+            ("line", say(&Message::activity_line(self))),
             ("event", text(keys::activity_event(self.event))),
             (
                 "markIcon",
                 text(keys::mark_icon(Mark::of_event(self.event))),
             ),
-            ("eventText", say(&Message::ActivityEvent(self.event))),
         ])
     }
 }
@@ -625,7 +624,7 @@ mod tests {
         };
         assert_eq!(
             keys(&entry.to_variant()),
-            ["event", "eventText", "markIcon", "port", "time", "title"]
+            ["event", "line", "markIcon", "time", "title"]
         );
     }
 

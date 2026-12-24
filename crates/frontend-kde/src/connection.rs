@@ -24,7 +24,7 @@ use cxx_qt_lib::{
 };
 use usbguard_gui_core::connection::State;
 use usbguard_gui_core::desktop::describe_row;
-use usbguard_gui_core::devices::{Action, Change, Outcome, Row};
+use usbguard_gui_core::devices::{Action, Change, Group, Outcome, Row};
 use usbguard_gui_core::ports::dialog::{LayoutAsk, LayoutDialog, SideChoices, devices_usable};
 use usbguard_gui_core::ports::{Layouts, Outline, PortId};
 use usbguard_gui_core::protection::{self, pause_minutes};
@@ -40,7 +40,6 @@ use crate::variant::{
     OfferVariant, ToVariant, banner, changed_span, choices, layout_dialog, map, pause_choices,
     port_details, port_kinds,
 };
-use usbguard_gui_core::mark::Mark;
 use usbguard_gui_core::text::{Message, RowText};
 
 /// What happened to a device in words, for the outcomes that have a sentence; empty for the others.
@@ -50,32 +49,35 @@ fn outcome_text(row: Option<&Row>, outcome: &Outcome) -> String {
         .map_or_else(String::new, |message| words::show(&message))
 }
 
+/// What heads each group of the list, by its key.
+fn group_titles(rows: &[Row]) -> QVariant {
+    map([Group::Blocked, Group::Allowed].map(|group| {
+        (
+            keys::device_group(group),
+            text(&words::show(&Message::device_group(group, rows))),
+        )
+    }))
+}
+
 /// `Qt::UserRole`, where a model's own roles start.
 const USER_ROLE: i32 = 0x0100;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 21] = [
+const ROLES: [&str; 14] = [
     "handle",
     "title",
     "maker",
-    "makerLine",
-    "makerAlone",
-    "deviceId",
-    "kindText",
+    "details",
+    "group",
     "kindIcon",
     "port",
-    "anyOfModel",
-    "input",
     "sentenceName",
+    "anyOfModel",
     "offersAllowAlways",
-    "linkText",
-    "stateText",
     "canAllow",
     "canBlock",
     "canAllowAlways",
-    "details",
     "accessibleName",
-    "markIcon",
 ];
 
 /// The roles that say what a row offers (`usbguard_gui_core::devices::Offer`), which a device request that waits
@@ -122,6 +124,8 @@ mod ffi {
         /// its password prompt. `protection` is `protected`, `locked`, `paused` or `custom` while connected and
         /// empty otherwise; `helper` says whether the helper that turns protection back on without a prompt is
         /// installed (ADR 0007);
+        /// `groupTitles` heads each group of the list, by the key its `group` role gives: `{blocked, allowed}`;
+        /// `protectionName` is the state in words, with the time Paused has left, and `protectionHint` what it means;
         /// `protectionIcon` is the key of the state's icon (`protected`, `locked`, `paused`, `custom`, `failed`, `notConnected`);
         /// `protectionChoices` is what the menu offers, as a JS object `{protected, locked, paused}` of `{enabled, checked, hint}`;
         /// `protectionBanner` and `connectionBanner` are the banners as the session says them, each a JS object
@@ -140,9 +144,12 @@ mod ffi {
         #[qproperty(bool, connected)]
         #[qproperty(i32, device_count)]
         #[qproperty(bool, policy_empty)]
+        #[qproperty(QVariant, group_titles)]
         #[qproperty(bool, busy)]
         #[qproperty(QString, protection)]
         #[qproperty(bool, helper)]
+        #[qproperty(QString, protection_name)]
+        #[qproperty(QString, protection_hint)]
         #[qproperty(QString, protection_icon)]
         #[qproperty(QVariant, protection_choices)]
         #[qproperty(QVariant, protection_banner)]
@@ -381,9 +388,12 @@ pub struct DaemonConnectionRust {
     connected: bool,
     device_count: i32,
     policy_empty: bool,
+    group_titles: QVariant,
     busy: bool,
     protection: QString,
     helper: bool,
+    protection_name: QString,
+    protection_hint: QString,
     protection_icon: QString,
     protection_choices: QVariant,
     protection_banner: QVariant,
@@ -406,14 +416,18 @@ pub struct DaemonConnectionRust {
 impl Default for DaemonConnectionRust {
     fn default() -> Self {
         let protection = ProtectionView::default();
+        let headline = protection.headline(words::show);
         Self {
             connected: false,
             device_count: 0,
             policy_empty: false,
+            group_titles: group_titles(&[]),
             busy: false,
             protection: QString::default(),
             helper: false,
-            protection_icon: QString::from(keys::state_icon(protection.headline(words::show).icon)),
+            protection_name: QString::from(&words::show(&headline.name)),
+            protection_hint: QString::from(&words::show(&headline.hint)),
+            protection_icon: QString::from(keys::state_icon(headline.icon)),
             protection_choices: choices(&protection),
             protection_banner: banner(protection.banner(words::show).as_ref()),
             connection_banner: banner(connection_banner(&State::Connecting).as_ref()),
@@ -472,24 +486,17 @@ impl ffi::DaemonConnection {
             0 => QVariant::from(&handle_of(row.handle)),
             1 => text(&words::row(&RowText::device_title(row))),
             2 => text(&row.maker()),
-            3 => text(&words::row(&RowText::device_maker(row, true))),
-            4 => text(&words::row(&RowText::device_maker(row, false))),
-            5 => text(&row.id),
-            6 => text(&words::show(&Message::device_kinds(row))),
-            7 => text(row.kind().icon()),
-            8 => text(&row.port),
-            9 => QVariant::from(&row.offer(self.rust().busy).any_of_model),
-            10 => QVariant::from(&row.input),
-            11 => text(&words::row(&RowText::device_in_sentence(row.label()))),
-            12 => QVariant::from(&row.offer(self.rust().busy).always_offered),
-            13 => text(&Message::link(&row.link).map_or_else(String::new, |m| words::show(&m))),
-            14 => text(&words::show(&Message::DeviceState(row.state))),
-            15 => QVariant::from(&row.offer(self.rust().busy).allow),
-            16 => QVariant::from(&row.offer(self.rust().busy).block),
-            17 => QVariant::from(&row.offer(self.rust().busy).allow_always),
-            18 => text(&words::show(&Message::device_details(row))),
-            19 => text(&words::show(&Message::device_accessible(row))),
-            20 => text(keys::mark_icon(Mark::of_device(row.state))),
+            3 => text(&words::show(&Message::device_details(row))),
+            4 => text(keys::device_group(row.group())),
+            5 => text(row.kind().icon()),
+            6 => text(&row.port),
+            7 => text(&words::row(&RowText::device_in_sentence(row.label()))),
+            8 => QVariant::from(&row.offer(self.rust().busy).any_of_model),
+            9 => QVariant::from(&row.offer(self.rust().busy).always_offered),
+            10 => QVariant::from(&row.offer(self.rust().busy).allow),
+            11 => QVariant::from(&row.offer(self.rust().busy).block),
+            12 => QVariant::from(&row.offer(self.rust().busy).allow_always),
+            13 => text(&words::show(&Message::device_accessible(row))),
             _ => QVariant::default(),
         }
     }
@@ -829,9 +836,13 @@ impl ffi::DaemonConnection {
         let shown = view.shown.map_or("", keys::protection);
         self.as_mut().set_protection(QString::from(shown));
         self.as_mut().set_helper(view.helper);
-        let icon = view.headline(words::show).icon;
+        let headline = view.headline(words::show);
         self.as_mut()
-            .set_protection_icon(QString::from(keys::state_icon(icon)));
+            .set_protection_name(QString::from(&words::show(&headline.name)));
+        self.as_mut()
+            .set_protection_hint(QString::from(&words::show(&headline.hint)));
+        self.as_mut()
+            .set_protection_icon(QString::from(keys::state_icon(headline.icon)));
         self.as_mut().set_protection_choices(choices(view));
         self.as_mut()
             .set_protection_banner(banner(view.banner(words::show).as_ref()));
@@ -908,7 +919,9 @@ impl ffi::DaemonConnection {
             }
         }
         let count = i32::try_from(self.rust().rows.len()).unwrap_or(i32::MAX);
-        self.set_device_count(count);
+        self.as_mut().set_device_count(count);
+        let titles = group_titles(&self.rust().rows);
+        self.set_group_titles(titles);
     }
 }
 

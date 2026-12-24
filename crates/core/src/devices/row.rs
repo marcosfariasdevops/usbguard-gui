@@ -37,6 +37,31 @@ pub struct Row {
     pub link: Link,
 }
 
+/// The two groups of the devices list, in the order it shows them: what needs a decision comes first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    /// Blocked or rejected: it does not work now.
+    Blocked,
+    /// Allowed: it works now.
+    Allowed,
+}
+
+impl Group {
+    #[must_use]
+    pub const fn of(state: DeviceTarget) -> Self {
+        match state {
+            DeviceTarget::Allow => Self::Allowed,
+            DeviceTarget::Block | DeviceTarget::Reject => Self::Blocked,
+        }
+    }
+
+    /// How many of `rows` are in it.
+    #[must_use]
+    pub fn count(self, rows: &[Row]) -> usize {
+        rows.iter().filter(|row| row.group() == self).count()
+    }
+}
+
 /// What a device's row offers now: which of Allow, Block and Allow always take a click, whether Allow always is on
 /// the row at all, and whether the row says how wide its rule would be. A row binds each answer and decides none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +176,12 @@ impl Place {
 }
 
 impl Row {
+    /// The group of the list it is in, by its state.
+    #[must_use]
+    pub const fn group(&self) -> Group {
+        Group::of(self.state)
+    }
+
     /// The kind it is shown as: the first of `kinds`, `Other` when the list is empty.
     #[must_use]
     pub fn kind(&self) -> Kind {
@@ -250,7 +281,8 @@ impl Row {
     }
 }
 
-/// The rows of `devices`, in the order of their handles, which does not change while the daemon runs.
+/// The rows of `devices`, blocked ones first ([`Group`]), each group in the order of the handles, which does not
+/// change while the daemon runs.
 ///
 /// A device's [`Link`] is decided by its hub, the listed device whose hash is its parent hash:
 /// a built-in hub (a root hub, or one wired inside the computer) puts it in a port of the computer,
@@ -279,7 +311,7 @@ pub fn rows(devices: &[Device], ids: &UsbIds) -> Vec<Row> {
     for (row, link) in rows.iter_mut().zip(links) {
         row.link = link;
     }
-    rows.sort_by_key(|r| r.handle);
+    rows.sort_by_key(|r| (r.group(), r.handle));
     rows
 }
 
@@ -341,20 +373,22 @@ pub enum Change {
 }
 
 /// The changes that turn `old` into `new`, both in the order of [`rows`]: removals from the end,
-/// then insertions and updates from the start, so each index is valid when its turn comes.
+/// then insertions and updates from the start, so each index is valid when its turn comes. A device whose state
+/// moved it to the other [`Group`] is removed from its place and inserted in the new one.
 #[must_use]
 pub fn diff(old: &[Row], new: &[Row]) -> Vec<Change> {
+    // within a group the order is the handles', so the rows that stay in theirs keep their order
+    let stays = |row: &Row| {
+        new.iter()
+            .any(|n| n.handle == row.handle && n.group() == row.group())
+    };
     let mut changes = Vec::new();
-    let mut kept: Vec<&Row> = Vec::new();
     for (at, row) in old.iter().enumerate().rev() {
-        if !new.iter().any(|n| n.handle == row.handle) {
+        if !stays(row) {
             changes.push(Change::Remove(at));
         }
     }
-    kept.extend(
-        old.iter()
-            .filter(|row| new.iter().any(|n| n.handle == row.handle)),
-    );
+    let kept: Vec<&Row> = old.iter().filter(|row| stays(row)).collect();
     let mut cursor = 0;
     for (at, row) in new.iter().enumerate() {
         match kept.get(cursor) {

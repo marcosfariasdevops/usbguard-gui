@@ -72,6 +72,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.portsSettingsShowAsTree
             icon.name: "view-list-tree"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             checkable: true
             checked: page.treeShown
             onToggled: page.treeShown = checked
@@ -79,7 +80,6 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.portsSettingsNewLayout
             icon.name: "list-add"
-            displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: page.askLayoutName("new")
         },
         Kirigami.Action {
@@ -114,7 +114,12 @@ Kirigami.ScrollablePage {
             text: Words.portsSettingsRefresh
             icon.name: "view-refresh"
             shortcut: StandardKey.Refresh
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: page.connection.refreshPorts()
+        },
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
 
@@ -222,6 +227,12 @@ Kirigami.ScrollablePage {
     header: ColumnLayout {
         spacing: 0
 
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
+
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: page.connection.portsProblem.length > 0
@@ -271,16 +282,6 @@ Kirigami.ScrollablePage {
                 currentIndex: Math.max(0, page.layouts.active)
                 onActivated: index => page.connection.switchLayout(index)
                 Accessible.name: Words.portsSettingsPortLayout
-            }
-
-            QQC2.ToolButton {
-                text: Words.portsSettingsNewLayout
-                icon.name: "list-add"
-                display: QQC2.AbstractButton.IconOnly
-                onClicked: page.askLayoutName("new")
-                QQC2.ToolTip.text: text
-                QQC2.ToolTip.visible: hovered || visualFocus
-                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
 
@@ -524,10 +525,10 @@ Kirigami.ScrollablePage {
                     id: choice
 
                     required property int handle
-                    required property string label
+                    required property string sentenceName
                     required property string port
 
-                    text: PortsSettingsText.deviceChoice(choice.label, choice.port)
+                    text: PortsSettingsText.deviceChoice(choice.sentenceName, choice.port)
                     // those in this port are ticked at first, as core says
                     checked: page.chosen !== null && page.connection.portHolds(page.chosenId, choice.port)
                     // a device names itself, so its label is plain text
@@ -641,6 +642,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: deleteLayoutDialog
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         title: PortsSettingsText.deleteLayout(page.layouts.activeName)
         subtitle: Words.portsSettingsDeleteLayoutExplained
         dialogType: KirigamiDialogs.PromptDialog.Warning
@@ -718,7 +720,7 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                QQC2.CheckBox {
+                QQC2.Switch {
                     text: Words.portsSettingsHidePort
                     checked: page.chosen !== null && page.chosen.hidden
                     onToggled: page.connection.hidePort(page.chosenId, checked)
