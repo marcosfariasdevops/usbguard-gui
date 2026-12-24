@@ -9,7 +9,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use usbguard_gui_core::text::Message;
-use usbguard_gui_core::text::pages::{self, ports_settings};
+use usbguard_gui_core::text::pages::{self, app, ports_settings};
 use usbguard_gui_session::{Session, Setting, SettingsView};
 
 use crate::session;
@@ -101,7 +101,7 @@ impl SettingsDialog {
     fn set_up(&self) {
         use ports_settings::Fixed;
         let imp = self.imp();
-        let title = words(Fixed::Settings);
+        let title = text::app(app::Fixed::PreferencesTitle);
         self.set_title(&title);
         imp.page.set_title(&title);
         imp.startup

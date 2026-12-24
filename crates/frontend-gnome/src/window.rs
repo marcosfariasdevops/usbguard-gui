@@ -6,8 +6,8 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use usbguard_gui_core::presets::NameMode;
-use usbguard_gui_core::text::pages::{app, devices};
-use usbguard_gui_core::text::{Question, Tone};
+use usbguard_gui_core::text::pages::{self, app, devices, presets};
+use usbguard_gui_core::text::{Message, Question, Tone};
 use usbguard_gui_session::{
     Asking, DeviceAsk, DeviceHandle, Event, Guide, Order, PresetsEvent, QuitReason, Section,
     Session, connection_banner,
@@ -50,7 +50,7 @@ const SECTIONS: [Entry; 5] = [
     Entry {
         section: Section::Presets,
         word: app::Fixed::Presets,
-        icon: "emblem-documents-symbolic",
+        icon: "x-office-document-symbolic",
     },
     Entry {
         section: Section::Ports,
@@ -96,6 +96,14 @@ mod imp {
         pub sections: TemplateChild<gtk::ListBox>,
         #[template_child]
         pub content_page: TemplateChild<adw::NavigationPage>,
+        #[template_child]
+        pub add_preset: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub save_presets: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub new_layout: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub ports_menu: TemplateChild<gtk::MenuButton>,
         #[template_child]
         pub clear: TemplateChild<gtk::Button>,
         #[template_child]
@@ -211,49 +219,25 @@ impl Window {
 
         let menu = gio::Menu::new();
         menu.append(
-            Some(&text::show_fixed(app::Fixed::Settings)),
+            Some(&text::show_fixed(app::Fixed::Preferences)),
             Some("app.preferences"),
         );
         menu.append(
             Some(&text::show_fixed(app::Fixed::About)),
             Some("app.about"),
         );
-        menu.append(Some(&text::show_fixed(app::Fixed::Quit)), Some("app.quit"));
         imp.menu_button.set_menu_model(Some(&menu));
         imp.menu_button
             .set_tooltip_text(Some(&text::app(app::Fixed::MainMenu)));
 
-        let retry = gio::ActionEntry::builder("retry")
-            .activate(|_: &Self, _, _| session::with(Session::retry))
-            .build();
-        let clear = gio::ActionEntry::builder("clear-activity")
-            .activate(|window: &Self, _, _| window.imp().activity.ask_clear())
-            .build();
-        let presets = gio::ActionEntry::builder("show-presets")
-            .activate(|window: &Self, _, _| window.show_section(2))
-            .build();
-        // the page's own shortcuts: the accelerator counts only while its page shows and no dialog is over it
-        let new_preset = gio::ActionEntry::builder("new-preset")
-            .activate(|window: &Self, _, _| {
-                if window.visible_dialog().is_none() {
-                    window.imp().presets.ask_name(NameMode::New, "", "");
-                }
-            })
-            .build();
-        let refresh = gio::ActionEntry::builder("refresh-ports")
-            .activate(|window: &Self, _, _| {
-                if window.visible_dialog().is_none() {
-                    session::with(Session::refresh_ports);
-                }
-            })
-            .build();
-        self.add_action_entries([retry, clear, presets, new_preset, refresh]);
-        self.set_action_enabled("clear-activity", false);
+        self.add_window_actions();
         let clear_words = text::devices(devices::Fixed::Clear);
         imp.clear
             .set_tooltip_text(Some(&text::devices(devices::Fixed::ClearTooltip)));
         imp.clear
             .update_property(&[gtk::accessible::Property::Label(&clear_words)]);
+
+        self.set_up_page_actions();
 
         imp.checking.set_title(&text::app(app::Fixed::Checking));
         imp.banner
@@ -279,6 +263,112 @@ impl Window {
         }
         self.set_up_protection();
         self.show_page();
+    }
+
+    /// The window's own actions: the banner's, those of the pages and their keys.
+    fn add_window_actions(&self) {
+        let retry = gio::ActionEntry::builder("retry")
+            .activate(|_: &Self, _, _| session::with(Session::retry))
+            .build();
+        let clear = gio::ActionEntry::builder("clear-activity")
+            .activate(|window: &Self, _, _| window.imp().activity.ask_clear())
+            .build();
+        let show_presets = gio::ActionEntry::builder("show-presets")
+            .activate(|window: &Self, _, _| window.show_section(2))
+            .build();
+        // the page's own shortcuts: the accelerator counts only while its page shows and no dialog is over it
+        let new_preset = gio::ActionEntry::builder("new-preset")
+            .activate(|window: &Self, _, _| {
+                if window.visible_dialog().is_none() {
+                    window.imp().presets.ask_name(NameMode::New, "", "");
+                }
+            })
+            .build();
+        let refresh = gio::ActionEntry::builder("refresh-ports")
+            .activate(|window: &Self, _, _| {
+                if window.visible_dialog().is_none() {
+                    session::with(Session::refresh_ports);
+                }
+            })
+            .build();
+        let import = gio::ActionEntry::builder("import-preset")
+            .activate(|window: &Self, _, _| window.imp().presets.ask_import())
+            .build();
+        let generate = gio::ActionEntry::builder("generate-preset")
+            .activate(|window: &Self, _, _| {
+                window.imp().presets.ask_name(NameMode::Generate, "", "");
+            })
+            .build();
+        let save = gio::ActionEntry::builder("save-presets")
+            .activate(|window: &Self, _, _| window.imp().presets.ask_save_all())
+            .build();
+        self.add_action_entries([
+            retry,
+            clear,
+            show_presets,
+            new_preset,
+            refresh,
+            import,
+            generate,
+            save,
+        ]);
+        self.set_action_enabled("clear-activity", false);
+    }
+
+    /// The words and menus of the buttons in the top bar that belong to a page: each shows with its page
+    /// ([`Window::show_page_actions`]).
+    fn set_up_page_actions(&self) {
+        let imp = self.imp();
+        let preset = |fixed| text::plain(&Message::Fixed(pages::Fixed::Presets(fixed)));
+        let name = |button: &gtk::Widget, words: &str| {
+            button.update_property(&[gtk::accessible::Property::Label(words)]);
+        };
+
+        let menu = gio::Menu::new();
+        for (fixed, action) in [
+            (presets::Fixed::NewPreset, "win.new-preset"),
+            (presets::Fixed::Import, "win.import-preset"),
+            (presets::Fixed::FromDevices, "win.generate-preset"),
+        ] {
+            let words = text::show(&Message::Fixed(pages::Fixed::Presets(fixed)));
+            menu.append(Some(&words), Some(action));
+        }
+        imp.add_preset.set_menu_model(Some(&menu));
+        let add = preset(presets::Fixed::AddPreset);
+        imp.add_preset.set_tooltip_text(Some(&add));
+        name(imp.add_preset.upcast_ref(), &add);
+        imp.save_presets
+            .set_tooltip_text(Some(&preset(presets::Fixed::SaveAllHint)));
+        name(
+            imp.save_presets.upcast_ref(),
+            &preset(presets::Fixed::SaveAll),
+        );
+
+        self.insert_action_group("ports", imp.ports.actions().as_ref());
+        imp.ports_menu
+            .set_menu_model(Some(&crate::ports::PortsPage::menu()));
+        let more = crate::preset_review::more_words();
+        imp.ports_menu.set_tooltip_text(Some(&more));
+        name(imp.ports_menu.upcast_ref(), &more);
+        let layout = crate::ports::PortsPage::new_layout_words();
+        imp.new_layout.set_tooltip_text(Some(&layout));
+        name(imp.new_layout.upcast_ref(), &layout);
+        self.show_page_actions();
+    }
+
+    /// Shows in the top bar the actions of the page on screen, as far as the session offers them.
+    fn show_page_actions(&self) {
+        let imp = self.imp();
+        let now = imp.stack.visible_child_name();
+        let on = |section| now.as_deref() == Some(page_name(section));
+        imp.add_preset.set_visible(on(Section::Presets));
+        imp.save_presets
+            .set_visible(on(Section::Presets) && imp.presets.has_unsaved());
+        imp.new_layout.set_visible(on(Section::Ports));
+        imp.ports_menu.set_visible(on(Section::Ports));
+        imp.clear.set_visible(on(Section::Activity));
+        self.set_action_enabled("save-presets", imp.presets.can_save());
+        self.set_action_enabled("generate-preset", imp.presets.can_generate());
     }
 
     /// One event from the session, on the main thread.
@@ -329,6 +419,7 @@ impl Window {
                     self.imp().ports.edited(*tag, answer);
                 }
                 self.imp().presets.hear(event);
+                self.show_page_actions();
             }
             Event::Asked {
                 asking,
@@ -469,9 +560,7 @@ impl Window {
         };
         imp.stack.set_visible_child_name(page);
         imp.content_page.set_title(&title);
-        let now = imp.stack.visible_child_name();
-        imp.clear
-            .set_visible(now.as_deref() == Some(page_name(Section::Activity)));
+        self.show_page_actions();
         self.update_page_keys();
     }
 

@@ -25,13 +25,29 @@ template $UsbguardGuiDevicesPage: Adw.Bin {
             margin-start: 12;
             margin-end: 12;
 
-            child: ListBox list {
-              selection-mode: none;
-              valign: start;
+            child: Box {
+              orientation: vertical;
+              spacing: 24;
+              // why: the groups' titles, core's words, are set in Rust (devices.rs), as the .blp holds no words
+              Adw.PreferencesGroup blocked_group {
+                ListBox blocked {
+                  selection-mode: none;
 
-              styles [
-                "boxed-list",
-              ]
+                  styles [
+                    "boxed-list",
+                  ]
+                }
+              }
+
+              Adw.PreferencesGroup allowed_group {
+                ListBox allowed {
+                  selection-mode: none;
+
+                  styles [
+                    "boxed-list",
+                  ]
+                }
+              }
             };
           };
         };

@@ -11,6 +11,10 @@ fn main() {
                 "qml/Main.qml",
                 "qml/SessionBanner.qml",
                 "qml/ConnectionBanner.qml",
+                "qml/StateBanners.qml",
+                "qml/ProtectionAction.qml",
+                "qml/RowMenu.qml",
+                "qml/RowMenuItem.qml",
                 "qml/DevicesPage.qml",
                 "qml/RulesPage.qml",
                 "qml/CommandBox.qml",
@@ -38,7 +42,6 @@ fn main() {
     .file("src/setup.rs")
     .file("src/identity.rs")
     .file("src/page_app.rs")
-    .file("src/page_devices.rs")
     .file("src/page_guide.rs")
     .file("src/page_ports_settings.rs")
     .file("src/page_presets.rs")

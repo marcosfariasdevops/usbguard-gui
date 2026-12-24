@@ -1,5 +1,5 @@
 //! The Activity page (`ui/activity_page.blp`): what was plugged in while the app ran and what the user did about it,
-//! newest first (#27). The session records it in the background, with the window closed too; this page only shows it,
+//! newest first, under the day it was (#27). The session records it in the background, with the window closed too; this page only shows it,
 //! and asks before Clear. A device chooses its own name, so every text here is plain text.
 
 use adw::prelude::*;
@@ -30,7 +30,10 @@ mod imp {
         #[template_child]
         pub stack: TemplateChild<gtk::Stack>,
         #[template_child]
-        pub list: TemplateChild<gtk::ListBox>,
+        pub days: TemplateChild<gtk::Box>,
+        /// The rows on the page, in order.
+        #[cfg(test)]
+        pub rows: std::cell::RefCell<Vec<adw::ActionRow>>,
         #[template_child]
         pub empty: TemplateChild<adw::StatusPage>,
         /// How many entries there are.
@@ -69,26 +72,42 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-/// The time of an entry, in the user's locale; empty when it cannot be told.
-fn time_label(seconds: u64) -> String {
-    i64::try_from(seconds)
+/// When an entry was, in the user's time zone; `None` when it cannot be told.
+fn when(entry: &Entry) -> Option<glib::DateTime> {
+    i64::try_from(entry.time)
         .ok()
         .and_then(|seconds| glib::DateTime::from_unix_local(seconds).ok())
-        .and_then(|time| time.format("%x %X").ok())
+}
+
+/// `time` as `format` writes it in the user's locale; empty when it cannot be told.
+fn written(time: Option<&glib::DateTime>, format: &str) -> String {
+    time.and_then(|time| time.format(format).ok())
         .map_or_else(String::new, |time| time.to_string())
 }
 
-/// The row of one entry.
-fn entry_row(entry: &Entry) -> adw::ActionRow {
-    let name = text::row(&RowText::activity_title(entry));
-    let outcome = text::plain(&Message::ActivityEvent(entry.event));
-    // the line is core's; only how the time reads is the toolkit's
-    let time = time_label(entry.time);
-    let details = text::plain(&Message::activity_details(&entry.port, &time));
+/// What heads the entries of the day `time` is in: Today, Yesterday, else its date.
+fn day_label(time: Option<&glib::DateTime>) -> String {
+    let now = glib::DateTime::now_local().ok();
+    let yesterday = now.as_ref().and_then(|now| now.add_days(-1).ok());
+    let same = |other: Option<&glib::DateTime>| {
+        time.zip(other)
+            .is_some_and(|(time, other)| time.ymd() == other.ymd())
+    };
+    if same(now.as_ref()) {
+        text::devices(Fixed::Today)
+    } else if same(yesterday.as_ref()) {
+        text::devices(Fixed::Yesterday)
+    } else {
+        written(time, "%A, %x")
+    }
+}
+
+/// The row of one entry, `time` when it was.
+fn entry_row(entry: &Entry, time: Option<&glib::DateTime>) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .use_markup(false)
-        .title(&name)
-        .subtitle(format!("{outcome}\n{details}"))
+        .title(text::row(&RowText::activity_title(entry)))
+        .subtitle(text::plain(&Message::activity_line(entry)))
         .activatable(false)
         .build();
     let icon = gtk::Image::builder()
@@ -96,9 +115,14 @@ fn entry_row(entry: &Entry) -> adw::ActionRow {
         .accessible_role(gtk::AccessibleRole::Presentation)
         .build();
     row.add_prefix(&icon);
+    let clock = gtk::Label::builder()
+        .label(written(time, "%X"))
+        .css_classes(["dimmed", "numeric"])
+        .build();
+    row.add_suffix(&clock);
     row.upcast_ref::<gtk::Widget>()
         .update_property(&[gtk::accessible::Property::Label(&text::plain(
-            &Message::activity_accessible(entry, &time),
+            &Message::activity_accessible(entry, &written(time, "%x %X")),
         ))]);
     row
 }
@@ -117,9 +141,30 @@ impl ActivityPage {
     /// The activity as the session sent it, oldest first; shown newest first.
     pub fn show(&self, view: &ActivityView) {
         let imp = self.imp();
-        imp.list.remove_all();
+        while let Some(day) = imp.days.first_child() {
+            imp.days.remove(&day);
+        }
+        #[cfg(test)]
+        imp.rows.borrow_mut().clear();
+        let mut group: Option<(String, adw::PreferencesGroup)> = None;
         for entry in view.entries.iter().rev() {
-            imp.list.append(&entry_row(entry));
+            let time = when(entry);
+            let day = day_label(time.as_ref());
+            let list = match group.take() {
+                Some((title, list)) if title == day => list,
+                _ => {
+                    let list = adw::PreferencesGroup::builder()
+                        .title(glib::markup_escape_text(&day))
+                        .build();
+                    imp.days.append(&list);
+                    list
+                }
+            };
+            let row = entry_row(entry, time.as_ref());
+            list.add(&row);
+            #[cfg(test)]
+            imp.rows.borrow_mut().push(row);
+            group = Some((day, list));
         }
         imp.count.set(view.entries.len());
         imp.stack
@@ -164,17 +209,20 @@ impl ActivityPage {
 
 #[cfg(test)]
 impl ActivityPage {
-    /// The titles of the entries on the list, in order, and whether the problem banner shows.
+    /// The titles of the entries on the page, in order, and whether the problem banner shows.
     pub fn titles(&self) -> (Vec<String>, bool) {
         let imp = self.imp();
-        let mut titles = Vec::new();
-        let mut child = imp.list.first_child();
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<adw::ActionRow>() {
-                titles.push(row.title().to_string());
-            }
-            child = widget.next_sibling();
-        }
+        let titles = imp
+            .rows
+            .borrow()
+            .iter()
+            .map(|row| row.title().to_string())
+            .collect();
         (titles, imp.problem.is_revealed())
+    }
+
+    /// How many days the entries are under.
+    pub fn days(&self) -> usize {
+        std::iter::successors(self.imp().days.first_child(), WidgetExt::next_sibling).count()
     }
 }

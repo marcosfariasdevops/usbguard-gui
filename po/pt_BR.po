@@ -15,7 +15,6 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt ""
 "@info:tooltip the title of the tray icon, {state} is the protection state"
 msgid "USBGuard GUI: {state}"
@@ -31,7 +30,6 @@ msgstr ""
 "sem permissão"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info:tooltip {why} is why, in words"
 msgid "Protection could not be turned back on: {why}"
 msgstr "Não foi possível reativar a proteção: {why}"
@@ -81,7 +79,6 @@ msgid "Devices"
 msgstr "Dispositivos"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@item:inmenu {device} is a device name, {state} its state"
 msgid "{device} ({state})"
 msgstr "{device} ({state})"
@@ -135,12 +132,23 @@ msgid "Paused is not offered while the protection state is Custom."
 msgstr "A pausa não é oferecida enquanto o estado da proteção é Personalizado."
 
 #: crates/core/src/text/message/desktop.rs
+msgctxt "@info how long Paused has left, beside the state's name"
+msgid "ending now"
+msgstr "terminando agora"
+
+#: crates/core/src/text/message/desktop.rs
+msgctxt ""
+"@info how long Paused has left, beside the state's name, {count} is a number "
+"of minutes"
+msgid "{count} min"
+msgstr "{count} min"
+
+#: crates/core/src/text/message/desktop.rs
 msgctxt "@info"
 msgid "Paused is ending now."
 msgstr "A pausa está terminando agora."
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {count} is a number of minutes"
 msgid "Paused ends on its own in {count} minute."
 msgid_plural "Paused ends on its own in {count} minutes."
@@ -148,14 +156,12 @@ msgstr[0] "A pausa termina automaticamente em {count} minuto."
 msgstr[1] "A pausa termina automaticamente em {count} minutos."
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt ""
 "@info {device} is a device name, {kind} the kind of device, {port} a port"
 msgid "“{device}” ({kind}), in port {port}"
 msgstr "“{device}” ({kind}), na porta {port}"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt ""
 "@info {device} is a device name, {vendor} its maker, {kind} the kind of "
 "device, {port} a port"
@@ -163,7 +169,6 @@ msgid "“{device}” by {vendor} ({kind}), in port {port}"
 msgstr "“{device}” de {vendor} ({kind}), na porta {port}"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {first} and {second} are two paragraphs"
 msgid ""
 "{first}\n"
@@ -204,7 +209,6 @@ msgid "USB device blocked"
 msgstr "Dispositivo USB bloqueado"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {device} describes the device"
 msgid ""
 "{device}\n"
@@ -225,7 +229,6 @@ msgid "Input device allowed while Paused"
 msgstr "Dispositivo de entrada permitido durante a pausa"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {device} describes the device"
 msgid ""
 "{device}\n"
@@ -246,7 +249,6 @@ msgid "Paused has ended"
 msgstr "A pausa terminou"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {count} is a number of devices"
 msgid ""
 "{count} device was allowed while it was on. It is blocked in a minute unless "
@@ -262,7 +264,6 @@ msgstr[1] ""
 "serão bloqueados em um minuto, exceto os que você escolher Permitir sempre."
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {count} is a number of devices"
 msgid ""
 "{count} device was allowed while it was on. It stays allowed until you block "
@@ -288,7 +289,6 @@ msgid "Device allowed while Paused stays allowed"
 msgstr "Dispositivo permitido durante a pausa continua permitido"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {device} describes the device"
 msgid ""
 "{device}\n"
@@ -307,7 +307,6 @@ msgid "Device allowed while Paused was not blocked"
 msgstr "Dispositivo permitido durante a pausa não foi bloqueado"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@info {device} describes the device, {detail} the reason, a clause"
 msgid ""
 "{device}\n"
@@ -328,7 +327,6 @@ msgstr[0] "Dispositivo permitido durante a pausa é bloqueado"
 msgstr[1] "Dispositivos permitidos durante a pausa são bloqueados"
 
 #: crates/core/src/text/message/desktop.rs
-#, rust-format
 msgctxt "@title:notification {count} is a number of devices"
 msgid "{count} device was blocked while the screen was locked"
 msgid_plural "{count} devices were blocked while the screen was locked"
@@ -360,7 +358,6 @@ msgid "Block a keyboard or mouse?"
 msgstr "Bloquear um teclado ou mouse?"
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "Blocking “{device}” leaves no keyboard or mouse that is known to keep "
@@ -371,7 +368,6 @@ msgstr ""
 "a partir deste computador."
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "Blocking “{device}” may leave no keyboard or mouse working, depending on "
@@ -383,7 +379,6 @@ msgstr ""
 "permitir mais nada a partir deste computador."
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt ""
 "@info {why} is why blocking is risky, {names} a list of device names, one "
 "per line"
@@ -412,7 +407,6 @@ msgid "Delete the rule for a keyboard or mouse?"
 msgstr "Excluir a regra de um teclado ou mouse?"
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "Deleting the rule for “{device}” leaves no keyboard or mouse that is known "
@@ -424,7 +418,6 @@ msgstr ""
 "Talvez você não consiga permitir mais nada a partir deste computador."
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "Deleting the rule for “{device}” may leave no keyboard or mouse working "
@@ -436,7 +429,6 @@ msgstr ""
 "regras. Talvez você não consiga permitir mais nada a partir deste computador."
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt ""
 "@info {why} is why deleting is risky, {names} a list of device names, one "
 "per line"
@@ -487,7 +479,6 @@ msgid "Move the rule for a keyboard or mouse?"
 msgstr "Mover a regra de um teclado ou mouse?"
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt ""
 "@info {device} is a device name, {names} a list of device names, one per line"
 msgid ""
@@ -514,7 +505,6 @@ msgid "Save rules that stop every keyboard and mouse?"
 msgstr "Salvar regras que impedem todos os teclados e mouses?"
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "With these rules no keyboard or mouse would keep working once this preset is "
@@ -539,7 +529,6 @@ msgid "Block a keyboard or mouse?"
 msgstr "Bloquear um teclado ou mouse?"
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "With this template the preset leaves no keyboard or mouse that is known to "
@@ -566,7 +555,6 @@ msgid "Finish the change?"
 msgstr "Concluir a alteração?"
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "No keyboard or mouse would work after the next restart. These would stop "
@@ -584,7 +572,6 @@ msgid "No keyboard or mouse would work after the next restart."
 msgstr "Nenhum teclado ou mouse funcionaria após a próxima reinicialização."
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "No keyboard or mouse would work after the change. These would stop working:\n"
@@ -595,7 +582,6 @@ msgstr ""
 "{names}"
 
 #: crates/core/src/text/message/lockout.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "No keyboard or mouse would work after the next restart. Tick your keyboard "
@@ -613,13 +599,11 @@ msgid ", "
 msgstr ", "
 
 #: crates/core/src/text/message/mod.rs
-#, rust-format
 msgctxt "@label:textbox {label} is the label of a field, followed by its colon"
 msgid "{label}:"
 msgstr "{label}:"
 
 #: crates/core/src/text/message/mod.rs
-#, rust-format
 msgctxt ""
 "@action {label} is the label of an action that asks for more before it acts, "
 "followed by its ellipsis"
@@ -627,19 +611,16 @@ msgid "{label}…"
 msgstr "{label}…"
 
 #: crates/core/src/text/message/mod.rs
-#, rust-format
 msgctxt "@info {kind} is the kind of device, {also} a list of more kinds"
 msgid "{kind}, also {also}"
 msgstr "{kind}, também {also}"
 
 #: crates/core/src/text/message/mod.rs
-#, rust-format
 msgctxt "@info {fact} is a fact about one thing, or nothing"
 msgid "{fact}"
 msgstr "{fact}"
 
 #: crates/core/src/text/message/mod.rs
-#, rust-format
 msgctxt ""
 "@info {first} is a fact about one thing and {rest} the facts that follow it, "
 "in one summary line"
@@ -828,7 +809,6 @@ msgid "Behind a hub"
 msgstr "Por meio de um hub"
 
 #: crates/core/src/text/message/names.rs
-#, rust-format
 msgctxt "@info how a device is connected, {hub} is the hub's name"
 msgid "Behind hub “{hub}”"
 msgstr "Por meio do hub “{hub}”"
@@ -936,7 +916,6 @@ msgid "Paused"
 msgstr "Pausado"
 
 #: crates/core/src/text/message/names.rs
-#, rust-format
 msgctxt "@label protection state, {left} is how long it has left"
 msgid "Paused ({left})"
 msgstr "Pausado ({left})"
@@ -980,7 +959,6 @@ msgstr ""
 "conectados. As regras de bloqueio continuam valendo."
 
 #: crates/core/src/text/message/names.rs
-#, rust-format
 msgctxt "@info:tooltip {left} is how long Paused has left"
 msgid ""
 "Devices no rule matches are allowed when plugged in. Block rules still "
@@ -1058,7 +1036,6 @@ msgstr ""
 "USBGuard GUI em execução em segundo plano continua enviando as notificações."
 
 #: crates/core/src/text/message/names.rs
-#, rust-format
 msgctxt "@info {count} is a number of minutes"
 msgid ""
 "Paused goes on after you quit and ends on its own in {count} minute. You "
@@ -1078,7 +1055,6 @@ msgstr[1] ""
 "iniciar o aplicativo novamente."
 
 #: crates/core/src/text/message/names.rs
-#, rust-format
 msgctxt "@info {count} is a number of minutes"
 msgid ""
 "Paused goes on after you quit and ends on its own in {count} minute. The "
@@ -1128,7 +1104,6 @@ msgid "this rule"
 msgstr "esta regra"
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "The rule for “{device}” was added, but it was not allowed to work now: the "
@@ -1139,7 +1114,6 @@ msgstr ""
 "bloqueado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "“{device}” was not changed: the password prompt was refused or cancelled."
@@ -1147,19 +1121,16 @@ msgstr ""
 "“{device}” não foi alterado: o pedido de senha foi recusado ou cancelado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid "“{device}” was not changed: USBGuard is not running."
 msgstr "“{device}” não foi alterado: o USBGuard não está em execução."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid "“{device}” is no longer connected, so nothing was changed."
 msgstr "“{device}” não está mais conectado, então nada foi alterado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "“{device}” is allowed now, but an earlier rule still blocks it when it is "
@@ -1169,13 +1140,11 @@ msgstr ""
 "quando for conectado novamente. Revise as regras."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {device} is a device name, {detail} the reason, a clause"
 msgid "“{device}” was not changed: {detail}"
 msgstr "“{device}” não foi alterado: {detail}"
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {rule} is a device name"
 msgid ""
 "The rule for “{rule}” was not deleted: the password prompt was refused or "
@@ -1185,14 +1154,12 @@ msgstr ""
 "cancelado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {rule} is a device name"
 msgid "The rule for “{rule}” was not deleted: USBGuard is not running."
 msgstr ""
 "A regra para “{rule}” não foi excluída: o USBGuard não está em execução."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {rule} is a device name"
 msgid ""
 "The rules changed while the list was open, so the rule for “{rule}” was not "
@@ -1203,7 +1170,6 @@ msgstr ""
 "se ainda quiser."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {rule} is a device name, {detail} the reason, a clause"
 msgid "The rule for “{rule}” was not deleted: {detail}"
 msgstr "A regra para “{rule}” não foi excluída: {detail}"
@@ -1249,7 +1215,6 @@ msgid "USBGuard refused it"
 msgstr "o USBGuard recusou"
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt ""
 "@info {text} is a rule or a device as USBGuard wrote it; the clause ends "
 "sentences such as “Not changed: …”, keep it a clause, with no capital and no "
@@ -1300,7 +1265,6 @@ msgid "the record of the unfinished change could not be used"
 msgstr "não foi possível usar o registro da alteração inacabada"
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "The rules cannot be listed: {detail}"
 msgstr "Não foi possível listar as regras: {detail}"
@@ -1316,13 +1280,11 @@ msgid "The USBGuard service is not running."
 msgstr "O serviço USBGuard não está em execução."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "The USB devices could not be listed: {detail}"
 msgstr "Não foi possível listar os dispositivos USB: {detail}"
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "Nothing was changed: no keyboard or mouse would work after the next restart. "
@@ -1350,7 +1312,6 @@ msgid "The USBGuard service stopped. Nothing more was changed."
 msgstr "O serviço USBGuard parou. Nada mais foi alterado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "Nothing was changed: {detail}"
 msgstr "Nada foi alterado: {detail}"
@@ -1365,13 +1326,11 @@ msgstr ""
 "alteração continua inacabada."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "The change is still unfinished: {detail}"
 msgstr "A alteração continua inacabada: {detail}"
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause, naming the file"
 msgid ""
 "USBGuard's rules were not touched: {detail}. Move or delete that file (its "
@@ -1382,7 +1341,6 @@ msgstr ""
 "novamente."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {path} is a file path"
 msgid ""
 "The settings in {path} were saved by a newer version of the app. They are "
@@ -1393,7 +1351,6 @@ msgstr ""
 "até o aplicativo ser fechado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "The settings cannot be saved: {detail}. Changes made here last until the app "
@@ -1403,7 +1360,6 @@ msgstr ""
 "aqui duram até o aplicativo ser fechado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {path} is a file path, {detail} the reason, a clause"
 msgid ""
 "The settings in {path} cannot be read ({detail}). The file is left as it is "
@@ -1416,7 +1372,6 @@ msgstr ""
 "configurações novamente."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {path} is a file path"
 msgid ""
 "The activity in {path} was saved by a newer version of the app. It is left "
@@ -1427,7 +1382,6 @@ msgstr ""
 "ser fechado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "The activity cannot be saved: {detail}. What is recorded now lasts until the "
@@ -1437,7 +1391,6 @@ msgstr ""
 "até o aplicativo ser fechado."
 
 #: crates/core/src/text/message/outcomes.rs
-#, rust-format
 msgctxt "@info {path} is a file path, {detail} the reason, a clause"
 msgid ""
 "The activity in {path} cannot be read ({detail}). The file is left as it is; "
@@ -1503,6 +1456,16 @@ msgid "Settings"
 msgstr "Configurações"
 
 #: crates/core/src/text/message/pages/app.rs
+msgctxt "@action:inmenu the app's settings, as GNOME names them"
+msgid "Preferences"
+msgstr "Preferências"
+
+#: crates/core/src/text/message/pages/app.rs
+msgctxt "@title:window the app's settings, as GNOME names them"
+msgid "Preferences"
+msgstr "Preferências"
+
+#: crates/core/src/text/message/pages/app.rs
 msgctxt "@info:tooltip"
 msgid "Main menu"
 msgstr "Menu principal"
@@ -1528,7 +1491,6 @@ msgid "Not changed: another change is still running."
 msgstr "Não alterado: outra alteração ainda está em andamento."
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info {why} is why, in words"
 msgid "Not changed: {why}."
 msgstr "Não alterado: {why}."
@@ -1710,13 +1672,11 @@ msgstr "Já está na política."
 
 #: crates/core/src/text/message/pages/app.rs
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {first} and {second} are sentences, one after the other"
 msgid "{first} {second}"
 msgstr "{first} {second}"
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "Locked blocks every USB device as it is plugged in. The keyboards and mice "
@@ -1732,7 +1692,6 @@ msgstr ""
 "{names}"
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "Not changed: {detail}"
 msgstr "Não alterado: {detail}"
@@ -1747,19 +1706,16 @@ msgstr ""
 "requer o USBGuard 1.1.2 ou mais recente."
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "Not connected: {detail}"
 msgstr "Não conectado: {detail}"
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info:accessible {label} says what the command is for"
 msgid "Command: {label}"
 msgstr "Comando: {label}"
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info:heading {count} is a number of broad rules"
 msgid "{count} broad rule"
 msgid_plural "{count} broad rules"
@@ -1767,13 +1723,11 @@ msgstr[0] "{count} regra ampla"
 msgstr[1] "{count} regras amplas"
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info:tooltip {hint} says what it does, {key} is a keyboard shortcut"
 msgid "{hint} ({key})"
 msgstr "{hint} ({key})"
 
 #: crates/core/src/text/message/pages/app.rs
-#, rust-format
 msgctxt "@info {count} is a number of rules not listed"
 msgid "and {count} more broad rule"
 msgid_plural "and {count} more broad rules"
@@ -1829,34 +1783,14 @@ msgstr ""
 "o dispositivo agora."
 
 #: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "Name"
-msgstr "Nome"
+msgctxt "@title:group the blocked devices"
+msgid "Blocked"
+msgstr "Bloqueados"
 
 #: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "Kind"
-msgstr "Tipo"
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column how a device is connected"
-msgid "Connection"
-msgstr "Conexão"
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "Port"
-msgstr "Porta"
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "USB ID"
-msgstr "ID USB"
-
-#: crates/core/src/text/message/pages/devices.rs
-msgctxt "@title:column"
-msgid "State"
-msgstr "Estado"
+msgctxt "@title:group the allowed devices"
+msgid "Allowed"
+msgstr "Permitidos"
 
 #: crates/core/src/text/message/pages/devices.rs
 msgctxt "@info"
@@ -1959,6 +1893,16 @@ msgid "Activity"
 msgstr "Atividade"
 
 #: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:group"
+msgid "Today"
+msgstr "Hoje"
+
+#: crates/core/src/text/message/pages/devices.rs
+msgctxt "@title:group"
+msgid "Yesterday"
+msgstr "Ontem"
+
+#: crates/core/src/text/message/pages/devices.rs
 msgctxt "@action:button"
 msgid "Clear"
 msgstr "Limpar"
@@ -1995,13 +1939,16 @@ msgstr ""
 "com a janela fechada, desde que esteja em execução na bandeja."
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
+msgctxt "@title:group {group} is Blocked or Allowed, {count} how many devices"
+msgid "{group} ({count})"
+msgstr "{group} ({count})"
+
+#: crates/core/src/text/message/pages/devices.rs
 msgctxt "@info {device} is a device name"
 msgid "“{device}” was not blocked and stays allowed."
 msgstr "“{device}” não foi bloqueado e continua permitido."
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "“{device}” has no serial number, so the rule allows any device of this "
@@ -2011,13 +1958,11 @@ msgstr ""
 "dispositivo deste modelo, em qualquer porta."
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt "@info {device} is a device name, {port} a port"
 msgid "The rule allows “{device}” only in port {port}."
 msgstr "A regra permite “{device}” somente na porta {port}."
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid "The rule allows “{device}” in any port."
 msgstr "A regra permite “{device}” em qualquer porta."
@@ -2025,7 +1970,6 @@ msgstr "A regra permite “{device}” em qualquer porta."
 #: crates/core/src/text/message/pages/devices.rs
 #: crates/core/src/text/message/pages/guide.rs
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info {maker} is the vendor and product from the USB ID database, {id} the "
 "USB ID"
@@ -2034,19 +1978,16 @@ msgstr "{maker} ({id})"
 
 #: crates/core/src/text/message/pages/devices.rs
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {port} is a port name"
 msgid "Port {port}"
 msgstr "Porta {port}"
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt "@info {target} is Allow, Block or Reject, {reach} which devices"
 msgid "{target} {reach}"
 msgstr "{target} {reach}"
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of a rule: {position} its position, {rule} the "
 "devices it is about, {decision} what it does"
@@ -2054,7 +1995,6 @@ msgid "Rule {position}, {rule}, {decision}"
 msgstr "Regra {position}, {rule}, {decision}"
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of an activity entry: {device} the device, "
 "{outcome} what happened, {details} its port and time"
@@ -2062,7 +2002,6 @@ msgid "{device}, {outcome}, {details}"
 msgstr "{device}, {outcome}, {details}"
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of a device: {name} its name, {kind} its kind, "
 "{port} its port, {state} its state"
@@ -2070,7 +2009,6 @@ msgid "{name}, {kind}, port {port}, {state}"
 msgstr "{name}, {kind}, porta {port}, {state}"
 
 #: crates/core/src/text/message/pages/devices.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of a device: {name} its name, {kind} its kind, "
 "{link} how it is connected, {port} its port, {state} its state"
@@ -2167,7 +2105,6 @@ msgid "USBGuard is not installed"
 msgstr "O USBGuard não está instalado"
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {package} is the name of the package of the D-Bus service"
 msgid ""
 "This app needs the USBGuard service and its D-Bus service ({package}), "
@@ -2212,7 +2149,6 @@ msgid "USBGuard is not running"
 msgstr "O USBGuard não está em execução"
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {file} is the path of the file of the rules"
 msgid ""
 "USBGuard blocks every USB device that no rule allows, the keyboard you are "
@@ -2383,7 +2319,6 @@ msgid "Finish the change"
 msgstr "Concluir a alteração"
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt ""
 "@info {rules} says how many rules are written, {prompts} how many password "
 "prompts follow"
@@ -2395,7 +2330,6 @@ msgstr ""
 "não recebem regra e continuam bloqueados."
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt ""
 "@info accessible name of a device to allow: {name} its name, {kind} its "
 "kind, {port} its port"
@@ -2403,7 +2337,6 @@ msgid "{name}, {kind}, port {port}"
 msgstr "{name}, {kind}, porta {port}"
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt ""
 "@info accessible name of a device to allow: {name} its name, {kind} its "
 "kind, {port} its port, {call_out} what is called out about it"
@@ -2411,7 +2344,6 @@ msgid "{name}, {kind}, port {port}, {call_out}"
 msgstr "{name}, {kind}, porta {port}, {call_out}"
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is a number of rules"
 msgid "{count} rule will be written."
 msgid_plural "{count} rules will be written."
@@ -2419,7 +2351,6 @@ msgstr[0] "{count} regra será gravada."
 msgstr[1] "{count} regras serão gravadas."
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is how many password prompts follow"
 msgid "You will be asked for your password once."
 msgid_plural "You will be asked for your password {count} times."
@@ -2427,7 +2358,6 @@ msgstr[0] "Será pedida sua senha uma vez."
 msgstr[1] "Será pedida sua senha {count} vezes."
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is a number of rules"
 msgid "{count} rule."
 msgid_plural "{count} rules."
@@ -2435,7 +2365,6 @@ msgstr[0] "{count} regra."
 msgstr[1] "{count} regras."
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is how many password prompts writing the rules takes"
 msgid "Writing them asks for your password once."
 msgid_plural "Writing them asks for your password {count} times."
@@ -2443,7 +2372,6 @@ msgstr[0] "Gravá-las pede sua senha uma vez."
 msgstr[1] "Gravá-las pede sua senha {count} vezes."
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is how many rules come back"
 msgid "Go back to the {count} rule USBGuard had before the change."
 msgid_plural "Go back to the {count} rules USBGuard had before the change."
@@ -2453,7 +2381,6 @@ msgstr[1] ""
 "Voltar para as {count} regras que o USBGuard tinha antes da alteração."
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is how many rules the change writes"
 msgid ""
 "Make the rules the {count} rule the change was going to write, and allow its "
@@ -2469,7 +2396,6 @@ msgstr[1] ""
 "dispositivos."
 
 #: crates/core/src/text/message/pages/guide.rs
-#, rust-format
 msgctxt "@info {count} is how many password prompts it takes"
 msgid "This asks for your password once."
 msgid_plural "This asks for your password {count} times."
@@ -2951,7 +2877,6 @@ msgstr ""
 "por você é mantido como está."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {preset} is a preset's name"
 msgid ""
 "The template was written into “{preset}”. Apply the preset to make it work."
@@ -2960,7 +2885,6 @@ msgstr ""
 "funcionar."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {reason} is the reason"
 msgid "The template was not written: {reason}"
 msgstr "O modelo não foi gravado: {reason}"
@@ -2971,7 +2895,6 @@ msgid "Unnamed layout"
 msgstr "Disposição sem nome"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@label {first} is a device name, {count} how many more devices"
 msgid "{first} and {count} more"
 msgid_plural "{first} and {count} more"
@@ -2979,19 +2902,16 @@ msgstr[0] "{first} e mais {count}"
 msgstr[1] "{first} e mais {count}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@label {names} is the kernel's names for a USB port, such as 1-2"
 msgid "Port {names}"
 msgstr "Porta {names}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {layout} is a layout's name"
 msgid "The new layout starts with the corrections of “{layout}”."
 msgstr "A nova disposição começa com as correções de “{layout}”."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {count} is a number of devices"
 msgid "Allows {count} listed device in this port and blocks the rest."
 msgid_plural "Allows {count} listed devices in this port and blocks the rest."
@@ -3000,13 +2920,11 @@ msgstr[1] ""
 "Permite {count} dispositivos listados nesta porta e bloqueia o resto."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {kind} is a kind of device, as the list of kinds names it"
 msgid "Allows one kind of device in this port and blocks the rest: {kind}."
 msgstr "Permite um tipo de dispositivo nesta porta e bloqueia o resto: {kind}."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "Changes to the ports last until the app quits: they could not be saved. "
@@ -3016,7 +2934,6 @@ msgstr ""
 "possível salvá-las. {detail}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt ""
 "@info {count} is a number of ports; Show as Tree is the action of this page"
 msgid "{count} port is hidden. Show as Tree to see it."
@@ -3025,25 +2942,21 @@ msgstr[0] "{count} porta está oculta. Use Mostrar como árvore para vê-la."
 msgstr[1] "{count} portas estão ocultas. Use Mostrar como árvore para vê-las."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info:heading {place} is where the USB controller is in the computer"
 msgid "USB controller {place}"
 msgstr "Controlador USB {place}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@title:window {layout} is a layout's name"
 msgid "Delete “{layout}”?"
 msgstr "Excluir “{layout}”?"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@item:inlistbox {side} is the side the firmware gives"
 msgid "As the firmware says ({side})"
 msgstr "Como o firmware informa ({side})"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {preset} is a preset's name"
 msgid ""
 "Written first in “{preset}”, so it decides before the preset's other rules. "
@@ -3053,7 +2966,6 @@ msgstr ""
 "predefinição. Nada muda até que a predefinição seja aplicada."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info {names} is a list of device names, one per line"
 msgid ""
 "These are the only keyboard or mouse that work:\n"
@@ -3068,7 +2980,6 @@ msgstr ""
 "digitar a senha para desbloquear."
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt ""
 "@info:accessible a port: {name} its name, {contents} what is in it, {state} "
 "its state"
@@ -3076,31 +2987,26 @@ msgid "{name}: {contents}, {state}"
 msgstr "{name}: {contents}, {state}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@label {name} is the user's name for a port, {contents} what is in it"
 msgid "{name}: {contents}"
 msgstr "{name}: {contents}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info:tooltip {name} is a port's name, {state} its state"
 msgid "{name} · {state}"
 msgstr "{name} · {state}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@option:check {device} is a device name, {port} the port it is in"
 msgid "{device} (port {port})"
 msgstr "{device} (porta {port})"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt "@info:accessible a device: {name} its name, {state} its state"
 msgid "{name}, {state}"
 msgstr "{name}, {state}"
 
 #: crates/core/src/text/message/pages/ports_settings.rs
-#, rust-format
 msgctxt ""
 "@info {target} is Allow, Block or Reject, {rule} the device or the rule's "
 "text"
@@ -3126,6 +3032,11 @@ msgstr "Regras atuais"
 msgctxt "@action:button"
 msgid "New preset"
 msgstr "Nova predefinição"
+
+#: crates/core/src/text/message/pages/presets.rs
+msgctxt "@info:tooltip"
+msgid "Add preset"
+msgstr "Adicionar predefinição"
 
 #: crates/core/src/text/message/pages/presets.rs
 msgctxt "@action:button"
@@ -3321,7 +3232,6 @@ msgstr ""
 "uma pode deixar entrar mais do que o único dispositivo que você tem em mente."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {dir} is the directory of the rule files an administrator adds"
 msgid ""
 "Every rule USBGuard has that the preset lacks is removed, including rules an "
@@ -3775,20 +3685,17 @@ msgid "Go to error"
 msgstr "Ir para o erro"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info the place of a rule in the order, {position} a number"
 msgid "{position}."
 msgstr "{position}."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of a rule's switch, {device} is a device name"
 msgid "Rule enabled: {device}"
 msgstr "Regra ativada: {device}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info:heading {count} is a number of rules"
 msgid "{count} rule added"
 msgid_plural "{count} rules added"
@@ -3796,7 +3703,6 @@ msgstr[0] "{count} regra adicionada"
 msgstr[1] "{count} regras adicionadas"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info:heading {count} is a number of rules"
 msgid "{count} rule removed"
 msgid_plural "{count} rules removed"
@@ -3804,7 +3710,6 @@ msgstr[0] "{count} regra removida"
 msgstr[1] "{count} regras removidas"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info:heading {count} is a number of rules"
 msgid "{count} rule moved"
 msgid_plural "{count} rules moved"
@@ -3812,7 +3717,6 @@ msgstr[0] "{count} regra movida"
 msgstr[1] "{count} regras movidas"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {count} is the number of password prompts"
 msgid "This asks for your password once."
 msgid_plural "This asks for your password {count} times, once for each change."
@@ -3820,7 +3724,6 @@ msgstr[0] "Isto pede sua senha uma vez."
 msgstr[1] "Isto pede sua senha {count} vezes, uma para cada alteração."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {prompts} says how many password prompts it takes"
 msgid ""
 "The rules USBGuard has become the preset's, in its order, and the connected "
@@ -3830,13 +3733,11 @@ msgstr ""
 "e os dispositivos conectados já passam a segui-las. {prompts}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@title:window {preset} is the name of a preset"
 msgid "Apply “{preset}”?"
 msgstr "Aplicar “{preset}”?"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info {names} is a list of device names, one per line; {count} their number, "
 "which the English leaves out"
@@ -3858,7 +3759,6 @@ msgstr[1] ""
 "{names}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info {names} is a list of device names, one per line; {count} their number, "
 "which the English leaves out"
@@ -3880,7 +3780,6 @@ msgstr[1] ""
 "{names}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info {names} is a list of device names, one per line; {count} their number, "
 "which the English leaves out"
@@ -3902,7 +3801,6 @@ msgstr[1] ""
 "{names}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@title:window {preset} is the name of a preset"
 msgid "Save “{preset}”?"
 msgstr "Salvar “{preset}”?"
@@ -3923,7 +3821,6 @@ msgstr[1] ""
 "cada. Confira se cada pedido mostra o mesmo número."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@item {preset} is the name of a preset, {added} {removed} {moved} numbers of "
 "rules"
@@ -3931,7 +3828,6 @@ msgid "“{preset}”: {added} added, {removed} removed, {moved} moved"
 msgstr "“{preset}”: {added} adicionadas, {removed} removidas, {moved} movidas"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@item {preset} is the name of a preset that was never saved, {count} its "
 "number of rules"
@@ -3941,20 +3837,17 @@ msgstr[0] "“{preset}” (nova): {count} regra"
 msgstr[1] "“{preset}” (nova): {count} regras"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@item {preset} is the name of a preset"
 msgid "{preset} copy"
 msgstr "Cópia de {preset}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@title:window the title of a file dialog, {preset} is the name of a preset"
 msgid "Export “{preset}”"
 msgstr "Exportar “{preset}”"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid ""
 "“{preset}” is removed from this computer. The rules USBGuard has now do not "
@@ -3964,7 +3857,6 @@ msgstr ""
 "agora não mudam."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid ""
 "The changes to “{preset}” since it was last saved are lost. Its saved copy "
@@ -3974,7 +3866,6 @@ msgstr ""
 "cópia salva permanece como está."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid ""
 "The rules USBGuard has no longer match the active preset “{preset}”: "
@@ -3984,7 +3875,6 @@ msgstr ""
 "“{preset}”: algo as alterou depois que ela foi aplicada."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {count} is the number of rules in a preset"
 msgid "{count} rule"
 msgid_plural "{count} rules"
@@ -3992,7 +3882,6 @@ msgstr[0] "{count} regra"
 msgstr[1] "{count} regras"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {count} is a number of broad rules in the preset"
 msgid "{count} broad rule"
 msgid_plural "{count} broad rules"
@@ -4000,7 +3889,6 @@ msgstr[0] "{count} regra ampla"
 msgstr[1] "{count} regras amplas"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {count} is a number of disabled rules in the preset"
 msgid "{count} rule disabled"
 msgid_plural "{count} rules disabled"
@@ -4008,7 +3896,6 @@ msgstr[0] "{count} regra desativada"
 msgstr[1] "{count} regras desativadas"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {count} is a number of lines of the preset"
 msgid "{count} line is not understood and kept as written"
 msgid_plural "{count} lines are not understood and kept as written"
@@ -4016,7 +3903,6 @@ msgstr[0] "{count} linha não é compreendida e é mantida como escrita"
 msgstr[1] "{count} linhas não são compreendidas e são mantidas como escritas"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of a preset file that cannot be used, {path} its "
 "path"
@@ -4024,7 +3910,6 @@ msgid "Unusable preset file {path}"
 msgstr "Arquivo de predefinição inutilizável {path}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of a preset in the list, {preset} its name, "
 "{summary} what it holds"
@@ -4032,19 +3917,16 @@ msgid "Preset {preset}, {summary}"
 msgstr "Predefinição {preset}, {summary}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@title {preset} is the name of a preset"
 msgid "Rules of “{preset}”"
 msgstr "Regras de “{preset}”"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@title {preset} is the name of a preset"
 msgid "Rule text of “{preset}”"
 msgstr "Texto das regras de “{preset}”"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid ""
 "“{preset}” is the active preset and has changed: the rules USBGuard has are "
@@ -4054,7 +3936,6 @@ msgstr ""
 "tem não são estas até você aplicá-la."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {count} is a number of lines of the preset"
 msgid ""
 "{count} line of this preset is not understood. It is kept as written and not "
@@ -4073,7 +3954,6 @@ msgstr[1] ""
 "aplicada até que sejam corrigidas ou removidas."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {device} is a device name"
 msgid ""
 "The rule for “{device}” is removed from the preset. The rules USBGuard has "
@@ -4083,7 +3963,6 @@ msgstr ""
 "USBGuard tem agora não mudam até a predefinição ser aplicada."
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt ""
 "@info:accessible the name of a rule, {position} its place in the order, "
 "{title} its device, {decision} what it does"
@@ -4091,19 +3970,16 @@ msgid "Rule {position}, {title}, {decision}"
 msgstr "Regra {position}, {title}, {decision}"
 
 #: crates/core/src/text/message/pages/presets.rs
-#, rust-format
 msgctxt "@info {decision} is what the rule does, the rule is disabled"
 msgid "{decision}, disabled"
 msgstr "{decision}, desativada"
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "The change was not made: {detail}"
 msgstr "A alteração não foi feita: {detail}"
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "The change was not saved: {detail}"
 msgstr "A alteração não foi salva: {detail}"
@@ -4128,7 +4004,6 @@ msgstr ""
 "aplique a predefinição."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {count} is the number of lines that are not understood"
 msgid ""
 "Not applied: {count} line of this preset is not understood. Fix or remove it "
@@ -4162,7 +4037,6 @@ msgstr ""
 "primeiro."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {rule} is a rule, {detail} USBGuard's reason"
 msgid ""
 "USBGuard did not take the rule “{rule}”: {detail}. Nothing was changed. Fix "
@@ -4172,13 +4046,11 @@ msgstr ""
 "Corrija a regra na predefinição e aplique-a novamente."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "Not applied: {detail}"
 msgstr "Não aplicada: {detail}"
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid ""
 "“{preset}” is applied: USBGuard has its rules, and the connected devices "
@@ -4188,7 +4060,6 @@ msgstr ""
 "conectados as seguem."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {rule} is a rule, {detail} USBGuard's reason"
 msgid ""
 "USBGuard did not take the rule “{rule}”: {detail}. The change stopped half "
@@ -4207,13 +4078,11 @@ msgstr ""
 "preservadas; resolva a alteração na página seguinte."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid "“{preset}” now holds the rules USBGuard has."
 msgstr "“{preset}” agora contém as regras que o USBGuard tem."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid "“{preset}” holds the rules USBGuard has and is the active preset."
 msgstr ""
@@ -4252,14 +4121,12 @@ msgstr ""
 "senha estava aberto. Veja a lista novamente e tente mais uma vez."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {limit} is the most saved presets there can be"
 msgid "Not saved: there are already {limit} saved presets. Delete one first."
 msgstr ""
 "Não salva: já existem {limit} predefinições salvas. Exclua uma primeiro."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "Not saved: a line of this preset is not a rule USBGuard reads ({detail}). "
@@ -4276,13 +4143,11 @@ msgstr ""
 "predefinição salva."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "The saved presets cannot be read: {detail}"
 msgstr "As predefinições salvas não podem ser lidas: {detail}"
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt ""
 "@info {detail} is the rule parser's message, naming the line, column and word"
 msgid "Not imported: the file has a line that is not a rule: {detail}"
@@ -4317,19 +4182,16 @@ msgstr ""
 "pipe ou um dispositivo."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "Not imported: the file cannot be read: {detail}"
 msgstr "Não importado: o arquivo não pode ser lido: {detail}"
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "Not imported: the preset cannot be saved: {detail}"
 msgstr "Não importado: a predefinição não pode ser salva: {detail}"
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid ""
 "Imported as “{preset}”. Nothing is applied: Apply shows what would change "
@@ -4339,13 +4201,11 @@ msgstr ""
 "mudaria."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid "“{preset}” is exported as a USBGuard rule file."
 msgstr "“{preset}” é exportada como um arquivo de regras do USBGuard."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid ""
 "Preset “{preset}” allows the devices that are allowed now. The rules "
@@ -4355,13 +4215,11 @@ msgstr ""
 "agora. As regras que o USBGuard tem agora não mudam."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {preset} is the name of a preset"
 msgid "“{preset}” is saved. Only a password can change it now."
 msgstr "“{preset}” foi salva. Agora só uma senha pode alterá-la."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {count} is the number of presets"
 msgid "{count} preset is saved."
 msgid_plural "{count} presets are saved."
@@ -4369,7 +4227,6 @@ msgstr[0] "{count} predefinição está salva."
 msgstr[1] "{count} predefinições estão salvas."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {count} is the number of lines that are not understood"
 msgid ""
 "Not exported: {count} line of this preset is not understood, so the file "
@@ -4416,7 +4273,6 @@ msgstr ""
 "que a repare."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "This saved preset cannot be read ({detail}). It is not used. Delete it here "
@@ -4435,7 +4291,6 @@ msgstr ""
 "deixada como está e não é usada."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid ""
 "This preset file cannot be read ({detail}). It is left as it is and not "
@@ -4446,13 +4301,11 @@ msgstr ""
 "novamente."
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {detail} is the reason, a clause"
 msgid "Presets cannot be saved: {detail}"
 msgstr "Não é possível salvar predefinições: {detail}"
 
 #: crates/core/src/text/message/presets.rs
-#, rust-format
 msgctxt "@info {path} is a folder path, {detail} the reason, a clause"
 msgid ""
 "The presets in {path} cannot be listed ({detail}). Nothing there is changed."

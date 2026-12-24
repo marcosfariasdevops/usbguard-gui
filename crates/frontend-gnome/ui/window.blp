@@ -15,6 +15,16 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
     }
   }
 
+  // the narrowest windows keep the state's icon in the top bar; its name is its tooltip's and its screen reader's
+  Adw.Breakpoint {
+    condition ("max-width: 450sp")
+
+    setters {
+      split.collapsed: true;
+      protection_label.visible: false;
+    }
+  }
+
   content: Adw.ToastOverlay toasts {
     child: Adw.NavigationSplitView split {
       sidebar: Adw.NavigationPage sidebar_page {
@@ -41,32 +51,6 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
               ]
             };
           };
-
-          [bottom]
-          // why: the state's name, icon and hint, core's words, are set in Rust (protection.rs)
-          MenuButton protection_button {
-            direction: up;
-            margin-start: 6;
-            margin-end: 6;
-            margin-top: 6;
-            margin-bottom: 6;
-
-            styles [
-              "flat",
-            ]
-
-            child: Box {
-              spacing: 12;
-
-              Image protection_icon {}
-
-              Label protection_label {
-                xalign: 0;
-                hexpand: true;
-                ellipsize: end;
-              }
-            };
-          }
         };
       };
 
@@ -76,8 +60,51 @@ template $UsbguardGuiWindow: Adw.ApplicationWindow {
         child: Adw.ToolbarView {
           [top]
           Adw.HeaderBar {
+            // why: the tooltips and names of these, core's words, are set in Rust (window.rs), as the .blp holds no words
+
+            [start]
+            MenuButton add_preset {
+              icon-name: "list-add-symbolic";
+              visible: false;
+            }
+
+            [start]
+            Button save_presets {
+              icon-name: "document-save-symbolic";
+              action-name: "win.save-presets";
+              visible: false;
+            }
+
+            [start]
+            Button new_layout {
+              icon-name: "list-add-symbolic";
+              action-name: "ports.new-layout";
+              visible: false;
+            }
+
             [end]
-            // why: its tooltip and name, core's words, are set in Rust (window.rs), as the .blp holds no words
+            // why: the state's name, icon and hint, core's words, are set in Rust (protection.rs)
+            MenuButton protection_button {
+              always-show-arrow: true;
+
+              child: Box {
+                spacing: 6;
+
+                Image protection_icon {}
+
+                Label protection_label {
+                  ellipsize: end;
+                }
+              };
+            }
+
+            [end]
+            MenuButton ports_menu {
+              icon-name: "view-more-symbolic";
+              visible: false;
+            }
+
+            [end]
             Button clear {
               icon-name: "edit-clear-all-symbolic";
               action-name: "win.clear-activity";

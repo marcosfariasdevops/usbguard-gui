@@ -31,30 +31,6 @@ template $UsbguardGuiPresetsPage: Adw.Bin {
         child: Box {
           orientation: vertical;
           spacing: 24;
-          // why: the buttons' labels and tooltips, core's words, are set in Rust (presets.rs)
-          Box {
-            spacing: 6;
-
-            Button new_preset {
-              use-underline: true;
-            }
-
-            Button import {
-              use-underline: true;
-            }
-
-            Button from_devices {
-              use-underline: true;
-            }
-
-            Box {
-              hexpand: true;
-            }
-
-            Button save_all {
-              use-underline: true;
-            }
-          }
 
           Label unprotected {
             xalign: 0;
@@ -85,7 +61,7 @@ template $UsbguardGuiPresetsPage: Adw.Bin {
 
           // why: its title, description and button, core's words, are set in Rust (presets.rs)
           Adw.StatusPage empty {
-            icon-name: "emblem-documents-symbolic";
+            icon-name: "x-office-document-symbolic";
 
             styles [
               "compact",

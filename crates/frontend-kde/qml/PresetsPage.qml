@@ -214,6 +214,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             text: Words.presetsFromDevices
             icon.name: "drive-removable-media-usb"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: page.library.canGenerate && page.library.namesKnown
             onTriggered: page.openDialog("generate", "", "")
         },
@@ -224,6 +225,10 @@ Kirigami.ScrollablePage {
             visible: page.library.unsavedCount > 0
             enabled: page.library.canSave
             onTriggered: page.askSaveAll()
+        },
+        ProtectionAction {
+            connection: page.connection
+            host: page
         }
     ]
 
@@ -258,6 +263,12 @@ Kirigami.ScrollablePage {
 
     header: ColumnLayout {
         spacing: 0
+
+        StateBanners {
+            Layout.fillWidth: true
+            connection: page.connection
+            host: page
+        }
 
         // the one thing the page waits for, as the session picks it
         Kirigami.InlineMessage {
@@ -378,6 +389,7 @@ Kirigami.ScrollablePage {
         id: textEditor
 
         PresetTextPage {
+            connection: page.connection
             rules: page.presetRules
             onApplyRequested: id => page.applyFromEditor(id)
         }
@@ -671,6 +683,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: deleteDialog
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         title: Words.presetsDeleteTitle
         subtitle: PresetsText.deleteText(page.targetName)
         dialogType: KirigamiDialogs.PromptDialog.Warning
@@ -691,6 +704,7 @@ Kirigami.ScrollablePage {
     KirigamiDialogs.PromptDialog {
         id: discardDialog
 
+        maximumWidth: Kirigami.Units.gridUnit * 25
         title: Words.presetsDiscardTitle
         subtitle: PresetsText.discardText(page.targetName)
         dialogType: KirigamiDialogs.PromptDialog.Warning
@@ -743,6 +757,10 @@ Kirigami.ScrollablePage {
             required property bool unsaved
             // its unsaved changes can be discarded, as the session says
             required property bool canDiscard
+            // The one action on the row: Save for a draft that was never saved, which cannot be applied, else Apply.
+            // The active preset says Active in its place, and Re-apply is in its menu.
+            readonly property bool savesFirst: row.unsaved && !row.saved
+            readonly property bool applies: !row.damaged && !row.isActive && !row.savesFirst
             // How the preset stands and what its row says, as the session gives it with the presets: whether it is the
             // active one, imported and not applied since, carries the warning icon, what it holds in words, and
             // whether Apply works and why not.
@@ -768,22 +786,21 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     Accessible.ignored: true
-                    source: row.warns ? "dialog-warning" : row.isActive ? "checkmark" : "document-multiple"
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-                    Layout.alignment: Qt.AlignTop
+                    source: row.warns ? "dialog-warning" : "document-multiple"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
 
-                    Kirigami.Heading {
+                    QQC2.Label {
                         Layout.fillWidth: true
-                        level: 4
                         text: row.name
                         textFormat: Text.PlainText
                         elide: row.damaged ? Text.ElideMiddle : Text.ElideRight
+                        font.bold: row.isActive
                     }
 
                     QQC2.Label {
@@ -791,6 +808,7 @@ Kirigami.ScrollablePage {
                         text: row.summary
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
+                        font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
 
                         HoverHandler {
@@ -803,86 +821,124 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                Kirigami.ActionToolBar {
-                    Layout.alignment: Qt.AlignVCenter
+                Kirigami.Icon {
+                    Accessible.ignored: true
+                    visible: row.isActive
+                    source: "checkmark"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                }
+
+                QQC2.Label {
+                    visible: row.isActive
+                    text: Words.presetsActive
+                    color: Kirigami.Theme.positiveTextColor
+                }
+
+                QQC2.Button {
+                    visible: row.savesFirst && !row.damaged
+                    text: Words.presetsSave
+                    icon.name: "document-save"
+                    enabled: page.library.canSave
+                    onClicked: page.askSave(row.presetId, row.name)
+                    QQC2.ToolTip.text: Words.presetsSaveHint
+                    QQC2.ToolTip.visible: hovered || visualFocus
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+
+                QQC2.Button {
+                    visible: row.applies
+                    text: Words.presetsApplyAsks
+                    icon.name: "dialog-ok-apply"
+                    // with the store only the saved copy is applied: a draft never saved cannot be
+                    enabled: row.applyEnabled
+                    onClicked: page.askApply(row.presetId)
+                    QQC2.ToolTip.text: row.applyTooltip
+                    QQC2.ToolTip.visible: (hovered || visualFocus) && row.applyTooltip.length > 0
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+
+                RowMenu {
                     visible: !row.damaged || row.saved
-                    alignment: Qt.AlignRight
-                    actions: [
-                        Kirigami.Action {
-                            text: Words.presetsSave
-                            icon.name: "document-save"
-                            visible: row.unsaved
-                            enabled: page.library.canSave
-                            tooltip: Words.presetsSaveHint
-                            onTriggered: page.askSave(row.presetId, row.name)
-                        },
-                        Kirigami.Action {
-                            text: row.isActive ? Words.presetsReapply : Words.presetsApplyAsks
-                            icon.name: "dialog-ok-apply"
-                            visible: !row.damaged
-                            // with the store only the saved copy is applied: a draft never saved cannot be
-                            enabled: row.applyEnabled
-                            tooltip: row.applyTooltip
-                            onTriggered: page.askApply(row.presetId)
-                        },
-                        Kirigami.Action {
-                            text: Words.presetsDiscardChanges
-                            icon.name: "edit-undo"
-                            visible: row.canDiscard
-                            displayHint: Kirigami.DisplayHint.AlwaysHide
-                            tooltip: Words.presetsDiscardHint
-                            onTriggered: {
-                                page.targetId = row.presetId;
-                                page.targetName = row.name;
-                                discardDialog.open();
-                            }
-                        },
-                        Kirigami.Action {
-                            text: Words.presetsEditRules
-                            icon.name: "document-edit"
-                            visible: !row.damaged
-                            onTriggered: page.editRules(row.presetId)
-                        },
-                        Kirigami.Action {
-                            text: Words.presetsEditAsText
-                            icon.name: "text-plain"
-                            visible: !row.damaged
-                            displayHint: Kirigami.DisplayHint.AlwaysHide
-                            onTriggered: page.editText(row.presetId)
-                        },
-                        Kirigami.Action {
-                            text: Words.presetsRenameAsks
-                            icon.name: "edit-rename"
-                            visible: !row.damaged
-                            enabled: page.library.canRename
-                            onTriggered: page.openDialog("rename", row.presetId, row.name)
-                        },
-                        Kirigami.Action {
-                            text: Words.presetsExportAsks
-                            icon.name: "document-export"
-                            visible: !row.damaged
-                            displayHint: Kirigami.DisplayHint.AlwaysHide
-                            enabled: row.canExport
-                            tooltip: row.exportTooltip
-                            onTriggered: page.askExport(row.presetId, row.name)
-                        },
-                        Kirigami.Action {
-                            text: Words.presetsDuplicateAsks
-                            icon.name: "edit-copy"
-                            visible: !row.damaged
-                            onTriggered: page.openDialog("duplicate", row.presetId, row.name)
-                        },
-                        Kirigami.Action {
-                            text: Words.presetsDeleteAsks
-                            icon.name: "edit-delete"
-                            enabled: page.library.canDelete
-                            onTriggered: {
-                                page.targetId = row.presetId;
-                                page.targetName = row.name;
-                                deleteDialog.open();
-                            }
+
+                    RowMenuItem {
+                        text: Words.presetsSave
+                        icon.name: "document-save"
+                        visible: row.unsaved && !row.savesFirst
+                        enabled: page.library.canSave
+                        hint: Words.presetsSaveHint
+                        onTriggered: page.askSave(row.presetId, row.name)
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsReapply
+                        icon.name: "view-refresh"
+                        visible: row.isActive && !row.damaged
+                        enabled: row.applyEnabled
+                        hint: row.applyTooltip
+                        onTriggered: page.askApply(row.presetId)
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsDiscardChanges
+                        icon.name: "edit-undo"
+                        visible: row.canDiscard
+                        hint: Words.presetsDiscardHint
+                        onTriggered: {
+                            page.targetId = row.presetId;
+                            page.targetName = row.name;
+                            discardDialog.open();
                         }
-                    ]
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsEditRules
+                        icon.name: "document-edit"
+                        visible: !row.damaged
+                        onTriggered: page.editRules(row.presetId)
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsEditAsText
+                        icon.name: "text-plain"
+                        visible: !row.damaged
+                        onTriggered: page.editText(row.presetId)
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsRenameAsks
+                        icon.name: "edit-rename"
+                        visible: !row.damaged
+                        enabled: page.library.canRename
+                        onTriggered: page.openDialog("rename", row.presetId, row.name)
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsDuplicateAsks
+                        icon.name: "edit-copy"
+                        visible: !row.damaged
+                        onTriggered: page.openDialog("duplicate", row.presetId, row.name)
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsExportAsks
+                        icon.name: "document-export"
+                        visible: !row.damaged
+                        enabled: row.canExport
+                        hint: row.exportTooltip
+                        onTriggered: page.askExport(row.presetId, row.name)
+                    }
+
+                    RowMenuItem {
+                        text: Words.presetsDeleteAsks
+                        icon.name: "edit-delete"
+                        enabled: page.library.canDelete
+                        onTriggered: {
+                            page.targetId = row.presetId;
+                            page.targetName = row.name;
+                            deleteDialog.open();
+                        }
+                    }
                 }
             }
         }

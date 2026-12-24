@@ -1,4 +1,4 @@
-//! The protection state in the window (ADR 0025): the button at the foot of the sidebar that names the state and
+//! The protection state in the window (ADR 0025): the button in the top bar of every page that names the state and
 //! changes it, the banner while it is not Protected, and the questions Locked and Paused ask first. The session decides
 //! every state and gives the time Paused has left; nothing here counts it down or ends it.
 
@@ -30,6 +30,15 @@ const CHOICES: [(Wanted, app::Fixed); 3] = [
     (Wanted::Paused, app::Fixed::Paused),
 ];
 
+/// The target of each choice's menu item: GTK draws an item as one of a group to choose from when its action has a
+/// target, and each choice is an action of its own because each is offered or not.
+const CHOSEN: &str = "on";
+
+/// The state of a choice's action.
+fn chosen(chosen: bool) -> glib::Variant {
+    if chosen { CHOSEN } else { "" }.to_variant()
+}
+
 /// The name in the icon theme of the icon that goes with a state's name.
 const fn icon(icon: StateIcon) -> &'static str {
     match icon {
@@ -48,8 +57,11 @@ impl Window {
         let imp = self.imp();
         let menu = gio::Menu::new();
         for (wanted, word) in CHOICES {
-            let action =
-                gio::SimpleAction::new_stateful(action_name(wanted), None, &false.to_variant());
+            let action = gio::SimpleAction::new_stateful(
+                action_name(wanted),
+                Some(&String::static_variant_type()),
+                &chosen(false),
+            );
             // why: a handler of its own keeps the check where the session puts it; the state is the session's
             action.connect_activate(glib::clone!(
                 #[weak(rename_to = window)]
@@ -59,7 +71,7 @@ impl Window {
             self.add_action(&action);
             menu.append(
                 Some(&text::show_fixed(word)),
-                Some(&format!("win.{}", action_name(wanted))),
+                Some(&format!("win.{}::{CHOSEN}", action_name(wanted))),
             );
         }
         imp.protection_button.set_menu_model(Some(&menu));
@@ -102,7 +114,7 @@ impl Window {
                 continue;
             };
             action.set_enabled(choice.enabled);
-            action.set_state(&choice.checked.to_variant());
+            action.set_state(&chosen(choice.checked));
         }
 
         let banner = view.banner(text::plain);
@@ -151,16 +163,27 @@ impl Window {
             Some(&text::app(app::Fixed::PauseTitle)),
             Some(&text::plain(&Message::PauseExplained)),
         );
-        let lengths = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let lengths = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .build();
         let mut first: Option<gtk::CheckButton> = None;
         let mut buttons = Vec::new();
         // the lengths, their words and the one chosen at first are core's
         for choice in pause_choices() {
-            let button = gtk::CheckButton::with_label(&text::plain(&choice.words()));
+            let button = gtk::CheckButton::builder()
+                .valign(gtk::Align::Center)
+                .build();
             button.set_group(first.as_ref());
             button.set_active(choice.default);
             first.get_or_insert_with(|| button.clone());
-            lengths.append(&button);
+            let row = adw::ActionRow::builder()
+                .title(text::plain(&choice.words()))
+                .use_markup(false)
+                .activatable_widget(&button)
+                .build();
+            row.add_prefix(&button);
+            lengths.append(&row);
             buttons.push((choice.minutes, button));
         }
         dialog.set_extra_child(Some(&lengths));
@@ -203,10 +226,7 @@ impl Window {
                     .map_or((false, false), |action| {
                         (
                             action.is_enabled(),
-                            action
-                                .state()
-                                .and_then(|state| state.get::<bool>())
-                                .unwrap_or_default(),
+                            action.state().is_some_and(|state| state == chosen(true)),
                         )
                     })
             })
@@ -215,6 +235,10 @@ impl Window {
 
     /// Chooses Protected, Locked or Paused, as the menu does.
     pub fn choose_protection(&self, wanted: Wanted) {
-        gio::prelude::ActionGroupExt::activate_action(self, action_name(wanted), None);
+        gio::prelude::ActionGroupExt::activate_action(
+            self,
+            action_name(wanted),
+            Some(&chosen(true)),
+        );
     }
 }

@@ -5,7 +5,7 @@
 use super::Message;
 use super::pages::{Fixed, Page, devices, guide, presets};
 use crate::activity::Entry;
-use crate::devices::Row as Device;
+use crate::devices::{Group, Link, Row as Device};
 use crate::first_run::Candidate;
 use crate::policy::Scope;
 use crate::rules_view::{Reach, Row as Rule};
@@ -62,17 +62,15 @@ impl RowText {
         }
     }
 
-    /// The line under a device's title: its maker with its ID (`with_id`; a list with a column for the ID leaves it
-    /// out), the ID alone when the maker is not known, and for a device this app cannot read the daemon's text.
+    /// Who made a device: its maker with its ID, the ID alone when the maker is not known, and for a device this app
+    /// cannot read the daemon's text.
     #[must_use]
-    pub fn device_maker(row: &Device, with_id: bool) -> Self {
+    pub fn device_maker(row: &Device) -> Self {
         if row.unreadable {
             return Self::Own(row.name.clone());
         }
         let maker = row.maker();
-        if !with_id {
-            Self::Own(maker)
-        } else if maker.is_empty() {
+        if maker.is_empty() {
             Self::Own(row.id.clone())
         } else {
             Self::Words(Message::Page(Page::Devices(devices::Page::MakerAndId {
@@ -208,6 +206,15 @@ impl RowText {
     }
 }
 
+/// `text` as the first fact of a line, or none when it says nothing.
+fn said(text: RowText) -> Vec<Value> {
+    if text == RowText::Own(String::new()) {
+        Vec::new()
+    } else {
+        vec![text.into()]
+    }
+}
+
 /// The fact that says a device or a rule is in `port`.
 fn port_fact(port: &str) -> Value {
     Message::Page(Page::Devices(devices::Page::Port {
@@ -226,12 +233,16 @@ impl Message {
         }
     }
 
-    /// What a device's row on the Devices page says under its name, in one line: its kinds, how it is connected
-    /// when the daemon says, and its port when it has one.
+    /// What a device's row on the Devices page says under its name, in one line: its maker with its ID
+    /// ([`RowText::device_maker`]), its kinds, how it is connected when it is not simply plugged into the computer, and
+    /// its port when it has one.
     #[must_use]
     pub fn device_details(row: &Device) -> Self {
-        let mut parts: Vec<Value> = vec![Self::device_kinds(row).into()];
-        if let Some(link) = Self::link(&row.link) {
+        let mut parts = said(RowText::device_maker(row));
+        parts.push(Self::device_kinds(row).into());
+        if row.link != Link::Computer
+            && let Some(link) = Self::link(&row.link)
+        {
             parts.push(link.into());
         }
         if !row.port.is_empty() {
@@ -266,11 +277,17 @@ impl Message {
         Self::Facts(parts)
     }
 
-    /// What a rule's row on the Rules page says besides its decision, in one line: the port it names, the kinds of
-    /// device it is for, that a condition decides it, and its comment. `None` when it has none of them.
+    /// What a rule's row on the Rules page says besides its decision, in one line: the maker and the ID it names
+    /// ([`RowText::rule_maker`]), the port it names, the kinds of device it is for, that a condition decides it, and
+    /// its comment. `None` when it has none of them, and no ID that heads the row already ([`RowText::rule_title`]).
     #[must_use]
     pub fn rule_details(row: &Rule) -> Option<Self> {
-        let mut parts: Vec<Value> = Vec::new();
+        let maker = RowText::rule_maker(row, RulePage::Rules);
+        let mut parts = if maker == RowText::rule_title(row, RulePage::Rules) {
+            Vec::new()
+        } else {
+            said(maker)
+        };
         if !row.port.is_empty() {
             parts.push(port_fact(&row.port));
         }
@@ -300,6 +317,26 @@ impl Message {
             parts.push(time.into());
         }
         Self::Facts(parts)
+    }
+
+    /// What an entry of the activity says under what heads it, in one line: what happened, and the port the device was
+    /// in, when one was recorded. When it was stands beside it, under the heading of its day.
+    #[must_use]
+    pub fn activity_line(entry: &Entry) -> Self {
+        let mut parts: Vec<Value> = vec![Self::ActivityEvent(entry.event).into()];
+        if !entry.port.is_empty() {
+            parts.push(port_fact(&entry.port));
+        }
+        Self::Facts(parts)
+    }
+
+    /// The heading of a group of the devices list: its name and how many devices are in it.
+    #[must_use]
+    pub fn device_group(group: Group, rows: &[Device]) -> Self {
+        Self::Page(Page::Devices(devices::Page::DeviceGroup {
+            group,
+            count: u64::try_from(group.count(rows)).unwrap_or(u64::MAX),
+        }))
     }
 
     /// What a rule's row in a preset's list says the rule does: what it does with which devices, in the words the
@@ -415,7 +452,7 @@ impl Message {
 mod tests {
     use super::*;
     use crate::daemon::{DeviceHandle, DeviceTarget, RuleId};
-    use crate::devices::{Kind, Link};
+    use crate::devices::Kind;
     use crate::rule::Target;
     use crate::text::Text;
 
@@ -524,28 +561,24 @@ mod tests {
     }
 
     #[test]
-    fn a_devices_maker_line_has_its_id_unless_a_column_shows_it() {
+    fn a_devices_maker_line_has_its_id_or_is_the_id_alone() {
         let known = device("Mouse", "Acme", "Stick", "046d:c52b");
         assert_eq!(
-            RowText::device_maker(&known, true),
+            RowText::device_maker(&known),
             RowText::Words(Message::Page(Page::Devices(devices::Page::MakerAndId {
                 maker: "Acme Stick".into(),
                 id: "046d:c52b".into(),
             })))
         );
-        assert_eq!(RowText::device_maker(&known, false), own("Acme Stick"));
         let unknown = device("Mouse", "", "", "046d:c52b");
-        assert_eq!(RowText::device_maker(&unknown, true), own("046d:c52b"));
-        assert_eq!(RowText::device_maker(&unknown, false), own(""));
+        assert_eq!(RowText::device_maker(&unknown), own("046d:c52b"));
         let mut unreadable = device("block id 1 odd", "Acme", "", "046d:c52b");
         unreadable.unreadable = true;
-        for with_id in [true, false] {
-            assert_eq!(
-                RowText::device_maker(&unreadable, with_id),
-                own("block id 1 odd"),
-                "a device this app cannot read shows the daemon's text"
-            );
-        }
+        assert_eq!(
+            RowText::device_maker(&unreadable),
+            own("block id 1 odd"),
+            "a device this app cannot read shows the daemon's text"
+        );
     }
 
     #[test]
@@ -636,21 +669,24 @@ mod tests {
     }
 
     #[test]
-    fn a_devices_row_says_its_kinds_how_it_is_connected_and_its_port_in_one_line() {
+    fn a_devices_row_says_its_maker_its_kinds_how_it_is_connected_and_its_port_in_one_line() {
         let mut row = device("Keyboard", "", "", "046d:c31c");
         row.kinds = vec![Kind::Keyboard, Kind::Storage];
         row.link = Link::Hub("Dock".into());
         assert_eq!(
             english(&Message::device_details(&row)),
-            "Keyboard, also Storage · Behind hub “Dock” · Port 1-2"
+            "046d:c31c · Keyboard, also Storage · Behind hub “Dock” · Port 1-2"
         );
+        row.vendor = "Acme".into();
         row.link = Link::Unknown;
         row.port.clear();
         assert_eq!(
             english(&Message::device_details(&row)),
-            "Keyboard, also Storage"
+            "Acme (046d:c31c) · Keyboard, also Storage"
         );
         row.kinds.clear();
+        row.vendor.clear();
+        row.id.clear();
         assert_eq!(english(&Message::device_details(&row)), "Other device");
     }
 
@@ -672,19 +708,23 @@ mod tests {
 
     #[test]
     fn a_rules_row_lists_its_facts_in_one_line_or_none() {
-        let mut row = rule("Keyboard", "", "", "046d:c31c", Reach::ThisUnit);
+        let mut row = rule("Keyboard", "", "", "", Reach::ThisUnit);
         assert_eq!(Message::rule_details(&row), None, "nothing to say");
+        row.vendor = "Acme".into();
+        row.device_id = "046d:c31c".into();
         row.port = "1-2".into();
         assert_eq!(
             Message::rule_details(&row).as_ref().map(english).as_deref(),
-            Some("Port 1-2")
+            Some("Acme (046d:c31c) · Port 1-2")
         );
         row.kinds = vec![Kind::Keyboard, Kind::Storage];
         row.conditional = true;
         row.comment = "the dock".into();
         assert_eq!(
             Message::rule_details(&row).as_ref().map(english).as_deref(),
-            Some("Port 1-2 · Keyboard, Storage · Only under a condition · the dock")
+            Some(
+                "Acme (046d:c31c) · Port 1-2 · Keyboard, Storage · Only under a condition · the dock"
+            )
         );
         let mut comment = rule("", "", "", "", Reach::EveryDevice);
         comment.comment = "mine".into();

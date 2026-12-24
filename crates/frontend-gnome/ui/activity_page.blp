@@ -24,14 +24,10 @@ template $UsbguardGuiActivityPage: Adw.Bin {
             margin-bottom: 24;
             margin-start: 12;
             margin-end: 12;
-
-            child: ListBox list {
-              selection-mode: none;
-              valign: start;
-
-              styles [
-                "boxed-list",
-              ]
+            // a group for each day
+            child: Box days {
+              orientation: vertical;
+              spacing: 24;
             };
           };
         };

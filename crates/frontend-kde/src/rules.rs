@@ -35,13 +35,12 @@ const USER_ROLE: i32 = 0x0100;
 const ACCESSIBLE_ROLE: i32 = USER_ROLE + 10;
 
 /// The role names the QML delegates read, in role order.
-const ROLES: [&str; 12] = [
+const ROLES: [&str; 11] = [
     "ruleId",
     "ruleText",
     "target",
     "title",
     "maker",
-    "makerLine",
     "decision",
     "details",
     "sentenceName",
@@ -227,23 +226,22 @@ impl ffi::RulesModel {
             2 => text(keys::rule_target(row.target)),
             3 => text(&words::row(&RowText::rule_title(row, RulePage::Rules))),
             4 => text(&row.maker()),
-            5 => text(&words::row(&RowText::rule_maker(row, RulePage::Rules))),
-            6 => text(&words::row(&RowText::rule_decision(row))),
-            7 => text(
+            5 => text(&words::row(&RowText::rule_decision(row))),
+            6 => text(
                 &Message::rule_details(row)
                     .map_or_else(String::new, |details| words::show(&details)),
             ),
-            8 => text(&words::row(&RowText::rule_in_sentence(
+            7 => text(&words::row(&RowText::rule_in_sentence(
                 row.label(),
                 RulePage::Rules,
             ))),
-            9 => QVariant::from(&row.readable()),
+            8 => QVariant::from(&row.readable()),
             // the rule's place is part of its name: from 1, as the list counts
-            10 => text(&words::show(&Message::rule_accessible(
+            9 => text(&words::show(&Message::rule_accessible(
                 row,
                 usize::try_from(index.row()).map_or(0, |at| at + 1),
             ))),
-            11 => text(keys::mark_icon(Mark::of_target(row.target))),
+            10 => text(keys::mark_icon(Mark::of_target(row.target))),
             _ => QVariant::default(),
         }
     }

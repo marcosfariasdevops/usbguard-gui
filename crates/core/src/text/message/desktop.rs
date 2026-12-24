@@ -128,6 +128,19 @@ pub fn action_pause_from_custom() -> Entry {
     )
 }
 
+/// How long Paused has left, short, for the state's name.
+pub fn paused_time(minutes: u64) -> Entry {
+    if minutes == 0 {
+        tr(
+            "@info how long Paused has left, beside the state's name",
+            "ending now",
+        )
+    } else {
+        tr("@info how long Paused has left, beside the state's name, {count} is a number of minutes", "{count} min")
+            .with("count", minutes.to_string())
+    }
+}
+
 pub fn paused_left(minutes: u64) -> Entry {
     if minutes == 0 {
         tr("@info", "Paused is ending now.")
@@ -325,6 +338,8 @@ pub fn samples() -> Vec<Message> {
         Message::ActionStateUnknown,
         Message::ActionPausedAlready,
         Message::ActionPauseFromCustom,
+        Message::PausedTime { minutes: 0 },
+        Message::PausedTime { minutes: 5 },
         Message::PausedLeft { minutes: 0 },
         Message::PausedLeft { minutes: 1 },
         Message::PausedLeft { minutes: 5 },
