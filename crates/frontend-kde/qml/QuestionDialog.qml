@@ -10,7 +10,7 @@ import dev.marcosfarias.usbguardgui
 PlainPromptDialog {
     id: dialog
 
-    property alias asking: question.asking
+    property alias asking: sessionQuestion.asking
     // Whether the question is this page's to show.
     property bool mine: true
     // The icon of the button that makes the change.
@@ -19,13 +19,13 @@ PlainPromptDialog {
     property bool settled: true
 
     readonly property SessionQuestion question: SessionQuestion {
-        id: question
+        id: sessionQuestion
 
         onAsked: {
             if (!dialog.mine) {
                 return;
             }
-            question.claim();
+            sessionQuestion.claim();
             dialog.settled = false;
             if (!dialog.opened) {
                 dialog.open();
@@ -43,16 +43,16 @@ PlainPromptDialog {
         }
         dialog.settled = true;
         dialog.close();
-        question.answer(confirm);
+        sessionQuestion.answer(confirm);
     }
 
-    title: question.title
-    dialogType: question.risky ? KirigamiDialogs.PromptDialog.Warning : KirigamiDialogs.PromptDialog.None
-    plainSubtitle: question.text
+    title: sessionQuestion.title
+    dialogType: sessionQuestion.risky ? KirigamiDialogs.PromptDialog.Warning : KirigamiDialogs.PromptDialog.None
+    plainSubtitle: sessionQuestion.text
     standardButtons: KirigamiDialogs.PromptDialog.Cancel
     customFooterActions: [
         Kirigami.Action {
-            text: question.confirm
+            text: sessionQuestion.confirm
             icon.name: dialog.confirmIcon
             onTriggered: dialog.answer(true)
         }
