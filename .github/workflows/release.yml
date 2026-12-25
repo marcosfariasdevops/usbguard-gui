@@ -219,13 +219,14 @@ jobs:
 
   # why: the two builds of each GNOME target, compared (ADR 0031); a target whose shared packages differ fails the job, and so the release
   compare:
-    needs: [gate, build, reproduce]
+    needs: [build, reproduce]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # why: the comparison's script comes from the ref the workflow runs on (the tag, or master when dispatched), not from the input's tag:
+      # it reads the packages alone, and nothing here needs the tagged tree
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
