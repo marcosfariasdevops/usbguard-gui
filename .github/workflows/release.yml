@@ -1,8 +1,8 @@
 name: release
 
 # A v* tag (scripts/release/tag.sh) builds every package on GitHub's runners and publishes it on the tag's GitHub release (ADR 0034):
-# the gate waits for ci.yml to pass on the tagged commit, then each target and frontend is built, built again elsewhere and compared
-# (reproduce, ADR 0031) and tried in a clean container; the Flatpak bundles and the SBOMs are made beside them. Nothing is published
+# the gate waits for ci.yml to pass on the tagged commit, then each target and frontend is built and tried in a clean container, and
+# the shared packages are built again elsewhere and compared (reproduce, ADR 0031, ADR 0040); the Flatpak bundles and the SBOMs are made beside them. Nothing is published
 # unless every one of those jobs passed. tag-release.yml starts it with
 # the tag it made (ADR 0039), since a tag pushed with GITHUB_TOKEN starts no workflow; by hand: Run workflow, with the tag.
 on:
@@ -137,6 +137,13 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/dist:/dist" -w /src \
             -e APP_VERSION="$(sh scripts/release/version.sh)" -e CARGO_HOME=/cache/cargo -e RUSTUP_HOME=/cache/rustup -e CARGO_TARGET_DIR=/cache/target \
             "$IMAGE" sh scripts/package/build.sh /dist "$FRONTEND"
+      # why: the bare distro image, where build.sh never ran: a runtime dependency the package forgets to declare is missing here (ADR
+      # 0003). In the build's job, since a job of its own waited longer for a runner than it ran (ADR 0040)
+      - name: try
+        env:
+          IMAGE: ${{ matrix.image }}
+          FRONTEND: ${{ matrix.frontend }}
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/dist:/dist:ro" -w /src "$IMAGE" sh scripts/package/try.sh /dist "$FRONTEND"
       # why: the containers write as root; the runner's user takes the files back for the artifact and cleanup steps
       - name: own
         if: ${{ always() }}
@@ -150,22 +157,20 @@ jobs:
 
   # why: the same commit built again, apart from the build job (ADR 0031): a fresh container, cargo cache, toolchain and target
   # directory, the source cloned to another path. The shared packages must be byte for byte the build job's; the .buildinfo of each says
-  # what was installed, so a difference with another record means a repository moved between the two builds and the job is run again
+  # what was installed, so a difference with another record means a repository moved between the two builds and the job is run again.
+  # It needs only the source, so it runs beside the build job, and the compare job judges the two. Only the GNOME part is built again: it
+  # makes the shared packages a release publishes, and a second KDE program cannot fail a release (ADR 0040)
   reproduce:
-    needs: [gate, build]
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: fedora-45, arch: x86_64, frontend: kde, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
           - { target: fedora-45, arch: x86_64, frontend: gnome, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
-          - { target: debian-13, arch: x86_64, frontend: kde, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
           - { target: debian-13, arch: x86_64, frontend: gnome, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
-          - { target: ubuntu-26.04, arch: x86_64, frontend: kde, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
           - { target: ubuntu-26.04, arch: x86_64, frontend: gnome, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
-          - { target: arch, arch: x86_64, frontend: kde, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
           - { target: arch, arch: x86_64, frontend: gnome, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -176,10 +181,6 @@ jobs:
       # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
       - name: tags
         run: git fetch -q --force --tags origin
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.frontend }}
-          path: ${{ runner.temp }}/first
       - name: rebuild
         env:
           IMAGE: ${{ matrix.image }}
@@ -204,48 +205,40 @@ jobs:
               git clone -q /src /tmp/again/elsewhere/usbguard-gui
               cd /tmp/again/elsewhere/usbguard-gui
               sh scripts/package/build.sh /dist "$FRONTEND"'
-      - name: compare
-        run: sh scripts/package/compare.sh "$RUNNER_TEMP/first" "$RUNNER_TEMP/again"
       # why: the containers write as root; the runner's user takes the files back for the artifact and cleanup steps
       - name: own
         if: ${{ always() }}
         run: sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+      # why: for the compare job only; the publish job leaves it out (assets.sh takes the targets it is given)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: again-${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.frontend }}
+          path: ${{ runner.temp }}/again
+          if-no-files-found: error
+          retention-days: 1
 
-  # why: the bare distro image, where build.sh never ran: a runtime dependency the package forgets to declare is missing here (ADR 0003)
-  try:
-    needs: [gate, build]
+  # why: the two builds of each GNOME target, compared (ADR 0031); a target whose shared packages differ fails the job, and so the release
+  compare:
+    needs: [gate, build, reproduce]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: fedora-45, arch: x86_64, frontend: kde, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
-          - { target: fedora-45, arch: x86_64, frontend: gnome, image: 'registry.fedoraproject.org/fedora:45@sha256:cb7fd37191c41f7585538a46eb16ebd54b22196bddc02c9820dbcc837578ffc9' }
-          - { target: debian-13, arch: x86_64, frontend: kde, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
-          - { target: debian-13, arch: x86_64, frontend: gnome, image: 'docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2' }
-          - { target: ubuntu-26.04, arch: x86_64, frontend: kde, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
-          - { target: ubuntu-26.04, arch: x86_64, frontend: gnome, image: 'docker.io/library/ubuntu:26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49' }
-          - { target: arch, arch: x86_64, frontend: kde, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
-          - { target: arch, arch: x86_64, frontend: gnome, image: 'docker.io/library/archlinux:latest@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7' }
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.gate.outputs.sha }}
-          fetch-depth: 0
           persist-credentials: false
-      # why: a checkout of a tag can leave it lightweight; the annotated tags hold the release notes (github.sh, metainfo.sh)
-      - name: tags
-        run: git fetch -q --force --tags origin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.frontend }}
-          path: ${{ runner.temp }}/dist
-      - name: try
-        env:
-          IMAGE: ${{ matrix.image }}
-          FRONTEND: ${{ matrix.frontend }}
-        run: docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/dist:/dist:ro" -w /src "$IMAGE" sh scripts/package/try.sh /dist "$FRONTEND"
+          pattern: '*-gnome'
+          path: ${{ runner.temp }}/packages
+      - name: compare
+        run: |
+          fails=0
+          for t in fedora-45 debian-13 ubuntu-26.04 arch; do
+            echo "== $t"
+            sh scripts/package/compare.sh "$RUNNER_TEMP/packages/$t-x86_64-gnome" "$RUNNER_TEMP/packages/again-$t-x86_64-gnome" || fails=$((fails + 1))
+          done
+          [ "$fails" = 0 ] || { echo "$fails target(s) differ between their two builds" >&2; exit 1; }
 
   # why: flatpak-builder runs bubblewrap, which needs a privileged container. One bundle per frontend
   flatpak:
@@ -289,10 +282,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # why: one job after every check, so a package that failed its try or its reproduce leaves the release without any new asset. It
+  # why: one job after every check, so a package that failed its try or its comparison leaves the release without any new asset. It
   # writes SHA256SUMS over every file it publishes, signed when the RELEASE_SIGNING_KEY secret holds a minisign key (ADR 0003)
   publish:
-    needs: [gate, sbom, try, reproduce, flatpak]
+    needs: [gate, sbom, build, compare, flatpak]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -320,7 +313,8 @@ jobs:
             n=$(basename "$d")
             mkdir -p "$pkgs/$n" && mv "$d" "$pkgs/$n/dist"
           done
-          files=$(sh scripts/release/assets.sh "$pkgs" "$(sh scripts/release/version.sh)" fedora-45-x86_64-kde debian-13-x86_64-kde ubuntu-26.04-x86_64-kde arch-x86_64-kde fedora-45-x86_64-gnome debian-13-x86_64-gnome ubuntu-26.04-x86_64-gnome arch-x86_64-gnome sbom)
+          # why: GNOME's first: assets.sh takes a shared package from the first target that has it, and the GNOME jobs' are the ones built twice
+          files=$(sh scripts/release/assets.sh "$pkgs" "$(sh scripts/release/version.sh)" fedora-45-x86_64-gnome debian-13-x86_64-gnome ubuntu-26.04-x86_64-gnome arch-x86_64-gnome fedora-45-x86_64-kde debian-13-x86_64-kde ubuntu-26.04-x86_64-kde arch-x86_64-kde sbom)
           mkdir -p "$out"
           # why: one path per word, split on purpose
           # shellcheck disable=SC2086
