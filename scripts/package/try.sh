@@ -47,7 +47,7 @@ $(sh scripts/package/newest.sh "$dir/$common"_*_"$distro"_all.deb)"
       }
       set -- --disablerepo='*'
     fi
-    dnf install -y -q --setopt=install_weak_deps=False "$@" "$(sh scripts/package/newest.sh "$dir/$app"-[0-9]*."$(uname -m)".rpm)" \
+    sh scripts/package/dnf.sh "$@" "$(sh scripts/package/newest.sh "$dir/$app"-[0-9]*."$(uname -m)".rpm)" \
       "$(sh scripts/package/newest.sh "$dir/$helper"-[0-9]*."$(uname -m)".rpm)" "$(sh scripts/package/newest.sh "$dir/$common"-[0-9]*.noarch.rpm)"
     rpm -q usbguard-dbus ;;
   # why: a mirror that stalls for 10 s otherwise aborts the whole transaction
@@ -101,7 +101,7 @@ id tester >/dev/null 2>&1 || useradd -m tester
 log=$(mktemp)
 code=0
 # why: Fedora's base image has no runuser (util-linux has); a test tool, not a dependency of the app
-command -v runuser >/dev/null || dnf install -y -q util-linux
+command -v runuser >/dev/null || sh scripts/package/dnf.sh util-linux
 # why: an app whose QML fails to load exits non-zero at once (it must not keep running windowless), which the check below
 # reports as an early exit; the grep names the likely cause
 # why: Qt draws offscreen without a display server; GTK has no such platform, so a GTK frontend starts on a virtual X display, a
@@ -113,7 +113,7 @@ case $FRONTEND in
     if ! command -v Xvfb >/dev/null; then
       case $format in
         deb) DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb >/dev/null ;;
-        rpm) dnf install -y -q xorg-x11-server-Xvfb ;;
+        rpm) sh scripts/package/dnf.sh xorg-x11-server-Xvfb ;;
         arch) pacman -S --noconfirm --needed --disable-download-timeout xorg-server-xvfb >/dev/null ;;
       esac
     fi

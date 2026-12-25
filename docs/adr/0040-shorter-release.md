@@ -10,6 +10,7 @@ The release of `v0.1.0-alpha.8` took 37 minutes. Each target was built, then bui
 - **The second build is the GNOME part's alone.** It makes the shared `usbguard-gui-helper` and `usbguard-gui-common`, which `compare.sh` holds byte for byte. The release publishes the GNOME jobs' ones, the ones built twice: the publish job names the GNOME targets first, and `scripts/release/assets.sh` takes a file from the first target that has it.
 - **`try` is a step of the build job**, in a fresh container of the bare distro image as before.
 - **cxx-qt-lib and cxx-qt-lib-extras are built at `opt-level = 1`** in the release profile. Their C++ registers types and wraps Qt's calls one by one, and one of its files held the build for 28 s alone at `-O3`.
+- **dnf is bounded in time** (`scripts/package/dnf.sh`: five minutes, three tries). A Fedora job of kanata-gui stood silent at an install for 15 minutes.
 - **The assets are uploaded eight at a time** (`scripts/release/github.sh`).
 
 ## Consequences
