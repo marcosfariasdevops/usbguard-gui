@@ -6,12 +6,18 @@
 #   sh scripts/dev/box sh scripts/package/screenshots.sh [kde|gnome]
 # SCREENSHOTS_DIR writes them elsewhere; with LC_ALL, LANG and USBGUARD_GUI_LOCALEDIR (a catalog built by scripts/package/catalog.sh)
 # they show a translation, for a look at it (the committed screenshots are English).
+# For a local comparison set SCREENSHOTS_STYLE=org.kde.union, SCREENSHOTS_DIR to a separate folder, and install Union in the box.
+# The stylesheet can move sidebar items, so inspect the resulting page titles before using comparison captures.
 set -eu
 cd "$(dirname "$0")/../.."
 # why: the whole run sits in a session bus of its own, which dies with it; the app and the tools below use that one
 [ -n "${SCREENSHOTS_BUS:-}" ] || exec dbus-run-session -- env SCREENSHOTS_BUS=1 sh "$0" "$@"
 frontend=${1:-kde}
 case $frontend in kde | gnome) ;; *) echo "usage: sh scripts/package/screenshots.sh [kde|gnome]" >&2; exit 2 ;; esac
+if [ "$frontend" = kde ] && [ "${SCREENSHOTS_STYLE:-org.kde.desktop}" != org.kde.desktop ] && [ -z "${SCREENSHOTS_DIR:-}" ]; then
+  echo "Set SCREENSHOTS_DIR for comparison captures" >&2
+  exit 2
+fi
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 cargo build --release --locked -p "usbguard-gui-$frontend"
@@ -49,7 +55,7 @@ if [ "$frontend" = gnome ]; then
   shot settings
   exit 0
 fi
-export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=org.kde.desktop
+export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
 "$app" >/dev/null 2>&1 &
 xdotool search --sync --onlyvisible --class usbguard >/dev/null
 # why: the app lists the devices once it has connected, and the page repaints after a click; nothing signals either,
