@@ -77,6 +77,8 @@ if [ "$frontend" = gnome ]; then
 fi
 export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
 if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
+  # The Xvfb run stands in for an X11 Plasma desktop, including Union\x27s platform integration.
+  export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=x11 KDE_FULL_SESSION=true DESKTOP_SESSION=plasma
   # A disposable draft, never saved/applied to the fake system or to a user's policy.
   mkdir -p "$XDG_DATA_HOME/usbguard-gui-kde/presets"
   printf 'version = 1\nname = "Fixture"\nrules = "allow id 1d6b:0002"\n' > "$XDG_DATA_HOME/usbguard-gui-kde/presets/fixture.toml"
@@ -125,13 +127,6 @@ shot() {
   [ "${SCREENSHOTS_STRICT:-0}" != 1 ] || echo "Checking page: $1"
   check_kde
   import -window root -crop 900x612+0+0 +repage "$shots/$1.png"
-  if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && [ "$1" = presets ]; then
-    # Temporary diagnostic to locate the fixture row/menu for the click regression.
-    magick "$shots/$1.png" -quality 70 "$work/presets.jpg"
-    echo "PROOF-IMAGE-START $QT_QUICK_CONTROLS_STYLE $scheme"
-    base64 -w 120 "$work/presets.jpg"
-    echo "PROOF-IMAGE-END"
-  fi
 }
 shot devices
 # why: the window is 900x612 at the display's corner and nothing decorates it, so the Rules and Settings entries of the
@@ -149,6 +144,11 @@ if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   shot rules-reopened
   xdotool mousemove 60 126 click 1
   shot presets
+  if ! python3 scripts/package/kde-navigation.py "$shots"; then
+    cat "$work/kde.log" >&2
+    exit 1
+  fi
+  check_kde
   xdotool mousemove 60 561 click 1
   shot settings-reopened
   xdotool mousemove 60 52 click 1
