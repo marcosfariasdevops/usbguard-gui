@@ -24,6 +24,7 @@ Kirigami.ScrollablePage {
     required property PresetLibrary library
     required property ActivePreset active
     required property PresetRules presetRules
+    required property var pushPage
 
     // The preset Save reviews, its name, and what the review shows (from PresetLibrary.saveReview).
     property string saveId: ""
@@ -138,13 +139,13 @@ Kirigami.ScrollablePage {
     // The rule editor for one preset, as the next page.
     function editRules(id) {
         page.presetRules.open(id);
-        applicationWindow().pageStack.push(rulesEditor);
+        page.pushPage(rulesEditor);
     }
 
     // The preset as rule text, as the next page.
     function editText(id) {
         page.presetRules.open(id);
-        applicationWindow().pageStack.push(textEditor);
+        page.pushPage(textEditor);
     }
 
     // Leaves the editors and asks to apply.
@@ -381,7 +382,7 @@ Kirigami.ScrollablePage {
             connection: page.connection
             rules: page.presetRules
             onApplyRequested: id => page.applyFromEditor(id)
-            onTextRequested: applicationWindow().pageStack.push(textEditor)
+            onTextRequested: page.pushPage(textEditor)
         }
     }
 

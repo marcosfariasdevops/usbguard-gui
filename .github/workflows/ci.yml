@@ -211,6 +211,9 @@ jobs:
       - name: rust
         if: ${{ steps.changes.outputs.run == 'true' }}
         run: docker exec box sh scripts/check/rust.sh kde
+      - name: Qt runtime warnings
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        run: docker exec box sh scripts/check/kde-runtime.sh
       # why: the cache and checkout steps clean up after the job as the runner's user; the container owns the files as root
       - name: own
         if: ${{ always() }}

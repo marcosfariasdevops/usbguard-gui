@@ -488,7 +488,7 @@ impl ffi::DaemonConnection {
             2 => text(&row.maker()),
             3 => text(&words::show(&Message::device_details(row))),
             4 => text(keys::device_group(row.group())),
-            5 => text(row.kind().icon()),
+            5 => text(keys::device_icon(row.kind())),
             6 => text(&row.port),
             7 => text(&words::row(&RowText::device_in_sentence(row.label()))),
             8 => QVariant::from(&row.offer(self.rust().busy).any_of_model),
