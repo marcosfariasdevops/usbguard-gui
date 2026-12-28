@@ -85,7 +85,9 @@ if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   cp packaging/dev.marcosfarias.UsbguardGui.Kde.desktop "$XDG_DATA_HOME/applications/"
   cp packaging/dev.marcosfarias.UsbguardGui.Kde.svg "$XDG_DATA_HOME/icons/hicolor/scalable/apps/"
   # GDesktopAppInfo rejects entries whose Exec program is not resolvable on PATH.
-  export PATH="$(dirname "$app"):$PATH"
+  app_dir=$(dirname "$app")
+  PATH="$app_dir:$PATH"
+  export PATH
   python3 -c 'from gi.repository import Gio; assert Gio.DesktopAppInfo.new("dev.marcosfarias.UsbguardGui.Kde.desktop") is not None'
   printf '[preferred]\ndefault=kde;gtk;\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/kde-portals.conf"
   dbus-update-activation-environment DISPLAY HOME PATH XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME \
