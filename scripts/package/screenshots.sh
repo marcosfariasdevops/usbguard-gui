@@ -120,7 +120,19 @@ if [ -n "${SCREENSHOTS_STYLE:-}" ]; then
 fi
 # why: the app lists the devices once it has connected, and the page repaints after a click; nothing signals either,
 # so each grab waits a moment
-shot() { sleep 3; check_kde; import -window root -crop 900x612+0+0 +repage "$shots/$1.png"; }
+shot() {
+  sleep 3
+  [ "${SCREENSHOTS_STRICT:-0}" != 1 ] || echo "Checking page: $1"
+  check_kde
+  import -window root -crop 900x612+0+0 +repage "$shots/$1.png"
+  if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && [ "$1" = presets ]; then
+    # Temporary diagnostic to locate the fixture row/menu for the click regression.
+    magick "$shots/$1.png" -quality 70 "$work/presets.jpg"
+    echo "PROOF-IMAGE-START $QT_QUICK_CONTROLS_STYLE $scheme"
+    base64 -w 120 "$work/presets.jpg"
+    echo "PROOF-IMAGE-END"
+  fi
+}
 shot devices
 # why: the window is 900x612 at the display's corner and nothing decorates it, so the Rules and Settings entries of the
 # sidebar sit at fixed coordinates; they move when the layout does
