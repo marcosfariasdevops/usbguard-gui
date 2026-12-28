@@ -34,15 +34,23 @@ jobs:
               dnf install -y --setopt=install_weak_deps=False plasma-union
               rpm -q plasma-union qt6-qtbase kf6-kirigami
               export CARGO_BUILD_JOBS=2
-              SCREENSHOTS_DIR=/out/breeze SCREENSHOTS_STYLE=org.kde.desktop sh scripts/package/screenshots.sh kde
-              SCREENSHOTS_DIR=/out/union SCREENSHOTS_STYLE=org.kde.union sh scripts/package/screenshots.sh kde
-              echo "Union style diagnostic confirmed by screenshot script"
-              for style in breeze union; do
+              for color in dark light; do
+                SCREENSHOTS_DIR=/out/$color-union SCREENSHOTS_STYLE=org.kde.union SCREENSHOTS_COLOR_SCHEME=$color sh scripts/package/screenshots.sh kde
+                SCREENSHOTS_DIR=/out/$color-breeze SCREENSHOTS_STYLE=org.kde.desktop SCREENSHOTS_COLOR_SCHEME=$color sh scripts/package/screenshots.sh kde
+              done
+              echo "Both style diagnostics confirmed in both schemes"
+              for style in dark-breeze dark-union light-breeze light-union; do
                 for page in devices rules settings; do
                   test -s "/out/$style/$page.png"
                   identify "/out/$style/$page.png"
                   sha256sum "/out/$style/$page.png"
                 done
+              done
+              for page in devices rules settings; do
+                montage /out/dark-breeze/$page.png /out/dark-union/$page.png /out/light-breeze/$page.png /out/light-union/$page.png -tile 2x2 -geometry 600x408+0+0 -quality 75 /out/$page-comparison.jpg
+                echo "PROOF-IMAGE-START $page"
+                base64 -w 120 /out/$page-comparison.jpg
+                echo "PROOF-IMAGE-END $page"
               done
               chmod -R a+rX /out
             '

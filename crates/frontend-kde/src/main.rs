@@ -65,7 +65,7 @@ fn main() {
         if let Order::Quit { code } = ui_failed() {
             platform::exit_when_load_fails(engine.as_mut(), code);
         }
-        engine.load(&QUrl::from(MAIN_QML));
+        engine.as_mut().load(&QUrl::from(MAIN_QML));
         platform::report_loaded_style(&engine);
     }
 
