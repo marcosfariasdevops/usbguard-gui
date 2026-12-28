@@ -24,6 +24,10 @@ Kirigami.ApplicationWindow {
     // The page of the drawer that is current, as a component.
     property Component shown: devicesPage
 
+    // We create PageRow items with a visual parent and own their lifetime until removed.
+    property var ownedPages: []
+    property bool navigationReady: false
+
     // True once the session said to quit, so closing the window then ends the app.
     property bool quitting: false
 
@@ -100,6 +104,29 @@ Kirigami.ApplicationWindow {
         appSetup.sectionShown(page);
     }
 
+    // Kirigami creates Components under a nonvisual QtObject before inserting them (KDE bug 501674).
+    // Create the page in the window's scene ourselves and let PageRow move it into its column.
+    function pushOwnedPage(component: Component): void {
+        const item = component.createObject(root.pageStack) as Kirigami.Page;
+        if (!item) {
+            return;
+        }
+        root.ownedPages.push(item);
+        root.pageStack.push(item);
+    }
+
+    Connections {
+        target: root.pageStack
+
+        function onPageRemoved(page) {
+            const index = root.ownedPages.indexOf(page);
+            if (index >= 0) {
+                root.ownedPages.splice(index, 1);
+                page.destroy();
+            }
+        }
+    }
+
     // Puts the page the session says the state calls for over the current page of the drawer, or else that page, on
     // the stack.
     function place() {
@@ -112,14 +139,18 @@ Kirigami.ApplicationWindow {
         const explained = appSetup.explained(root.current);
         if (explained) {
             root.explained = explained;
-            pageStack.push(explainedPage);
+            root.pushOwnedPage(explainedPage);
             return;
         }
         const over = appSetup.pageOver(root.current);
-        pageStack.push(over in pages ? pages[over] : root.shown);
+        root.pushOwnedPage(over in pages ? pages[over] : root.shown);
     }
 
-    onGuideChanged: root.place()
+    onGuideChanged: {
+        if (root.navigationReady) {
+            root.place();
+        }
+    }
 
     DaemonConnection {
         id: appConnection
@@ -470,6 +501,7 @@ Kirigami.ApplicationWindow {
             library: presetLibrary
             active: activePreset
             presetRules: appPresetRules
+            pushPage: root.pushOwnedPage
         }
     }
 
@@ -582,5 +614,8 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Component.onCompleted: root.place()
+    Component.onCompleted: {
+        root.navigationReady = true;
+        root.place();
+    }
 }
