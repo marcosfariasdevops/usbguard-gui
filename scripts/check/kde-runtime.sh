@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the real KDE frontend against the screenshot fixture with Qt runtime warnings and criticals made fatal.
+# No screenshots are committed; the private session/system buses never reach the user's USBGuard daemon.
+set -eu
+cd "$(dirname "$0")/../.."
+shots=$(mktemp -d)
+trap 'rm -rf "$shots"' EXIT
+for style in org.kde.desktop org.kde.union; do
+  for color in dark light; do
+    echo "Checking Qt runtime: $style ($color)"
+    SCREENSHOTS_STYLE=$style SCREENSHOTS_COLOR_SCHEME=$color SCREENSHOTS_DIR="$shots/$style-$color" \
+      SCREENSHOTS_PROFILE=debug SCREENSHOTS_STRICT=1 sh scripts/package/screenshots.sh kde
+  done
+done
