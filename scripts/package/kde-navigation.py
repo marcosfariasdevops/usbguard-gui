@@ -49,7 +49,9 @@ def read_page(name):
 
 def find(lines, label):
     expected = norm(label)
-    return next((line for line in lines if expected in line[0]), None)
+    # OCR can join adjacent glyphs (observed "1rule" in all four styles).
+    compact = expected.replace(" ", "")
+    return next((line for line in lines if compact in line[0].replace(" ", "")), None)
 
 
 def require(lines, label):
