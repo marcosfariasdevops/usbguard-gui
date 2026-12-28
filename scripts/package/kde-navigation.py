@@ -45,9 +45,10 @@ def read_page(name):
     return lines
 
 
-def find(lines, label):
+def find(lines, label, header=False):
     # OCR can join adjacent glyphs (observed "1rule" in all four styles).
     compact = norm(label).replace(" ", "")
+    matches = []
     for words in lines:
         for start in range(len(words)):
             part = ""
@@ -60,8 +61,11 @@ def find(lines, label):
                 top = min(int(word["top"]) for word in selected)
                 right = max(int(word["left"]) + int(word["width"]) for word in selected)
                 bottom = max(int(word["top"]) + int(word["height"]) for word in selected)
-                return (part, (left + right) // (2 * scale), (top + bottom) // (2 * scale))
-    return None
+                x, y = (left + right) // (2 * scale), (top + bottom) // (2 * scale)
+                if not header or (x > 178 and y < 48):
+                    matches.append((part, x, y))
+                break
+    return min(matches, key=lambda match: len(match[0])) if matches else None
 
 
 def require(lines, label):
@@ -87,8 +91,7 @@ def back():
 
 def require_header(lines, title):
     # Unlike the drawer, the active page header is above the content and to its right.
-    _, x, y = require(lines, title)
-    if x <= 178 or y >= 48:
+    if find(lines, title, header=True) is None:
         raise RuntimeError(f"Missing active page header: {title}")
 
 
