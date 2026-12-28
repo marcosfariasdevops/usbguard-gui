@@ -71,6 +71,8 @@ RUN dnf install -y --setopt=install_weak_deps=False kf6-sonnet-hunspell hunspell
 RUN dnf install -y --setopt=install_weak_deps=False plasma-breeze-common && dnf clean all
 # why: a virtual X display, input and a grab for scripts/package/screenshots.sh
 RUN dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xdotool ImageMagick && dnf clean all
+# Read the rendered labels and rule text in the strict UI fixture without app-specific test APIs.
+RUN dnf install -y --setopt=install_weak_deps=False tesseract tesseract-langpack-eng && dnf clean all
 
 FROM base AS gnome
 # why: the GNOME frontend (ADR 0030): GTK 4 and libadwaita to link, blueprint-compiler for its .blp files (the build and
