@@ -18,7 +18,7 @@ mod ffi {
     }
 }
 
-/// Call before loading any QML: a missing `org.kde.desktop` style gives way to Qt's default one instead of failing the load.
+/// Call before loading any QML: missing Union or desktop styles give way to desktop or Basic instead of failing the load.
 pub fn default_style_if_desktop_missing(engine: &QQmlApplicationEngine) {
     ffi::default_style_if_desktop_missing(engine);
 }
