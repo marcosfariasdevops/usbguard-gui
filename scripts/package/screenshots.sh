@@ -60,15 +60,15 @@ if [ "$frontend" = gnome ]; then
   shot settings
   exit 0
 fi
-export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}" QT_MESSAGE_PATTERN='%{message}'
-"$app" >"$work/kde.log" 2>&1 &
+export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
+USBGUARD_GUI_REPORT_STYLE=1 "$app" >"$work/kde.log" 2>&1 &
 if ! timeout 30s xdotool search --sync --onlyvisible --class usbguard >/dev/null; then
   cat "$work/kde.log" >&2
   echo "The KDE window did not open" >&2
   exit 1
 fi
 if [ "$QT_QUICK_CONTROLS_STYLE" = org.kde.union ]; then
-  # why: X may see the window just before Qt emits objectCreated and writes the style diagnostic
+  # why: X may see the window just before the application finishes its QML load and reports the resolved style
   attempts=0
   while ! grep -Fq 'usbguard-gui: QtQuick Controls style:' "$work/kde.log" && [ "$attempts" -lt 50 ]; do
     sleep 0.1
@@ -76,9 +76,10 @@ if [ "$QT_QUICK_CONTROLS_STYLE" = org.kde.union ]; then
   done
   if ! grep -Fxq 'usbguard-gui: QtQuick Controls style: org.kde.union' "$work/kde.log"; then
     cat "$work/kde.log" >&2
-    echo "Union did not load; no comparison captures were taken" >&2
+    echo "Could not prove Union was loaded; no comparison captures were taken" >&2
     exit 1
   fi
+  grep -Fx 'usbguard-gui: QtQuick Controls style: org.kde.union' "$work/kde.log"
 fi
 # why: the app lists the devices once it has connected, and the page repaints after a click; nothing signals either,
 # so each grab waits a moment

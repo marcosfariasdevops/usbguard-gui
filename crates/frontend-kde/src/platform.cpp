@@ -2,10 +2,11 @@
 
 #include <QtCore/QByteArray>
 #include <QtCore/QCoreApplication>
-#include <QtCore/QDebug>
 #include <QtCore/QDir>
 #include <QtCore/QtGlobal>
 #include <QtQuickControls2/QQuickStyle>
+
+#include <cstdio>
 
 namespace {
 
@@ -49,14 +50,6 @@ void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
 {
     const QString desktop = QStringLiteral("org.kde.desktop");
     const QString chosen = QQuickStyle::name();
-    // Report the resolved style when an explicit Union trial creates a window, so a screenshot run cannot mistake a fallback for Union.
-    if (qEnvironmentVariable("QT_QUICK_CONTROLS_STYLE") == QStringLiteral("org.kde.union")) {
-        QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &engine, [](QObject* object, const QUrl&) {
-            if (object) {
-                qInfo().noquote() << "usbguard-gui: QtQuick Controls style:" << QQuickStyle::name();
-            }
-        });
-    }
     const RequestedStyle requested = chosen == QStringLiteral("org.kde.union")
         ? RequestedStyle::Union
         : (chosen.isEmpty() || chosen == desktop ? RequestedStyle::DefaultOrDesktop : RequestedStyle::Other);
@@ -72,6 +65,16 @@ void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
     case FallbackStyle::Basic:
         QQuickStyle::setStyle(QStringLiteral("Basic"));
         return;
+    }
+}
+
+// why: screenshot proof must survive Qt's release logging filters and report the style only after a QML root exists.
+void report_loaded_style(const QQmlApplicationEngine& engine)
+{
+    if (qEnvironmentVariableIsSet("USBGUARD_GUI_REPORT_STYLE") && !engine.rootObjects().isEmpty()) {
+        const QByteArray name = QQuickStyle::name().toUtf8();
+        std::fprintf(stderr, "usbguard-gui: QtQuick Controls style: %s\n", name.constData());
+        std::fflush(stderr);
     }
 }
 

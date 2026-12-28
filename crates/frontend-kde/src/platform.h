@@ -7,6 +7,9 @@
 // back to Basic. Other explicit styles are left alone.
 void default_style_if_desktop_missing(const QQmlApplicationEngine& engine);
 
+// Reports the resolved style on stderr after a successful QML load, for an explicit screenshot trial.
+void report_loaded_style(const QQmlApplicationEngine& engine);
+
 // Ends the app with exit code `code` and a message when the engine fails to create the object it was asked to load. Call before
 // load.
 void exit_when_load_fails(QQmlApplicationEngine& engine, int code);
