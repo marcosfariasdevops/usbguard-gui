@@ -79,12 +79,25 @@ export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:
 if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   # The Xvfb run stands in for an X11 Plasma desktop, including Union\x27s platform integration.
   export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=x11 KDE_FULL_SESSION=true DESKTOP_SESSION=plasma
+  # The session bus was started before Xvfb and the disposable HOME were configured.
+  # Give D-Bus activated portal services the same isolated display, filesystem and buses.
+  mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/xdg-desktop-portal"
+  cp packaging/dev.marcosfarias.UsbguardGui.Kde.desktop "$XDG_DATA_HOME/applications/"
+  printf '[preferred]\ndefault=kde;gtk;\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/kde-portals.conf"
+  dbus-update-activation-environment DISPLAY HOME XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME \
+    XDG_STATE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE KDE_FULL_SESSION DESKTOP_SESSION DBUS_SYSTEM_BUS_ADDRESS
+  # Activate and verify the host portal before starting Qt. No real user session is involved.
+  timeout 30s dbus-send --session --print-reply --dest=org.freedesktop.portal.Desktop \
+    /org/freedesktop/portal/desktop org.freedesktop.DBus.Peer.Ping >/dev/null
   # A disposable draft, never saved/applied to the fake system or to a user's policy.
   mkdir -p "$XDG_DATA_HOME/usbguard-gui-kde/presets"
   printf 'version = 1\nname = "Fixture"\nrules = "allow id 1d6b:0002"\n' > "$XDG_DATA_HOME/usbguard-gui-kde/presets/fixture.toml"
   # why: Qt warnings and criticals terminate the test app, but Qt info/debug and expected Rust session notices stay nonfatal.
   # Use stderr even on a system with a journal, and make the severity explicit so any diagnostic is also checked in the log.
-  export QT_FATAL_WARNINGS=1 QT_FATAL_CRITICALS=1 QT_FORCE_STDERR_LOGGING=1
+  if [ "${SCREENSHOTS_DIAGNOSTIC:-0}" != 1 ]; then
+    export QT_FATAL_WARNINGS=1 QT_FATAL_CRITICALS=1
+  fi
+  export QT_FORCE_STDERR_LOGGING=1
   export QT_MESSAGE_PATTERN='qt:%{type}: %{message}' QT_LOGGING_RULES='*.warning=true;*.critical=true'
 fi
 USBGUARD_GUI_REPORT_STYLE=1 "$app" >"$work/kde.log" 2>&1 &
@@ -95,7 +108,7 @@ check_kde() {
     echo "The KDE app stopped before completing the comparison" >&2
     exit 1
   fi
-  if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && grep -Eq '^qt:(warning|critical|fatal):' "$work/kde.log"; then
+  if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && [ "${SCREENSHOTS_DIAGNOSTIC:-0}" != 1 ] && grep -Eq '^qt:(warning|critical|fatal):' "$work/kde.log"; then
     cat "$work/kde.log" >&2
     echo "Qt runtime warning or critical message" >&2
     exit 1
@@ -154,4 +167,10 @@ if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   xdotool mousemove 60 52 click 1
   shot devices-returned
   check_kde
+  # A diagnostic run may continue after warnings, but it must still fail for every one.
+  if grep -Eq '^qt:(warning|critical|fatal):' "$work/kde.log"; then
+    cat "$work/kde.log" >&2
+    echo "Qt runtime warning or critical message" >&2
+    exit 1
+  fi
 fi
