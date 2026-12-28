@@ -122,7 +122,19 @@ Kirigami.ApplicationWindow {
             const index = root.ownedPages.indexOf(page);
             if (index >= 0) {
                 root.ownedPages.splice(index, 1);
-                page.destroy();
+                // The PageRow emits removal before its pop animation has finished. Wait
+                // for its column to restore the visual parent before destroying our item.
+                if (page.parent === root.pageStack) {
+                    page.destroy();
+                } else {
+                    const dispose = () => {
+                        if (page.parent === root.pageStack) {
+                            page.parentChanged.disconnect(dispose);
+                            page.destroy();
+                        }
+                    };
+                    page.parentChanged.connect(dispose);
+                }
             }
         }
     }
