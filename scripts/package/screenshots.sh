@@ -85,27 +85,16 @@ if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   export QT_FATAL_WARNINGS=1 QT_FATAL_CRITICALS=1 QT_FORCE_STDERR_LOGGING=1
   export QT_MESSAGE_PATTERN='qt:%{type}: %{message}' QT_LOGGING_RULES='*.warning=true;*.critical=true'
 fi
-if [ "${SCREENSHOTS_TRACE_SVG:-0}" = 1 ]; then
-  USBGUARD_GUI_REPORT_STYLE=1 strace -f -qq -s 256 -e trace=openat,write -o "$work/svg.trace" "$app" >"$work/kde.log" 2>&1 &
-else
-  USBGUARD_GUI_REPORT_STYLE=1 "$app" >"$work/kde.log" 2>&1 &
-fi
+USBGUARD_GUI_REPORT_STYLE=1 "$app" >"$work/kde.log" 2>&1 &
 app_pid=$!
-report_trace() {
-  if [ -f "$work/svg.trace" ]; then
-    grep -E 'svg|path data|SIGABRT' "$work/svg.trace" | tail -n 80
-  fi
-}
 check_kde() {
   if ! kill -0 "$app_pid" 2>/dev/null || ! xdotool search --onlyvisible --class usbguard >/dev/null; then
     cat "$work/kde.log" >&2
-    report_trace
     echo "The KDE app stopped before completing the comparison" >&2
     exit 1
   fi
   if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && grep -Eq '^qt:(warning|critical|fatal):' "$work/kde.log"; then
     cat "$work/kde.log" >&2
-    report_trace
     echo "Qt runtime warning or critical message" >&2
     exit 1
   fi
