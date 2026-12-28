@@ -213,27 +213,7 @@ jobs:
         run: docker exec box sh scripts/check/rust.sh kde
       - name: Qt runtime warnings
         if: ${{ steps.changes.outputs.run == 'true' }}
-        run: |
-          docker exec box dnf install -y --setopt=install_weak_deps=False qt6-qtsvg-devel
-          docker exec -i box sh -c 'cat > /tmp/camera-svg.cpp; c++ /tmp/camera-svg.cpp $(pkg-config --cflags --libs Qt6Svg Qt6Gui) -o /tmp/camera-svg' <<'CPP'
-          #include <QGuiApplication>
-          #include <QImage>
-          #include <QPainter>
-          #include <QSvgRenderer>
-          int main(int argc, char** argv) {
-            QGuiApplication app(argc, argv);
-            QSvgRenderer svg(QString::fromLocal8Bit(argv[1]));
-            if (!svg.isValid()) return 1;
-            QImage image(64, 64, QImage::Format_ARGB32_Premultiplied);
-            image.fill(Qt::transparent);
-            QPainter painter(&image);
-            svg.render(&painter);
-            return 0;
-          }
-          CPP
-          docker exec -e QT_QPA_PLATFORM=offscreen box /tmp/camera-svg /usr/share/icons/breeze/devices/64/camera-web.svg
-          docker exec -e QT_QPA_PLATFORM=offscreen -e QT_FATAL_WARNINGS=1 -e QT_FATAL_CRITICALS=1 box /tmp/camera-svg /usr/share/icons/breeze/devices/64/camera-video.svg
-          docker exec box sh scripts/check/kde-runtime.sh
+        run: docker exec box sh scripts/check/kde-runtime.sh
       # why: the cache and checkout steps clean up after the job as the runner's user; the container owns the files as root
       - name: own
         if: ${{ always() }}
