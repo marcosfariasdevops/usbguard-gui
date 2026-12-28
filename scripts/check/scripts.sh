@@ -26,6 +26,7 @@ expect() {
 
 # version.sh: only release versions pass
 cd "$root"
+expect 'Qt log: reject unexpected and malformed diagnostics' ok 'OK' python3 scripts/check/qt-runtime-log.py --self-test
 tag_version() { CI_COMMIT_TAG=$1 sh scripts/release/version.sh; }
 expect 'version: stable' ok 0.2.0 tag_version v0.2.0
 expect 'version: beta' ok 0.2.0-beta.3 tag_version v0.2.0-beta.3
