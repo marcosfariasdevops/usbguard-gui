@@ -45,6 +45,7 @@ case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/$profile/usbguard-gui-$f
 shots=${SCREENSHOTS_DIR:-$PWD/packaging/screenshots}
 mkdir -p "$shots" "$work/state" "$work/run" && chmod 700 "$work/run"
 export HOME="$work" XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/run"
+export XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/.config" XDG_CACHE_HOME="$work/cache"
 # why: the screenshots show Breeze Dark; the KDE platform theme reads the scheme's colours from kdeglobals
 mkdir -p "$work/.config" && cp "/usr/share/color-schemes/${scheme:-BreezeDark}.colors" "$work/.config/kdeglobals"
 export QT_QPA_PLATFORMTHEME=kde
@@ -76,6 +77,9 @@ if [ "$frontend" = gnome ]; then
 fi
 export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
 if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
+  # A disposable draft, never saved/applied to the fake system or to a user's policy.
+  mkdir -p "$XDG_DATA_HOME/usbguard-gui-kde/presets"
+  printf 'version = 1\nname = "Fixture"\nrules = "allow id 1d6b:0002"\n' > "$XDG_DATA_HOME/usbguard-gui-kde/presets/fixture.toml"
   # why: Qt warnings and criticals terminate the test app, but Qt info/debug and expected Rust session notices stay nonfatal.
   # Use stderr even on a system with a journal, and make the severity explicit so any diagnostic is also checked in the log.
   export QT_FATAL_WARNINGS=1 QT_FATAL_CRITICALS=1 QT_FORCE_STDERR_LOGGING=1
@@ -125,3 +129,17 @@ shot rules
 xdotool mousemove 60 561 click 1
 shot settings
 check_kde
+if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
+  # Repeated navigation exercises creation, removal and re-creation of the same pages.
+  xdotool mousemove 60 52 click 1
+  shot devices-reopened
+  xdotool mousemove 60 89 click 1
+  shot rules-reopened
+  xdotool mousemove 60 126 click 1
+  shot presets
+  xdotool mousemove 60 561 click 1
+  shot settings-reopened
+  xdotool mousemove 60 52 click 1
+  shot devices-returned
+  check_kde
+fi
