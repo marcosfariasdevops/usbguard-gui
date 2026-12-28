@@ -65,6 +65,8 @@ RUN dnf install -y --setopt=install_weak_deps=False gcc-c++ ccache \
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
 # Union is only a CI/dev-box dependency, not a runtime requirement of the distributed app.
 RUN dnf install -y --setopt=install_weak_deps=False plasma-union && dnf clean all
+# Qt/Kirigami text controls use Sonnet; the isolated English fixture needs a working speller and dictionary.
+RUN dnf install -y --setopt=install_weak_deps=False kf6-sonnet-hunspell hunspell-en-US && dnf clean all
 # why: Breeze Dark (/usr/share/color-schemes/BreezeDark.colors), the colour scheme scripts/package/screenshots.sh takes them in
 RUN dnf install -y --setopt=install_weak_deps=False plasma-breeze-common && dnf clean all
 # why: a virtual X display, input and a grab for scripts/package/screenshots.sh
