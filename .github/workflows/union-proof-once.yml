@@ -1,0 +1,55 @@
+name: union-proof-once
+on:
+  push:
+    branches: [qa/423-union-proof]
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .github
+          file: .github/ci.Containerfile
+          target: kde
+          tags: usbguard-union-proof
+          load: true
+          cache-from: |
+            type=gha,scope=base
+            type=gha,scope=kde
+      - name: Capture isolated fake-daemon comparison
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/union-proof"
+          docker run --rm -v "$PWD:/src:ro" -w /src -v "$RUNNER_TEMP/union-proof:/out" \
+            -e CARGO_HOME=/tmp/cargo-home -e CARGO_TARGET_DIR=/tmp/target \
+            usbguard-union-proof bash -euc '
+              git config --global --add safe.directory /src
+              dnf install -y --setopt=install_weak_deps=False plasma-union
+              rpm -q plasma-union qt6-qtbase kf6-kirigami
+              export CARGO_BUILD_JOBS=2
+              SCREENSHOTS_DIR=/out/breeze SCREENSHOTS_STYLE=org.kde.desktop sh scripts/package/screenshots.sh kde
+              SCREENSHOTS_DIR=/out/union SCREENSHOTS_STYLE=org.kde.union sh scripts/package/screenshots.sh kde
+              echo "Union style diagnostic confirmed by screenshot script"
+              for style in breeze union; do
+                for page in devices rules settings; do
+                  test -s "/out/$style/$page.png"
+                  identify "/out/$style/$page.png"
+                  sha256sum "/out/$style/$page.png"
+                done
+              done
+              chmod -R a+rX /out
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: usbguard-union-proof
+          path: ${{ runner.temp }}/union-proof/
+          if-no-files-found: warn
+          retention-days: 3
