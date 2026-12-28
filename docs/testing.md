@@ -23,6 +23,19 @@ The gate is `scripts/check/rust.sh`; run it on the whole workspace with `sh scri
 | That two builds of one commit give the same packages | `sh scripts/package/repro.sh <target> [arch] [frontend]` (on the host); the release's `reproduce` job runs the same comparison (Reproducible builds, below) | `scripts/package/repro.sh`, `compare.sh`, `epoch.sh`, `buildinfo.sh`, `scripts/package/stage.sh`, `native.sh` |
 | A package's runtime dependencies, and which package owns which file | `sh scripts/package/smoke.sh <target> [arch] [frontend]` after `run.sh` (on the host): installs the frontend's package with `usbguard-gui-helper` and `usbguard-gui-common` in a fresh container, checks that the Helper's files are the helper package's alone and the catalog the common one's, and starts the app | `scripts/package/deps.sh`, `scripts/package/try.sh`, `packaging/package.env` |
 
+### KDE style comparison
+
+The KDE frontend uses the system style or the explicit QtQuick Controls style. Union is optional: install the distribution's Union package in the environment that runs the application (Fedora: `plasma-union`; Arch: `union`). Older distributions need no changes. To try it with a native installation, run `QT_QUICK_CONTROLS_STYLE=org.kde.union usbguard-gui-kde`. A Flatpak needs the style inside its runtime or sandbox; a host installation alone does not establish that it is available there. If Union cannot be found on the QML engine's import paths, the app falls back to the desktop style and then Basic. Another explicitly selected style remains untouched.
+
+Use the existing screenshot script against its fake USBGuard daemon, never the real device policy. With the Union module available inside the dev box, capture the two styles into separate directories:
+
+```sh
+sh scripts/dev/box env SCREENSHOTS_DIR=/tmp/usbguard-breeze SCREENSHOTS_STYLE=org.kde.desktop sh scripts/package/screenshots.sh kde
+sh scripts/dev/box env SCREENSHOTS_DIR=/tmp/usbguard-union SCREENSHOTS_STYLE=org.kde.union sh scripts/package/screenshots.sh kde
+```
+
+The comparison refuses to write into the committed screenshot directory (including equivalent paths and its subdirectories). The app logs the resolved style when the explicit style trial creates its window, and the script stops unless that style matches the requested one. Set `SCREENSHOTS_COLOR_SCHEME=light` and use a separate output directory to repeat both captures in Breeze Light. Compare Devices, Rules and Settings (verify page titles, since the script's sidebar coordinates depend on layout), focus, contrast and control sizes. The default screenshot run remains Breeze; the comparison does not replace the committed screenshots. Check both light and dark system schemes in a dedicated Plasma session, where the user's theme choice is available.
+
 ## Reproducible builds
 Two builds of one commit give byte-identical packages ([ADR 0031](adr/0031-reproducible-package-builds.md)). `sh scripts/package/repro.sh <target> [arch] [frontend]` (on the host, with podman, like `run.sh`) builds a clone of `HEAD` twice: the second time from an empty cache volume, with the source and cargo's target directory at other paths in the container. It compares the packages with `scripts/package/compare.sh` and, when they differ, writes diffoscope's report per package to `dist/repro/<target>-<arch>/diff-<package>.txt`. Each build writes a `.buildinfo` beside its packages (`scripts/package/buildinfo.sh`: the commit, `SOURCE_DATE_EPOCH`, the toolchain and every installed package with its version); `compare.sh` leaves it out of the comparison and prints its difference when the packages differ, which tells a build that changed from a distro repository that moved between the two builds.
 

@@ -6,20 +6,76 @@
 #include <QtCore/QtGlobal>
 #include <QtQuickControls2/QQuickStyle>
 
+#include <cstdio>
+
+namespace {
+
+enum class RequestedStyle { DefaultOrDesktop, Union, Other };
+enum class FallbackStyle { None, Desktop, Basic };
+
+// Keep the platform's or user's choice unless a KDE style's QML module is unavailable.
+constexpr FallbackStyle fallback_style(RequestedStyle requested, bool desktop_installed, bool union_installed)
+{
+    if (requested == RequestedStyle::Other || (requested == RequestedStyle::Union && union_installed)) {
+        return FallbackStyle::None;
+    }
+    if (desktop_installed) {
+        return requested == RequestedStyle::Union ? FallbackStyle::Desktop : FallbackStyle::None;
+    }
+    return FallbackStyle::Basic;
+}
+
+static_assert(fallback_style(RequestedStyle::Union, false, true) == FallbackStyle::None);
+static_assert(fallback_style(RequestedStyle::Union, true, true) == FallbackStyle::None);
+static_assert(fallback_style(RequestedStyle::Union, true, false) == FallbackStyle::Desktop);
+static_assert(fallback_style(RequestedStyle::Union, false, false) == FallbackStyle::Basic);
+static_assert(fallback_style(RequestedStyle::DefaultOrDesktop, true, true) == FallbackStyle::None);
+static_assert(fallback_style(RequestedStyle::DefaultOrDesktop, false, true) == FallbackStyle::Basic);
+static_assert(fallback_style(RequestedStyle::Other, false, false) == FallbackStyle::None);
+
+bool style_installed(const QQmlApplicationEngine& engine, const QString& module)
+{
+    for (const QString& path : engine.importPathList()) {
+        if (QDir(path).exists(module)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 // why: the style is found by import path and the engine, not Qt, knows the paths; a style that is missing makes the QML fail to load
 void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
 {
     const QString desktop = QStringLiteral("org.kde.desktop");
     const QString chosen = QQuickStyle::name();
-    if (!chosen.isEmpty() && chosen != desktop) {
+    const RequestedStyle requested = chosen == QStringLiteral("org.kde.union")
+        ? RequestedStyle::Union
+        : (chosen.isEmpty() || chosen == desktop ? RequestedStyle::DefaultOrDesktop : RequestedStyle::Other);
+    switch (fallback_style(
+        requested,
+        style_installed(engine, QStringLiteral("org/kde/desktop/qmldir")),
+        style_installed(engine, QStringLiteral("org/kde/union/qmldir")))) {
+    case FallbackStyle::None:
+        return;
+    case FallbackStyle::Desktop:
+        QQuickStyle::setStyle(desktop);
+        return;
+    case FallbackStyle::Basic:
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
         return;
     }
-    for (const QString& path : engine.importPathList()) {
-        if (QDir(path).exists(QStringLiteral("org/kde/desktop/qmldir"))) {
-            return;
-        }
+}
+
+// why: screenshot proof must survive Qt's release logging filters and report the style only after a QML root exists.
+void report_loaded_style(const QQmlApplicationEngine& engine)
+{
+    if (qEnvironmentVariableIsSet("USBGUARD_GUI_REPORT_STYLE") && !engine.rootObjects().isEmpty()) {
+        const QByteArray name = QQuickStyle::name().toUtf8();
+        std::fprintf(stderr, "usbguard-gui: QtQuick Controls style: %s\n", name.constData());
+        std::fflush(stderr);
     }
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
 }
 
 void exit_when_load_fails(QQmlApplicationEngine& engine, int code)

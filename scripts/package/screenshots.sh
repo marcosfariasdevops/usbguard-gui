@@ -6,12 +6,31 @@
 #   sh scripts/dev/box sh scripts/package/screenshots.sh [kde|gnome]
 # SCREENSHOTS_DIR writes them elsewhere; with LC_ALL, LANG and USBGUARD_GUI_LOCALEDIR (a catalog built by scripts/package/catalog.sh)
 # they show a translation, for a look at it (the committed screenshots are English).
+# For a local comparison set SCREENSHOTS_STYLE=org.kde.union, SCREENSHOTS_DIR to a separate folder, and install Union in the box.
+# Set SCREENSHOTS_COLOR_SCHEME=light (default: dark) and a separate output directory for light comparison captures.
+# The stylesheet can move sidebar items, so inspect the resulting page titles before using comparison captures.
 set -eu
 cd "$(dirname "$0")/../.."
 # why: the whole run sits in a session bus of its own, which dies with it; the app and the tools below use that one
 [ -n "${SCREENSHOTS_BUS:-}" ] || exec dbus-run-session -- env SCREENSHOTS_BUS=1 sh "$0" "$@"
 frontend=${1:-kde}
 case $frontend in kde | gnome) ;; *) echo "usage: sh scripts/package/screenshots.sh [kde|gnome]" >&2; exit 2 ;; esac
+if [ "$frontend" = kde ]; then
+  case ${SCREENSHOTS_COLOR_SCHEME:-dark} in
+    dark) scheme=BreezeDark ;;
+    light) scheme=BreezeLight ;;
+    *) echo "SCREENSHOTS_COLOR_SCHEME must be dark or light" >&2; exit 2 ;;
+  esac
+fi
+if [ "$frontend" = kde ] && { [ "${SCREENSHOTS_STYLE:-org.kde.desktop}" != org.kde.desktop ] || [ "$scheme" != BreezeDark ]; }; then
+  default_shots=$(realpath -m "$PWD/packaging/screenshots")
+  comparison_shots=$(realpath -m "${SCREENSHOTS_DIR:-$default_shots}")
+  case $comparison_shots in
+    "$default_shots" | "$default_shots"/*)
+      echo "Set SCREENSHOTS_DIR outside packaging/screenshots for comparison captures" >&2
+      exit 2 ;;
+  esac
+fi
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 cargo build --release --locked -p "usbguard-gui-$frontend"
@@ -21,7 +40,7 @@ shots=${SCREENSHOTS_DIR:-$PWD/packaging/screenshots}
 mkdir -p "$shots" "$work/state" "$work/run" && chmod 700 "$work/run"
 export HOME="$work" XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/run"
 # why: the screenshots show Breeze Dark; the KDE platform theme reads the scheme's colours from kdeglobals
-mkdir -p "$work/.config" && cp /usr/share/color-schemes/BreezeDark.colors "$work/.config/kdeglobals"
+mkdir -p "$work/.config" && cp "/usr/share/color-schemes/${scheme:-BreezeDark}.colors" "$work/.config/kdeglobals"
 export QT_QPA_PLATFORMTHEME=kde
 # why: a session-type bus on a socket of its own stands in for the system bus, so no real device shows up
 dbus-daemon --config-file=/usr/share/dbus-1/session.conf --address="unix:path=$work/system" --nofork &
@@ -49,9 +68,27 @@ if [ "$frontend" = gnome ]; then
   shot settings
   exit 0
 fi
-export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=org.kde.desktop
-"$app" >/dev/null 2>&1 &
-xdotool search --sync --onlyvisible --class usbguard >/dev/null
+export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
+USBGUARD_GUI_REPORT_STYLE=1 "$app" >"$work/kde.log" 2>&1 &
+if ! timeout 30s xdotool search --sync --onlyvisible --class usbguard >/dev/null; then
+  cat "$work/kde.log" >&2
+  echo "The KDE window did not open" >&2
+  exit 1
+fi
+if [ -n "${SCREENSHOTS_STYLE:-}" ]; then
+  # why: X may see the window just before the application finishes its QML load and reports the resolved style
+  attempts=0
+  while ! grep -Fq 'usbguard-gui: QtQuick Controls style:' "$work/kde.log" && [ "$attempts" -lt 50 ]; do
+    sleep 0.1
+    attempts=$((attempts + 1))
+  done
+  if ! grep -Fxq "usbguard-gui: QtQuick Controls style: $QT_QUICK_CONTROLS_STYLE" "$work/kde.log"; then
+    cat "$work/kde.log" >&2
+    echo "Could not prove the requested style was loaded; no comparison captures were taken" >&2
+    exit 1
+  fi
+  grep -Fx "usbguard-gui: QtQuick Controls style: $QT_QUICK_CONTROLS_STYLE" "$work/kde.log"
+fi
 # why: the app lists the devices once it has connected, and the page repaints after a click; nothing signals either,
 # so each grab waits a moment
 shot() { sleep 3; import -window root -crop 900x612+0+0 +repage "$shots/$1.png"; }
