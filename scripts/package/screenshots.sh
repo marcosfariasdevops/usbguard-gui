@@ -77,7 +77,7 @@ if [ "$frontend" = gnome ]; then
 fi
 export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
 if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
-  # The Xvfb run stands in for an X11 Plasma desktop, including Union\x27s platform integration.
+  # The Xvfb run stands in for an X11 Plasma desktop, including Union's platform integration.
   export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=x11 KDE_FULL_SESSION=true DESKTOP_SESSION=plasma
   # The session bus was started before Xvfb and the disposable HOME were configured.
   # Give D-Bus activated portal services the same isolated display, filesystem and buses.
@@ -98,23 +98,40 @@ if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   # A disposable draft, never saved/applied to the fake system or to a user's policy.
   mkdir -p "$XDG_DATA_HOME/usbguard-gui-kde/presets"
   printf 'version = 1\nname = "Fixture"\nrules = "allow id 1d6b:0002"\n' > "$XDG_DATA_HOME/usbguard-gui-kde/presets/fixture.toml"
-  # why: Qt warnings and criticals terminate the test app, but Qt info/debug and expected Rust session notices stay nonfatal.
-  # Use stderr even on a system with a journal, and make the severity explicit so any diagnostic is also checked in the log.
-  if [ "${SCREENSHOTS_DIAGNOSTIC:-0}" != 1 ]; then
-    export QT_FATAL_WARNINGS=1 QT_FATAL_CRITICALS=1
+  # Qt warnings and criticals terminate the test app, except for one stock distro bug whose exact blocks are checked below.
+  # User-approved temporary exception: KDE Kirigami e2260c54b5732a2d724a2f6bd193025360376c93 fixes PageRow gradient spam.
+  # Only the affected Breeze style and exact Fedora package build qualify; automatic expiry on any package update.
+  known_breeze=0
+  if [ "${SCREENSHOTS_ALLOW_KIRIGAMI_633:-0}" = 1 ] && [ "$QT_QUICK_CONTROLS_STYLE" = org.kde.desktop ] &&
+    command -v rpm >/dev/null &&
+    [ "$(rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}' kf6-kirigami)" = kf6-kirigami-0:6.33.0-2.fc45.x86_64 ]; then
+    known_breeze=1
+    unset QT_FATAL_WARNINGS
+    echo "Temporary stock Breeze exception: kf6-kirigami-0:6.33.0-2.fc45.x86_64 (upstream e2260c54); all other warnings fail"
+  else
+    export QT_FATAL_WARNINGS=1
   fi
+  export QT_FATAL_CRITICALS=1
+  # Use stderr even on a system with a journal, and make the severity explicit so any diagnostic is also checked in the log.
   export QT_FORCE_STDERR_LOGGING=1
   export QT_MESSAGE_PATTERN='qt:%{type}: %{message}' QT_LOGGING_RULES='*.warning=true;*.critical=true'
 fi
 USBGUARD_GUI_REPORT_STYLE=1 "$app" >"$work/kde.log" 2>&1 &
 app_pid=$!
+check_qt_log() {
+  if [ "${known_breeze:-0}" = 1 ]; then
+    python3 scripts/check/qt-runtime-log.py --allow-known-breeze "$@" "$work/kde.log"
+  else
+    python3 scripts/check/qt-runtime-log.py "$@" "$work/kde.log"
+  fi
+}
 check_kde() {
   if ! kill -0 "$app_pid" 2>/dev/null || ! xdotool search --onlyvisible --class usbguard >/dev/null; then
     cat "$work/kde.log" >&2
     echo "The KDE app stopped before completing the comparison" >&2
     exit 1
   fi
-  if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && [ "${SCREENSHOTS_DIAGNOSTIC:-0}" != 1 ] && grep -Eq '^qt:(warning|critical|fatal):' "$work/kde.log"; then
+  if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && ! check_qt_log; then
     cat "$work/kde.log" >&2
     echo "Qt runtime warning or critical message" >&2
     exit 1
@@ -173,8 +190,8 @@ if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   xdotool mousemove 60 52 click 1
   shot devices-returned
   check_kde
-  # A diagnostic run may continue after warnings, but it must still fail for every one.
-  if grep -Eq '^qt:(warning|critical|fatal):' "$work/kde.log"; then
+  # Report exact known-event counts and fail on every unexpected diagnostic.
+  if ! check_qt_log --report; then
     cat "$work/kde.log" >&2
     echo "Qt runtime warning or critical message" >&2
     exit 1
