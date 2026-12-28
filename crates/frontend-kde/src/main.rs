@@ -66,6 +66,7 @@ fn main() {
             platform::exit_when_load_fails(engine.as_mut(), code);
         }
         engine.load(&QUrl::from(MAIN_QML));
+        platform::report_loaded_style(&engine);
     }
 
     if let Some(app) = app.as_mut() {
