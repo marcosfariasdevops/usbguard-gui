@@ -8,6 +8,7 @@
 # they show a translation, for a look at it (the committed screenshots are English).
 # For a local comparison set SCREENSHOTS_STYLE=org.kde.union, SCREENSHOTS_DIR to a separate folder, and install Union in the box.
 # Set SCREENSHOTS_COLOR_SCHEME=light (default: dark) and a separate output directory for light comparison captures.
+# SCREENSHOTS_PROFILE=debug reuses the CI debug build; SCREENSHOTS_STRICT=1 fails on Qt runtime warnings and critical messages.
 # The stylesheet can move sidebar items, so inspect the resulting page titles before using comparison captures.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -33,9 +34,14 @@ if [ "$frontend" = kde ] && { [ "${SCREENSHOTS_STYLE:-org.kde.desktop}" != org.k
 fi
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
-cargo build --release --locked -p "usbguard-gui-$frontend"
-app=$PWD/${CARGO_TARGET_DIR:-target}/release/usbguard-gui-$frontend
-case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/release/usbguard-gui-$frontend ;; esac
+profile=${SCREENSHOTS_PROFILE:-release}
+case $profile in
+  release) cargo build --release --locked -p "usbguard-gui-$frontend" ;;
+  debug) cargo build --locked -p "usbguard-gui-$frontend" ;;
+  *) echo "SCREENSHOTS_PROFILE must be release or debug" >&2; exit 2 ;;
+esac
+app=$PWD/${CARGO_TARGET_DIR:-target}/$profile/usbguard-gui-$frontend
+case ${CARGO_TARGET_DIR:-} in /*) app=$CARGO_TARGET_DIR/$profile/usbguard-gui-$frontend ;; esac
 shots=${SCREENSHOTS_DIR:-$PWD/packaging/screenshots}
 mkdir -p "$shots" "$work/state" "$work/run" && chmod 700 "$work/run"
 export HOME="$work" XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/run"
@@ -69,7 +75,26 @@ if [ "$frontend" = gnome ]; then
   exit 0
 fi
 export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
+if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
+  # why: Qt warnings and criticals terminate the test app, but Qt info/debug and expected Rust session notices stay nonfatal.
+  # Use stderr even on a system with a journal, and make the severity explicit so any diagnostic is also checked in the log.
+  export QT_FATAL_WARNINGS=1 QT_FATAL_CRITICALS=1 QT_FORCE_STDERR_LOGGING=1
+  export QT_MESSAGE_PATTERN='qt:%{type}: %{message}' QT_LOGGING_RULES='*.warning=true;*.critical=true'
+fi
 USBGUARD_GUI_REPORT_STYLE=1 "$app" >"$work/kde.log" 2>&1 &
+app_pid=$!
+check_kde() {
+  if ! kill -0 "$app_pid" 2>/dev/null || ! xdotool search --onlyvisible --class usbguard >/dev/null; then
+    cat "$work/kde.log" >&2
+    echo "The KDE app stopped before completing the comparison" >&2
+    exit 1
+  fi
+  if [ "${SCREENSHOTS_STRICT:-0}" = 1 ] && grep -Eq '^qt:(warning|critical|fatal):' "$work/kde.log"; then
+    cat "$work/kde.log" >&2
+    echo "Qt runtime warning or critical message" >&2
+    exit 1
+  fi
+}
 if ! timeout 30s xdotool search --sync --onlyvisible --class usbguard >/dev/null; then
   cat "$work/kde.log" >&2
   echo "The KDE window did not open" >&2
@@ -91,7 +116,7 @@ if [ -n "${SCREENSHOTS_STYLE:-}" ]; then
 fi
 # why: the app lists the devices once it has connected, and the page repaints after a click; nothing signals either,
 # so each grab waits a moment
-shot() { sleep 3; import -window root -crop 900x612+0+0 +repage "$shots/$1.png"; }
+shot() { sleep 3; check_kde; import -window root -crop 900x612+0+0 +repage "$shots/$1.png"; }
 shot devices
 # why: the window is 900x612 at the display's corner and nothing decorates it, so the Rules and Settings entries of the
 # sidebar sit at fixed coordinates; they move when the layout does
@@ -99,3 +124,4 @@ xdotool mousemove 60 89 click 1
 shot rules
 xdotool mousemove 60 561 click 1
 shot settings
+check_kde
