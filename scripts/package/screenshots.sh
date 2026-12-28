@@ -81,10 +81,14 @@ if [ "${SCREENSHOTS_STRICT:-0}" = 1 ]; then
   export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=x11 KDE_FULL_SESSION=true DESKTOP_SESSION=plasma
   # The session bus was started before Xvfb and the disposable HOME were configured.
   # Give D-Bus activated portal services the same isolated display, filesystem and buses.
-  mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/xdg-desktop-portal"
+  mkdir -p "$XDG_DATA_HOME/applications" "$XDG_DATA_HOME/icons/hicolor/scalable/apps" "$XDG_CONFIG_HOME/xdg-desktop-portal"
   cp packaging/dev.marcosfarias.UsbguardGui.Kde.desktop "$XDG_DATA_HOME/applications/"
+  cp packaging/dev.marcosfarias.UsbguardGui.Kde.svg "$XDG_DATA_HOME/icons/hicolor/scalable/apps/"
+  # GDesktopAppInfo rejects entries whose Exec program is not resolvable on PATH.
+  export PATH="$(dirname "$app"):$PATH"
+  python3 -c 'from gi.repository import Gio; assert Gio.DesktopAppInfo.new("dev.marcosfarias.UsbguardGui.Kde.desktop") is not None'
   printf '[preferred]\ndefault=kde;gtk;\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/kde-portals.conf"
-  dbus-update-activation-environment DISPLAY HOME XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME \
+  dbus-update-activation-environment DISPLAY HOME PATH XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME \
     XDG_STATE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE KDE_FULL_SESSION DESKTOP_SESSION DBUS_SYSTEM_BUS_ADDRESS
   # Activate and verify the host portal before starting Qt. No real user session is involved.
   timeout 30s dbus-send --session --print-reply --dest=org.freedesktop.portal.Desktop \
