@@ -11,6 +11,8 @@
 FROM registry.fedoraproject.org/fedora-toolbox:45@sha256:d408ac24e4ebeae03bd842b9714782d5419201119f83f089a5bfe119cc6db672 AS base
 # why: a pipe in a RUN fails when any command in it fails, not only the last (hadolint DL4006)
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Qt and gettext handle UTF-8 catalogs and UI text; the container must not run them in the ASCII C locale.
+ENV LANG=C.UTF-8
 # why: gitleaks, and the lint of scripts/check/lint.sh: ShellCheck, hadolint and codespell from the distro
 RUN dnf install -y --setopt=install_weak_deps=False git gitleaks ShellCheck hadolint codespell python3-pip curl && dnf clean all
 # why: actionlint (a release binary, checked against its sha256) and zizmor (a wheel, pinned with its hash) are not packaged
