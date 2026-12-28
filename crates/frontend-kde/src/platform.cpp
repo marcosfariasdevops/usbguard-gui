@@ -2,6 +2,7 @@
 
 #include <QtCore/QByteArray>
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDebug>
 #include <QtCore/QDir>
 #include <QtCore/QtGlobal>
 #include <QtQuickControls2/QQuickStyle>
@@ -48,6 +49,14 @@ void default_style_if_desktop_missing(const QQmlApplicationEngine& engine)
 {
     const QString desktop = QStringLiteral("org.kde.desktop");
     const QString chosen = QQuickStyle::name();
+    // Report the resolved style when an explicit Union trial creates a window, so a screenshot run cannot mistake a fallback for Union.
+    if (qEnvironmentVariable("QT_QUICK_CONTROLS_STYLE") == QStringLiteral("org.kde.union")) {
+        QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &engine, [](QObject* object, const QUrl&) {
+            if (object) {
+                qInfo().noquote() << "usbguard-gui: QtQuick Controls style:" << QQuickStyle::name();
+            }
+        });
+    }
     const RequestedStyle requested = chosen == QStringLiteral("org.kde.union")
         ? RequestedStyle::Union
         : (chosen.isEmpty() || chosen == desktop ? RequestedStyle::DefaultOrDesktop : RequestedStyle::Other);
