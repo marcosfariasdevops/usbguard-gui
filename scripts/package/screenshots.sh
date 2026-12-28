@@ -14,9 +14,14 @@ cd "$(dirname "$0")/../.."
 [ -n "${SCREENSHOTS_BUS:-}" ] || exec dbus-run-session -- env SCREENSHOTS_BUS=1 sh "$0" "$@"
 frontend=${1:-kde}
 case $frontend in kde | gnome) ;; *) echo "usage: sh scripts/package/screenshots.sh [kde|gnome]" >&2; exit 2 ;; esac
-if [ "$frontend" = kde ] && [ "${SCREENSHOTS_STYLE:-org.kde.desktop}" != org.kde.desktop ] && [ -z "${SCREENSHOTS_DIR:-}" ]; then
-  echo "Set SCREENSHOTS_DIR for comparison captures" >&2
-  exit 2
+if [ "$frontend" = kde ] && [ "${SCREENSHOTS_STYLE:-org.kde.desktop}" != org.kde.desktop ]; then
+  default_shots=$(realpath -m "$PWD/packaging/screenshots")
+  comparison_shots=$(realpath -m "${SCREENSHOTS_DIR:-$default_shots}")
+  case $comparison_shots in
+    "$default_shots" | "$default_shots"/*)
+      echo "Set SCREENSHOTS_DIR outside packaging/screenshots for comparison captures" >&2
+      exit 2 ;;
+  esac
 fi
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -55,9 +60,26 @@ if [ "$frontend" = gnome ]; then
   shot settings
   exit 0
 fi
-export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}"
-"$app" >/dev/null 2>&1 &
-xdotool search --sync --onlyvisible --class usbguard >/dev/null
+export DISPLAY QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE="${SCREENSHOTS_STYLE:-org.kde.desktop}" QT_MESSAGE_PATTERN='%{message}'
+"$app" >"$work/kde.log" 2>&1 &
+if ! timeout 30s xdotool search --sync --onlyvisible --class usbguard >/dev/null; then
+  cat "$work/kde.log" >&2
+  echo "The KDE window did not open" >&2
+  exit 1
+fi
+if [ "$QT_QUICK_CONTROLS_STYLE" = org.kde.union ]; then
+  # why: X may see the window just before Qt emits objectCreated and writes the style diagnostic
+  attempts=0
+  while ! grep -Fq 'usbguard-gui: QtQuick Controls style:' "$work/kde.log" && [ "$attempts" -lt 50 ]; do
+    sleep 0.1
+    attempts=$((attempts + 1))
+  done
+  if ! grep -Fxq 'usbguard-gui: QtQuick Controls style: org.kde.union' "$work/kde.log"; then
+    cat "$work/kde.log" >&2
+    echo "Union did not load; no comparison captures were taken" >&2
+    exit 1
+  fi
+fi
 # why: the app lists the devices once it has connected, and the page repaints after a click; nothing signals either,
 # so each grab waits a moment
 shot() { sleep 3; import -window root -crop 900x612+0+0 +repage "$shots/$1.png"; }
