@@ -2,6 +2,8 @@
 # Runs the real KDE frontend against the screenshot fixture with Qt runtime warnings and criticals made fatal.
 # No screenshots are committed; the private session/system buses never reach the user's USBGuard daemon.
 set -eu
+# This fixture contains translated text and Qt requires a Unicode locale.
+export LC_ALL=C.UTF-8
 cd "$(dirname "$0")/../.."
 shots=$(mktemp -d)
 trap 'rm -rf "$shots"' EXIT
