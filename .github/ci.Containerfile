@@ -61,6 +61,8 @@ RUN dnf install -y --setopt=install_weak_deps=False gcc-c++ ccache \
  && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
+# Union is only a CI/dev-box dependency, not a runtime requirement of the distributed app.
+RUN dnf install -y --setopt=install_weak_deps=False plasma-union && dnf clean all
 # why: Breeze Dark (/usr/share/color-schemes/BreezeDark.colors), the colour scheme scripts/package/screenshots.sh takes them in
 RUN dnf install -y --setopt=install_weak_deps=False plasma-breeze-common && dnf clean all
 # why: a virtual X display, input and a grab for scripts/package/screenshots.sh
