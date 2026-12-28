@@ -67,6 +67,8 @@ RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf cl
 RUN dnf install -y --setopt=install_weak_deps=False plasma-union && dnf clean all
 # Qt/Kirigami text controls use Sonnet; the isolated English fixture needs a working speller and dictionary.
 RUN dnf install -y --setopt=install_weak_deps=False kf6-sonnet-hunspell hunspell-en-US && dnf clean all
+# Plasma integration registers host apps with the desktop portal; provide the actual session service in CI.
+RUN dnf install -y --setopt=install_weak_deps=False xdg-desktop-portal xdg-desktop-portal-kde dbus-tools && dnf clean all
 # why: Breeze Dark (/usr/share/color-schemes/BreezeDark.colors), the colour scheme scripts/package/screenshots.sh takes them in
 RUN dnf install -y --setopt=install_weak_deps=False plasma-breeze-common && dnf clean all
 # why: a virtual X display, input and a grab for scripts/package/screenshots.sh
