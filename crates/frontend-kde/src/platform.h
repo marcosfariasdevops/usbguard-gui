@@ -3,8 +3,8 @@
 #include <QtCore/QString>
 #include <QtQml/QQmlApplicationEngine>
 
-// Falls back to Qt's default QtQuick Controls style when the org.kde.desktop style, which the Plasma platform theme asks for, is
-// not installed; with it installed, or another style chosen, nothing changes.
+// Honors the selected QtQuick Controls style. Missing Union falls back to the desktop style, then Basic; missing desktop falls
+// back to Basic. Other explicit styles are left alone.
 void default_style_if_desktop_missing(const QQmlApplicationEngine& engine);
 
 // Ends the app with exit code `code` and a message when the engine fails to create the object it was asked to load. Call before
