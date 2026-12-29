@@ -12,11 +12,12 @@ const POLICY: &str =
 
 /// Each action and its `(allow_any, allow_inactive, allow_active)`, as the policy file sets them
 /// today. A looser default is a decision for an ADR, not for a quiet edit.
-const DEFAULTS: [(&str, (&str, &str, &str)); 10] = [
+const DEFAULTS: [(&str, (&str, &str, &str)); 11] = [
     (ACTION, ("no", "no", "yes")),
     (READ_PRESETS_ACTION, ("no", "no", "yes")),
     (READ_STATE_ACTION, ("no", "no", "yes")),
     (PAUSE_ACTION, ("no", "no", "auth_admin")),
+    (keep::LOGOUT_PAUSE_ACTION, ("no", "no", "auth_admin")),
     (APPLY_ACTION, ("no", "no", "auth_admin")),
     (SAVE_NEW_PRESET_ACTION, ("no", "no", "auth_admin")),
     (SAVE_PRESET_ACTION, ("no", "no", "auth_admin")),
@@ -176,13 +177,14 @@ fn every_method_asks_polkit_about_its_own_action() {
         ),
         ("ReadState", asked_by("ReadState", &())),
         ("Pause", asked_by("Pause", &(15_u32,))),
+        ("CheckPaused", asked_by("CheckPaused", &(true,))),
         ("EndPaused", asked_by("EndPaused", &())),
         ("LockForScreen", asked_by("LockForScreen", &())),
         ("UnlockForScreen", asked_by("UnlockForScreen", &())),
         ("Settle", asked_by("Settle", &())),
         ("SetActivePreset", asked_by("SetActivePreset", &("a",))),
     ];
-    let expected: [(&str, &str); 16] = [
+    let expected: [(&str, &str); 17] = [
         ("SetParameter", ACTION),
         ("BlockDevice", ACTION),
         ("ApplyRules", APPLY_ACTION),
@@ -194,6 +196,7 @@ fn every_method_asks_polkit_about_its_own_action() {
         ("ApplyPreset", APPLY_PRESET_ACTION),
         ("ReadState", READ_STATE_ACTION),
         ("Pause", PAUSE_ACTION),
+        ("CheckPaused", ACTION),
         ("EndPaused", ACTION),
         ("LockForScreen", ACTION),
         ("UnlockForScreen", ACTION),
@@ -215,4 +218,9 @@ fn every_method_asks_polkit_about_its_own_action() {
 fn saving_over_a_saved_preset_asks_about_save_preset() {
     let asked = asked_by("SavePreset", &("existing", "Work", ""));
     assert_eq!(asked.first(), Some(&SAVE_PRESET_ACTION), "{asked:?}");
+}
+
+#[test]
+fn pausing_until_logout_asks_for_its_own_admin_authorization() {
+    assert_eq!(asked_by("Pause", &(0_u32,)), [keep::LOGOUT_PAUSE_ACTION]);
 }

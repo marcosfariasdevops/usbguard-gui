@@ -84,7 +84,7 @@ for pkg in "$helper" "$common"; do
     [ "$(owners "$f")" = "$pkg" ] || { echo "$f is owned by $(owners "$f" | paste -sd' ' -), not by $pkg alone" >&2; exit 1; }
   done
 done
-for f in /usr/libexec/$helper /usr/lib/systemd/system/$helper.service /usr/lib/systemd/system/$NAME-end-paused.service \
+for f in /usr/libexec/$helper /usr/lib/systemd/system/$helper.service /usr/lib/systemd/system/$NAME-end-paused.service /usr/lib/systemd/system/$NAME-check-logout.service \
   /usr/share/dbus-1/system-services/$SHARED_ID.Helper1.service /usr/share/polkit-1/actions/$SHARED_ID.policy; do
   [ "$(owners "$f")" = "$helper" ] || { echo "$f is not installed by $helper" >&2; exit 1; }
 done

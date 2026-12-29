@@ -91,6 +91,8 @@ pub enum Message {
     ProtectionEndFailedHint,
     /// What Paused does, before it is turned on.
     PauseExplained,
+    /// The current pause lasts until the desktop session ends.
+    PauseLogoutStatus,
     /// How long Paused lasts, as the question before it offers it (`protection::pause_choices`).
     PauseLength { minutes: u64 },
     /// What quitting means: with the `minutes` Paused has left (0 when it is not on), and whether
@@ -482,6 +484,7 @@ impl Message {
             Self::ProtectionNotConnectedHint => names::protection_not_connected_hint(),
             Self::ProtectionEndFailedHint => names::protection_end_failed_hint(),
             Self::PauseExplained => names::pause_explained(),
+            Self::PauseLogoutStatus => names::pause_logout_status(),
             Self::PauseLength { minutes } => names::pause_length(*minutes),
             Self::QuitExplained {
                 minutes,

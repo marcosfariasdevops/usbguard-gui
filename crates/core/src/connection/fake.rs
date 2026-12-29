@@ -160,6 +160,7 @@ impl Held {
         let now = self.now;
         if let Some(hold) = self.state.hold.as_mut().filter(|h| h.paused()) {
             hold.paused_until = None;
+            hold.logout_session = None;
             hold.ended = Some(now);
             hold.end_failed = false;
         }
@@ -282,7 +283,8 @@ impl crate::protect::Tightener for FakeHelper {
     }
 
     async fn pause(&self, minutes: u64) -> Result<u64, Error> {
-        if !crate::protection::PAUSE_CHOICES.contains(&minutes) {
+        let logout = minutes == crate::protection::PAUSE_UNTIL_LOGOUT;
+        if !logout && !crate::protection::PAUSE_CHOICES.contains(&minutes) {
             return Err(Error::Refused("not a length on offer".to_owned()));
         }
         if !self.held().state.can_pause {
@@ -309,7 +311,8 @@ impl crate::protect::Tightener for FakeHelper {
                 .map(|d| d.handle.0)
                 .collect();
         }
-        hold.paused_until = Some(until);
+        hold.paused_until = (!logout).then_some(until);
+        hold.logout_session = logout.then(|| "test-session".to_owned());
         hold.ended = None;
         hold.end_failed = false;
         self.held().state.hold = Some(hold);

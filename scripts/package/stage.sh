@@ -73,6 +73,7 @@ install -Dm644 "packaging/helper/$SHARED_ID.Helper1.conf" "$helper/usr/share/dbu
 install -Dm644 "packaging/helper/$SHARED_ID.policy" "$helper/usr/share/polkit-1/actions/$SHARED_ID.policy"
 install -Dm644 "packaging/helper/$NAME-helper.service" "$helper/usr/lib/systemd/system/$NAME-helper.service"
 install -Dm644 "packaging/helper/$NAME-end-paused.service" "$helper/usr/lib/systemd/system/$NAME-end-paused.service"
+install -Dm644 "packaging/helper/$NAME-check-logout.service" "$helper/usr/lib/systemd/system/$NAME-check-logout.service"
 sh scripts/package/catalog.sh "$common/usr/share/locale"
 # why: the package always holds a file of its own: dpkg takes a package whose files are all directories others own as replaced, and
 # removes it under the frontend that depends on it (while po/ holds no translation, the catalog is empty)

@@ -197,7 +197,7 @@ fn paused_offers_each_of_its_lengths_with_its_own_words_and_the_default_chosen_a
             .iter()
             .map(|choice| choice.minutes)
             .collect::<Vec<_>>(),
-        PAUSE_CHOICES
+        [5, 15, 60, PAUSE_UNTIL_LOGOUT]
     );
     let chosen: Vec<u64> = choices
         .iter()

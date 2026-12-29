@@ -148,15 +148,64 @@ impl Systemd {
     /// # Errors
     /// systemd's errors.
     pub async fn schedule(&self, deadline: u64, length: u64) -> Result<()> {
+        self.start(&properties(deadline, length)).await
+    }
+
+    /// Polls logind from the system service even after both desktop frontends have quit.
+    ///
+    /// # Errors
+    /// Returns systemd's error if the timer could not be armed.
+    pub async fn schedule_logout(&self) -> Result<()> {
+        self.start(&[
+            (
+                "Description",
+                // i18n: not shown, the system timer description is used in systemd diagnostics.
+                Variant::from("USBGuard GUI: check for logout"),
+            ),
+            ("Unit", Variant::from("usbguard-gui-check-logout.service")),
+            (
+                "TimersMonotonic",
+                Variant::from(vec![
+                    ("OnActiveSec".to_owned(), 2_000_000_u64),
+                    ("OnUnitInactiveSec".to_owned(), 2_000_000_u64),
+                ]),
+            ),
+            ("AccuracyUSec", Variant::from(100_000_u64)),
+        ])
+        .await?;
+        let manager = self.manager().await?;
+        let path = wire(manager.get_unit(TIMER_UNIT).await)?;
+        let unit: zbus::Proxy<'_> = wire(
+            zbus::proxy::Builder::new(&self.conn)
+                .destination("org.freedesktop.systemd1")
+                .path(path.as_str())
+                .interface("org.freedesktop.systemd1.Unit")
+                .cache_properties(zbus::proxy::CacheProperties::No)
+                .build()
+                .await,
+        )?;
+        for _ in 0..LOOKS {
+            let state: String = wire(unit.get_property("ActiveState").await)?;
+            match state.as_str() {
+                "active" => return Ok(()),
+                "failed" => break,
+                _ => {}
+            }
+        }
+        Err(Error::Other(
+            "the logout timer did not become active".to_owned(),
+        ))
+    }
+
+    async fn start(&self, properties: &[(&str, Variant<'_>)]) -> Result<()> {
         let aux: Vec<(&str, Vec<(&str, Variant<'_>)>)> = Vec::new();
-        let properties = properties(deadline, length);
         let mut tries = 0;
         loop {
             self.unschedule().await?;
             let started = wire(
                 self.manager()
                     .await?
-                    .start_transient_unit(TIMER_UNIT, "replace", &properties, &aux)
+                    .start_transient_unit(TIMER_UNIT, "replace", properties, &aux)
                     .await,
             );
             match started {
