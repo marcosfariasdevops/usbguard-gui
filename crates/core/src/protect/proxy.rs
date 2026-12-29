@@ -51,6 +51,8 @@ pub(super) trait Helper {
     #[zbus(allow_interactive_auth)]
     fn pause(&self, minutes: u32) -> zbus::Result<u64>;
 
+    fn check_paused(&self, logout: bool) -> zbus::Result<()>;
+
     fn end_paused(&self) -> zbus::Result<()>;
 
     fn lock_for_screen(&self) -> zbus::Result<()>;

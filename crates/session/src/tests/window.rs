@@ -155,6 +155,7 @@ fn quit_while_paused_says_how_long_it_has_left_and_leaves_it_to_the_helper() {
     assert_eq!(
         order(&mut ui, "the question"),
         Order::ConfirmQuit(QuitReason {
+            pause_until_logout: false,
             paused_minutes: None,
             background: true,
         })
@@ -167,6 +168,7 @@ fn quit_while_paused_says_how_long_it_has_left_and_leaves_it_to_the_helper() {
     assert_eq!(
         order(&mut ui, "the question"),
         Order::ConfirmQuit(QuitReason {
+            pause_until_logout: false,
             paused_minutes: Some(15),
             background: true,
         })
@@ -357,6 +359,7 @@ fn a_start_while_another_app_runs_in_the_background_shows_the_window_only_and_ta
     assert_eq!(
         order(&mut ui, "the question"),
         Order::ConfirmQuit(QuitReason {
+            pause_until_logout: false,
             paused_minutes: None,
             background: false,
         })

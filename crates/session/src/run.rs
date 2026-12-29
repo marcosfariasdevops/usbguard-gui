@@ -810,6 +810,11 @@ impl Inner {
             can_pause: self.keeper.can_pause(),
             end_failed: self.keeper.end_failed(),
             paused_until,
+            pause_until_logout: shown == Some(Protection::Paused)
+                && self
+                    .keeper
+                    .hold()
+                    .is_some_and(|hold| hold.logout_session.is_some()),
             paused_left: paused_until
                 .filter(|_| shown == Some(Protection::Paused))
                 .map(|until| until.saturating_sub(now)),
@@ -828,6 +833,9 @@ impl Inner {
             }
         }
         self.outside.window.paused_left(view.paused_left);
+        self.outside
+            .window
+            .pause_until_logout(view.pause_until_logout);
         self.shown = Some(view.clone());
         self.emit(Event::Protection(view));
     }

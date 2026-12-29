@@ -28,6 +28,7 @@
 mod config;
 mod idle;
 mod keep;
+mod logout;
 mod polkit;
 mod presets;
 mod proxy;
@@ -44,6 +45,7 @@ pub use keep::{
     end_paused, end_value, judge, lock_for_screen, pause, read_state as read_state_for,
     set_active_preset, settle, unlock_for_screen,
 };
+pub use logout::{logout_session, session_alive};
 pub use polkit::Polkit;
 pub use presets::{
     Listed, apply_preset, delete_preset, delete_preset_through, list_presets, read_preset,
@@ -53,9 +55,9 @@ pub use root_file::RootFile;
 pub use timer::{END_UNIT, Systemd, TIMER_UNIT, booted, calendar};
 
 pub use state::{
-    HelperState, STATE_CHANGED, end_paused_through, from_wire, lock_for_screen_through,
-    pause_through, read_state, set_active_preset_through, settle_through, state_changes, to_wire,
-    unlock_for_screen_through,
+    HelperState, STATE_CHANGED, check_paused_through, end_paused_through, from_wire,
+    lock_for_screen_through, pause_through, read_state, set_active_preset_through, settle_through,
+    state_changes, to_wire, unlock_for_screen_through,
 };
 
 use idle::Busy;
@@ -249,6 +251,25 @@ pub trait Reach {
         let _ = (deadline, length);
         std::future::ready(Err(Error::Refused(
             "there is no timer to keep the deadline".to_owned(),
+        )))
+    }
+
+    /// Identifies the authenticated caller's session before changing policy.
+    fn logout_session(&self, sender: &str) -> impl Future<Output = Result<String>> + Send {
+        let _ = sender;
+        std::future::ready(Err(Error::Refused(
+            "logout tracking is unavailable".to_owned(),
+        )))
+    }
+
+    fn session_alive(&self, identity: &str) -> impl Future<Output = bool> + Send {
+        let _ = identity;
+        std::future::ready(false)
+    }
+
+    fn schedule_logout(&self) -> impl Future<Output = Result<()>> + Send {
+        std::future::ready(Err(Error::Refused(
+            "logout tracking is unavailable".to_owned(),
         )))
     }
 
@@ -691,6 +712,22 @@ where
             }
             Err(error) => Err(error),
         };
+        self.announce(&emitter).await;
+        result.map_err(to_fdo)
+    }
+
+    /// Invoked by the system timer. Logout pauses continue only while their session exists.
+    async fn check_paused(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        logout: bool,
+    ) -> fdo::Result<()> {
+        let _busy = Busy::new(&*self.activity);
+        let keeping = self.keeping().map_err(to_fdo)?;
+        let sender = sender_of(&header);
+        let result =
+            keep::check_paused(&self.reach, &self.authority, keeping, &sender, logout).await;
         self.announce(&emitter).await;
         result.map_err(to_fdo)
     }

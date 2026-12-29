@@ -88,6 +88,7 @@ fn an_app_that_only_shows_its_window_shows_it_even_when_autostarted() {
 fn quit_asks_and_says_how_long_paused_has_left() {
     let reason = |paused_minutes, background| {
         Order::ConfirmQuit(QuitReason {
+            pause_until_logout: false,
             paused_minutes,
             background,
         })

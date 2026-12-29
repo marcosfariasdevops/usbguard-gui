@@ -33,7 +33,7 @@ A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugg
 ## Features
 
 - **Every device at a glance**: what it is, where it is plugged in, whether it is allowed or blocked. **Allow** it for now, **Allow always** with a rule, or **Block** it now and next time.
-- **Protection states**: **Protected** (the policy decides, unknown devices are blocked), **Locked** (every new device is blocked) and **Paused** (unknown devices are let in for a set time, then protection turns back on by itself).
+- **Protection states**: **Protected** (the policy decides, unknown devices are blocked), **Locked** (every new device is blocked) and **Paused** (unknown devices are let in for a set time or until logout, while rules that match a device still apply).
 - **A rule editor**: the policy as a list, rules per port, and the raw rule text when you want it, with a guard that warns before a change would lock out your keyboard.
 - **Presets**: named sets of rules such as "Home dock" or "Travel", applied with one password prompt, imported and exported.
 - **A port map**: the computer's USB ports by place, with names and sides you can correct.
@@ -136,7 +136,7 @@ None of them is needed to install. Packages are built for x86_64; aarch64 and ri
 
 - The app talks to `usbguard-daemon` over D-Bus (`org.usbguard1`, served by `usbguard-dbus`). It never runs as root.
 - Every change to the policy, and Paused, asks for your password through polkit, and nothing is cached ([ADR 0004](docs/adr/0004-usbguard-over-dbus.md)).
-- A small root helper, `usbguard-gui-helper`, started on demand, turns protection back on, keeps Paused and ends it at its deadline whether or not the app runs, keeps the saved presets and the active preset, and applies a whole rule change behind a single prompt. Without a password it can only tighten ([ADR 0007](docs/adr/0007-protect-helper.md), [ADR 0025](docs/adr/0025-helper-keeps-paused-and-the-active-preset.md)).
+- A small root helper, `usbguard-gui-helper`, started on demand, turns protection back on, keeps Paused and ends it at its deadline or at logout whether or not the app runs, keeps the saved presets and the active preset, and applies a whole rule change behind a single prompt. Without a password it can only tighten ([ADR 0007](docs/adr/0007-protect-helper.md), [ADR 0025](docs/adr/0025-helper-keeps-paused-and-the-active-preset.md)).
 
 > [!IMPORTANT]
 > USBGuard decides; the app is its interface. Close the app and the daemon keeps protecting the computer with the same policy.
