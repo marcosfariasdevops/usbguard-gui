@@ -136,6 +136,15 @@ pub fn port_kind_named(key: &str) -> Option<Kind> {
     Kind::ALL.into_iter().find(|kind| port_kind(*kind) == key)
 }
 
+/// KDE's 64px camera-web icon has an invalid SVG path (a circle written as a path without d).
+/// Use the themed video camera icon instead; the device kind and other frontends are unchanged.
+pub const fn device_icon(kind: devices::Kind) -> &'static str {
+    match kind {
+        devices::Kind::Camera => "camera-video",
+        _ => kind.icon(),
+    }
+}
+
 /// What a device is, the same names as [`port_kind`] where they overlap.
 /// The group of the devices list a device is in.
 pub const fn device_group(group: devices::Group) -> &'static str {
@@ -429,6 +438,15 @@ pub const fn device_ask(ask: DeviceAsk) -> &'static str {
 mod tests {
     use super::*;
     use usbguard_gui_core::guard::Certainty;
+
+    #[test]
+    fn camera_uses_the_video_icon_and_other_devices_keep_their_icons() {
+        assert_eq!(device_icon(devices::Kind::Camera), "camera-video");
+        assert_eq!(
+            device_icon(devices::Kind::Keyboard),
+            devices::Kind::Keyboard.icon()
+        );
+    }
 
     #[test]
     fn every_mark_has_its_icon_and_an_empty_port_the_drive() {

@@ -286,7 +286,7 @@ impl ffi::PolicySetup {
             1 => text(&words::row(&RowText::candidate_title(c))),
             2 => text(&c.maker()),
             3 => text(&words::row(&RowText::candidate_maker(c))),
-            4 => text(c.row.kind().icon()),
+            4 => text(keys::device_icon(c.row.kind())),
             5 => text(&c.row.port),
             6 => text(
                 &c.call_out()

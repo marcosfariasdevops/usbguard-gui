@@ -56,7 +56,9 @@ A KDE app for [USBGuard](https://usbguard.github.io/): see the USB devices plugg
 
 ## Installation
 
-Each [release](https://github.com/marcosfariasdevops/usbguard-gui/releases) (all pre-releases for now, the newest on top) lists about thirty files. To install you need three of them, or one Flatpak bundle.
+Add the [package repository](https://marcosfariasdevops.github.io/linux-packages/) for Fedora, Debian, Ubuntu or Arch once, then install `usbguard-gui-kde` (KDE Plasma) or `usbguard-gui-gnome` (GNOME) with `dnf`, `apt` or `pacman`. The page has the commands for each distro. The package manager brings USBGuard and the shared packages, and updates come with the rest of the system. Then turn the daemon on as [Requirements](#requirements) says.
+
+The sections below install by hand from a release instead. Each [release](https://github.com/marcosfariasdevops/usbguard-gui/releases) (all pre-releases for now, the newest on top) lists about thirty files. To install you need three of them, or one Flatpak bundle.
 
 ### 1. Pick a frontend
 

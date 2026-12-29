@@ -11,6 +11,8 @@
 FROM registry.fedoraproject.org/fedora-toolbox:45@sha256:d408ac24e4ebeae03bd842b9714782d5419201119f83f089a5bfe119cc6db672 AS base
 # why: a pipe in a RUN fails when any command in it fails, not only the last (hadolint DL4006)
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Qt and gettext handle UTF-8 catalogs and UI text; the container must not run them in the ASCII C locale.
+ENV LANG=C.UTF-8
 # why: gitleaks, and the lint of scripts/check/lint.sh: ShellCheck, hadolint and codespell from the distro
 RUN dnf install -y --setopt=install_weak_deps=False git gitleaks ShellCheck hadolint codespell python3-pip curl && dnf clean all
 # why: actionlint (a release binary, checked against its sha256) and zizmor (a wheel, pinned with its hash) are not packaged
@@ -61,10 +63,18 @@ RUN dnf install -y --setopt=install_weak_deps=False gcc-c++ ccache \
  && dnf clean all
 # why: the KDE platform theme, so the app run in the box (scripts/dev/box cargo run) gets the desktop's colour scheme and style
 RUN dnf install -y --setopt=install_weak_deps=False plasma-integration && dnf clean all
+# Union is only a CI/dev-box dependency, not a runtime requirement of the distributed app.
+RUN dnf install -y --setopt=install_weak_deps=False plasma-union && dnf clean all
+# Qt/Kirigami text controls use Sonnet; the isolated English fixture needs a working speller and dictionary.
+RUN dnf install -y --setopt=install_weak_deps=False kf6-sonnet-hunspell hunspell-en-US && dnf clean all
+# Plasma integration registers host apps with the desktop portal; provide the actual session service in CI.
+RUN dnf install -y --setopt=install_weak_deps=False xdg-desktop-portal xdg-desktop-portal-kde dbus-tools && dnf clean all
 # why: Breeze Dark (/usr/share/color-schemes/BreezeDark.colors), the colour scheme scripts/package/screenshots.sh takes them in
 RUN dnf install -y --setopt=install_weak_deps=False plasma-breeze-common && dnf clean all
 # why: a virtual X display, input and a grab for scripts/package/screenshots.sh
 RUN dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xdotool ImageMagick && dnf clean all
+# Read the rendered labels and rule text in the strict UI fixture without app-specific test APIs.
+RUN dnf install -y --setopt=install_weak_deps=False tesseract tesseract-langpack-eng && dnf clean all
 
 FROM base AS gnome
 # why: the GNOME frontend (ADR 0030): GTK 4 and libadwaita to link, blueprint-compiler for its .blp files (the build and

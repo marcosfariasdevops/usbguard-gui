@@ -84,13 +84,24 @@ if [ -n "$toolkit_src" ] && [ -d crates/frontend-headless ]; then
   # shellcheck disable=SC2086
   flat $toolkit_src > "$called"
   flat crates/frontend-headless/src crates/frontend-headless/tests > "$taken"
-  for name in $commands; do
-    # a frontend calls it on any value (a name that reads like a command's counts: the step is then taken all the same) or hands
-    # it on as a path; the headless frontend calls it on its session
-    grep -Eq "\.$name\(|Session::$name([^A-Za-z0-9_]|\$)" "$called" || continue
-    grep -Eq "session(\(\))?\.$name\(|Session::$name([^A-Za-z0-9_]|\$)" "$taken" \
-      || miss "a frontend calls Session::$name, and no step of the headless scenario does: add one to crates/frontend-headless/tests/scenario"
-  done
+  # why: the flattened source is a very long line, which made GNU grep abort rather than report a match. Python's string
+  # matcher reads the entire source once and propagates errors, instead of treating a matcher error as an unused command.
+  # shellcheck disable=SC2086 # why: the command names are one argument each
+  python3 - "$called" "$taken" "$misses" $commands <<'PY'
+import re
+import sys
+from pathlib import Path
+
+called = Path(sys.argv[1]).read_text(encoding="utf-8")
+taken = Path(sys.argv[2]).read_text(encoding="utf-8")
+with Path(sys.argv[3]).open("a", encoding="utf-8") as misses:
+    for name in sys.argv[4:]:
+        # A frontend can call a command on any value, or hand it on as a path; the headless scenario calls it on its session.
+        command = re.escape(name)
+        path = rf"Session::{command}([^A-Za-z0-9_]|$)"
+        if re.search(rf"\.{command}\(|{path}", called) and not re.search(rf"session(\(\))?\.{command}\(|{path}", taken):
+            misses.write(f"a frontend calls Session::{name}, and no step of the headless scenario does: add one to crates/frontend-headless/tests/scenario\n")
+PY
 fi
 
 if [ -s "$misses" ]; then

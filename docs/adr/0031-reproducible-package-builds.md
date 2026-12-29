@@ -1,6 +1,6 @@
 # 0031: Package builds are reproducible, and the release proves it
 
-Status: accepted, 2026-12-03. Amends [ADR 0003](0003-packaging-and-releases.md): how the packages are built, and what a release builds, checks and publishes. Fills #212.
+Status: accepted, 2026-12-03. Amends [ADR 0003](0003-packaging-and-releases.md): how the packages are built, and what a release builds, checks and publishes. Fills #212. Amended by [ADR 0040](0040-shorter-release.md): the release builds the GNOME part a second time, beside the first build, not the KDE one.
 
 ## Context
 Fedora asks the packages it builds to be reproducible (the "Reproducible Package Builds" change of Fedora 43), and Debian and Arch test their archives the same way. A package that two builds of one commit make byte for byte alike lets anyone check that the file on the release is what the commit builds. [ADR 0003](0003-packaging-and-releases.md) pins the base images by digest and the deb toolchain by `RUST_TOOLCHAIN`, but nothing fixed what a build stamps into a package.
