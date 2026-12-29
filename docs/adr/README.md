@@ -45,3 +45,4 @@ Each record says what was decided and why. A later record that changes one says 
 | [0039](0039-releases-tagged-on-github.md) | Releases are tagged on GitHub after an approval | Accepted |
 | [0040](0040-shorter-release.md) | A shorter release: fewer jobs, and the second build beside the first | Accepted |
 | [0041](0041-pause-until-logout.md) | Paused can end at logout | Accepted |
+| [0042](0042-require-minisign-for-releases.md) | A release needs a verified Minisign signature | Accepted |

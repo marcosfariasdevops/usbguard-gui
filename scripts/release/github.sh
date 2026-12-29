@@ -2,7 +2,6 @@
 # Uploads files to the GitHub release of a tag on the repository (VCS_URL in packaging/package.env), making the release
 # first when there is none: the tag's notes are its text, and a -alpha.N or -beta.N tag is a pre-release.
 # The token is read from GITHUB_RELEASE_TOKEN, never taken as an argument.
-# DELETE_ASSETS, when set, names assets (space-separated) to delete from the release first.
 # GITHUB_RELEASE_TOKEN=<token> sh scripts/release/github.sh <tag> <file>...
 set -eu
 : "${GITHUB_RELEASE_TOKEN:?GITHUB_RELEASE_TOKEN is not set}"
@@ -41,11 +40,6 @@ if [ -z "$id" ]; then
   done
   [ -n "$id" ] || { echo "no GitHub release for $tag and it could not be made" >&2; exit 1; }
 fi
-# why: a rerun without a signing key must not leave the earlier run's SHA256SUMS.sig beside the new unsigned SHA256SUMS
-for n in ${DELETE_ASSETS:-}; do
-  old=$(curl -sf -H "@$hdr" "$api/releases/$id/assets?per_page=100" | jq -r --arg n "$n" '.[] | select(.name == $n) | .id')
-  for a in $old; do curl -sf -X DELETE -H "@$hdr" "$api/releases/assets/$a" && echo "deleted $n from the GitHub release $tag"; done
-done
 # why: read once, before the first upload: a file's earlier asset is there from the start or not at all
 assets=$(curl -sf -H "@$hdr" "$api/releases/$id/assets?per_page=100")
 # upload <file>: puts the file on the release in place of its earlier asset

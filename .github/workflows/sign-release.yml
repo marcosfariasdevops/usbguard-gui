@@ -1,0 +1,33 @@
+name: sign-existing-release
+
+# Adds the missing signature to the already published checksum manifest.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-existing-release
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Minisign
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+      - name: Sign the published alpha 10 manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINISIGN_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: sh scripts/release/sign-existing.sh v0.1.0-alpha.10
