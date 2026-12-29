@@ -101,4 +101,13 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
+  <action id="dev.marcosfarias.UsbguardGui.pause-until-logout">
+    <description>Pause USB protection until logout</description>
+    <message>Authentication is required to pause USB protection until logout</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

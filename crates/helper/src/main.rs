@@ -34,7 +34,7 @@ use usbguard_gui_core::daemon::{DBusDaemon, Result};
 use usbguard_gui_core::presets::PresetStore;
 use usbguard_gui_core::protect::{
     BUS_NAME, CONFIG_PATH, Calls, Configured, Idle, Keeping, OBJECT_PATH, Polkit, Reach, Service,
-    Step, Systemd, booted, end_paused_through,
+    Step, Systemd, booted, check_paused_through, logout_session, session_alive,
 };
 use zbus::{Connection, connection};
 
@@ -78,6 +78,30 @@ impl Reach for SystemDaemon {
         }
     }
 
+    async fn logout_session(&self, sender: &str) -> Result<String> {
+        let conn = Connection::system()
+            .await
+            .map_err(|e| usbguard_gui_core::daemon::Error::Other(e.to_string()))?;
+        logout_session(&conn, sender).await
+    }
+
+    async fn session_alive(&self, identity: &str) -> bool {
+        if let Ok(conn) = Connection::system().await {
+            session_alive(&conn, identity).await
+        } else {
+            false
+        }
+    }
+
+    async fn schedule_logout(&self) -> Result<()> {
+        match &self.systemd {
+            Some(systemd) => systemd.schedule_logout().await,
+            None => Err(usbguard_gui_core::daemon::Error::Refused(
+                "there is no systemd to check for logout".to_owned(),
+            )),
+        }
+    }
+
     async fn unschedule(&self) -> Result<()> {
         match &self.systemd {
             Some(systemd) => systemd.unschedule().await,
@@ -107,12 +131,12 @@ fn serve(activity: impl Fn(bool) + Send + Sync + 'static) -> zbus::Result<Connec
 }
 
 /// `end-paused`: asks the Helper to end Paused, starting it if needed.
-fn end_paused() -> ExitCode {
+fn check_paused(logout: bool) -> ExitCode {
     let ended = block_on(async {
         let conn = Connection::system()
             .await
             .map_err(|e| usbguard_gui_core::daemon::Error::Other(e.to_string()))?;
-        end_paused_through(&conn).await
+        check_paused_through(&conn, logout).await
     });
     match ended {
         Ok(()) => ExitCode::SUCCESS,
@@ -183,9 +207,10 @@ fn main() -> ExitCode {
     }
     match std::env::args().nth(1).as_deref() {
         None => {}
-        Some("end-paused") => return end_paused(),
+        Some("end-paused") => return check_paused(false),
+        Some("check-logout") => return check_paused(true),
         Some(other) => {
-            eprintln!("error: unknown mode {other:?}; the only one is end-paused");
+            eprintln!("error: unknown mode {other:?}; expected end-paused or check-logout");
             return ExitCode::FAILURE;
         }
     }

@@ -255,6 +255,7 @@ fn closes_and_quits(app: &mut Frontend) {
     assert_eq!(
         app.ui.window().asks_quit,
         Some(QuitReason {
+            pause_until_logout: false,
             paused_minutes: Some(15),
             background: true,
         })

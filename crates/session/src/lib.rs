@@ -193,6 +193,8 @@ pub struct ProtectionView {
     pub paused_until: Option<u64>,
     /// How many seconds Paused has left, while it is shown; refreshed by the session's tick.
     pub paused_left: Option<u64>,
+    /// Paused ends when the session that requested it logs out.
+    pub pause_until_logout: bool,
     /// When the devices Paused let in are blocked (#61).
     pub block_let_in_at: Option<u64>,
     /// When a switch for the screen lock that failed is asked again (#68).
@@ -203,6 +205,11 @@ impl ProtectionView {
     /// How long Paused has left, short, for the state's name, while it is shown with a deadline.
     #[must_use]
     pub fn time_left(&self) -> Option<usbguard_gui_core::text::Message> {
+        if self.pause_until_logout {
+            return Some(usbguard_gui_core::text::Message::PauseLength {
+                minutes: usbguard_gui_core::protection::PAUSE_UNTIL_LOGOUT,
+            });
+        }
         self.paused_left
             .map(|left| usbguard_gui_core::text::Message::PausedTime {
                 minutes: left.div_ceil(60),
@@ -212,6 +219,9 @@ impl ProtectionView {
     /// How long Paused has left, in a sentence, while it is shown with a deadline.
     #[must_use]
     pub fn left(&self) -> Option<usbguard_gui_core::text::Message> {
+        if self.pause_until_logout {
+            return Some(usbguard_gui_core::text::Message::PauseLogoutStatus);
+        }
         self.paused_left
             .map(|left| usbguard_gui_core::text::Message::PausedLeft {
                 minutes: left.div_ceil(60),

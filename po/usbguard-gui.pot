@@ -946,6 +946,11 @@ msgstr ""
 
 #: crates/core/src/text/message/names.rs
 msgctxt "@option:radio"
+msgid "Until logout"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@option:radio"
 msgid "For 5 minutes"
 msgstr ""
 
@@ -957,6 +962,11 @@ msgstr ""
 #: crates/core/src/text/message/names.rs
 msgctxt "@option:radio"
 msgid "For 15 minutes"
+msgstr ""
+
+#: crates/core/src/text/message/names.rs
+msgctxt "@info"
+msgid "Protection is paused until you log out."
 msgstr ""
 
 #: crates/core/src/text/message/names.rs

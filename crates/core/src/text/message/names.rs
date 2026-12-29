@@ -250,10 +250,15 @@ pub fn pause_explained() -> Entry {
 
 pub fn pause_length(minutes: u64) -> Entry {
     match minutes {
+        0 => tr("@option:radio", "Until logout"),
         5 => tr("@option:radio", "For 5 minutes"),
         60 => tr("@option:radio", "For 1 hour"),
         _ => tr("@option:radio", "For 15 minutes"),
     }
+}
+
+pub fn pause_logout_status() -> Entry {
+    tr("@info", "Protection is paused until you log out.")
 }
 
 pub fn quit_explained(minutes: u64, background: bool) -> Entry {
@@ -326,7 +331,8 @@ pub fn samples() -> Vec<Message> {
         Message::PausedEnded { late: true },
         Message::PausedEnded { late: false },
     ];
-    all.extend(crate::protection::PAUSE_CHOICES.map(|minutes| Message::PauseLength { minutes }));
+    all.push(Message::PauseLogoutStatus);
+    all.extend(crate::protection::pause_choices().map(crate::protection::PauseChoice::words));
     all.extend(
         [
             DeviceTarget::Allow,

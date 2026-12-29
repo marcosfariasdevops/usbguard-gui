@@ -1,5 +1,5 @@
 # Ends Paused at its deadline (ADR 0025): the transient timer usbguard-gui-end-paused.timer, which the helper
-# (crates/helper) schedules when Paused starts, starts this unit. It makes one call, EndPaused, to the helper on the
+# (crates/helper) schedules when Paused starts, starts this unit. It makes one call, CheckPaused, to the helper on the
 # system bus and exits with its result; the helper, the only writer of the hold, does the work. polkit allows the call
 # because the caller is root.
 [Unit]

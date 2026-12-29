@@ -27,7 +27,7 @@ use crate::daemon::{
     Daemon, DeviceTarget, Error, InsertedDevicePolicy, Parameter, ParameterName, Result,
 };
 use crate::presets::{PresetStore, STATE_DIRECTORY};
-use crate::protection::{Hold, PAUSE_CHOICES, Values, hold_for, values_of};
+use crate::protection::{Hold, PAUSE_CHOICES, PAUSE_UNTIL_LOGOUT, Values, hold_for, values_of};
 use crate::rule::{Rule, Target};
 use crate::store::{Document, parse};
 
@@ -43,6 +43,7 @@ pub const READ_STATE_ACTION: &str = "dev.marcosfarias.UsbguardGui.read-state";
 /// The polkit action for starting Paused: `auth_admin` for the active session, no otherwise, never
 /// kept.
 pub const PAUSE_ACTION: &str = "dev.marcosfarias.UsbguardGui.pause";
+pub(super) const LOGOUT_PAUSE_ACTION: &str = "dev.marcosfarias.UsbguardGui.pause-until-logout";
 
 /// The hold as its file holds it.
 impl Document for Hold {
@@ -227,12 +228,15 @@ pub fn judge(hold: &Hold, now_values: Values, now: u64) -> Verdict {
     let Some(baseline) = values_of(hold) else {
         return Verdict::Drop;
     };
-    if let Some(until) = hold.paused_until {
+    if hold.paused() {
         let paused = Values {
             implicit: DeviceTarget::Allow,
             ..baseline
         };
-        return match (now_values == paused, now >= until) {
+        return match (
+            now_values == paused,
+            hold.paused_until.is_some_and(|until| now >= until),
+        ) {
             (false, _) => Verdict::Drop,
             (true, true) => Verdict::End,
             (true, false) => Verdict::Keep,
@@ -305,6 +309,7 @@ async fn end<R: Reach>(
         Ok(()) => {
             let ended = Hold {
                 paused_until: None,
+                logout_session: None,
                 ended: Some(reach.now()),
                 end_failed: false,
                 ..hold
@@ -361,7 +366,14 @@ async fn settled<R: Reach>(
         return Ok(Some(hold));
     };
     match judge(&hold, now_values, reach.now()) {
-        Verdict::Keep => Ok(Some(hold)),
+        Verdict::Keep => {
+            if let Some(session) = &hold.logout_session
+                && !reach.session_alive(session).await
+            {
+                return end(reach, keeping, Ok(daemon), hold).await.map(Some);
+            }
+            Ok(Some(hold))
+        }
         Verdict::Drop => {
             keeping.store(None)?;
             if hold.paused() {
@@ -477,28 +489,69 @@ pub async fn pause<R: Reach, A: Authority>(
     (sender, interactive): (&str, bool),
     minutes: u32,
 ) -> Result<u64> {
-    if !PAUSE_CHOICES.contains(&u64::from(minutes)) {
-        return Err(Error::Refused(format!(
-            // i18n: not shown, the app only asks for 5, 15 or 60; this answers another caller of the Helper
-            "Paused lasts 5, 15 or 60 minutes, not {minutes}"
-        )));
+    let logout = u64::from(minutes) == PAUSE_UNTIL_LOGOUT;
+    if !logout && !PAUSE_CHOICES.contains(&u64::from(minutes)) {
+        return Err(Error::Refused(format!("unknown pause duration: {minutes}")));
     }
-    if !authority.may(sender, PAUSE_ACTION).await? {
+    let action = if logout {
+        LOGOUT_PAUSE_ACTION
+    } else {
+        PAUSE_ACTION
+    };
+    if !authority.may(sender, action).await? {
         return Err(Error::NotAuthorized);
     }
+    let session = if logout {
+        Some(reach.logout_session(sender).await?)
+    } else {
+        None
+    };
     {
         let _lock = keeping.locked().await;
         pause_checks(reach, keeping).await?;
     }
     let details = Details {
-        action: PAUSE_ACTION,
-        pairs: vec![("minutes", minutes.to_string())],
+        action,
+        pairs: if logout {
+            Vec::new()
+        } else {
+            vec![("minutes", minutes.to_string())]
+        },
     };
     if !authority.authorizes(sender, &details, interactive).await? {
         return Err(Error::NotAuthorized);
     }
     let _lock = keeping.locked().await;
+    if let Some(session) = &session
+        && reach.logout_session(sender).await? != *session
+    {
+        return Err(Error::Refused(
+            "the desktop session changed during authentication".to_owned(),
+        ));
+    }
     let found = pause_checks(reach, keeping).await?;
+    start_pause(reach, keeping, found, minutes, session).await
+}
+
+async fn arm<R: Reach>(reach: &R, hold: &Hold) -> Result<()> {
+    if hold.logout_session.is_some() {
+        reach.schedule_logout().await
+    } else if let Some(until) = hold.paused_until {
+        reach
+            .schedule(until, until.saturating_sub(reach.now()).max(1))
+            .await
+    } else {
+        Err(Error::Refused("a pause has no end condition".to_owned()))
+    }
+}
+
+async fn start_pause<R: Reach>(
+    reach: &R,
+    keeping: &Keeping,
+    found: Found<R::Daemon>,
+    minutes: u32,
+    session: Option<String>,
+) -> Result<u64> {
     let baseline = baseline_for_pause(found.hold.as_ref(), found.values);
     // a Paused that runs or is not settled yet keeps its list: a device it let in is not taken for
     // one that was there before
@@ -512,14 +565,19 @@ pub async fn pause<R: Reach, A: Authority>(
             .map(|device| device.handle.0)
             .collect(),
     };
-    let length = u64::from(minutes) * 60;
-    let until = reach.now() + length;
+    let until = session
+        .is_none()
+        .then(|| reach.now() + u64::from(minutes) * 60);
     let hold = Hold {
         present,
-        ..hold_for(baseline, Some(until), false)
+        logout_session: session,
+        ..hold_for(baseline, until, false)
     };
     keeping.store(Some(&hold))?;
-    let changed = match reach.schedule(until, length).await {
+    let changed = match arm(reach, &hold).await {
+        Ok(()) if !logout_still_open(reach, &hold).await => Err(Error::Refused(
+            "the desktop session ended before the pause started".to_owned(),
+        )),
         Ok(()) if found.values.implicit == DeviceTarget::Allow => Ok(()),
         Ok(()) => {
             let allow = Parameter::ImplicitPolicyTarget(DeviceTarget::Allow);
@@ -537,21 +595,49 @@ pub async fn pause<R: Reach, A: Authority>(
     };
     if let Err(error) = changed {
         keeping.store(found.hold.as_ref())?;
-        if let Some(old) = found.hold.filter(Hold::paused)
-            && let Some(until) = old.paused_until
-        {
-            let left = until.saturating_sub(reach.now()).max(1);
-            if let Err(timer) = reach.schedule(until, left).await {
+        if let Some(old) = found.hold.filter(Hold::paused) {
+            if let Err(timer) = arm(reach, &old).await {
                 // a Paused with no timer would last until someone looks: it ends now instead
                 log::warn!("the timer of the running Paused is not put back, so it ends: {timer}");
                 if let Err(end_error) = end(reach, keeping, Ok(&found.daemon), old).await {
                     log::warn!("the running Paused could not be ended: {end_error}");
                 }
             }
+        } else if let Err(timer) = reach.unschedule().await {
+            log::warn!("the timer of a Paused that did not start stays: {timer}");
         }
         return Err(error);
     }
-    Ok(until)
+    Ok(until.unwrap_or_default())
+}
+
+async fn logout_still_open<R: Reach>(reach: &R, hold: &Hold) -> bool {
+    match &hold.logout_session {
+        Some(session) => reach.session_alive(session).await,
+        None => true,
+    }
+}
+
+/// Checks the current hold under the same lock used to start or replace it.
+pub(super) async fn check_paused<R: Reach, A: Authority>(
+    reach: &R,
+    authority: &A,
+    keeping: &Keeping,
+    sender: &str,
+    logout: bool,
+) -> Result<()> {
+    allowed(authority, sender).await?;
+    let _lock = keeping.locked().await;
+    let Some(hold) = keeping.load()?.filter(Hold::paused) else {
+        return Ok(());
+    };
+    // A queued callback must leave a different kind of pause alone.
+    if hold.logout_session.is_some() != logout
+        || (logout && !hold.end_failed && logout_still_open(reach, &hold).await)
+    {
+        return Ok(());
+    }
+    end_locked(reach, keeping).await.map(|_| ())
 }
 
 /// `EndPaused`: ends a running Paused now, for a caller polkit allows [`super::ACTION`]. With no
@@ -619,6 +705,7 @@ pub(super) async fn implicit_set<R: Reach>(reach: &R, keeping: &Keeping) {
                 Ok(values) if values.implicit != DeviceTarget::Allow => {
                     let ended = Hold {
                         paused_until: None,
+                        logout_session: None,
                         ended: Some(reach.now()),
                         end_failed: false,
                         ..hold

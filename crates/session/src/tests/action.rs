@@ -365,3 +365,21 @@ fn an_app_that_only_shows_its_window_shows_no_status() {
     desktop.hear(Heard::BackgroundAcquired);
     ui.settle("the status", || desktop.statuses() == ["Protected"]);
 }
+
+#[test]
+fn the_logout_choice_reaches_the_helper_without_a_countdown() {
+    let bus = bus_with_helper();
+    let desktop = FakeDesktop::default();
+    let mut ui = without_icon(&bus, &desktop, None);
+    ui.connected();
+    state(&mut ui, Protection::Protected);
+
+    ui.session.pause(protection::PAUSE_UNTIL_LOGOUT);
+    let view = ui.protection("Paused until logout", |view| view.pause_until_logout);
+    assert_eq!(view.shown, Some(Protection::Paused));
+    assert_eq!(view.paused_left, None);
+    assert_eq!(view.left(), Some(Message::PauseLogoutStatus));
+
+    desktop.hear(Heard::Action(Action::Protect));
+    state(&mut ui, Protection::Protected);
+}

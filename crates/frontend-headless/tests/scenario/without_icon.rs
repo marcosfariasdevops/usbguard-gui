@@ -66,6 +66,7 @@ fn a_frontend_with_no_status_icon_closes_notifies_and_quits() {
     assert_eq!(
         app.ui.window().asks_quit,
         Some(QuitReason {
+            pause_until_logout: false,
             paused_minutes: Some(15),
             background: true,
         })

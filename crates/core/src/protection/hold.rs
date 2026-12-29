@@ -22,6 +22,8 @@ pub struct Hold {
     pub implicit: String,
     /// When Paused ends, in seconds since the Unix epoch; `None` when not Paused.
     pub paused_until: Option<u64>,
+    /// The logind session identity when Paused ends at logout.
+    pub logout_session: Option<String>,
     /// Locked was switched on because the screen locked, and goes when it unlocks.
     pub screen_lock: bool,
     /// The daemon's ids of the devices connected when Paused began.
@@ -36,12 +38,14 @@ impl Hold {
     /// Whether this hold is a Paused that runs.
     #[must_use]
     pub const fn paused(&self) -> bool {
-        self.paused_until.is_some()
+        self.paused_until.is_some() || self.logout_session.is_some()
     }
 }
 
 /// The lengths Paused offers, in minutes. There is no "until resumed".
 pub const PAUSE_CHOICES: [u64; 3] = [5, 15, 60];
+/// The Pause argument requesting restoration when the current desktop session ends.
+pub const PAUSE_UNTIL_LOGOUT: u64 = 0;
 /// The one chosen unless the user picks another.
 pub const PAUSE_DEFAULT: u64 = 15;
 
@@ -65,10 +69,13 @@ impl PauseChoice {
 
 /// The lengths Paused offers, in the order they are listed, with the one chosen at first.
 pub fn pause_choices() -> impl Iterator<Item = PauseChoice> {
-    PAUSE_CHOICES.into_iter().map(|minutes| PauseChoice {
-        minutes,
-        default: minutes == PAUSE_DEFAULT,
-    })
+    PAUSE_CHOICES
+        .into_iter()
+        .chain([PAUSE_UNTIL_LOGOUT])
+        .map(|minutes| PauseChoice {
+            minutes,
+            default: minutes == PAUSE_DEFAULT,
+        })
 }
 
 /// The minutes of a pause as the user asked for them: a negative number (nothing readable) is

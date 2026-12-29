@@ -55,6 +55,9 @@ pub fn to_wire(state: &HelperState) -> HashMap<String, OwnedVariant> {
     if let Some(hold) = &state.hold {
         text("baseline-inserted", &hold.inserted);
         text("baseline-implicit", &hold.implicit);
+        if let Some(session) = &hold.logout_session {
+            text("logout-session", session);
+        }
     }
     if let Some(id) = &state.active_preset {
         text("active-preset", id);
@@ -98,6 +101,7 @@ pub fn from_wire<S: std::hash::BuildHasher>(map: &HashMap<String, OwnedVariant, 
             inserted,
             implicit,
             paused_until: get(map, "paused-until"),
+            logout_session: get(map, "logout-session"),
             screen_lock: get(map, "screen-lock").unwrap_or(false),
             present: get(map, "present").unwrap_or_default(),
             ended: get(map, "ended"),
@@ -133,6 +137,14 @@ pub async fn read_state(conn: &Connection) -> Result<HelperState> {
 pub async fn pause_through(conn: &Connection, minutes: u64) -> Result<u64> {
     let minutes = u32::try_from(minutes).map_err(|_| Error::Refused("too long".to_owned()))?;
     wire(helper(conn).await?.pause(minutes).await)
+}
+
+/// Runs the timer's check of a Paused hold.
+///
+/// # Errors
+/// As [`end_paused_through`].
+pub async fn check_paused_through(conn: &Connection, logout: bool) -> Result<()> {
+    wire(helper(conn).await?.check_paused(logout).await)
 }
 
 /// Asks the Helper on `conn` to end Paused now. Never prompts; with no Paused it changes nothing.
@@ -210,6 +222,7 @@ mod tests {
                 inserted: "apply-policy".to_owned(),
                 implicit: "block".to_owned(),
                 paused_until: Some(1_800_000_000),
+                logout_session: None,
                 screen_lock: true,
                 present: vec![1, 4],
                 ended: Some(1_799_999_000),

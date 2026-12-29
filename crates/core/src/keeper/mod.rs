@@ -42,7 +42,8 @@ use crate::devices;
 use crate::guard::after_blocking;
 use crate::protect::{HelperState, Tightener};
 use crate::protection::{
-    self, HelperCall, Hold, PAUSE_CHOICES, PAUSE_DEFAULT, Protection, Request, Values, Wanted,
+    self, HelperCall, Hold, PAUSE_CHOICES, PAUSE_DEFAULT, PAUSE_UNTIL_LOGOUT, Protection, Request,
+    Values, Wanted,
 };
 use crate::rules_view::RemoveOutcome;
 
@@ -306,7 +307,7 @@ impl Keeper {
         if !self.can_pause() {
             return None;
         }
-        let minutes = if PAUSE_CHOICES.contains(&minutes) {
+        let minutes = if minutes == PAUSE_UNTIL_LOGOUT || PAUSE_CHOICES.contains(&minutes) {
             minutes
         } else {
             PAUSE_DEFAULT

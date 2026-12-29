@@ -68,6 +68,8 @@ pub struct QuitReason {
     /// Paused goes on after the app quits, and the Helper ends it in this many minutes (ADR 0025);
     /// `None` when Paused is not on.
     pub paused_minutes: Option<u64>,
+    /// The pause continues after quitting the app and ends at logout.
+    pub pause_until_logout: bool,
     /// This app runs the background part, so no notifications come once it quits; otherwise the
     /// app that holds the background name keeps sending them (ADR 0024).
     pub background: bool,
@@ -77,6 +79,9 @@ impl QuitReason {
     /// The words, from the shared catalog (ADR 0026).
     #[must_use]
     pub fn message(&self) -> Message {
+        if self.pause_until_logout {
+            return Message::PauseLogoutStatus;
+        }
         Message::QuitExplained {
             minutes: self.paused_minutes.unwrap_or(0),
             background: self.background,
@@ -99,6 +104,7 @@ pub struct Window {
     icon: bool,
     /// How many seconds Paused has left, while it is shown.
     paused_left: Option<u64>,
+    pause_until_logout: bool,
     /// Out of sight at the start, waiting for a status icon to appear.
     waiting: bool,
     /// Where the window is, as the frontend last said.
@@ -118,6 +124,7 @@ impl Window {
             launch,
             icon: false,
             paused_left: None,
+            pause_until_logout: false,
             waiting: false,
             seen: Seen {
                 shown: false,
@@ -211,6 +218,10 @@ impl Window {
         self.paused_left = left;
     }
 
+    pub const fn pause_until_logout(&mut self, enabled: bool) {
+        self.pause_until_logout = enabled;
+    }
+
     /// Whether closing the window keeps the app running: it runs the background part and the user
     /// can reach it again, through a status icon or the frontend's own way of running in the
     /// background. An app that only shows its window quits with it.
@@ -231,6 +242,7 @@ impl Window {
     /// deadline (ADR 0025), so the question only says how long Paused has left.
     pub fn quit(&self) -> Order {
         Order::ConfirmQuit(QuitReason {
+            pause_until_logout: self.pause_until_logout,
             paused_minutes: self
                 .paused_left
                 .filter(|left| *left > 0)

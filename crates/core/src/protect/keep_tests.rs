@@ -22,6 +22,7 @@ struct Timed {
     /// The deadline and the length of the scheduled timer.
     timer: Arc<Mutex<Option<(u64, u64)>>>,
     systemd: bool,
+    session_alive: Arc<Mutex<bool>>,
     /// Every schedule from now on fails, as when systemd refuses the timer.
     refuse_timer: Arc<Mutex<bool>>,
 }
@@ -33,6 +34,7 @@ impl Timed {
             now: Arc::new(Mutex::new(1_000)),
             timer: Arc::default(),
             systemd: true,
+            session_alive: Arc::new(Mutex::new(true)),
             refuse_timer: Arc::default(),
         }
     }
@@ -100,6 +102,22 @@ impl Reach for Timed {
         }
         *timer = Some((deadline, length));
         std::future::ready(Ok(()))
+    }
+
+    fn logout_session(&self, _: &str) -> impl Future<Output = Result<String>> {
+        std::future::ready(if *self.session_alive.lock().unwrap() {
+            Ok("session-test:123".to_owned())
+        } else {
+            Err(Error::Refused("session missing".to_owned()))
+        })
+    }
+
+    fn session_alive(&self, session: &str) -> impl Future<Output = bool> {
+        std::future::ready(session == "session-test:123" && *self.session_alive.lock().unwrap())
+    }
+
+    async fn schedule_logout(&self) -> Result<()> {
+        self.schedule(0, 2).await
     }
 
     fn unschedule(&self) -> impl Future<Output = Result<()>> {
@@ -723,4 +741,107 @@ fn a_dropped_paused_leaves_nothing_letting_unknown_devices_in() {
         InsertedDevicePolicy::Block,
         "only allow is undone"
     );
+}
+
+#[test]
+fn logout_pause_is_restored_by_the_helper_without_a_frontend() {
+    let dirs = Dirs::new("logout");
+    let reach = Timed::new();
+    let keeping = dirs.keeping();
+    let authority = FakeAuthority::new(true);
+
+    block_on(reach.daemon.append_rule(
+        &crate::rule::parse_rule("block id 2222:0002").unwrap(),
+        crate::daemon::Position::Last,
+        false,
+    ))
+    .unwrap();
+    assert_eq!(pause_for(&reach, &keeping, 0), Ok(0));
+    assert_eq!(reach.timer(), Some((0, 2)));
+    assert_eq!(reach.values(), paused());
+
+    let blocked = reach
+        .daemon
+        .plug(PluggedDevice::new(0x2222, 0x0002, "Blocked stick"));
+    let unknown = reach
+        .daemon
+        .plug(PluggedDevice::new(0x3333, 0x0003, "Unknown stick"));
+    let devices = block_on(
+        reach
+            .daemon
+            .list_devices(&crate::rule::Rule::new(crate::rule::Target::Match)),
+    )
+    .unwrap();
+    assert!(
+        devices
+            .iter()
+            .any(|device| device.handle == blocked && device.target == DeviceTarget::Block)
+    );
+    assert!(
+        devices
+            .iter()
+            .any(|device| device.handle == unknown && device.target == DeviceTarget::Allow)
+    );
+
+    let hold = state(&reach, &keeping).hold.unwrap();
+    assert!(hold.paused());
+    assert_eq!(hold.paused_until, None);
+
+    // A timer callback from a timed pause has no effect on the logout pause.
+    block_on(keep::check_paused(
+        &reach, &authority, &keeping, SENDER.0, false,
+    ))
+    .unwrap();
+    block_on(keep::check_paused(
+        &reach, &authority, &keeping, SENDER.0, true,
+    ))
+    .unwrap();
+    assert_eq!(reach.values(), paused());
+
+    *reach.session_alive.lock().unwrap() = false;
+    // Read the hold from disk in a fresh helper.
+    let restarted = dirs.keeping();
+    block_on(keep::check_paused(
+        &reach, &authority, &restarted, SENDER.0, true,
+    ))
+    .unwrap();
+    assert_eq!(reach.values(), baseline());
+    assert_eq!(reach.timer(), None);
+    assert!(state(&reach, &restarted).hold.unwrap().ended.is_some());
+}
+
+#[test]
+fn a_logout_pause_without_a_monitor_or_session_leaves_the_baseline_in_place() {
+    let dirs = Dirs::new("logout-refused");
+    let reach = Timed::new();
+    let keeping = dirs.keeping();
+    *reach.refuse_timer.lock().unwrap() = true;
+    assert!(pause_for(&reach, &keeping, 0).is_err());
+    assert_eq!(reach.values(), baseline());
+    assert_eq!(state(&reach, &keeping).hold, None);
+    *reach.refuse_timer.lock().unwrap() = false;
+    *reach.session_alive.lock().unwrap() = false;
+    assert!(pause_for(&reach, &keeping, 0).is_err());
+    assert_eq!(reach.values(), baseline());
+}
+
+#[test]
+fn a_queued_logout_check_does_not_end_a_new_timed_pause() {
+    let dirs = Dirs::new("logout-to-timed");
+    let reach = Timed::new();
+    let keeping = dirs.keeping();
+    assert_eq!(pause_for(&reach, &keeping, 0), Ok(0));
+    assert_eq!(pause_for(&reach, &keeping, 5), Ok(1_300));
+
+    *reach.session_alive.lock().unwrap() = false;
+    block_on(keep::check_paused(
+        &reach,
+        &FakeAuthority::new(true),
+        &keeping,
+        SENDER.0,
+        true,
+    ))
+    .unwrap();
+    assert_eq!(reach.values(), paused());
+    assert_eq!(reach.timer(), Some((1_300, 300)));
 }
