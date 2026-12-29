@@ -284,7 +284,7 @@ jobs:
           retention-days: 7
 
   # why: one job after every check, so a package that failed its try or its comparison leaves the release without any new asset. It
-  # writes SHA256SUMS over every file it publishes, signed when the RELEASE_SIGNING_KEY secret holds a minisign key (ADR 0003)
+  # writes SHA256SUMS over every file it publishes, signed and verified against the pinned Minisign public key (ADR 0003)
   publish:
     needs: [gate, sbom, build, compare, flatpak]
     runs-on: ubuntu-24.04
@@ -320,14 +320,9 @@ jobs:
           # why: one path per word, split on purpose
           # shellcheck disable=SC2086
           cp $files "$pkgs"/flatpak-*/dist/*.flatpak "$out/"
-          [ -z "$MINISIGN_KEY" ] || { sudo apt-get update -qq && sudo apt-get install -y -qq minisign >/dev/null; }
-          sums=$(sh scripts/release/checksums.sh "$out" "$PWD/packaging/release/minisign.pub")
-          # why: an earlier run's signature or key must not stay beside sums this run did not sign
-          DELETE_ASSETS=
-          for n in SHA256SUMS.sig minisign.pub; do
-            case "$sums" in *"/$n"*) ;; *) DELETE_ASSETS="$DELETE_ASSETS $n" ;; esac
-          done
-          export DELETE_ASSETS
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign >/dev/null
+          sh scripts/release/checksums.sh "$out" "$PWD/packaging/release/minisign.pub" >/dev/null
           sh scripts/release/github.sh "$CI_COMMIT_TAG" "$out"/*
 
   # why: the dnf, apt and pacman repository takes the release as soon as it is public. The token is a person's and expires, and that

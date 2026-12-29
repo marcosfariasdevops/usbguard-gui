@@ -130,41 +130,43 @@ for c in crates/*/Cargo.toml; do
   grep -q '^rust-version.workspace = true' "$c" || fail "$c does not inherit rust-version"
 done
 
-# checksums.sh: sorted sums over every file, signed only when a key is set (a stub minisign stands in for the real one)
-sums=$tmp/sums
-mkdir -p "$sums/bin"
-printf a > "$sums/b.deb"
-printf b > "$sums/a.flatpak"
-printf c > "$sums/c.cdx.json"
-# why: a SHA256SUMS of an earlier run must not be summed again
-printf old > "$sums/SHA256SUMS"
-mkdir "$sums/dir"
-# why: as above, the stub's variables expand when it runs
-# shellcheck disable=SC2016
-printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -x) shift; out=$1 ;; esac; shift; done\necho signed > "$out"\n' > "$tmp/minisign"
-chmod +x "$tmp/minisign"
+# Require signing and verification before any output is eligible for upload.
 sum_dir=$tmp/sumfiles
-mkdir -p "$sum_dir"
-cp "$sums/b.deb" "$sums/a.flatpak" "$sums/c.cdx.json" "$sums/SHA256SUMS" "$sum_dir/"
-expect 'checksums: unsigned without a key' ok 'published unsigned' sh scripts/release/checksums.sh "$sum_dir"
-[ ! -e "$sum_dir/SHA256SUMS.sig" ] || fail 'checksums: a signature without a key'
-[ "$(awk '{ print $2 }' "$sum_dir/SHA256SUMS" | tr '\n' ' ')" = 'a.flatpak b.deb c.cdx.json ' ] || fail "checksums: wrong list: $(cat "$sum_dir/SHA256SUMS")"
-(cd "$sum_dir" && sha256sum -c --quiet SHA256SUMS) || fail 'checksums: sha256sum -c rejects the file'
-mkdir "$tmp/fakebin"
-cp "$tmp/minisign" "$tmp/fakebin/minisign"
-signed() { PATH="$tmp/fakebin:$PATH" MINISIGN_KEY=secret sh scripts/release/checksums.sh "$sum_dir"; }
-expect 'checksums: signed with a key' ok 'SHA256SUMS.sig' signed
-[ -s "$sum_dir/SHA256SUMS.sig" ] || fail 'checksums: no signature with a key'
-expect 'checksums: the sums do not list themselves' ok '' sh -c "! grep -q SHA256SUMS '$sum_dir/SHA256SUMS'"
-# the public key is published beside the signature, only when there is one and the sums are signed
+mkdir -p "$sum_dir" "$tmp/fakebin"
+printf a > "$sum_dir/b.deb"
+printf b > "$sum_dir/a.flatpak"
+printf c > "$sum_dir/c.cdx.json"
+printf old > "$sum_dir/SHA256SUMS"
 printf 'RWQkey\n' > "$tmp/minisign.pub"
-expect 'checksums: the public key follows the signature' ok 'minisign.pub' sh -c "PATH='$tmp/fakebin':\$PATH MINISIGN_KEY=secret sh scripts/release/checksums.sh '$sum_dir' '$tmp/minisign.pub'"
-grep -q minisign.pub "$sum_dir/SHA256SUMS" && fail 'checksums: the public key is summed'
-rm "$sum_dir/minisign.pub"
-expect 'checksums: no public key file, none published' ok 'SHA256SUMS.sig' sh -c "PATH='$tmp/fakebin':\$PATH MINISIGN_KEY=secret sh scripts/release/checksums.sh '$sum_dir' '$tmp/none.pub'"
-[ ! -e "$sum_dir/minisign.pub" ] || fail 'checksums: a public key without a file'
+cat > "$tmp/fakebin/minisign" <<'EOF'
+#!/bin/sh
+mode=$1
+shift
+while [ "$#" -gt 0 ]; do
+  case $1 in -x) shift; out=$1 ;; esac
+  shift
+done
+case $mode in
+  -S) echo signed > "$out" ;;
+  -V) test -s "$out" && test "${BAD_SIGNATURE:-0}" = 0 ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod +x "$tmp/fakebin/minisign"
+expect 'checksums: refuses missing secret' fail 'RELEASE_SIGNING_KEY is missing' \
+  env MINISIGN_KEY= sh scripts/release/checksums.sh "$sum_dir" "$tmp/minisign.pub"
+expect 'checksums: refuses missing public key' fail 'public key is missing' \
+  env MINISIGN_KEY=key sh scripts/release/checksums.sh "$sum_dir" "$tmp/absent.pub"
+expect 'checksums: refuses mismatched key' fail '' \
+  env PATH="$tmp/fakebin:$PATH" MINISIGN_KEY=key BAD_SIGNATURE=1 sh scripts/release/checksums.sh "$sum_dir" "$tmp/minisign.pub"
+[ ! -e "$sum_dir/SHA256SUMS.sig" ] || fail 'a signature that failed verification was staged'
+expect 'checksums: publishes signature and pinned key' ok 'minisign.pub' \
+  env PATH="$tmp/fakebin:$PATH" MINISIGN_KEY=key sh scripts/release/checksums.sh "$sum_dir" "$tmp/minisign.pub"
+[ "$(awk '{ print $2 }' "$sum_dir/SHA256SUMS" | tr '\n' ' ')" = 'a.flatpak b.deb c.cdx.json ' ] || fail "checksums: wrong list"
+(cd "$sum_dir" && sha256sum -c --quiet SHA256SUMS) || fail 'checksums: sha256sum -c rejects the file'
+cmp "$tmp/minisign.pub" "$sum_dir/minisign.pub" || fail 'wrong public key was staged'
 mkdir "$tmp/emptydir"
-expect 'checksums: nothing to sum' fail 'no files' sh scripts/release/checksums.sh "$tmp/emptydir"
+expect 'checksums: nothing to sum' fail 'no files' sh scripts/release/checksums.sh "$tmp/emptydir" "$tmp/minisign.pub"
 
 # sbom.sh: one file per program, named after the version, none left in the crates (a stub cargo writes what cyclonedx would)
 sbomrepo=$tmp/sbomrepo

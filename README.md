@@ -120,7 +120,7 @@ for f in *.deb *.rpm; do g=$(printf %s "$f" | sed -E 's/\.(alpha|beta)\./~\1./')
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-When the release has `SHA256SUMS.sig`, it is signed with [minisign](https://jedisct1.github.io/minisign/): `minisign -Vm SHA256SUMS -x SHA256SUMS.sig -p minisign.pub`, the key being the one in the repository's packaging/release/minisign.pub, which the release also attaches as `minisign.pub` beside the signature. A release without the signature file was published unsigned.
+Verify the signature of `SHA256SUMS` with [minisign](https://jedisct1.github.io/minisign/): `minisign -Vm SHA256SUMS -x SHA256SUMS.sig -p minisign.pub`, the key being the one in the repository's packaging/release/minisign.pub, which the release also attaches as `minisign.pub` beside the signature. Older releases without the signature file were published unsigned. The release workflow now requires a verified signature before publishing.
 
 ### The other files of a release
 
